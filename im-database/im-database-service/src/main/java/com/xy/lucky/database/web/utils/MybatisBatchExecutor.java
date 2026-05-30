@@ -6,6 +6,7 @@ import org.apache.ibatis.session.ExecutorType;
 import org.apache.ibatis.session.SqlSession;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.SqlSessionTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 
@@ -20,6 +21,9 @@ import java.util.function.BiConsumer;
 @Slf4j
 @Component
 public class MybatisBatchExecutor {
+
+    @Value("${lucky.im.database.mybatis.batch-size:500}")
+    private int batchSize;
 
     @Resource
     private SqlSessionTemplate sqlSessionTemplate;
@@ -43,11 +47,17 @@ public class MybatisBatchExecutor {
         try (SqlSession session = sqlSessionFactory.openSession(ExecutorType.BATCH, false)) {
 
             M mapper = session.getMapper(mapperType);
-
+            int effectiveBatchSize = Math.max(1, batchSize);
+            int counter = 0;
             for (T item : list) {
                 biConsumer.accept(mapper, item);
+                counter++;
+                if (counter % effectiveBatchSize == 0) {
+                    session.flushStatements();
+                    session.clearCache();
+                }
             }
-
+            session.flushStatements();
             session.commit();
             session.clearCache();
             log.info("MyBatis 批量执行成功，操作记录数: {}", list.size());

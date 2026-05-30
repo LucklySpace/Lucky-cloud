@@ -1,344 +1,343 @@
 package com.xy.lucky.business.service.impl;
 
+import com.xy.lucky.business.common.LeafIdGenerator;
 import com.xy.lucky.business.common.LockExecutor;
+import com.xy.lucky.business.config.IdGeneratorConstant;
 import com.xy.lucky.business.domain.dto.ChatDto;
 import com.xy.lucky.business.domain.mapper.ChatBeanMapper;
 import com.xy.lucky.business.domain.vo.ChatVo;
 import com.xy.lucky.business.exception.ChatException;
+import com.xy.lucky.business.repository.chat.ChatSessionRepository;
 import com.xy.lucky.business.service.ChatService;
-import com.xy.lucky.core.enums.IMStatus;
-import com.xy.lucky.core.enums.IMessageReadStatus;
 import com.xy.lucky.core.enums.IMessageType;
-import com.xy.lucky.domain.po.ImChatPo;
-import com.xy.lucky.domain.po.ImGroupPo;
-import com.xy.lucky.domain.po.ImGroupMessagePo;
-import com.xy.lucky.domain.po.ImGroupMessageStatusPo;
-import com.xy.lucky.domain.po.ImSingleMessagePo;
-import com.xy.lucky.domain.po.ImUserDataPo;
-import com.xy.lucky.rpc.api.database.chat.ImChatDubboService;
-import com.xy.lucky.rpc.api.database.group.ImGroupDubboService;
-import com.xy.lucky.rpc.api.database.message.ImGroupMessageDubboService;
-import com.xy.lucky.rpc.api.database.message.ImSingleMessageDubboService;
-import com.xy.lucky.rpc.api.database.user.ImUserDataDubboService;
+import com.xy.lucky.domain.po.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/**
- * 会话服务实现
- *
- * @author xy
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ChatServiceImpl implements ChatService {
 
-    /**
-     * 分布式锁前缀
-     */
     private static final String LOCK_PREFIX = "lock:chat:";
+    private static final short SESSION_TYPE_SINGLE = 1;
+    private static final short SESSION_TYPE_GROUP = 2;
+
     private final LockExecutor lockExecutor;
-    @DubboReference
-    private ImChatDubboService chatDubboService;
-    @DubboReference
-    private ImUserDataDubboService userDataDubboService;
-    @DubboReference
-    private ImGroupDubboService groupDubboService;
-    @DubboReference
-    private ImSingleMessageDubboService singleMessageDubboService;
-    @DubboReference
-    private ImGroupMessageDubboService groupMessageDubboService;
-
     private final ChatBeanMapper chatBeanMapper;
+    private final LeafIdGenerator leafIdGenerator;
+    private final ChatSessionRepository chatSessionRepository;
 
-    /**
-     * 标记消息已读
-     *
-     * @param dto 会话信息（已在 Controller 层校验）
-     */
-    @Override
-    public void read(ChatDto dto) {
-        IMessageType type = IMessageType.getByCode(dto.getChatType());
-        if (type == null) {
-            throw new ChatException("不支持的消息类型");
-        }
-        switch (type) {
-            case SINGLE_MESSAGE -> markSingleMessageRead(dto);
-            case GROUP_MESSAGE -> markGroupMessageRead(dto);
-            default -> throw new ChatException("不支持的消息类型");
-        }
-    }
-
-    /**
-     * 创建会话
-     *
-     * @param dto 会话信息（已在 Controller 层校验）
-     * @return 会话详情
-     */
-    @Override
-    public ChatVo create(ChatDto dto) {
-        String lockKey = LOCK_PREFIX + "create:" + dto.getFromId() + ":" + dto.getToId() + ":" + dto.getChatType();
-        return lockExecutor.execute(lockKey, () -> {
-            ImChatPo chatPo = Optional.ofNullable(chatDubboService.queryOne(dto.getFromId(), dto.getToId(), dto.getChatType()))
-                    .orElseGet(() -> createNewChat(dto));
-            return enrichChatVo(chatPo, dto.getChatType());
-        });
-    }
-
-    /**
-     * 查询单个会话
-     *
-     * @param ownerId 所有者ID（已在 Controller 层校验）
-     * @param toId    目标ID（已在 Controller 层校验）
-     * @return 会话详情
-     */
-    @Override
-    public ChatVo one(String ownerId, String toId) {
-        return Optional.ofNullable(chatDubboService.queryOne(ownerId, toId, null))
-                .map(this::buildChatVo)
-                .orElseGet(ChatVo::new);
-    }
-
-    /**
-     * 查询会话列表
-     *
-     * @param dto 查询条件（已在 Controller 层校验）
-     * @return 会话列表
-     */
     @Override
     public List<ChatVo> list(ChatDto dto) {
-        List<ImChatPo> chatList = chatDubboService.queryList(dto.getFromId(), dto.getSequence());
+        List<ImChatPo> chatList = chatSessionRepository.listChatsByUserAndSequence(dto.getFromId(), dto.getSequence());
         if (CollectionUtils.isEmpty(chatList)) {
             return Collections.emptyList();
         }
         ChatBuildContext context = buildContext(chatList, dto.getFromId());
-        return chatList.stream()
-                .map(chatPo -> buildChatVo(chatPo, context))
-                .toList();
+        return chatList.stream().map(chatPo -> buildChatVo(chatPo, context)).toList();
     }
 
-    // ==================== 私有方法 ====================
+    @Override
+    public void read(ChatDto dto) {
+        if (dto.getFromId() == null || dto.getToId() == null || dto.getChatType() == null) {
+            throw new ChatException("参数不完整");
+        }
+        IMessageType type = IMessageType.getByCode(dto.getChatType());
+        if (type == null) {
+            throw new ChatException("不支持的消息类型");
+        }
+        Long sessionId = resolveSessionId(dto.getFromId(), dto.getToId(), type);
+        Long readSequence = Optional.ofNullable(dto.getSequence()).orElse(0L);
 
-    /**
-     * 创建新会话
-     */
-    private ImChatPo createNewChat(ChatDto dto) {
-        ImChatPo chatPo = new ImChatPo()
-                .setChatId(UUID.randomUUID().toString())
-                .setOwnerId(dto.getFromId())
-                .setToId(dto.getToId())
-                .setChatType(dto.getChatType())
-                .setIsMute(IMStatus.NO.getCode())
-                .setIsTop(IMStatus.NO.getCode());
+        chatSessionRepository.createOrModifyReadCursor(
+                new ImSessionReadCursorPo()
+                        .setUserId(dto.getFromId())
+                        .setSessionId(sessionId)
+                        .setReadSequence(readSequence)
+        );
 
-        if (!chatDubboService.creat(chatPo)) {
-            throw new ChatException("创建会话失败");
+        ImChatPo chatPo = chatSessionRepository.findChat(dto.getFromId(), sessionId);
+        if (chatPo == null) {
+            return;
         }
 
-        log.info("创建会话成功: chatId={}, from={}, to={}", chatPo.getChatId(), dto.getFromId(), dto.getToId());
+        Long lastSequence = Optional.ofNullable(chatPo.getLastSequence()).orElse(0L);
+        long effectiveRead = Math.max(Optional.ofNullable(chatPo.getReadSequence()).orElse(0L), readSequence);
+        long unreadCount = Math.max(0L, lastSequence - effectiveRead);
+        chatSessionRepository.modifyChat(
+                new ImChatPo()
+                        .setChatId(chatPo.getChatId())
+                        .setReadSequence(effectiveRead)
+                        .setUnreadCount(unreadCount)
+        );
+    }
+
+    @Override
+    public ChatVo create(ChatDto dto) {
+        String lockKey = LOCK_PREFIX + "create:" + dto.getFromId() + ":" + dto.getToId() + ":" + dto.getChatType();
+        return lockExecutor.execute(lockKey, () -> {
+            IMessageType type = IMessageType.getByCode(dto.getChatType());
+            if (type == null) {
+                throw new ChatException("不支持的消息类型");
+            }
+            Long sessionId = resolveOrCreateSessionId(dto.getFromId(), dto.getToId(), type);
+            ImChatPo chatPo = Optional.ofNullable(chatSessionRepository.findChat(dto.getFromId(), sessionId))
+                    .orElseGet(() -> createNewChat(dto.getFromId(), sessionId, dto));
+            return enrichChatVo(chatPo, type);
+        });
+    }
+
+    @Override
+    public ChatVo one(Long ownerId, Long sessionId) {
+        return Optional.ofNullable(chatSessionRepository.findChat(ownerId, sessionId))
+                .map(this::buildChatVo)
+                .orElseGet(ChatVo::new);
+    }
+
+    private ImChatPo createNewChat(Long userId, Long sessionId, ChatDto dto) {
+        ImChatPo chatPo = new ImChatPo()
+                .setChatId(leafIdGenerator.nextLong(IdGeneratorConstant.chat_id))
+                .setUserId(userId)
+                .setSessionId(sessionId)
+                .setIsMute((short) Optional.ofNullable(dto.getIsMute()).orElse(0).intValue())
+                .setIsTop((short) Optional.ofNullable(dto.getIsTop()).orElse(0).intValue())
+                .setLastSequence(0L)
+                .setReadSequence(0L)
+                .setUnreadCount(0L);
+
+        if (!chatSessionRepository.createChat(chatPo)) {
+            throw new ChatException("创建会话失败");
+        }
         return chatPo;
     }
 
-    /**
-     * 构建会话 VO（根据类型选择策略）
-     */
     private ChatVo buildChatVo(ImChatPo chatPo) {
         return buildChatVo(chatPo, null);
     }
 
-    /**
-     * 构建会话 VO（支持批量预加载上下文，降低 Dubbo N+1 调用）
-     */
     private ChatVo buildChatVo(ImChatPo chatPo, ChatBuildContext context) {
-        return Optional.ofNullable(chatPo)
-                .map(po -> Optional.ofNullable(IMessageType.getByCode(po.getChatType()))
-                        .map(type -> switch (type) {
-                            case SINGLE_MESSAGE -> buildSingleChatVo(po, context);
-                            case GROUP_MESSAGE -> buildGroupChatVo(po, context);
-                            default -> new ChatVo();
-                        })
-                        .orElseGet(ChatVo::new))
-                .orElseGet(ChatVo::new);
+        if (chatPo == null) {
+            return new ChatVo();
+        }
+        ImSessionPo session = Optional.ofNullable(context)
+                .map(ChatBuildContext::sessions)
+                .map(m -> m.get(chatPo.getSessionId()))
+                .orElseGet(() -> chatSessionRepository.findSession(chatPo.getSessionId()));
+        if (session == null) {
+            return new ChatVo();
+        }
+        IMessageType type = session.getSessionType() == null ? null : IMessageType.getByCode(session.getSessionType().intValue());
+        if (type == null) {
+            return new ChatVo();
+        }
+        return switch (type) {
+            case SINGLE_MESSAGE -> buildSingleChatVo(chatPo, session, context);
+            case GROUP_MESSAGE -> buildGroupChatVo(chatPo, session, context);
+            default -> new ChatVo();
+        };
     }
 
-    /**
-     * 构建单聊会话 VO
-     */
-    private ChatVo buildSingleChatVo(ImChatPo chatPo, ChatBuildContext context) {
+    private ChatVo buildSingleChatVo(ImChatPo chatPo, ImSessionPo session, ChatBuildContext context) {
         ChatVo vo = chatBeanMapper.toChatVo(chatPo);
-        String ownerId = vo.getOwnerId();
-        String toId = vo.getToId();
+        Long ownerId = chatPo.getUserId();
+        Long targetUserId = resolveSingleTargetUserId(session, ownerId);
+        vo.setChatType(IMessageType.SINGLE_MESSAGE.getCode());
+        vo.setToId(targetUserId);
+        if (targetUserId == null) {
+            return vo;
+        }
 
-        // 获取最后一条消息
-        ImSingleMessagePo lastMsg = singleMessageDubboService.queryLast(ownerId, toId);
-        Optional.ofNullable(lastMsg)
-                .map(ImSingleMessagePo::getMessageId)
-                .ifPresentOrElse(messageId -> {
-                    vo.setMessage(lastMsg.getMessageBody());
-                    vo.setMessageContentType(lastMsg.getMessageContentType());
-                    vo.setMessageTime(lastMsg.getMessageTime());
-                }, () -> vo.setMessageTime(0L));
-
-        // 获取未读数
-        Integer unread = singleMessageDubboService.queryReadStatus(toId, ownerId, IMessageReadStatus.UNREAD.getCode());
-        vo.setUnread(Optional.ofNullable(unread).orElse(0));
-
-        // 获取用户信息
-        String targetUserId = ownerId.equals(toId) ? ownerId : toId;
-        ImUserDataPo userDataPo = Optional.ofNullable(context)
+        ImUserDataPo user = Optional.ofNullable(context)
                 .map(ChatBuildContext::users)
-                .map(users -> users.get(targetUserId))
-                .orElse(null);
+                .map(m -> m.get(targetUserId))
+                .orElseGet(() -> chatSessionRepository.findUserData(targetUserId));
+        if (user != null) {
+            vo.setId(user.getUserId());
+            vo.setName(user.getNickname());
+            vo.setAvatar(user.getAvatar());
+        }
 
-        Optional.ofNullable(userDataPo != null ? userDataPo : userDataDubboService.queryOne(targetUserId))
-                .ifPresent(user -> {
-                    vo.setId(user.getUserId());
-                    vo.setName(user.getName());
-                    vo.setAvatar(user.getAvatar());
-                });
-
+        enrichLastMessage(vo, chatPo, session.getSessionId(), IMessageType.SINGLE_MESSAGE);
         return vo;
     }
 
-    /**
-     * 构建群聊会话 VO
-     */
-    private ChatVo buildGroupChatVo(ImChatPo chatPo, ChatBuildContext context) {
+    private ChatVo buildGroupChatVo(ImChatPo chatPo, ImSessionPo session, ChatBuildContext context) {
         ChatVo vo = chatBeanMapper.toChatVo(chatPo);
-        String ownerId = vo.getOwnerId();
-        String groupId = vo.getToId();
+        Long groupId = session.getGroupId();
+        vo.setChatType(IMessageType.GROUP_MESSAGE.getCode());
+        vo.setToId(groupId);
+        if (groupId == null) {
+            return vo;
+        }
 
-        // 获取最后一条消息
-        ImGroupMessagePo lastMsg = groupMessageDubboService.queryLast(groupId, ownerId);
-        Optional.ofNullable(lastMsg)
-                .map(ImGroupMessagePo::getMessageId)
-                .ifPresentOrElse(messageId -> {
-                    vo.setMessage(lastMsg.getMessageBody());
-                    vo.setMessageTime(lastMsg.getMessageTime());
-                }, () -> vo.setMessageTime(0L));
-
-        // 获取未读数
-        Integer unread = groupMessageDubboService.queryReadStatus(groupId, ownerId, IMessageReadStatus.UNREAD.getCode());
-        vo.setUnread(Optional.ofNullable(unread).orElse(0));
-
-        // 获取群信息
-        ImGroupPo groupPo = Optional.ofNullable(context)
+        ImGroupPo group = Optional.ofNullable(context)
                 .map(ChatBuildContext::groups)
-                .map(groups -> groups.get(groupId))
-                .orElse(null);
-        Optional.ofNullable(groupPo != null ? groupPo : groupDubboService.queryOne(groupId))
-                .ifPresent(group -> {
-                    vo.setId(group.getGroupId());
-                    vo.setName(group.getGroupName());
-                    vo.setAvatar(group.getAvatar());
-                });
+                .map(m -> m.get(groupId))
+                .orElseGet(() -> chatSessionRepository.findGroup(groupId));
+        if (group != null) {
+            vo.setId(group.getGroupId());
+            vo.setName(group.getGroupName());
+            vo.setAvatar(group.getGroupAvatar());
+        }
 
+        enrichLastMessage(vo, chatPo, session.getSessionId(), IMessageType.GROUP_MESSAGE);
         return vo;
     }
 
-    /**
-     * 构建会话列表上下文，避免在 list 场景对用户/群信息进行 N+1 查询
-     */
-    private ChatBuildContext buildContext(List<ImChatPo> chatList, String ownerId) {
-        Set<String> userIds = new HashSet<>();
-        Set<String> groupIds = new HashSet<>();
+    private void enrichLastMessage(ChatVo vo, ImChatPo chatPo, Long sessionId, IMessageType type) {
+        Long lastSequence = Optional.ofNullable(chatPo.getLastSequence()).orElse(0L);
+        if (lastSequence <= 0) {
+            return;
+        }
+        List<ImMessagePo> last = type == IMessageType.SINGLE_MESSAGE
+                ? chatSessionRepository.listSingleMessages(sessionId, lastSequence - 1, 1)
+                : chatSessionRepository.listGroupMessages(sessionId, lastSequence - 1, 1);
+        if (CollectionUtils.isEmpty(last)) {
+            return;
+        }
+        ImMessagePo msg = last.get(0);
+        vo.setMessage(msg.getMessageBody());
+        vo.setMessageContentType(msg.getMessageType() != null ? msg.getMessageType().intValue() : null);
+        vo.setMessageTime(msg.getMessageTime());
+    }
 
-        for (ImChatPo chatPo : chatList) {
-            IMessageType type = IMessageType.getByCode(chatPo.getChatType());
-            if (type == null) {
+    private ChatBuildContext buildContext(List<ImChatPo> chatList, Long ownerId) {
+        List<Long> sessionIds = chatList.stream()
+                .map(ImChatPo::getSessionId)
+                .filter(id -> id != null && id > 0)
+                .distinct()
+                .toList();
+        Map<Long, ImSessionPo> sessionMap = Optional.ofNullable(chatSessionRepository.listSessionsByIds(sessionIds))
+                .orElseGet(Collections::emptyList)
+                .stream()
+                .collect(Collectors.toMap(ImSessionPo::getSessionId, Function.identity(), (a, b) -> a));
+
+        Set<Long> userIds = new HashSet<>();
+        Set<Long> groupIds = new HashSet<>();
+        for (ImChatPo chat : chatList) {
+            ImSessionPo s = sessionMap.get(chat.getSessionId());
+            if (s == null || s.getSessionType() == null) {
                 continue;
             }
-            if (type == IMessageType.SINGLE_MESSAGE) {
-                String targetUserId = ownerId.equals(chatPo.getToId()) ? ownerId : chatPo.getToId();
+            if (isSingleSession(s)) {
+                Long targetUserId = resolveSingleTargetUserId(s, ownerId);
                 if (targetUserId != null) {
                     userIds.add(targetUserId);
                 }
-                continue;
-            }
-            if (type == IMessageType.GROUP_MESSAGE && chatPo.getToId() != null) {
-                groupIds.add(chatPo.getToId());
+            } else if (isGroupSession(s) && s.getGroupId() != null) {
+                groupIds.add(s.getGroupId());
             }
         }
 
-        Map<String, ImUserDataPo> userMap = Collections.emptyMap();
+        Map<Long, ImUserDataPo> userMap = Collections.emptyMap();
         if (!CollectionUtils.isEmpty(userIds)) {
-            userMap = Optional.ofNullable(userDataDubboService.queryListByIds(new ArrayList<>(userIds)))
+            userMap = Optional.ofNullable(chatSessionRepository.listUserDataByIds(new ArrayList<>(userIds)))
                     .orElseGet(Collections::emptyList)
                     .stream()
                     .collect(Collectors.toMap(ImUserDataPo::getUserId, Function.identity(), (a, b) -> a));
         }
-
-        Map<String, ImGroupPo> groupMap = Collections.emptyMap();
+        Map<Long, ImGroupPo> groupMap = Collections.emptyMap();
         if (!CollectionUtils.isEmpty(groupIds)) {
-            groupMap = Optional.ofNullable(groupDubboService.queryListByIds(new ArrayList<>(groupIds)))
+            groupMap = Optional.ofNullable(chatSessionRepository.listGroupsByIds(new ArrayList<>(groupIds)))
                     .orElseGet(Collections::emptyList)
                     .stream()
                     .collect(Collectors.toMap(ImGroupPo::getGroupId, Function.identity(), (a, b) -> a));
         }
-        return new ChatBuildContext(userMap, groupMap);
+
+        return new ChatBuildContext(sessionMap, userMap, groupMap);
     }
 
-    private record ChatBuildContext(Map<String, ImUserDataPo> users, Map<String, ImGroupPo> groups) {
-    }
-
-    /**
-     * 丰富会话 VO（用于创建会话后返回）
-     */
-    private ChatVo enrichChatVo(ImChatPo chatPo, Integer chatType) {
-        ChatVo vo = chatBeanMapper.toChatVo(chatPo);
-
-        if (IMessageType.SINGLE_MESSAGE.getCode().equals(chatType)) {
-            Optional.ofNullable(userDataDubboService.queryOne(vo.getToId()))
-                    .ifPresent(user -> {
-                        vo.setId(user.getUserId());
-                        vo.setName(user.getName());
-                        vo.setAvatar(user.getAvatar());
-                    });
-        } else if (IMessageType.GROUP_MESSAGE.getCode().equals(chatType)) {
-            Optional.ofNullable(groupDubboService.queryOne(vo.getToId()))
-                    .ifPresent(group -> {
-                        vo.setId(group.getGroupId());
-                        vo.setName(group.getGroupName());
-                        vo.setAvatar(group.getAvatar());
-                    });
+    private ChatVo enrichChatVo(ImChatPo chatPo, IMessageType type) {
+        ImSessionPo session = chatSessionRepository.findSession(chatPo.getSessionId());
+        if (session == null) {
+            return new ChatVo();
         }
+        return buildChatVo(chatPo, new ChatBuildContext(Map.of(session.getSessionId(), session), new HashMap<>(), new HashMap<>()));
+    }
 
-        return vo;
+    private Long resolveSessionId(Long fromId, Long toId, IMessageType type) {
+        return switch (type) {
+            case SINGLE_MESSAGE -> Optional.ofNullable(chatSessionRepository.findSessionBySingleUsers(fromId, toId))
+                    .map(ImSessionPo::getSessionId)
+                    .orElseThrow(() -> new ChatException("会话不存在"));
+            case GROUP_MESSAGE -> Optional.ofNullable(chatSessionRepository.findSessionByGroupId(toId))
+                    .map(ImSessionPo::getSessionId)
+                    .orElseThrow(() -> new ChatException("会话不存在"));
+            default -> throw new ChatException("不支持的消息类型");
+        };
+    }
+
+    private Long resolveOrCreateSessionId(Long fromId, Long toId, IMessageType type) {
+        if (type == IMessageType.SINGLE_MESSAGE) {
+            ImSessionPo existing = chatSessionRepository.findSessionBySingleUsers(fromId, toId);
+            if (existing != null) {
+                return existing.getSessionId();
+            }
+            Long sessionId = leafIdGenerator.nextLong(IdGeneratorConstant.session_id);
+            ImSessionPo created = new ImSessionPo()
+                    .setSessionId(sessionId)
+                    .setSessionType(SESSION_TYPE_SINGLE)
+                    .setUserAId(Math.min(fromId, toId))
+                    .setUserBId(Math.max(fromId, toId))
+                    .setSessionStatus((short) 1);
+            if (!chatSessionRepository.createSession(created)) {
+                throw new ChatException("创建会话失败");
+            }
+            return sessionId;
+        }
+        if (type == IMessageType.GROUP_MESSAGE) {
+            ImSessionPo existing = chatSessionRepository.findSessionByGroupId(toId);
+            if (existing != null) {
+                return existing.getSessionId();
+            }
+            Long sessionId = leafIdGenerator.nextLong(IdGeneratorConstant.session_id);
+            ImSessionPo created = new ImSessionPo()
+                    .setSessionId(sessionId)
+                    .setSessionType(SESSION_TYPE_GROUP)
+                    .setGroupId(toId)
+                    .setSessionStatus((short) 1);
+            if (!chatSessionRepository.createSession(created)) {
+                throw new ChatException("创建会话失败");
+            }
+            return sessionId;
+        }
+        throw new ChatException("不支持的消息类型");
+    }
+
+    private Long resolveSingleTargetUserId(ImSessionPo session, Long ownerId) {
+        if (session == null || ownerId == null) {
+            return null;
+        }
+        Long a = session.getUserAId();
+        Long b = session.getUserBId();
+        if (a == null || b == null) {
+            return null;
+        }
+        return ownerId.equals(a) ? b : a;
     }
 
     /**
-     * 标记单聊消息已读
+     * 判断是否为单聊会话。
      */
-    private void markSingleMessageRead(ChatDto dto) {
-        ImSingleMessagePo updatePo = new ImSingleMessagePo()
-                .setReadStatus(IMessageReadStatus.ALREADY_READ.getCode())
-                .setFromId(dto.getFromId())
-                .setToId(dto.getToId());
-        singleMessageDubboService.modifyReadStatus(updatePo);
+    private boolean isSingleSession(ImSessionPo session) {
+        return session != null && Optional.ofNullable(session.getSessionType()).orElse((short) 0) == SESSION_TYPE_SINGLE;
     }
 
     /**
-     * 标记群聊消息已读
+     * 判断是否为群聊会话。
      */
-    private void markGroupMessageRead(ChatDto dto) {
-        ImGroupMessageStatusPo updatePo = new ImGroupMessageStatusPo()
-                .setReadStatus(IMessageReadStatus.ALREADY_READ.getCode())
-                .setGroupId(dto.getToId())
-                .setToId(dto.getFromId());
-        groupMessageDubboService.modifyReadStatus(updatePo);
+    private boolean isGroupSession(ImSessionPo session) {
+        return session != null && Optional.ofNullable(session.getSessionType()).orElse((short) 0) == SESSION_TYPE_GROUP;
+    }
+
+    private record ChatBuildContext(Map<Long, ImSessionPo> sessions, Map<Long, ImUserDataPo> users,
+                                    Map<Long, ImGroupPo> groups) {
     }
 }

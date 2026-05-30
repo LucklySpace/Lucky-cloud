@@ -9,14 +9,18 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import java.util.List;
 
 /**
- * @author dense
+ * Spring MVC 消息转换器配置
+ *
+ * <p>显式注册 {@link ByteArrayHttpMessageConverter}，确保 springdoc（Knife4j）的
+ * 字节流响应（如 Swagger UI 资源文件）能被正常处理，否则会因找不到合适的 MessageConverter
+ * 而返回 406 错误。
  */
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void configureMessageConverters(List<HttpMessageConverter<?>> converters) {
-        converters.add(new ByteArrayHttpMessageConverter()); // 添加字节数组转换器，因为springdoc需要
+        converters.add(new ByteArrayHttpMessageConverter());
         converters.add(new MappingJackson2HttpMessageConverter());
     }
 }

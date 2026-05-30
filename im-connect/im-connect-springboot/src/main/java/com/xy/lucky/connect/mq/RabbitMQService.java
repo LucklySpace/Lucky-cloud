@@ -39,13 +39,13 @@ public class RabbitMQService {
     /**
      * 业务交换机名称
      */
-    @Value("${rabbitmq.exchange:IM-SERVER}")
+    @Value("${lucky.im.connect.rabbitmq.exchange:IM-SERVER}")
     private String exchangeName;
 
     /**
      * 错误队列名称（同时作为错误 routingKey）
      */
-    @Value("${rabbitmq.errorQueue:im.error}")
+    @Value("${lucky.im.connect.rabbitmq.errorQueue:im.error}")
     private String errorRoutingKey;
 
     /**

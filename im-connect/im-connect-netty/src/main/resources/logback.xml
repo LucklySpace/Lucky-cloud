@@ -183,7 +183,7 @@
     </logger>
 
     <!-- 根日志 -->
-    <root level="INFO">
+    <root level="DEBUG">
         <appender-ref ref="ASYNC_STDOUT"/>
         <appender-ref ref="FILE"/>
         <appender-ref ref="ERROR_FILE"/>

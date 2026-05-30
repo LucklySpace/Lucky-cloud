@@ -10,71 +10,73 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
 
+import java.time.LocalDateTime;
+
 @Data
 @Accessors(chain = true)
 @NoArgsConstructor
 @AllArgsConstructor
-@Schema(description = "群邀请请求信息")
-@TableName(value = "im_group_invite_request")
+@Schema(description = "群申请记录")
+@TableName(value = "im_group_apply")
 public class ImGroupInviteRequestPo extends BasePo {
 
     /**
-     * 邀请请求ID
+     * 主键ID
      */
-    @TableId(value = "request_id")
-    private String requestId;
+    @TableId(value = "id")
+    private Long id;
 
     /**
-     * 群组ID
+     * 申请单号（全局唯一）
+     */
+    @TableField(value = "apply_id")
+    private Long applyId;
+
+    /**
+     * 群ID
      */
     @TableField(value = "group_id")
-    private String groupId;
+    private Long groupId;
 
     /**
-     * 邀请发起者用户ID
+     * 申请人ID
      */
-    @TableField(value = "from_id")
-    private String fromId;
+    @TableField(value = "apply_user_id")
+    private Long applyUserId;
 
     /**
-     * 被邀请者用户ID
+     * 申请理由
      */
-    @TableField(value = "to_id")
-    private String toId;
+    @TableField(value = "apply_reason")
+    private String applyReason;
 
     /**
-     * 验证者用户ID（群主或管理员）
+     * 状态（0待处理/1已同意/2已拒绝/3已过期/4已撤销）
      */
-    @TableField(value = "verifier_id")
-    private String verifierId;
+    @TableField(value = "status")
+    private Short status;
 
     /**
-     * 群主或管理员验证 （0:待处理, 1:同意, 2:拒绝）
+     * 处理人ID
      */
-    @TableField(value = "verifier_status")
-    private Integer verifierStatus;
+    @TableField(value = "operator_id")
+    private Long operatorId;
 
     /**
-     * 邀请验证信息
+     * 处理时间
      */
-    @TableField(value = "message")
-    private String message;
+    @TableField(value = "handle_time")
+    private LocalDateTime handleTime;
 
     /**
-     * 被邀请人状态（0:待处理, 1:同意, 2:拒绝）
+     * 处理备注
      */
-    @TableField(value = "approve_status")
-    private Integer approveStatus;
+    @TableField(value = "handle_remark")
+    private String handleRemark;
 
     /**
-     * 邀请来源（如二维码、成员邀请等）
-     */
-    @TableField(value = "add_source")
-    private Integer addSource;
-
-    /**
-     * 邀请过期时间（Unix时间戳）
+     * 过期时间
      */
     @TableField(value = "expire_time")
-    private Long expireTime;
+    private LocalDateTime expireTime;
 }

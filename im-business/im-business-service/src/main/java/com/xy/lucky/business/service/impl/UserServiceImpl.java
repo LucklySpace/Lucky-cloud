@@ -5,14 +5,12 @@ import com.xy.lucky.business.domain.dto.UserDto;
 import com.xy.lucky.business.domain.mapper.UserDataBeanMapper;
 import com.xy.lucky.business.domain.vo.UserVo;
 import com.xy.lucky.business.exception.MessageException;
+import com.xy.lucky.business.repository.user.UserProfileRepository;
 import com.xy.lucky.business.service.UserService;
 import com.xy.lucky.domain.po.ImUserDataPo;
-import com.xy.lucky.rpc.api.database.user.ImUserDataDubboService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.stereotype.Service;
-import org.springframework.util.StringUtils;
 
 import java.util.Collections;
 import java.util.List;
@@ -33,8 +31,7 @@ public class UserServiceImpl implements UserService {
      */
     private static final String LOCK_PREFIX = "lock:user:";
     private final LockExecutor lockExecutor;
-    @DubboReference
-    private ImUserDataDubboService userDataDubboService;
+    private final UserProfileRepository userProfileRepository;
 
     private final UserDataBeanMapper userDataBeanMapper;
 
@@ -46,11 +43,11 @@ public class UserServiceImpl implements UserService {
      */
     @Override
     public List<UserVo> list(UserDto dto) {
-        if (dto == null || !StringUtils.hasText(dto.getUserId())) {
+        if (dto == null || dto.getUserId() == null) {
             return Collections.emptyList();
         }
 
-        return Optional.ofNullable(userDataDubboService.queryOne(dto.getUserId()))
+        return Optional.ofNullable(userProfileRepository.findByUserId(dto.getUserId()))
                 .map(po -> List.of(userDataBeanMapper.toUserVo(po)))
                 .orElse(Collections.emptyList());
     }
@@ -62,9 +59,9 @@ public class UserServiceImpl implements UserService {
      * @return 用户信息
      */
     @Override
-    public UserVo one(String userId) {
+    public UserVo one(Long userId) {
         return lockExecutor.execute(LOCK_PREFIX + "one:" + userId, () -> {
-            return Optional.ofNullable(userDataDubboService.queryOne(userId))
+            return Optional.ofNullable(userProfileRepository.findByUserId(userId))
                     .map(userDataBeanMapper::toUserVo)
                     .orElseGet(UserVo::new);
         });
@@ -80,7 +77,7 @@ public class UserServiceImpl implements UserService {
     public UserVo create(UserDto dto) {
         ImUserDataPo po = userDataBeanMapper.toImUserDataPo(dto);
 
-        if (!userDataDubboService.creat(po)) {
+        if (!userProfileRepository.create(po)) {
             throw new MessageException("创建用户失败");
         }
 
@@ -99,7 +96,7 @@ public class UserServiceImpl implements UserService {
         return lockExecutor.execute(LOCK_PREFIX + "update:" + dto.getUserId(), () -> {
             ImUserDataPo po = userDataBeanMapper.toImUserDataPo(dto);
 
-            if (!userDataDubboService.modify(po)) {
+            if (!userProfileRepository.modify(po)) {
                 throw new MessageException("更新用户失败");
             }
 
@@ -115,9 +112,9 @@ public class UserServiceImpl implements UserService {
      * @return 是否成功
      */
     @Override
-    public Boolean delete(String userId) {
+    public Boolean delete(Long userId) {
         return lockExecutor.execute(LOCK_PREFIX + "delete:" + userId, () -> {
-            if (!Boolean.TRUE.equals(userDataDubboService.removeOne(userId))) {
+            if (!userProfileRepository.removeByUserId(userId)) {
                 throw new MessageException("删除用户失败");
             }
 

@@ -29,7 +29,7 @@ public class HeartBeatProcess implements WebsocketProcess {
     private static final AttributeKey<String> USER_ATTR = AttributeKey.valueOf(IMConstant.IM_USER);
     private static final AttributeKey<String> DEVICE_ATTR = AttributeKey.valueOf(IMConstant.IM_DEVICE_TYPE);
 
-    @Value("${auth.tokenExpired:3}")
+    @Value("${lucky.im.connect.auth.tokenExpired:3}")
     private Integer tokenExpired;
 
     @Autowired

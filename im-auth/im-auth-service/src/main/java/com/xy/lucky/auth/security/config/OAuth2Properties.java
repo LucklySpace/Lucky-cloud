@@ -6,8 +6,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * OAuth2.1 服务端配置
+ *
+ * <p>通过 {@code security.oauth2} 前缀绑定，由 {@code ImAuthApplication} 的
+ * {@code @EnableConfigurationProperties} 注册为 Spring Bean。
+ * 配置授权码有效期、是否强制 PKCE，以及允许的客户端列表（clientId、回调地址、授权范围）。
+ */
 @Data
-@ConfigurationProperties(prefix = "security.oauth2")
+@ConfigurationProperties(prefix = "lucky.im.security.oauth2")
 public class OAuth2Properties {
 
     /**

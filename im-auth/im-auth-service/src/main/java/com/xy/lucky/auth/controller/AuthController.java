@@ -1,35 +1,37 @@
 package com.xy.lucky.auth.controller;
 
-
-import com.xy.lucky.auth.domain.AuthRefreshTokenResult;
-import com.xy.lucky.auth.domain.ChangePasswordRequest;
-import com.xy.lucky.auth.domain.LoginRequest;
-import com.xy.lucky.auth.domain.LoginResult;
-import com.xy.lucky.auth.domain.QRCodeResult;
-import com.xy.lucky.auth.domain.vo.UserVo;
+import com.xy.lucky.auth.api.dto.*;
+import com.xy.lucky.auth.api.vo.*;
 import com.xy.lucky.auth.security.config.RSAKeyProperties;
 import com.xy.lucky.auth.service.AuthService;
 import com.xy.lucky.auth.utils.RequestContextUtil;
 import com.xy.lucky.security.util.RSAUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.Parameters;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.Valid;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
-
 /**
- * 二维码 登录流程
- * 1. 桌面端或web端请求 生成二维码
- * 2. 桌面端展示 并轮训状态
- * 3. 移动端扫码授权,更改二维码状态,传递用户名
- * 4. 授权成功后给二维码生成临时密码
- * 5. 桌面端使用qrcode 和临时密码登录
+ * 统一认证接口控制器
+ *
+ * <p>提供登录、登出、令牌刷新、密码修改、用户信息、短信验证码、RSA 公钥及二维码等接口。
+ *
+ * <p>二维码登录流程：
+ * <ol>
+ *   <li>桌面端请求 {@link #generateQRCode} 生成二维码并渲染</li>
+ *   <li>桌面端轮询 {@link #getQRCodeStatus} 等待授权</li>
+ *   <li>移动端扫码后调用 {@link #scanQRCode} 完成授权</li>
+ *   <li>状态变为 {@code AUTHORIZED} 后，桌面端从状态响应中获取临时密码</li>
+ *   <li>桌面端携带二维码 ID 和临时密码调用 {@link #login}（authType=scan）完成登录</li>
+ * </ol>
  */
 @RestController
 @Validated
@@ -43,64 +45,73 @@ public class AuthController {
 
     @PostMapping("/login")
     @Operation(summary = "统一登录", description = "支持表单(form)、短信(sms)、扫码(scan)等多种认证方式")
-    public LoginResult login(@Valid @RequestBody LoginRequest loginRequest, HttpServletRequest request) {
+    public LoginVo login(@Valid @RequestBody LoginDto loginRequest, HttpServletRequest request) {
         return authService.login(loginRequest, request);
     }
 
     @GetMapping("/qrcode")
-    @Operation(summary = "获取认证二维码", description = "生成一个新的二维码凭证，返回渲染所需的 Base64 数据")
-    public QRCodeResult generateQRCode(@Parameter(description = "二维码唯一标识", required = true)
-                                       @RequestParam("qrCode") String qrCodeId) {
-        return authService.generateQRCode(qrCodeId);
+    @Operation(summary = "生成认证二维码", description = "生成新的二维码凭证，返回渲染所需的 Base64 图片数据")
+    @Parameters({
+            @Parameter(name = "qrCode", description = "二维码唯一标识（客户端生成）", required = true, in = ParameterIn.QUERY)
+    })
+    public QRCodeVo generateQRCode(@Valid @ModelAttribute QrCodeQueryDto request) {
+        return authService.generateQRCode(request.getQrCode());
     }
 
     @PostMapping("/qrcode/scan")
-    @Operation(summary = "二维码扫码授权", description = "移动端扫描并确认授权，绑定用户 ID 与二维码凭证")
-    public QRCodeResult scanQRCode(@RequestBody @Parameter(description = "授权信息", required = true)
-                                   Map<String, String> payload) {
-        return authService.scanQRCode(payload);
+    @Operation(summary = "二维码扫码授权", description = "移动端扫描并确认授权，将二维码状态流转为 AUTHORIZED")
+    public QRCodeVo scanQRCode(@Valid @RequestBody QrCodeScanDto request) {
+        return authService.scanQRCode(request);
     }
 
     @GetMapping("/qrcode/status")
-    @Operation(summary = "轮询二维码状态", description = "桌面端/Web端轮询二维码状态，若已授权则返回临时登录凭证")
-    public QRCodeResult getQRCodeStatus(@Parameter(description = "二维码唯一标识", required = true)
-                                        @RequestParam("qrCode") String qrCodeId) {
-        return authService.getQRCodeStatus(qrCodeId);
+    @Operation(summary = "轮询二维码状态", description = "桌面端轮询状态，授权后响应中携带一次性临时密码")
+    @Parameters({
+            @Parameter(name = "qrCode", description = "二维码唯一标识", required = true, in = ParameterIn.QUERY)
+    })
+    public QRCodeVo getQRCodeStatus(@Valid @ModelAttribute QrCodeQueryDto request) {
+        return authService.getQRCodeStatus(request.getQrCode());
     }
 
     @GetMapping("/info")
-    @Operation(summary = "获取当前用户信息", description = "根据用户 ID 查询详细资料")
-    public UserVo info(@Parameter(description = "用户 ID", required = true)
-                       @RequestParam("userId") String userId) {
-        return authService.info(userId);
+    @Operation(summary = "获取用户信息", description = "根据用户 ID 查询详细资料")
+    @Parameters({
+            @Parameter(name = "userId", description = "用户 ID", required = true, in = ParameterIn.QUERY)
+    })
+    public UserVo info(@Valid @ModelAttribute AuthUserIdQueryDto query) {
+        return authService.info(query.getUserId());
     }
 
     @GetMapping("/sms")
-    @Operation(summary = "发送登录验证码", description = "校验手机号合法性并发送 6 位数字验证码")
-    public Boolean sms(@Parameter(description = "手机号码", required = true)
-                       @RequestParam("phone") String phone, HttpServletRequest request) {
+    @Operation(summary = "发送登录验证码", description = "校验手机号合法性并发送 6 位数字验证码（含频率限制）")
+    @Parameters({
+            @Parameter(name = "phone", description = "手机号码", required = true, in = ParameterIn.QUERY)
+    })
+    public Boolean sms(@Valid @ModelAttribute SmsSendQueryDto query, HttpServletRequest request) {
         String clientIp = RequestContextUtil.resolveClientIp(request);
         String deviceId = RequestContextUtil.resolveDeviceId(request, clientIp);
-        return authService.sendSms(phone, clientIp, deviceId);
+        return authService.sendSms(query.getPhone(), clientIp, deviceId);
     }
 
     @GetMapping("/publickey")
-    @Operation(summary = "获取 RSA 公钥", description = "用于前端对敏感数据（如密码）进行非对称加密")
+    @Operation(summary = "获取 RSA 公钥", description = "前端使用此公钥对密码等敏感数据进行非对称加密后再提交")
     public Map<String, String> getPublicKey() {
         return authService.getPublicKey();
     }
 
     @GetMapping("/refresh/token")
-    @Operation(summary = "刷新令牌", description = "使用有效的 refreshToken 换取新的令牌对")
-    public AuthRefreshTokenResult refreshToken(HttpServletRequest request) {
+    @Operation(summary = "刷新访问令牌", description = "使用有效的 refreshToken 换取新的令牌对")
+    public AuthRefreshTokenVo refreshToken(HttpServletRequest request) {
         return authService.refreshToken(request);
     }
 
     @GetMapping("/online")
-    @Operation(summary = "在线状态检查", description = "判断指定用户当前是否处于在线状态")
-    public Boolean isOnline(@Parameter(description = "用户 ID", required = true)
-                            @RequestParam("userId") String userId) {
-        return authService.isOnline(userId);
+    @Operation(summary = "在线状态查询", description = "判断指定用户当前是否在线")
+    @Parameters({
+            @Parameter(name = "userId", description = "用户 ID", required = true, in = ParameterIn.QUERY)
+    })
+    public Boolean isOnline(@Valid @ModelAttribute AuthUserIdQueryDto query) {
+        return authService.isOnline(query.getUserId());
     }
 
     @GetMapping("/logout")
@@ -110,15 +121,18 @@ public class AuthController {
     }
 
     @PutMapping("/password")
-    @Operation(summary = "修改密码", description = "校验旧密码后更新为新密码，并使旧会话失效")
-    public Boolean changePassword(@Valid @RequestBody ChangePasswordRequest requestBody, HttpServletRequest request) {
+    @Operation(summary = "修改密码", description = "校验旧密码后更新为新密码，并使该用户所有已签发令牌立即失效")
+    public Boolean changePassword(
+            @Valid @RequestBody ChangePasswordDto requestBody, HttpServletRequest request) {
         return authService.changePassword(requestBody, request);
     }
 
     @PostMapping("/password")
-    @Operation(summary = "密码测试加密", description = "（仅供调试）使用服务端公钥对密码原文进行加密")
-    public String passwordEncode(@Parameter(description = "密码原文", required = true)
-                                 @RequestParam("password") String password) throws Exception {
-        return RSAUtil.encrypt(password, rsaKeyProperties.getPublicKeyStr());
+    @Operation(summary = "密码加密（调试用）", description = "使用服务端 RSA 公钥对密码明文加密，仅供开发调试")
+    @Parameters({
+            @Parameter(name = "password", description = "密码原文", required = true, in = ParameterIn.QUERY)
+    })
+    public String passwordEncode(@Valid @ModelAttribute PasswordEncodeQueryDto query) throws Exception {
+        return RSAUtil.encrypt(query.getPassword(), rsaKeyProperties.getPublicKeyStr());
     }
 }

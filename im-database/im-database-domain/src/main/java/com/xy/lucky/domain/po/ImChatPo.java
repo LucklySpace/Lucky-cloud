@@ -11,6 +11,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
 
+import java.time.LocalDateTime;
+
 @Data
 @Accessors(chain = true)
 @Builder
@@ -21,44 +23,63 @@ import lombok.experimental.Accessors;
 public class ImChatPo extends BasePo {
 
     /**
-     *
+     * 会话视图ID
      */
     @TableId(value = "chat_id")
-    private String chatId;
+    private Long chatId;
+
     /**
-     * 0 单聊 1群聊 2机器人 3公众号
+     * 用户ID
      */
-    @TableField(value = "chat_type")
-    private Integer chatType;
+    @TableField(value = "user_id")
+    private Long userId;
+
     /**
-     *
+     * 会话ID
      */
-    @TableField(value = "owner_id")
-    private String ownerId;
+    @TableField(value = "session_id")
+    private Long sessionId;
+
     /**
-     *
-     */
-    @TableField(value = "to_id")
-    private String toId;
-    /**
-     * 是否免打扰 1免打扰
+     * 是否免打扰（0否/1是）
      */
     @TableField(value = "is_mute")
-    private Integer isMute;
+    private Short isMute;
+
     /**
-     * 是否置顶 1置顶
+     * 是否置顶（0否/1是）
      */
     @TableField(value = "is_top")
-    private Integer isTop;
+    private Short isTop;
+
     /**
-     * sequence
+     * 最后消息ID
      */
-    @TableField(value = "sequence")
-    private Long sequence;
+    @TableField(value = "last_message_id")
+    private Long lastMessageId;
+
     /**
-     * 已读序列号
+     * 最后消息序列
+     */
+    @TableField(value = "last_sequence")
+    private Long lastSequence;
+
+    /**
+     * 已读消息序列
      */
     @TableField(value = "read_sequence")
     private Long readSequence;
+
+    /**
+     * 未读消息数
+     */
+    @TableField(value = "unread_count")
+    private Long unreadCount;
+
+    /**
+     * 最近聊天时间
+     */
+    @TableField(value = "last_chat_time")
+    private LocalDateTime lastChatTime;
 
 }

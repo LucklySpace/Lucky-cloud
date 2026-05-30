@@ -15,7 +15,7 @@ public interface ImGroupMemberDubboService {
      * @param groupId 群id
      * @return 群成员集合
      */
-    List<ImGroupMemberPo> queryList(String groupId);
+    List<ImGroupMemberPo> queryList(Long groupId);
 
     /**
      * 获取单个群成员
@@ -24,7 +24,7 @@ public interface ImGroupMemberDubboService {
      * @param memberId 成员id
      * @return 单个群成员
      */
-    ImGroupMemberPo queryOne(String groupId, String memberId);
+    ImGroupMemberPo queryOne(Long groupId, Long userId);
 
     /**
      * 按角色查询群成员
@@ -33,7 +33,7 @@ public interface ImGroupMemberDubboService {
      * @param role    角色
      * @return 群成员集合
      */
-    List<ImGroupMemberPo> queryByRole(String groupId, Integer role);
+    List<ImGroupMemberPo> queryByRole(Long groupId, Short groupRole);
 
     /**
      * 群成员退出群聊
@@ -41,7 +41,7 @@ public interface ImGroupMemberDubboService {
      * @param memberId 成员id
      * @return 是否成功
      */
-    Boolean removeOne(String memberId);
+    Boolean removeOne(Long id);
 
     /**
      * 删除群所有成员
@@ -49,7 +49,7 @@ public interface ImGroupMemberDubboService {
      * @param groupId 群id
      * @return 是否成功
      */
-    Boolean removeByGroupId(String groupId);
+    Boolean removeByGroupId(Long groupId);
 
     /**
      * 添加群成员
@@ -57,7 +57,7 @@ public interface ImGroupMemberDubboService {
      * @param groupMember 群成员信息
      * @return 是否成功
      */
-    Boolean creat(ImGroupMemberPo groupMember);
+    Boolean create(ImGroupMemberPo groupMember);
 
     /**
      * 修改群成员信息
@@ -81,15 +81,7 @@ public interface ImGroupMemberDubboService {
      * @param groupMemberList 群成员信息
      * @return 是否成功
      */
-    Boolean creatOrModifyBatch(List<ImGroupMemberPo> groupMemberList);
-
-    /**
-     * 随机获取9个用户头像，用于生成九宫格头像
-     *
-     * @param groupId 群ID
-     * @return 用户头像列表
-     */
-    List<String> queryNinePeopleAvatar(String groupId);
+    Boolean createBatch(List<ImGroupMemberPo> groupMemberList);
 
     /**
      * 统计群成员数量
@@ -97,5 +89,5 @@ public interface ImGroupMemberDubboService {
      * @param groupId 群id
      * @return 成员数量
      */
-    Long countByGroupId(String groupId);
+    Long countByGroupId(Long groupId);
 }

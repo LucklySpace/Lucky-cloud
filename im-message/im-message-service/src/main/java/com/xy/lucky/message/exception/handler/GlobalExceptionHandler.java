@@ -97,7 +97,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NullPointerException.class)
     public Result<?> handle(NullPointerException ex) {
         log.error("NullPointerException: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.NOT_FOUND);
+        return Result.failed(ResultCode.INTERNAL_SERVER_ERROR);
     }
 
     /**

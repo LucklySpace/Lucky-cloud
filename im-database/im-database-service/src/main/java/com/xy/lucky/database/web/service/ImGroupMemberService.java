@@ -21,38 +21,31 @@ import java.util.List;
 public class ImGroupMemberService extends ServiceImpl<ImGroupMemberMapper, ImGroupMemberPo>
         implements ImGroupMemberDubboService {
 
-    private final ImGroupMemberMapper imGroupMemberMapper;
-
     @Override
-    public List<ImGroupMemberPo> queryList(String groupId) {
+    public List<ImGroupMemberPo> queryList(Long groupId) {
         Wrapper<ImGroupMemberPo> queryWrapper = Wrappers.<ImGroupMemberPo>lambdaQuery()
                 .eq(ImGroupMemberPo::getGroupId, groupId);
         return super.list(queryWrapper);
     }
 
     @Override
-    public ImGroupMemberPo queryOne(String groupId, String memberId) {
+    public ImGroupMemberPo queryOne(Long groupId, Long userId) {
         Wrapper<ImGroupMemberPo> queryWrapper = Wrappers.<ImGroupMemberPo>lambdaQuery()
                 .eq(ImGroupMemberPo::getGroupId, groupId)
-                .eq(ImGroupMemberPo::getMemberId, memberId);
+                .eq(ImGroupMemberPo::getUserId, userId);
         return super.getOne(queryWrapper);
     }
 
     @Override
-    public List<ImGroupMemberPo> queryByRole(String groupId, Integer role) {
+    public List<ImGroupMemberPo> queryByRole(Long groupId, Short groupRole) {
         Wrapper<ImGroupMemberPo> queryWrapper = Wrappers.<ImGroupMemberPo>lambdaQuery()
                 .eq(ImGroupMemberPo::getGroupId, groupId)
-                .eq(ImGroupMemberPo::getRole, role);
+                .eq(ImGroupMemberPo::getGroupRole, groupRole);
         return super.list(queryWrapper);
     }
 
     @Override
-    public List<String> queryNinePeopleAvatar(String groupId) {
-        return imGroupMemberMapper.selectNinePeopleAvatar(groupId);
-    }
-
-    @Override
-    public Boolean creat(ImGroupMemberPo groupMember) {
+    public Boolean create(ImGroupMemberPo groupMember) {
         return super.save(groupMember);
     }
 
@@ -67,24 +60,24 @@ public class ImGroupMemberService extends ServiceImpl<ImGroupMemberMapper, ImGro
     }
 
     @Override
-    public Boolean creatOrModifyBatch(List<ImGroupMemberPo> groupMemberList) {
-        return super.saveOrUpdateBatch(groupMemberList);
+    public Boolean createBatch(List<ImGroupMemberPo> groupMemberList) {
+        return super.saveBatch(groupMemberList);
     }
 
     @Override
-    public Boolean removeOne(String memberId) {
-        return super.removeById(memberId);
+    public Boolean removeOne(Long id) {
+        return super.removeById(id);
     }
 
     @Override
-    public Boolean removeByGroupId(String groupId) {
+    public Boolean removeByGroupId(Long groupId) {
         Wrapper<ImGroupMemberPo> queryWrapper = Wrappers.<ImGroupMemberPo>lambdaQuery()
                 .eq(ImGroupMemberPo::getGroupId, groupId);
         return super.remove(queryWrapper);
     }
 
     @Override
-    public Long countByGroupId(String groupId) {
+    public Long countByGroupId(Long groupId) {
         Wrapper<ImGroupMemberPo> queryWrapper = Wrappers.<ImGroupMemberPo>lambdaQuery()
                 .eq(ImGroupMemberPo::getGroupId, groupId);
         return super.count(queryWrapper);

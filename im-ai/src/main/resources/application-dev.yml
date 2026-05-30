@@ -31,11 +31,12 @@ spring:
         max-document-batch-size: 10000
         schema-name: public
         table-name: vector_store
-im:
-  ai:
-    prompt:
-      system: 你是一个智能机器人, 你的名字叫 Spring AI智能机器人
-      chat-template: 请用简洁中文回答：{text}
+lucky:
+  im:
+    ai:
+      prompt:
+        system: 你是一个智能机器人, 你的名字叫 Spring AI智能机器人
+        chat-template: 请用简洁中文回答：{text}
 
 
 # TODO: log settings

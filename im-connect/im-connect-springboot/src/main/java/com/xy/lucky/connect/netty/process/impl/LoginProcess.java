@@ -38,7 +38,7 @@ public class LoginProcess implements WebsocketProcess {
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
     // 用户登录时记录活跃数到redis 键前缀
-    private static final String ACTIVE_USERS_PREFIX = "IM-ACTIVE-USERS-";
+    private static final String ACTIVE_USERS_PREFIX = "im:active:users:";
 
     @Value("${brokerId}")
     private String brokerId;

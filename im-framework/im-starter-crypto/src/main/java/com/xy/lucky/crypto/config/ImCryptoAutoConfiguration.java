@@ -47,7 +47,7 @@ import org.springframework.context.annotation.ComponentScan;
 @Slf4j
 @AutoConfiguration
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-@ConditionalOnProperty(prefix = "security", name = "enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "lucky.im.security", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(CryptoProperties.class)
 @ComponentScan(basePackages = {
         "com.xy.lucky.crypto.core.crypto",
@@ -119,7 +119,7 @@ public class ImCryptoAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "security.crypto", name = "enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(prefix = "lucky.im.security.crypto", name = "enabled", havingValue = "true", matchIfMissing = true)
     public CryptoExecutor cryptoExecutor() {
         return new CryptoExecutor(java.util.Collections.emptyList());
     }
@@ -129,7 +129,7 @@ public class ImCryptoAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "security.crypto", name = "enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(prefix = "lucky.im.security.crypto", name = "enabled", havingValue = "true", matchIfMissing = true)
     public AesAlgorithm aesAlgorithm() {
         return new AesAlgorithm();
     }
@@ -139,7 +139,7 @@ public class ImCryptoAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "security.crypto", name = "enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(prefix = "lucky.im.security.crypto", name = "enabled", havingValue = "true", matchIfMissing = true)
     public DecryptRequestBodyAdvice decryptRequestBodyAdvice() {
         return new DecryptRequestBodyAdvice();
     }
@@ -149,7 +149,7 @@ public class ImCryptoAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "security.crypto", name = "enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(prefix = "lucky.im.security.crypto", name = "enabled", havingValue = "true", matchIfMissing = true)
     public EncryptResponseBodyAdvice encryptResponseBodyAdvice() {
         return new EncryptResponseBodyAdvice();
     }
@@ -159,7 +159,7 @@ public class ImCryptoAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "security.sign", name = "enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(prefix = "lucky.im.security.sign", name = "enabled", havingValue = "true", matchIfMissing = true)
     public HmacSha256Signature hmacSha256Signature() {
         return new HmacSha256Signature();
     }
@@ -169,7 +169,7 @@ public class ImCryptoAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "security.sign", name = "enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(prefix = "lucky.im.security.sign", name = "enabled", havingValue = "true", matchIfMissing = true)
     public HmacSha512Signature hmacSha512Signature() {
         return new HmacSha512Signature();
     }
@@ -179,7 +179,7 @@ public class ImCryptoAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "security.sign", name = "enabled", havingValue = "true", matchIfMissing = true)
+    @ConditionalOnProperty(prefix = "lucky.im.security.sign", name = "enabled", havingValue = "true", matchIfMissing = true)
     public SignatureAspect signatureAspect() {
         return new SignatureAspect(java.util.Collections.emptyList());
     }

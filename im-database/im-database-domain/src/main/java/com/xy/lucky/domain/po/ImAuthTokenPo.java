@@ -4,33 +4,36 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.xy.lucky.domain.BasePo;
+import com.xy.lucky.domain.typehandler.PgInetStringTypeHandler;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
 
+import java.time.LocalDateTime;
+
 @Data
 @Accessors(chain = true)
 @NoArgsConstructor
 @AllArgsConstructor
 @Schema(description = "认证令牌持久化信息")
-@TableName(value = "im_auth_token")
+@TableName(value = "im_auth_token", autoResultMap = true)
 public class ImAuthTokenPo extends BasePo {
 
-    @TableId(value = "id")
-    private String id;
+    @TableId(value = "token_id")
+    private String tokenId;
 
     @Schema(description = "用户id")
     @TableField(value = "user_id")
-    private String userId;
+    private Long userId;
 
     @Schema(description = "设备id")
     @TableField(value = "device_id")
-    private String deviceId;
+    private Long deviceId;
 
     @Schema(description = "客户端ip")
-    @TableField(value = "client_ip")
+    @TableField(value = "client_ip", typeHandler = PgInetStringTypeHandler.class)
     private String clientIp;
 
     @Schema(description = "用户代理")
@@ -59,23 +62,23 @@ public class ImAuthTokenPo extends BasePo {
 
     @Schema(description = "令牌颁发时间")
     @TableField(value = "issued_at")
-    private Long issuedAt;
+    private LocalDateTime issuedAt;
 
     @Schema(description = "令牌访问到期时间")
     @TableField(value = "access_expires_at")
-    private Long accessExpiresAt;
+    private LocalDateTime accessExpiresAt;
 
     @Schema(description = "令牌绝对到期时间")
     @TableField(value = "absolute_expires_at")
-    private Long absoluteExpiresAt;
+    private LocalDateTime absoluteExpiresAt;
 
     @Schema(description = "令牌是否被使用")
     @TableField(value = "used")
-    private Integer used;
+    private Boolean used;
 
     @Schema(description = "令牌是否被撤销")
     @TableField(value = "revoked_at")
-    private Long revokedAt;
+    private LocalDateTime revokedAt;
 
     @Schema(description = "撤销原因")
     @TableField(value = "revoke_reason")

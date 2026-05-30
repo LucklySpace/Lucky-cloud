@@ -10,8 +10,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -40,7 +40,7 @@ public class ImGroupController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ImGroupPo.class)))
     })
-    public Mono<List<ImGroupPo>> listGroupsByUser(@RequestParam("userId") @NotBlank @Size(max = 64) String userId) {
+    public Mono<List<ImGroupPo>> listGroupsByUser(@RequestParam("userId") @NotNull @Positive Long userId) {
         return Mono.fromCallable(() -> imGroupService.queryList(userId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -57,7 +57,7 @@ public class ImGroupController {
                             schema = @Schema(implementation = ImGroupPo.class))),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<ImGroupPo> getGroupById(@RequestParam("groupId") @NotBlank @Size(max = 64) String groupId) {
+    public Mono<ImGroupPo> getGroupById(@RequestParam("groupId") @NotNull @Positive Long groupId) {
         return Mono.fromCallable(() -> imGroupService.queryOne(groupId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -72,7 +72,7 @@ public class ImGroupController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createGroup(@RequestBody @Valid ImGroupPo groupPo) {
-        return Mono.fromCallable(() -> imGroupService.creat(groupPo)).subscribeOn(Schedulers.boundedElastic());
+        return Mono.fromCallable(() -> imGroupService.create(groupPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
     /**
@@ -100,7 +100,7 @@ public class ImGroupController {
             @ApiResponse(responseCode = "200", description = "删除成功"),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<Boolean> deleteGroupById(@RequestParam("groupId") @NotBlank @Size(max = 64) String groupId) {
+    public Mono<Boolean> deleteGroupById(@RequestParam("groupId") @NotNull @Positive Long groupId) {
         return Mono.fromCallable(() -> imGroupService.removeOne(groupId)).subscribeOn(Schedulers.boundedElastic());
     }
 

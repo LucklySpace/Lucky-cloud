@@ -10,59 +10,67 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
 
+import java.time.LocalDateTime;
+
 @Data
 @Accessors(chain = true)
 @NoArgsConstructor
 @AllArgsConstructor
 @Schema(description = "好友关系信息")
-@TableName(value = "im_friendship")
+@TableName(value = "im_friend_relation")
 public class ImFriendshipPo extends BasePo {
+
+    /**
+     * 主键ID
+     */
+    @TableId(value = "id")
+    private Long id;
 
     /**
      * 用户ID
      */
-    @TableId(value = "owner_id")
-    private String ownerId;
+    @TableField(value = "user_id")
+    private Long userId;
 
     /**
      * 好友用户ID
      */
-    @TableField(value = "to_id")
-    private String toId;
+    @TableField(value = "friend_id")
+    private Long friendId;
 
     /**
-     * 备注
+     * 关系状态（1正常好友/2已删除/3已拉黑/4已屏蔽）
      */
-    @TableField(value = "remark")
-    private String remark;
+    @TableField(value = "relation_status")
+    private Short relationStatus;
 
     /**
-     * 黑名单状态（1正常，2拉黑）
+     * 来源类型（1搜索添加/2手机号/3群聊/4名片/5二维码/6系统推荐）
      */
-    @TableField(value = "black")
-    private Integer black;
+    @TableField(value = "source_type")
+    private Short sourceType;
 
     /**
-     * 序列号
+     * 来源ID（如群ID/名片ID/推荐ID等）
      */
-    @TableField(value = "sequence")
-    private Long sequence;
+    @TableField(value = "source_id")
+    private String sourceId;
 
     /**
-     * 黑名单序列号
+     * 成为好友时间
      */
-    @TableField(value = "black_sequence")
-    private Long blackSequence;
+    @TableField(value = "friend_since_time")
+    private LocalDateTime friendSinceTime;
 
     /**
-     * 好友来源
+     * 最近聊天时间
      */
-    @TableField(value = "add_source")
-    private String addSource;
+    @TableField(value = "last_chat_time")
+    private LocalDateTime lastChatTime;
 
     /**
-     * 扩展字段
+     * 已读消息序列
      */
-    @TableField(value = "extra")
-    private String extra;
+    @TableField(value = "last_read_sequence")
+    private Long lastReadSequence;
 }

@@ -2,9 +2,16 @@ package com.xy.lucky.gateway.config;
 
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.annotation.PropertyAccessor;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.jsontype.impl.LaissezFaireSubTypeValidator;
+import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import com.fasterxml.jackson.module.paramnames.ParameterNamesModule;
 import org.redisson.Redisson;
 import org.redisson.api.RedissonClient;
 import org.redisson.config.Config;
@@ -16,8 +23,9 @@ import org.springframework.data.redis.connection.ReactiveRedisConnectionFactory;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.ReactiveRedisTemplate;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer;
+import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
+import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 import org.springframework.util.StringUtils;
 
@@ -33,14 +41,14 @@ public class RedisConfig {
      */
     @Bean
     public ReactiveRedisTemplate<String, Object> reactiveRedisTemplate(ReactiveRedisConnectionFactory factory) {
-        Jackson2JsonRedisSerializer<Object> jacksonSerializer = getSerializer();
+        RedisSerializer<Object> valueSerializer = redisValueSerializer();
         
         RedisSerializationContext<String, Object> context = RedisSerializationContext
                 .<String, Object>newSerializationContext()
                 .key(new StringRedisSerializer())
-                .value(jacksonSerializer)
+                .value(valueSerializer)
                 .hashKey(new StringRedisSerializer())
-                .hashValue(jacksonSerializer)
+                .hashValue(valueSerializer)
                 .build();
                 
         return new ReactiveRedisTemplate<>(factory, context);
@@ -51,15 +59,13 @@ public class RedisConfig {
     public RedisTemplate<String, Object> redisTemplate(RedisConnectionFactory factory) {
         RedisTemplate<String, Object> template = new RedisTemplate<>();
         template.setConnectionFactory(factory);
-
-        // 配置 Jackson 序列化器
-        Jackson2JsonRedisSerializer<Object> jacksonSerializer = getSerializer();
+        RedisSerializer<Object> valueSerializer = redisValueSerializer();
 
         // 设置 key 和 value 的序列化规则
         template.setKeySerializer(new StringRedisSerializer());
-        template.setValueSerializer(jacksonSerializer);
+        template.setValueSerializer(valueSerializer);
         template.setHashKeySerializer(new StringRedisSerializer());
-        template.setHashValueSerializer(jacksonSerializer);
+        template.setHashValueSerializer(valueSerializer);
 
         template.afterPropertiesSet();
         return template;
@@ -85,23 +91,25 @@ public class RedisConfig {
         return Redisson.create(config);
     }
 
-    public Jackson2JsonRedisSerializer<Object> getSerializer() {
+    private RedisSerializer<Object> redisValueSerializer() {
+        return new GenericJackson2JsonRedisSerializer(createRedisObjectMapper());
+    }
+
+    private ObjectMapper createRedisObjectMapper() {
         ObjectMapper objectMapper = new ObjectMapper();
+        objectMapper.setSerializationInclusion(JsonInclude.Include.ALWAYS);
+        objectMapper.configure(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false);
+        objectMapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
+        objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        objectMapper.registerModule(new JavaTimeModule());
+        objectMapper.registerModule(new Jdk8Module());
+        objectMapper.registerModule(new ParameterNamesModule());
         objectMapper.setVisibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.ANY);
         objectMapper.activateDefaultTyping(
-            objectMapper.getPolymorphicTypeValidator(), 
-            ObjectMapper.DefaultTyping.NON_FINAL
+                LaissezFaireSubTypeValidator.instance,
+                ObjectMapper.DefaultTyping.EVERYTHING,
+                JsonTypeInfo.As.PROPERTY
         );
-        
-        // 添加类型信息以防止反序列化时出现 LinkedHashMap 问题
-        objectMapper.addMixIn(Object.class, ObjectMixin.class);
-        
-        return new Jackson2JsonRedisSerializer<>(objectMapper, Object.class);
-    }
-    
-    // 用于添加类型信息的 Mixin
-    public abstract static class ObjectMixin {
-        @JsonTypeInfo(use = JsonTypeInfo.Id.CLASS, property = "@class")
-        public abstract Object getValue();
+        return objectMapper;
     }
 }

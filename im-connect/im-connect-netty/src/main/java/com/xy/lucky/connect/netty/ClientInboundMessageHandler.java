@@ -20,6 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.net.InetSocketAddress;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -53,7 +54,7 @@ public class ClientInboundMessageHandler extends SimpleChannelInboundHandler<IMe
     @Value("${brokerId:}")
     private String brokerId;
 
-    @Value("${netty.config.clientUpstreamRoutingKey:}")
+    @Value("${lucky.im.connect.netty.config.clientUpstreamRoutingKey:}")
     private String clientUpstreamRoutingKey;
 
     @Override
@@ -86,8 +87,35 @@ public class ClientInboundMessageHandler extends SimpleChannelInboundHandler<IMe
 
         String routingKey = resolveRoutingKey();
         rabbitTemplate.sendToBroker(routingKey, payload);
+        sendAck(ctx, message, userId, messageType);
         log.debug("客户端消息已投递到 MQ: type={}, userId={}, routingKey={}, requestId={}",
                 messageType, userId, routingKey, message.getRequestId());
+    }
+
+    private void sendAck(ChannelHandlerContext ctx, IMessageWrap<Object> origin, String userId, IMessageType messageType) {
+        Map<String, Object> ackData = new HashMap<>(4);
+        ackData.put("status", "accepted");
+        ackData.put("originCode", origin.getCode());
+        ackData.put("originType", messageType.name());
+        ackData.put("requestId", origin.getRequestId());
+
+        IMessageWrap<Object> ack = IMessageWrap.builder()
+                .code(IMessageType.ACK_RESP.getCode())
+                .requestId(origin.getRequestId())
+                .timestamp(System.currentTimeMillis())
+                .deviceType(origin.getDeviceType())
+                .data(ackData)
+                .message("消息已接收")
+                .build();
+
+        Map<String, String> metadata = new java.util.HashMap<>();
+        metadata.put("fromId", "server");
+        metadata.put("toId", userId);
+        if (StringUtils.hasText(brokerId)) {
+            metadata.put("brokerId", brokerId);
+        }
+        ack.setMetadata(metadata);
+        MessageUtils.send(ctx, ack);
     }
 
     private void enrichMessage(ChannelHandlerContext ctx, IMessageWrap<Object> message, String userId) {
@@ -109,7 +137,7 @@ public class ClientInboundMessageHandler extends SimpleChannelInboundHandler<IMe
             metadata = new java.util.HashMap<>();
             message.setMetadata(metadata);
         }
-        metadata.putIfAbsent("fromUserId", userId);
+        metadata.putIfAbsent("fromId", userId);
         if (StringUtils.hasText(brokerId)) {
             metadata.putIfAbsent("brokerId", brokerId);
         }

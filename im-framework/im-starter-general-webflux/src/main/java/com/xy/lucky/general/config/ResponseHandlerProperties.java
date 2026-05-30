@@ -9,7 +9,7 @@ import java.util.List;
 
 @Getter
 @Setter
-@ConfigurationProperties(prefix = "response.handler")
+@ConfigurationProperties(prefix = "lucky.im.response.handler")
 public class ResponseHandlerProperties {
 
     /**

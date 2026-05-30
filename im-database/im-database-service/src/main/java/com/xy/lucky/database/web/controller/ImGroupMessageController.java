@@ -2,9 +2,7 @@ package com.xy.lucky.database.web.controller;
 
 import com.xy.lucky.database.web.security.SecurityInner;
 import com.xy.lucky.database.web.service.ImGroupMessageService;
-import com.xy.lucky.database.web.service.ImGroupMessageStatusService;
-import com.xy.lucky.domain.po.ImGroupMessagePo;
-import com.xy.lucky.domain.po.ImGroupMessageStatusPo;
+import com.xy.lucky.domain.po.ImMessagePo;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -33,9 +31,6 @@ public class ImGroupMessageController {
     @Resource
     private ImGroupMessageService imGroupMessageService;
 
-    @Resource
-    private ImGroupMessageStatusService imGroupMessageStatusService;
-
     /**
      * 获取群聊消息
      *
@@ -47,29 +42,32 @@ public class ImGroupMessageController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "成功",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = ImGroupMessagePo.class))),
+                            schema = @Schema(implementation = ImMessagePo.class))),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<ImGroupMessagePo> getGroupMessageById(@RequestParam("messageId") @NotBlank @Size(max = 64) String messageId) {
+    public Mono<ImMessagePo> getGroupMessageById(@RequestParam("messageId") @NotNull @Positive Long messageId) {
         return Mono.fromCallable(() -> imGroupMessageService.queryOne(messageId)).subscribeOn(Schedulers.boundedElastic());
     }
 
     /**
      * 获取用户群聊消息
      *
-     * @param userId   用户id
-     * @param sequence 时间序列
+     * @param sessionId   会话ID
+     * @param minSequence 最小消息序列
+     * @param limit       限制条数
      * @return 用户私聊消息
      */
     @GetMapping("/selectList")
-    @Operation(summary = "获取用户群聊消息列表", description = "按用户ID与序列获取群聊消息列表")
+    @Operation(summary = "获取会话消息列表", description = "按会话ID与序列获取消息列表")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "成功",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = ImGroupMessagePo.class)))
+                            schema = @Schema(implementation = ImMessagePo.class)))
     })
-    public Mono<List<ImGroupMessagePo>> listGroupMessages(@RequestParam("userId") @NotBlank @Size(max = 64) String userId, @RequestParam("sequence") @NotNull @PositiveOrZero Long sequence) {
-        return Mono.fromCallable(() -> imGroupMessageService.queryList(userId, sequence)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<List<ImMessagePo>> listGroupMessages(@RequestParam("sessionId") @NotNull @Positive Long sessionId,
+                                                     @RequestParam(value = "minSequence", required = false) @PositiveOrZero Long minSequence,
+                                                     @RequestParam(value = "limit", required = false) @Positive @Max(1000) Integer limit) {
+        return Mono.fromCallable(() -> imGroupMessageService.queryList(sessionId, minSequence, limit)).subscribeOn(Schedulers.boundedElastic());
     }
 
     /**
@@ -82,8 +80,8 @@ public class ImGroupMessageController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
-    public Mono<Boolean> createGroupMessage(@RequestBody @Valid ImGroupMessagePo messagePo) {
-        return Mono.fromCallable(() -> imGroupMessageService.creat(messagePo)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<Boolean> createGroupMessage(@RequestBody @Valid ImMessagePo messagePo) {
+        return Mono.fromCallable(() -> imGroupMessageService.create(messagePo)).subscribeOn(Schedulers.boundedElastic());
     }
 
     /**
@@ -92,12 +90,12 @@ public class ImGroupMessageController {
      * @param messagePoList 群聊消息列表
      */
     @PostMapping("/batchInsert")
-    @Operation(summary = "批量创建群聊消息状态", description = "批量新增群聊消息阅读状态")
+    @Operation(summary = "批量创建群聊消息", description = "批量新增消息")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
-    public Mono<Boolean> createGroupMessageStatusBatch(@RequestBody @NotEmpty List<@Valid ImGroupMessageStatusPo> messagePoList) {
-        return Mono.fromCallable(() -> imGroupMessageService.creatBatch(messagePoList)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<Boolean> createGroupMessageBatch(@RequestBody @NotEmpty List<@Valid ImMessagePo> messagePoList) {
+        return Mono.fromCallable(() -> imGroupMessageService.createBatch(messagePoList)).subscribeOn(Schedulers.boundedElastic());
     }
 
     /**
@@ -110,7 +108,7 @@ public class ImGroupMessageController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "更新成功")
     })
-    public Mono<Boolean> updateGroupMessage(@RequestBody @Valid ImGroupMessagePo messagePo) {
+    public Mono<Boolean> updateGroupMessage(@RequestBody @Valid ImMessagePo messagePo) {
         return Mono.fromCallable(() -> imGroupMessageService.modify(messagePo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -125,56 +123,7 @@ public class ImGroupMessageController {
             @ApiResponse(responseCode = "200", description = "删除成功"),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<Boolean> deleteGroupMessageById(@RequestParam("messageId") @NotBlank @Size(max = 64) String messageId) {
+    public Mono<Boolean> deleteGroupMessageById(@RequestParam("messageId") @NotNull @Positive Long messageId) {
         return Mono.fromCallable(() -> imGroupMessageService.removeOne(messageId)).subscribeOn(Schedulers.boundedElastic());
-    }
-
-    /**
-     * 获取最后一条消息
-     *
-     * @param groupId 群聊id
-     * @param userId  用户id
-     * @return 私聊消息
-     */
-    @GetMapping("/last")
-    @Operation(summary = "获取最后一条群聊消息", description = "按群ID与用户ID查询最新群聊消息")
-    @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "成功",
-                    content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = ImGroupMessagePo.class)))
-    })
-    public Mono<ImGroupMessagePo> getLastGroupMessage(@RequestParam("groupId") @NotBlank @Size(max = 64) String groupId, @RequestParam("userId") @NotBlank @Size(max = 64) String userId) {
-        return Mono.fromCallable(() -> imGroupMessageService.queryLast(groupId, userId)).subscribeOn(Schedulers.boundedElastic());
-    }
-
-    /**
-     * 查询阅读状态
-     *
-     * @param groupId 群id
-     * @param toId    接受者id
-     * @param code    阅读状态码
-     * @return 未/已读消息数
-     */
-    @GetMapping("/selectReadStatus")
-    @Operation(summary = "查询群聊消息阅读状态", description = "按群ID、接收者ID与状态码统计阅读状态")
-    @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "成功")
-    })
-    public Mono<Integer> getGroupMessageReadStatus(@RequestParam("groupId") @NotBlank @Size(max = 64) String groupId, @RequestParam("toId") @NotBlank @Size(max = 64) String toId, @RequestParam("code") @NotNull @Min(0) Integer code) {
-        return Mono.fromCallable(() -> imGroupMessageService.queryReadStatus(groupId, toId, code)).subscribeOn(Schedulers.boundedElastic());
-    }
-
-    /**
-     * 插入群聊消息状态
-     *
-     * @param groupReadStatusList 群聊消息群成员阅读状态
-     */
-    @PostMapping("/status/batch/insert")
-    @Operation(summary = "批量插入群聊消息阅读状态", description = "批量保存群聊消息阅读状态")
-    @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "创建成功")
-    })
-    public Mono<Boolean> insertGroupMessageStatusBatch(@RequestBody @NotEmpty List<@Valid ImGroupMessageStatusPo> groupReadStatusList) {
-        return Mono.fromCallable(() -> imGroupMessageStatusService.saveBatch(groupReadStatusList)).subscribeOn(Schedulers.boundedElastic());
     }
 }

@@ -4,11 +4,10 @@ import com.baomidou.mybatisplus.annotation.FieldFill;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.Version;
-import com.fasterxml.jackson.annotation.JsonFormat;
 import lombok.Data;
-import org.springframework.format.annotation.DateTimeFormat;
 
 import java.io.Serializable;
+import java.time.LocalDateTime;
 
 @Data
 public class BasePo implements Serializable {
@@ -17,29 +16,56 @@ public class BasePo implements Serializable {
     private static final long serialVersionUID = 1L;
 
     /**
+     * 分片键预留
+     */
+    @TableField(value = "shard_key")
+    private Long shardKey;
+
+    /**
+     * 创建者
+     */
+    @TableField(value = "creator", fill = FieldFill.INSERT)
+    private String creator;
+
+    /**
      * 创建时间
      */
-    @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     @TableField(value = "create_time", fill = FieldFill.INSERT)
-    private Long createTime;
+    private LocalDateTime createTime;
 
     /**
-     * 修改时间
+     * 更新者
      */
-    @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @TableField(value = "update_time", fill = FieldFill.UPDATE)
-    private Long updateTime;
+    @TableField(value = "updater", fill = FieldFill.INSERT_UPDATE)
+    private String updater;
 
     /**
-     * 删除标识（1正常，0删除）
+     * 更新时间
      */
-    @TableLogic(value = "1", delval = "0")
-    @TableField(value = "del_flag")
-    private Integer delFlag;
+    @TableField(value = "update_time", fill = FieldFill.INSERT_UPDATE)
+    private LocalDateTime updateTime;
+
+    /**
+     * 是否删除（软删除）
+     */
+    @TableLogic(value = "false", delval = "true")
+    @TableField(value = "deleted")
+    private Boolean deleted;
+
+    /**
+     * 删除时间
+     */
+    @TableField(value = "deleted_time")
+    private LocalDateTime deletedTime;
+
+    /**
+     * 删除人
+     */
+    @TableField(value = "deleter")
+    private String deleter;
 
     @Version
+    @TableField(value = "version")
     private Integer version;
 
 }

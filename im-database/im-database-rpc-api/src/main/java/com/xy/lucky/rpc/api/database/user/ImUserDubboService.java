@@ -17,17 +17,17 @@ public interface ImUserDubboService {
     /**
      * 获取用户信息
      */
-    ImUserPo queryOne(String userId);
+    ImUserPo queryOne(Long userId);
 
     /**
      * 创建用户信息
      */
-    Boolean creat(ImUserPo userDataPo);
+    Boolean create(ImUserPo userDataPo);
 
     /**
      * 批量创建用户信息
      */
-    Boolean creatBatch(List<ImUserPo> userDataPoList);
+    Boolean createBatch(List<ImUserPo> userDataPoList);
 
     /**
      * 更新用户信息
@@ -37,7 +37,7 @@ public interface ImUserDubboService {
     /**
      * 删除用户信息
      */
-    Boolean removeOne(String userId);
+    Boolean removeOne(Long userId);
 
     /**
      * 根据手机号获取用户信息

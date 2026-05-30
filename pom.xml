@@ -76,7 +76,7 @@
         <dynamic.version>4.1.2</dynamic.version>
 
         <!-- Druid数据源版本 -->
-        <druid.version>1.2.6</druid.version>
+        <druid.version>1.2.23</druid.version>
 
         <!-- gRPC / starter 版本 -->
         <grpc.spring.version>3.0.0.RELEASE</grpc.spring.version>
@@ -884,6 +884,64 @@
 
     <!-- Profiles配置 -->
     <profiles>
+
+
+        <!-- 开发环境 -->
+        <profile>
+            <id>local</id>
+            <activation>
+                <activeByDefault>true</activeByDefault>
+            </activation>
+
+            <properties>
+                <description>开发环境</description>
+
+                <!-- 服务端口配置 -->
+                <im-message.server.port>8083</im-message.server.port>
+                <im-auth.server.port>8084</im-auth.server.port>
+                <im-business.server.port>8085</im-business.server.port>
+                <im-leaf.server.port>8086</im-leaf.server.port>
+                <im-oss.server.port>8087</im-oss.server.port>
+                <im-ai.server.port>8088</im-ai.server.port>
+                <im-analytics.server.port>8089</im-analytics.server.port>
+                <im-platform.server.port>8090</im-platform.server.port>
+                <im-logging.server.port>8200</im-logging.server.port>
+                <im-lbs.server.port>8201</im-lbs.server.port>
+                <im-wallet.server.port>9600</im-wallet.server.port>
+
+                <im-database.server.port>8100</im-database.server.port>
+                <im-gateway.server.port>9191</im-gateway.server.port>
+                <im-gateway-ws.server.port>9192</im-gateway-ws.server.port>
+
+                <!-- Nacos 配置中心配置 -->
+                <nacos.config.server-addr>localhost:8848</nacos.config.server-addr>
+                <nacos.config.namespace>public</nacos.config.namespace>
+                <nacos.config.group>DEFAULT_GROUP</nacos.config.group>
+                <nacos.config.file-extension>yaml</nacos.config.file-extension>
+                <nacos.config.preference>remote</nacos.config.preference>
+
+                <!-- Nacos 服务发现配置 -->
+                <nacos.discovery.server-addr>localhost:8848</nacos.discovery.server-addr>
+                <nacos.discovery.username>nacos</nacos.discovery.username>
+                <nacos.discovery.password>nacos</nacos.discovery.password>
+                <nacos.discovery.namespace>public</nacos.discovery.namespace>
+                <nacos.discovery.group>DEFAULT_GROUP</nacos.discovery.group>
+
+                <!-- Seata 配置 -->
+                <seata.config.group>SEATA_GROUP</seata.config.group>
+                <seata.config.namespace>seata</seata.config.namespace>
+                <seata.config.server-addr>localhost:8091</seata.config.server-addr>
+                <seata.config.data.id>seataServer.properties</seata.config.data.id>
+
+                <!-- Sentinel 配置 -->
+                <sentinel.dashboard.url>http://localhost:20000</sentinel.dashboard.url>
+
+                <!-- 应用 Profile -->
+                <app.profiles.active>local</app.profiles.active>
+            </properties>
+        </profile>
+
+
         <!-- 开发环境 -->
         <profile>
             <id>dev</id>

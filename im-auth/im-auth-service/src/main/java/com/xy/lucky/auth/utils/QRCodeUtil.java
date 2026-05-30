@@ -4,6 +4,7 @@ import com.google.zxing.BarcodeFormat;
 import com.google.zxing.EncodeHintType;
 import com.google.zxing.MultiFormatWriter;
 import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import com.xy.lucky.auth.security.config.QRCodeProperties;
 import lombok.extern.slf4j.Slf4j;
 
@@ -15,387 +16,236 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Base64;
-import java.util.HashMap;
+import java.util.EnumMap;
 import java.util.Map;
 
 /**
- * 生成二维码图像类
+ * 二维码生成工具类
  *
- * @author songzixian
+ * <p>基于 ZXing 库实现二维码生成，支持嵌入 Logo、自定义纠错级别和尺寸。
+ * 通过 {@link #setQRCodeConfig} 注入全局配置，未注入时使用默认参数。
+ *
+ * <p>对外暴露的核心方法：
+ * <ul>
+ *   <li>{@link #generateQRCodeBase64(String, String)} - 生成 Base64 图片（最常用）</li>
+ *   <li>{@link #generateQRCodeBytes(String, int, int, String, String)} - 生成字节数组</li>
+ *   <li>{@link #generateQRCode(String, int, int, String, String)} - 保存到文件</li>
+ * </ul>
  */
 @Slf4j
 public class QRCodeUtil {
 
-    private static QRCodeProperties qrCodeProperties = new QRCodeProperties();
+    private static QRCodeProperties config = new QRCodeProperties();
 
     /**
-     * 设置二维码配置
+     * 注入二维码全局配置（通常在 Spring 启动时调用一次）
      *
-     * @param config 配置对象
+     * @param qrCodeConfig 二维码配置对象
      */
-    public static void setQRCodeConfig(QRCodeProperties config) {
-        qrCodeProperties = config;
+    public static void setQRCodeConfig(QRCodeProperties qrCodeConfig) {
+        config = qrCodeConfig;
+    }
+
+    // ==================== 文件输出 ====================
+
+    /**
+     * 生成二维码并保存到文件（使用默认尺寸和 Logo）
+     *
+     * @param text     二维码内容
+     * @param filePath 输出文件路径（扩展名决定格式）
+     */
+    public static void generateQRCode(String text, String filePath) {
+        generateQRCode(text, config.getDefaultWidth(), config.getDefaultHeight(),
+                filePath, config.getLogo().getPath());
     }
 
     /**
-     * 生成二维码图像并保存为文件
+     * 生成二维码并保存到文件
      *
-     * @param text     要编码的文本
-     * @param width    二维码图像宽度
-     * @param height   二维码图像高度
-     * @param filePath 文件存储路径
-     */
-    public static void generateQRCode(String text, int width, int height, String filePath) {
-        generateQRCode(text, width, height, filePath, null);
-    }
-    
-    /**
-     * 生成带Logo的二维码图像并保存为文件
-     *
-     * @param text     要编码的文本
-     * @param width    二维码图像宽度
-     * @param height   二维码图像高度
-     * @param filePath 文件存储路径
-     * @param logoPath Logo图片路径
+     * @param text     二维码内容
+     * @param width    图片宽度（像素）
+     * @param height   图片高度（像素）
+     * @param filePath 输出文件路径
+     * @param logoPath Logo 路径（null 或空则不嵌入 Logo）
      */
     public static void generateQRCode(String text, int width, int height, String filePath, String logoPath) {
         try {
-            BitMatrix bitMatrix = generateBitMatrix(text, width, height);
-            
-            // 将二维码矩阵信息转换为图像
-            BufferedImage image = bitMatrixToImage(bitMatrix);
-            
-            // 如果提供了Logo路径，则在二维码中央添加Logo
-            if (logoPath != null && !logoPath.isEmpty()) {
-                image = addLogoToQRCode(image, logoPath,
-                        qrCodeProperties.getLogo().getWidth(),
-                        qrCodeProperties.getLogo().getHeight(),
-                        qrCodeProperties.getLogo().getOpacity());
-            }
-            
-            // 将二维码保存成文件
-            File qrCodeFile = new File(filePath);
-            String format = getFileExtension(filePath);
-            ImageIO.write(image, format, qrCodeFile);
-            
-            log.info("二维码生成成功: filePath={}", filePath);
+            BufferedImage image = buildImage(text, width, height, logoPath);
+            String format = extractExtension(filePath);
+            ImageIO.write(image, format, new File(filePath));
+            log.info("二维码已保存: filePath={}", filePath);
         } catch (Exception e) {
-            log.error("生成二维码失败: text={}, filePath={}", text, filePath, e);
+            log.error("二维码保存失败: text={}, filePath={}", text, filePath, e);
         }
     }
-    
+
+    // ==================== Base64 输出 ====================
+
     /**
-     * 生成二维码图像并保存为文件（使用默认尺寸）
+     * 生成二维码图片并返回 Base64 编码字符串（使用默认尺寸和 Logo）
      *
-     * @param text     要编码的文本
-     * @param filePath 文件存储路径
+     * @param text   二维码内容
+     * @param format 图片格式（如 {@code png}、{@code jpg}）
+     * @return data URI 格式的 Base64 字符串（如 {@code data:image/png;base64,...}）
      */
-    public static void generateQRCode(String text, String filePath) {
-        generateQRCode(text, qrCodeProperties.getDefaultWidth(), qrCodeProperties.getDefaultHeight(), filePath,
-                qrCodeProperties.getLogo().getPath());
+    public static String generateQRCodeBase64(String text, String format) {
+        return generateQRCodeBase64(text, config.getDefaultWidth(), config.getDefaultHeight(),
+                format, config.getLogo().getPath());
     }
 
     /**
-     * 生成二维码图像并返回 BufferedImage 对象
+     * 生成带 Logo 的二维码图片并返回 Base64 编码字符串
      *
-     * @param text   要编码的文本
-     * @param width  二维码图像宽度
-     * @param height 二维码图像高度
-     * @return BufferedImage 对象
-     */
-    public static BufferedImage generateQRCodeImage(String text, int width, int height) {
-        return generateQRCodeImage(text, width, height, null);
-    }
-    
-    /**
-     * 生成带Logo的二维码图像并返回 BufferedImage 对象
-     *
-     * @param text     要编码的文本
-     * @param width    二维码图像宽度
-     * @param height   二维码图像高度
-     * @param logoPath Logo图片路径
-     * @return BufferedImage 对象
-     */
-    public static BufferedImage generateQRCodeImage(String text, int width, int height, String logoPath) {
-        try {
-            BitMatrix bitMatrix = generateBitMatrix(text, width, height);
-            BufferedImage image = bitMatrixToImage(bitMatrix);
-            
-            // 如果提供了Logo路径，则在二维码中央添加Logo
-            if (logoPath != null && !logoPath.isEmpty()) {
-                image = addLogoToQRCode(image, logoPath,
-                        qrCodeProperties.getLogo().getWidth(),
-                        qrCodeProperties.getLogo().getHeight(),
-                        qrCodeProperties.getLogo().getOpacity());
-            }
-            
-            return image;
-        } catch (Exception e) {
-            log.error("生成二维码图片失败: text={}, width={}, height={}", text, width, height, e);
-            return null;
-        }
-    }
-    
-    /**
-     * 生成二维码图像并返回 BufferedImage 对象（使用默认尺寸）
-     *
-     * @param text 要编码的文本
-     * @return BufferedImage 对象
-     */
-    public static BufferedImage generateQRCodeImage(String text) {
-        return generateQRCodeImage(text, qrCodeProperties.getDefaultWidth(), qrCodeProperties.getDefaultHeight(),
-                qrCodeProperties.getLogo().getPath());
-    }
-
-    /**
-     * 生成二维码图像并返回字节数组
-     *
-     * @param text   要编码的文本
-     * @param width  二维码图像宽度
-     * @param height 二维码图像高度
-     * @return 生成的二维码图像的字节数组
-     */
-    public static byte[] generateQRCodeBytes(String text, int width, int height) {
-        return generateQRCodeBytes(text, width, height, qrCodeProperties.getFormat(), null);
-    }
-    
-    /**
-     * 生成带Logo的二维码图像并返回字节数组
-     *
-     * @param text     要编码的文本
-     * @param width    二维码图像宽度
-     * @param height   二维码图像高度
+     * @param text     二维码内容
+     * @param width    图片宽度（像素）
+     * @param height   图片高度（像素）
      * @param format   图片格式
-     * @param logoPath Logo图片路径
-     * @return 生成的二维码图像的字节数组
-     */
-    public static byte[] generateQRCodeBytes(String text, int width, int height, String format, String logoPath) {
-        try {
-            BitMatrix bitMatrix = generateBitMatrix(text, width, height);
-            BufferedImage image = bitMatrixToImage(bitMatrix);
-            
-            // 如果提供了Logo路径，则在二维码中央添加Logo
-            if (logoPath != null && !logoPath.isEmpty()) {
-                image = addLogoToQRCode(image, logoPath,
-                        qrCodeProperties.getLogo().getWidth(),
-                        qrCodeProperties.getLogo().getHeight(),
-                        qrCodeProperties.getLogo().getOpacity());
-            }
-            
-            ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-            ImageIO.write(image, format, outputStream);
-            return outputStream.toByteArray();
-        } catch (Exception e) {
-            log.error("生成二维码字节失败: text={}, width={}, height={}, format={}", text, width, height, format, e);
-            return null;
-        }
-    }
-    
-    /**
-     * 生成二维码图像并返回字节数组（使用默认尺寸）
-     *
-     * @param text 要编码的文本
-     * @return 生成的二维码图像的字节数组
-     */
-    public static byte[] generateQRCodeBytes(String text) {
-        return generateQRCodeBytes(text, qrCodeProperties.getDefaultWidth(), qrCodeProperties.getDefaultHeight());
-    }
-    
-    /**
-     * 生成二维码图像并返回字节数组（使用默认尺寸）
-     *
-     * @param text   要编码的文本
-     * @param format 图片格式
-     * @return 生成的二维码图像的字节数组
-     */
-    public static byte[] generateQRCodeBytes(String text, String format) {
-        return generateQRCodeBytes(text, qrCodeProperties.getDefaultWidth(), qrCodeProperties.getDefaultHeight(), format,
-                qrCodeProperties.getLogo().getPath());
-    }
-
-    /**
-     * 生成二维码图像并返回 Base64 编码字符串
-     *
-     * @param text   要编码的文本
-     * @param width  二维码图像宽度
-     * @param height 二维码图像高度
-     * @return Base64 编码的图像字符串
-     */
-    public static String generateQRCodeBase64(String text, int width, int height) {
-        return generateQRCodeBase64(text, width, height, qrCodeProperties.getFormat(), null);
-    }
-    
-    /**
-     * 生成带Logo的二维码图像并返回 Base64 编码字符串
-     *
-     * @param text     要编码的文本
-     * @param width    二维码图像宽度
-     * @param height   二维码图像高度
-     * @param format   图片格式
-     * @param logoPath Logo图片路径
-     * @return Base64 编码的图像字符串
+     * @param logoPath Logo 路径（null 或空则不嵌入 Logo）
+     * @return data URI 格式的 Base64 字符串，生成失败时返回 null
      */
     public static String generateQRCodeBase64(String text, int width, int height, String format, String logoPath) {
         try {
-            byte[] imageBytes = generateQRCodeBytes(text, width, height, format, logoPath);
-            if (imageBytes != null) {
-                return "data:image/" + format + ";base64," + Base64.getEncoder().encodeToString(imageBytes);
+            byte[] bytes = generateQRCodeBytes(text, width, height, format, logoPath);
+            if (bytes != null) {
+                return "data:image/" + format + ";base64," + Base64.getEncoder().encodeToString(bytes);
             }
         } catch (Exception e) {
-            log.error("生成二维码 Base64 失败: text={}, width={}, height={}, format={}", text, width, height, format, e);
+            log.error("二维码 Base64 生成失败: text={}, format={}", text, format, e);
         }
         return null;
     }
-    
+
+    // ==================== 字节数组输出 ====================
+
     /**
-     * 生成二维码图像并返回 Base64 编码字符串（使用默认尺寸）
+     * 生成带 Logo 的二维码图片并返回字节数组
      *
-     * @param text 要编码的文本
-     * @return Base64 编码的图像字符串
+     * @param text     二维码内容
+     * @param width    图片宽度（像素）
+     * @param height   图片高度（像素）
+     * @param format   图片格式
+     * @param logoPath Logo 路径（null 或空则不嵌入 Logo）
+     * @return 图片字节数组，生成失败时返回 null
      */
-    public static String generateQRCodeBase64(String text) {
-        return generateQRCodeBase64(text, qrCodeProperties.getDefaultWidth(), qrCodeProperties.getDefaultHeight());
+    public static byte[] generateQRCodeBytes(String text, int width, int height, String format, String logoPath) {
+        try {
+            BufferedImage image = buildImage(text, width, height, logoPath);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            ImageIO.write(image, format, out);
+            return out.toByteArray();
+        } catch (Exception e) {
+            log.error("二维码字节生成失败: text={}, width={}, height={}, format={}", text, width, height, format, e);
+            return null;
+        }
     }
-    
+
+    // ==================== 内部实现 ====================
+
     /**
-     * 生成二维码图像并返回 Base64 编码字符串（使用默认尺寸）
-     *
-     * @param text   要编码的文本
-     * @param format 图片格式
-     * @return Base64 编码的图像字符串
+     * 构建二维码图片（含可选 Logo）
      */
-    public static String generateQRCodeBase64(String text, String format) {
-        return generateQRCodeBase64(text, qrCodeProperties.getDefaultWidth(), qrCodeProperties.getDefaultHeight(), format,
-                qrCodeProperties.getLogo().getPath());
+    private static BufferedImage buildImage(String text, int width, int height, String logoPath) throws Exception {
+        BitMatrix bitMatrix = generateBitMatrix(text, width, height);
+        BufferedImage image = renderBitMatrix(bitMatrix);
+        if (logoPath != null && !logoPath.isEmpty()) {
+            image = embedLogo(image, logoPath,
+                    config.getLogo().getWidth(),
+                    config.getLogo().getHeight(),
+                    config.getLogo().getOpacity());
+        }
+        return image;
     }
 
     /**
      * 生成二维码位矩阵
-     *
-     * @param text   要编码的文本
-     * @param width  二维码图像宽度
-     * @param height 二维码图像高度
-     * @return BitMatrix 对象
-     * @throws Exception 生成过程中可能抛出的异常
      */
     private static BitMatrix generateBitMatrix(String text, int width, int height) throws Exception {
-        // 定义二维码参数
-        Map<EncodeHintType, Object> hints = new HashMap<>();
-        // 设置字符编码
-        hints.put(EncodeHintType.CHARACTER_SET, qrCodeProperties.getCharset());
-        // 错误纠正级别
-        hints.put(EncodeHintType.ERROR_CORRECTION, getErrorCorrectionLevel(qrCodeProperties.getErrorCorrectionLevel()));
-        // 二维码边距
-        hints.put(EncodeHintType.MARGIN, qrCodeProperties.getMargin());
-
-        // 使用QRCodeWriter生成二维码矩阵信息
-        MultiFormatWriter writer = new MultiFormatWriter();
-        return writer.encode(text, BarcodeFormat.QR_CODE, width, height, hints);
+        Map<EncodeHintType, Object> hints = new EnumMap<>(EncodeHintType.class);
+        hints.put(EncodeHintType.CHARACTER_SET, config.getCharset());
+        hints.put(EncodeHintType.ERROR_CORRECTION, parseErrorCorrectionLevel(config.getErrorCorrectionLevel()));
+        hints.put(EncodeHintType.MARGIN, config.getMargin());
+        return new MultiFormatWriter().encode(text, BarcodeFormat.QR_CODE, width, height, hints);
     }
 
     /**
-     * 将二维码位矩阵转换为图像
-     *
-     * @param bitMatrix 二维码位矩阵
-     * @return BufferedImage 对象
+     * 将位矩阵渲染为黑白图片
      */
-    private static BufferedImage bitMatrixToImage(BitMatrix bitMatrix) {
-        int width = bitMatrix.getWidth();
-        int height = bitMatrix.getHeight();
+    private static BufferedImage renderBitMatrix(BitMatrix matrix) {
+        int width = matrix.getWidth();
+        int height = matrix.getHeight();
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         for (int x = 0; x < width; x++) {
             for (int y = 0; y < height; y++) {
-                image.setRGB(x, y, bitMatrix.get(x, y) ? Color.BLACK.getRGB() : Color.WHITE.getRGB());
+                image.setRGB(x, y, matrix.get(x, y) ? Color.BLACK.getRGB() : Color.WHITE.getRGB());
             }
         }
         return image;
     }
 
     /**
-     * 根据字符串获取错误纠正级别
+     * 将 Logo 嵌入二维码中央
      *
-     * @param level 纠错级别字符串 (L, M, Q, H)
-     * @return ErrorCorrectionLevel 对象
+     * <p>Logo 优先从 classpath 加载，其次从文件系统加载；不存在时返回原图。
      */
-    private static com.google.zxing.qrcode.decoder.ErrorCorrectionLevel getErrorCorrectionLevel(String level) {
-        switch (level.toUpperCase()) {
-            case "L":
-                return com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.L;
-            case "M":
-                return com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.M;
-            case "Q":
-                return com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.Q;
-            case "H":
-            default:
-                return com.google.zxing.qrcode.decoder.ErrorCorrectionLevel.H;
-        }
-    }
-    
-    /**
-     * 从文件路径获取文件扩展名
-     *
-     * @param filePath 文件路径
-     * @return 文件扩展名
-     */
-    private static String getFileExtension(String filePath) {
-        String format = qrCodeProperties.getFormat();
-        if (filePath != null && filePath.lastIndexOf(".") != -1) {
-            format = filePath.substring(filePath.lastIndexOf(".") + 1);
-        }
-        return format;
-    }
-    
-    /**
-     * 在二维码中央添加Logo图片
-     *
-     * @param qrImage   二维码图片
-     * @param logoPath  Logo图片路径 (可以是文件系统路径或resources目录下的路径)
-     * @param logoWidth Logo宽度
-     * @param logoHeight Logo高度
-     * @param opacity   Logo透明度
-     * @return 添加Logo后的二维码图片
-     * @throws IOException 读取Logo图片时可能抛出的异常
-     */
-    private static BufferedImage addLogoToQRCode(BufferedImage qrImage, String logoPath, 
-            Integer logoWidth, Integer logoHeight, Float opacity) throws IOException {
-        BufferedImage logoImage = null;
-        
-        // 首先尝试从resources目录加载
-        InputStream resourceStream = QRCodeUtil.class.getClassLoader().getResourceAsStream(logoPath);
-        if (resourceStream != null) {
-            logoImage = ImageIO.read(resourceStream);
-        } else {
-            // 如果resources中没有，则尝试从文件系统加载
-            File logoFile = new File(logoPath);
-            if (logoFile.exists()) {
-                logoImage = ImageIO.read(logoFile);
-            }
-        }
-        
-        // 如果Logo图片不存在，则返回原二维码图片
-        if (logoImage == null) {
-            log.warn("Logo文件不存在: logoPath={}", logoPath);
+    private static BufferedImage embedLogo(BufferedImage qrImage, String logoPath,
+                                           int logoWidth, int logoHeight, float opacity) throws IOException {
+        BufferedImage logo = loadLogoImage(logoPath);
+        if (logo == null) {
+            log.warn("Logo 文件不存在，跳过嵌入: logoPath={}", logoPath);
             return qrImage;
         }
-        
-        // 计算Logo在二维码中央的位置
-        int qrWidth = qrImage.getWidth();
-        int qrHeight = qrImage.getHeight();
-        int x = (qrWidth - logoWidth) / 2;
-        int y = (qrHeight - logoHeight) / 2;
-        
-        // 创建Graphics2D对象进行绘制
+
+        int x = (qrImage.getWidth() - logoWidth) / 2;
+        int y = (qrImage.getHeight() - logoHeight) / 2;
         Graphics2D g = qrImage.createGraphics();
-        
-        // 设置透明度
-        if (opacity >= 0 && opacity <= 1) {
-            g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, opacity));
+        try {
+            if (opacity >= 0 && opacity <= 1) {
+                g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, opacity));
+            }
+            g.drawImage(logo, x, y, logoWidth, logoHeight, null);
+        } finally {
+            g.dispose();
         }
-        
-        // 绘制Logo
-        g.drawImage(logoImage, x, y, logoWidth, logoHeight, null);
-        g.dispose();
-        
         return qrImage;
+    }
+
+    /**
+     * 加载 Logo 图片：优先 classpath，其次文件系统
+     */
+    private static BufferedImage loadLogoImage(String logoPath) throws IOException {
+        try (InputStream stream = QRCodeUtil.class.getClassLoader().getResourceAsStream(logoPath)) {
+            if (stream != null) {
+                return ImageIO.read(stream);
+            }
+        }
+        File file = new File(logoPath);
+        return file.exists() ? ImageIO.read(file) : null;
+    }
+
+    /**
+     * 将纠错级别字符串转换为枚举
+     *
+     * @param level 纠错级别（L/M/Q/H，大小写不敏感），未知值默认返回 H
+     */
+    private static ErrorCorrectionLevel parseErrorCorrectionLevel(String level) {
+        return switch (level.toUpperCase()) {
+            case "L" -> ErrorCorrectionLevel.L;
+            case "M" -> ErrorCorrectionLevel.M;
+            case "Q" -> ErrorCorrectionLevel.Q;
+            default -> ErrorCorrectionLevel.H;
+        };
+    }
+
+    /**
+     * 从文件路径提取扩展名作为图片格式，无扩展名时使用配置中的默认格式
+     */
+    private static String extractExtension(String filePath) {
+        if (filePath != null) {
+            int dot = filePath.lastIndexOf('.');
+            if (dot >= 0) {
+                return filePath.substring(dot + 1);
+            }
+        }
+        return config.getFormat();
     }
 }

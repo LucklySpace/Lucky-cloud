@@ -18,12 +18,12 @@ public class ImGroupService extends ServiceImpl<ImGroupMapper, ImGroupPo>
     private final ImGroupMapper imGroupMapper;
 
     @Override
-    public List<ImGroupPo> queryList(String userId) {
+    public List<ImGroupPo> queryList(Long userId) {
         return imGroupMapper.selectGroupsByUserId(userId);
     }
 
     @Override
-    public List<ImGroupPo> queryListByIds(List<String> groupIdList) {
+    public List<ImGroupPo> queryListByIds(List<Long> groupIdList) {
         if (CollectionUtils.isEmpty(groupIdList)) {
             return List.of();
         }
@@ -31,18 +31,18 @@ public class ImGroupService extends ServiceImpl<ImGroupMapper, ImGroupPo>
     }
 
     @Override
-    public ImGroupPo queryOne(String groupId) {
+    public ImGroupPo queryOne(Long groupId) {
         return this.getById(groupId);
     }
 
     @Override
-    public Boolean creat(ImGroupPo groupPo) {
+    public Boolean create(ImGroupPo groupPo) {
         return this.save(groupPo);
     }
 
     @Override
-    public Boolean creatBatch(List<ImGroupPo> list) {
-        return !imGroupMapper.insert(list).isEmpty();
+    public Boolean createBatch(List<ImGroupPo> list) {
+        return this.saveBatch(list);
     }
 
     @Override
@@ -51,7 +51,7 @@ public class ImGroupService extends ServiceImpl<ImGroupMapper, ImGroupPo>
     }
 
     @Override
-    public Boolean removeOne(String groupId) {
+    public Boolean removeOne(Long groupId) {
         return this.removeById(groupId);
     }
 

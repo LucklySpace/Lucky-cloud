@@ -13,13 +13,13 @@ import java.io.Serializable;
 @Accessors(chain = true)
 @NoArgsConstructor
 @AllArgsConstructor
-@Schema(description = "登录")
+@Schema(description = "登录入参")
 public class LoginDto implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    @Schema(description = "用户id")
-    private String userId;
+    @Schema(description = "用户 ID")
+    private Long userId;
 
     @Schema(description = "密码")
     private String password;

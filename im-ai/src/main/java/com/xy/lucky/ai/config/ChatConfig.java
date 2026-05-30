@@ -26,7 +26,7 @@ public class ChatConfig {
 
     private static final Logger logger = LoggerFactory.getLogger(ChatConfig.class);
 
-    @Value("${im.ai.prompt.system:你是一个智能机器人, 你的名字叫 Spring AI智能机器人}")
+    @Value("${lucky.im.ai.prompt.system:你是一个智能机器人, 你的名字叫 Spring AI智能机器人}")
     private String systemPrompt;
 
     private String systemPrompt() {

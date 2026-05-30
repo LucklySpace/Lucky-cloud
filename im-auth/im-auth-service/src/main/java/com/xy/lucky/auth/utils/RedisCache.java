@@ -1,666 +1,157 @@
 package com.xy.lucky.auth.utils;
 
-
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.*;
+import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.core.RedisOperations;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.SessionCallback;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /**
- * redis缓存工具类
+ * Redis 缓存操作工具类
+ *
+ * <p>对 {@link RedisTemplate} 常用操作进行轻量封装，统一异常处理和日志记录。
+ * 用途包括：TTL、存在性、删除、缓存读写、计数，以及 OAuth2 授权码等一次性键的原子读取删除。
  */
-@Component
 @Slf4j
-@SuppressWarnings(value = {"unchecked", "rawtypes"})
+@Component
+@SuppressWarnings({"unchecked", "rawtypes"})
 public final class RedisCache {
 
     @Resource
     private RedisTemplate redisTemplate;
 
-    // =============================common============================
-
     /**
-     * 指定缓存失效时间
+     * 设置键的过期时间（秒）
      *
-     * @param key  键
-     * @param time 时间(秒)
+     * @param key     Redis 键
+     * @param seconds 过期时长（秒），必须大于 0
+     * @return 设置成功返回 true，异常时返回 false
      */
-    public boolean expire(String key, long time) {
+    public boolean expire(String key, long seconds) {
         try {
-            if (time > 0) {
-                redisTemplate.expire(key, time, TimeUnit.SECONDS);
+            if (seconds > 0) {
+                redisTemplate.expire(key, seconds, TimeUnit.SECONDS);
             }
             return true;
         } catch (Exception e) {
-            log.error("Redis expire failed, key={}, time={}", key, time, e);
+            log.error("Redis expire 失败: key={}", key, e);
             return false;
         }
     }
 
     /**
-     * 根据key 获取过期时间
+     * 判断键是否存在
      *
-     * @param key 键 不能为null
-     * @return 时间(秒) 返回0代表为永久有效
-     */
-    public long getExpire(String key) {
-        return redisTemplate.getExpire(key, TimeUnit.SECONDS);
-    }
-
-
-    /**
-     * 判断key是否存在
-     *
-     * @param key 键
-     * @return true 存在 false不存在
+     * @param key Redis 键
+     * @return 键存在返回 true，不存在或异常返回 false
      */
     public boolean hasKey(String key) {
         try {
             return redisTemplate.hasKey(key);
         } catch (Exception e) {
-            log.error("Redis hasKey failed, key={}", key, e);
+            log.error("Redis hasKey 失败: key={}", key, e);
             return false;
         }
     }
 
-
     /**
-     * 删除缓存
+     * 删除一个或多个键
      *
-     * @param key 可以传一个值 或多个
+     * @param keys 待删除的键，支持多个
      */
-    @SuppressWarnings("unchecked")
-    public void del(String... key) {
-        if (key != null && key.length > 0) {
-            if (key.length == 1) {
-                redisTemplate.delete(key[0]);
-            } else {
-                redisTemplate.delete(List.of(key));
-            }
+    public void del(String... keys) {
+        if (keys == null || keys.length == 0) {
+            return;
+        }
+        if (keys.length == 1) {
+            redisTemplate.delete(keys[0]);
+        } else {
+            redisTemplate.delete(List.of(keys));
         }
     }
 
-
-    // ============================String=============================
-
     /**
-     * 普通缓存获取
+     * 获取键对应的值
      *
-     * @param key 键
-     * @return 值
+     * @param key Redis 键
+     * @param <T> 值类型
+     * @return 对应的值，键不存在时返回 null
      */
     public <T> T get(String key) {
-        ValueOperations<String, T> ops = redisTemplate.opsForValue();
-        return ops.get(key);
+        return (T) redisTemplate.opsForValue().get(key);
     }
 
     /**
-     * 批量获取
+     * 在事务中原子执行 GET 后 DELETE，常用于授权码了一次性消费。
      *
-     * @param keys 键集合
-     * @return 值
+     * <p>键不存在时返回 {@code null}；并发场景下只有一个调用方能取到值。
      */
-    public <T> List<T> batchGet(List<String> keys) {
-        return redisTemplate.executePipelined((RedisCallback<T>) connection -> {
-            for (String key : keys) {
-                connection.get(key.getBytes());
-            }
+    @SuppressWarnings("unchecked")
+    public <T> T take(String key) {
+        try {
+            return (T) redisTemplate.execute(new SessionCallback<T>() {
+                @Override
+                public T execute(RedisOperations operations) throws DataAccessException {
+                    operations.multi();
+                    operations.opsForValue().get(key);
+                    operations.delete(key);
+                    List<Object> results = operations.exec();
+                    if (results == null || results.isEmpty()) {
+                        return null;
+                    }
+                    return (T) results.getFirst();
+                }
+            });
+        } catch (Exception e) {
+            log.error("Redis take 失败: key={}", key, e);
             return null;
-        });
-    }
-//    public <T> List<T> batchGet(List<String> keys) {
-//        List<T> results = redisTemplate.executePipelined((RedisCallback<T>) connection -> {
-//            StringRedisConnection stringRedisConnection = (StringRedisConnection) connection;
-//            for (String key : keys) {
-//                stringRedisConnection.get(key);
-//            }
-//            return null;
-//        });
-//        return results;
-//    }
-
-    /**
-     * 批量获取
-     *
-     * @param keys 键集合
-     * @return 值
-     */
-    public <T> List<T> batchGetFromStrings(List<String> keys) {
-        ValueOperations<String, T> ops = redisTemplate.opsForValue();
-
-        return ops.multiGet(keys);
-    }
-
-
-    /**
-     * 普通缓存放入
-     *
-     * @param key   键
-     * @param value 值
-     * @return true成功 false失败
-     */
-
-    public <T> boolean set(String key, T value) {
-        try {
-            redisTemplate.opsForValue().set(key, value);
-            return true;
-        } catch (Exception e) {
-            log.error("Redis set failed, key={}", key, e);
-            return false;
         }
     }
 
-
     /**
-     * 普通缓存放入并设置时间
+     * 存储键值对并设置过期时间
      *
-     * @param key   键
-     * @param value 值
-     * @param time  时间(秒) time要大于0 如果time小于等于0 将设置无限期
-     * @return true成功 false 失败
-     */
-
-    public <T> boolean set(String key, T value, long time) {
-        try {
-            if (time > 0) {
-                redisTemplate.opsForValue().set(key, value, time, TimeUnit.SECONDS);
-            } else {
-                set(key, value);
-            }
-            return true;
-        } catch (Exception e) {
-            log.error("Redis set with ttl failed, key={}, time={}", key, time, e);
-            return false;
-        }
-    }
-
-
-    /**
-     * 普通缓存放入并设置时间
+     * <p>当 {@code time <= 0} 时退化为不设置过期时间的永久存储。
      *
-     * @param key   键
-     * @param value 值
-     * @param time  时间(秒) time要大于0 如果time小于等于0 将设置无限期
-     * @return true成功 false 失败
+     * @param key      Redis 键
+     * @param value    待存储的值（需可序列化）
+     * @param time     过期时长
+     * @param timeUnit 时间单位
+     * @param <T>      值类型
+     * @return 存储成功返回 true，异常时返回 false
      */
-
     public <T> boolean set(String key, T value, long time, TimeUnit timeUnit) {
         try {
             if (time > 0) {
                 redisTemplate.opsForValue().set(key, value, time, timeUnit);
             } else {
-                set(key, value);
+                redisTemplate.opsForValue().set(key, value);
             }
             return true;
         } catch (Exception e) {
-            log.error("Redis set with timeUnit failed, key={}, time={}, unit={}", key, time, timeUnit, e);
+            log.error("Redis set 失败: key={}, time={}, unit={}", key, time, timeUnit, e);
             return false;
         }
     }
 
-
     /**
-     * 递增
+     * 原子递增并返回递增后的值
      *
-     * @param key   键
-     * @param delta 要增加几(大于0)
+     * <p>首次调用会自动创建键，结合 {@link #expire} 可实现滑动窗口计数器。
+     *
+     * @param key   Redis 键
+     * @param delta 递增步长，必须大于 0
+     * @return 递增后的值
      */
     public long incr(String key, long delta) {
         if (delta < 0) {
-            throw new RuntimeException("递增因子必须大于0");
+            throw new IllegalArgumentException("递增步长必须大于 0");
         }
         return redisTemplate.opsForValue().increment(key, delta);
-    }
-
-
-    /**
-     * 递减
-     *
-     * @param key   键
-     * @param delta 要减少几(小于0)
-     */
-    public long decr(String key, long delta) {
-        if (delta < 0) {
-            throw new RuntimeException("递减因子必须大于0");
-        }
-        return redisTemplate.opsForValue().increment(key, -delta);
-    }
-
-
-    // ================================Map=================================
-
-    /**
-     * HashGet
-     *
-     * @param key  键 不能为null
-     * @param item 项 不能为null
-     */
-    public <T> T hget(String key, String item) {
-        HashOperations<String, String, T> ops = redisTemplate.opsForHash();
-        return ops.get(key, item);
-    }
-
-    /**
-     * 获取hashKey对应的所有键值
-     *
-     * @param key 键
-     * @return 对应的多个键值
-     */
-    public <T> Map<String, T> hmget(String key) {
-        HashOperations<String, String, T> ops = redisTemplate.opsForHash();
-        return ops.entries(key);
-    }
-
-    /**
-     * HashSet
-     *
-     * @param key 键
-     * @param map 对应多个键值
-     */
-    public <T> boolean hmset(String key, Map<String, T> map) {
-        try {
-            redisTemplate.opsForHash().putAll(key, map);
-            return true;
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return false;
-        }
-    }
-
-
-    /**
-     * HashSet 并设置时间
-     *
-     * @param key  键
-     * @param map  对应多个键值
-     * @param time 时间(秒)
-     * @return true成功 false失败
-     */
-    public <T> boolean hmset(String key, Map<String, T> map, long time) {
-        try {
-            redisTemplate.opsForHash().putAll(key, map);
-            if (time > 0) {
-                expire(key, time);
-            }
-            return true;
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return false;
-        }
-    }
-
-
-    /**
-     * 向一张hash表中放入数据,如果不存在将创建
-     *
-     * @param key   键
-     * @param item  项
-     * @param value 值
-     * @return true 成功 false失败
-     */
-    public <T> boolean hset(String key, String item, T value) {
-        try {
-            redisTemplate.opsForHash().put(key, item, value);
-            return true;
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return false;
-        }
-    }
-
-    /**
-     * 向一张hash表中放入数据,如果不存在将创建
-     *
-     * @param key   键
-     * @param item  项
-     * @param value 值
-     * @param time  时间(秒) 注意:如果已存在的hash表有时间,这里将会替换原有的时间
-     * @return true 成功 false失败
-     */
-    public <T> boolean hset(String key, String item, T value, long time) {
-        try {
-            redisTemplate.opsForHash().put(key, item, value);
-            if (time > 0) {
-                expire(key, time);
-            }
-            return true;
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return false;
-        }
-    }
-
-
-    /**
-     * 删除hash表中的值
-     *
-     * @param key  键 不能为null
-     * @param item 项 可以使多个 不能为null
-     */
-    public <T> void hdel(String key, T... item) {
-        redisTemplate.opsForHash().delete(key, item);
-    }
-
-
-    /**
-     * 判断hash表中是否有该项的值
-     *
-     * @param key  键 不能为null
-     * @param item 项 不能为null
-     * @return true 存在 false不存在
-     */
-    public boolean hHasKey(String key, String item) {
-        return redisTemplate.opsForHash().hasKey(key, item);
-    }
-
-
-    /**
-     * hash递增 如果不存在,就会创建一个 并把新增后的值返回
-     *
-     * @param key  键
-     * @param item 项
-     * @param by   要增加几(大于0)
-     */
-    public double hincr(String key, String item, double by) {
-        return redisTemplate.opsForHash().increment(key, item, by);
-    }
-
-
-    /**
-     * hash递减
-     *
-     * @param key  键
-     * @param item 项
-     * @param by   要减少记(小于0)
-     */
-    public double hdecr(String key, String item, double by) {
-        return redisTemplate.opsForHash().increment(key, item, -by);
-    }
-
-
-    // ============================set=============================
-
-    /**
-     * 根据key获取Set中的所有值
-     *
-     * @param key 键
-     */
-    public <T> Set<T> sGet(String key) {
-        try {
-            return redisTemplate.opsForSet().members(key);
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return null;
-        }
-    }
-
-
-    /**
-     * 根据value从一个set中查询,是否存在
-     *
-     * @param key   键
-     * @param value 值
-     * @return true 存在 false不存在
-     */
-    public <T> boolean sHasKey(String key, T value) {
-        try {
-            return redisTemplate.opsForSet().isMember(key, value);
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return false;
-        }
-    }
-
-
-    /**
-     * 将数据放入set缓存
-     *
-     * @param key    键
-     * @param values 值 可以是多个
-     * @return 成功个数
-     */
-    public <T> long sSet(String key, T... values) {
-        try {
-            return redisTemplate.opsForSet().add(key, values);
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return 0;
-        }
-    }
-
-
-    /**
-     * 将set数据放入缓存
-     *
-     * @param key    键
-     * @param time   时间(秒)
-     * @param values 值 可以是多个
-     * @return 成功个数
-     */
-    public <T> long sSetAndTime(String key, long time, T... values) {
-        try {
-            Long count = redisTemplate.opsForSet().add(key, values);
-            if (time > 0) {
-                expire(key, time);
-            }
-            return count;
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return 0;
-        }
-    }
-
-
-    /**
-     * 获取set缓存的长度
-     *
-     * @param key 键
-     */
-    public long sGetSetSize(String key) {
-        try {
-            return redisTemplate.opsForSet().size(key);
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return 0;
-        }
-    }
-
-
-    /**
-     * 移除值为value的
-     *
-     * @param key    键
-     * @param values 值 可以是多个
-     * @return 移除的个数
-     */
-
-    public <T> long setRemove(String key, T... values) {
-        try {
-            Long count = redisTemplate.opsForSet().remove(key, values);
-            return count;
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return 0;
-        }
-    }
-
-    // ===============================list=================================
-
-    /**
-     * 获取list缓存的内容
-     *
-     * @param key   键
-     * @param start 开始
-     * @param end   结束 0 到 -1代表所有值
-     */
-    public <T> List<T> lGet(String key, long start, long end) {
-        try {
-            return redisTemplate.opsForList().range(key, start, end);
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return null;
-        }
-    }
-
-
-    /**
-     * 获取list缓存的长度
-     *
-     * @param key 键
-     */
-    public long lGetListSize(String key) {
-        try {
-            return redisTemplate.opsForList().size(key);
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return 0;
-        }
-    }
-
-
-    /**
-     * 通过索引 获取list中的值
-     *
-     * @param key   键
-     * @param index 索引 index>=0时， 0 表头，1 第二个元素，依次类推；index<0时，-1，表尾，-2倒数第二个元素，依次类推
-     */
-    public <T> T lGetIndex(String key, long index) {
-        try {
-            ListOperations<String, T> ops = redisTemplate.opsForList();
-            return ops.index(key, index);
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return null;
-        }
-    }
-
-
-    /**
-     * 将list放入缓存
-     *
-     * @param key   键
-     * @param value 值
-     */
-    public <T> boolean lSet(String key, T value) {
-        try {
-            redisTemplate.opsForList().rightPush(key, value);
-            return true;
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return false;
-        }
-    }
-
-
-    /**
-     * 将list放入缓存
-     *
-     * @param key   键
-     * @param value 值
-     * @param time  时间(秒)
-     */
-    public <T> boolean lSet(String key, T value, long time) {
-        try {
-            redisTemplate.opsForList().rightPush(key, value);
-            if (time > 0) {
-                expire(key, time);
-            }
-            return true;
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return false;
-        }
-
-    }
-
-
-    /**
-     * 将list放入缓存
-     *
-     * @param key   键
-     * @param value 值
-     * @return
-     */
-    public <T> boolean lSet(String key, List<T> value) {
-        try {
-            redisTemplate.opsForList().rightPushAll(key, value);
-            return true;
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return false;
-        }
-
-    }
-
-
-    /**
-     * 将list放入缓存
-     *
-     * @param key   键
-     * @param value 值
-     * @param time  时间(秒)
-     * @return
-     */
-    public <T> boolean lSet(String key, List<T> value, long time) {
-        try {
-            redisTemplate.opsForList().rightPushAll(key, value);
-            if (time > 0) {
-                expire(key, time);
-            }
-            return true;
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return false;
-        }
-    }
-
-
-    /**
-     * 根据索引修改list中的某条数据
-     *
-     * @param key   键
-     * @param index 索引
-     * @param value 值
-     * @return
-     */
-
-    public <T> boolean lUpdateIndex(String key, long index, T value) {
-        try {
-            redisTemplate.opsForList().set(key, index, value);
-            return true;
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return false;
-        }
-    }
-
-
-    /**
-     * 移除N个值为value
-     *
-     * @param key   键
-     * @param count 移除多少个
-     * @param value 值
-     * @return 移除的个数
-     */
-
-    public <T> long lRemove(String key, long count, T value) {
-        try {
-            Long remove = redisTemplate.opsForList().remove(key, count, value);
-            return remove;
-        } catch (Exception e) {
-            log.error("Redis operation failed", e);
-            return 0;
-        }
-
-    }
-
-    public void set(String code, Map<String, Object> qrCodeInfo, int i, TimeUnit timeUnit) {
-        set(code, (Object) qrCodeInfo, i, timeUnit);
     }
 }

@@ -12,28 +12,29 @@ public interface ImFriendshipDubboService {
     /**
      * 根据时间序列查询好友
      *
-     * @param ownerId 用户id
+     * @param userId          用户id
+     * @param minUpdateTimeMs 最小更新时间（UTC 毫秒）
      * @return 用户好友信息列表
      */
-    List<ImFriendshipPo> queryList(String ownerId, Long sequence);
+    List<ImFriendshipPo> queryList(Long userId, Long minUpdateTimeMs);
 
     /**
      * 根据用户和好友id查询
      *
-     * @param ownerId 用户ID
-     * @param toId    好友ID
+     * @param userId   用户ID
+     * @param friendId 好友ID
      * @return 好友关系信息
      */
-    ImFriendshipPo queryOne(String ownerId, String toId);
+    ImFriendshipPo queryOne(Long userId, Long friendId);
 
     /**
      * 批量查询好友关系
      *
-     * @param ownerId 用户ID
-     * @param ids     好友ID列表
+     * @param userId    用户ID
+     * @param friendIds 好友ID列表
      * @return 好友关系列表
      */
-    List<ImFriendshipPo> queryListByIds(String ownerId, List<String> ids);
+    List<ImFriendshipPo> queryListByIds(Long userId, List<Long> friendIds);
 
 
     /**
@@ -42,7 +43,7 @@ public interface ImFriendshipDubboService {
      * @param friendship 好友关系信息
      * @return 是否保存成功
      */
-    Boolean creat(ImFriendshipPo friendship);
+    Boolean create(ImFriendshipPo friendship);
 
     /**
      * 更新好友关系
@@ -55,9 +56,9 @@ public interface ImFriendshipDubboService {
     /**
      * 删除好友关系
      *
-     * @param ownerId  用户ID
+     * @param userId   用户ID
      * @param friendId 好友ID
      * @return 是否删除成功
      */
-    Boolean removeOne(String ownerId, String friendId);
+    Boolean removeOne(Long userId, Long friendId);
 }

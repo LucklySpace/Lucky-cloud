@@ -1,0 +1,80 @@
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: im-connect
+              uri: lb:ws://im-connect
+              predicates:
+                - Path=/im/**
+
+            - id: im-message
+              uri: lb://im-message
+              predicates:
+                - Path=/message/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-business
+              uri: lb://im-business
+              predicates:
+                - Path=/business/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-auth
+              uri: lb://im-auth
+              predicates:
+                - Path=/auth/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-database
+              uri: lb://im-database
+              predicates:
+                - Path=/database/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-leaf
+              uri: lb://im-leaf
+              predicates:
+                - Path=/gen/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-platform
+              uri: lb://im-platform
+              predicates:
+                - Path=/plat/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-oss
+              uri: lb://im-oss
+              predicates:
+                - Path=/oss/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-lbs
+              uri: lb://im-lbs
+              predicates:
+                - Path=/lbs/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-wallet
+              uri: lb://im-wallet
+              predicates:
+                - Path=/wallet/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-logging
+              uri: lb://im-logging
+              predicates:
+                - Path=/log/**
+              filters:
+                - StripPrefix=1

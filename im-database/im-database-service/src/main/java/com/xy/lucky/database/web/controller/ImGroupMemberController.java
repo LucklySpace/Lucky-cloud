@@ -11,9 +11,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
-import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -46,7 +46,7 @@ public class ImGroupMemberController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ImGroupMemberPo.class)))
     })
-    public Mono<List<ImGroupMemberPo>> listGroupMembers(@RequestParam("groupId") @NotBlank @Size(max = 64) String groupId) {
+    public Mono<List<ImGroupMemberPo>> listGroupMembers(@RequestParam("groupId") @NotNull @Positive Long groupId) {
         return Mono.fromCallable(() -> imGroupMemberService.queryList(groupId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -54,7 +54,7 @@ public class ImGroupMemberController {
      * 获取群成员信息
      *
      * @param groupId  群id
-     * @param memberId 成员id
+     * @param userId   成员用户ID
      * @return 群成员信息
      */
     @GetMapping("/selectOne")
@@ -65,8 +65,9 @@ public class ImGroupMemberController {
                             schema = @Schema(implementation = ImGroupMemberPo.class))),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<ImGroupMemberPo> getGroupMember(@RequestParam("groupId") @NotBlank @Size(max = 64) String groupId, @RequestParam("memberId") @NotBlank @Size(max = 64) String memberId) {
-        return Mono.fromCallable(() -> imGroupMemberService.queryOne(groupId, memberId)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<ImGroupMemberPo> getGroupMember(@RequestParam("groupId") @NotNull @Positive Long groupId,
+                                                @RequestParam("userId") @NotNull @Positive Long userId) {
+        return Mono.fromCallable(() -> imGroupMemberService.queryOne(groupId, userId)).subscribeOn(Schedulers.boundedElastic());
     }
 
     /**
@@ -81,7 +82,7 @@ public class ImGroupMemberController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createGroupMember(@RequestBody @Valid ImGroupMemberPo groupMember) {
-        return Mono.fromCallable(() -> imGroupMemberService.creat(groupMember)).subscribeOn(Schedulers.boundedElastic());
+        return Mono.fromCallable(() -> imGroupMemberService.create(groupMember)).subscribeOn(Schedulers.boundedElastic());
     }
 
     /**
@@ -95,7 +96,7 @@ public class ImGroupMemberController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createGroupMembersBatch(@RequestBody @NotEmpty List<@Valid ImGroupMemberPo> groupMemberList) {
-        return Mono.fromCallable(() -> imGroupMemberService.creatOrModifyBatch(groupMemberList)).subscribeOn(Schedulers.boundedElastic());
+        return Mono.fromCallable(() -> imGroupMemberService.createBatch(groupMemberList)).subscribeOn(Schedulers.boundedElastic());
     }
 
     /**
@@ -116,7 +117,7 @@ public class ImGroupMemberController {
     /**
      * 删除群成员信息
      *
-     * @param memberId 群成员id
+     * @param id 群成员主键ID
      * @return 是否删除成功
      */
     @DeleteMapping("/deleteById")
@@ -125,23 +126,8 @@ public class ImGroupMemberController {
             @ApiResponse(responseCode = "200", description = "删除成功"),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<Boolean> deleteGroupMemberById(@RequestParam("memberId") @NotBlank @Size(max = 64) String memberId) {
-        return Mono.fromCallable(() -> imGroupMemberService.removeOne(memberId)).subscribeOn(Schedulers.boundedElastic());
-    }
-
-    /**
-     * 随机获取9个用户头像，用于生成九宫格头像
-     *
-     * @param groupId
-     * @return
-     */
-    @GetMapping("/selectNinePeopleAvatar")
-    @Operation(summary = "随机获取九宫格头像", description = "随机返回9个成员头像")
-    @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "成功")
-    })
-    public Mono<List<String>> listNineAvatars(@RequestParam("groupId") @NotBlank @Size(max = 64) String groupId) {
-        return Mono.fromCallable(() -> imGroupMemberService.queryNinePeopleAvatar(groupId)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<Boolean> deleteGroupMemberById(@RequestParam("id") @NotNull @Positive Long id) {
+        return Mono.fromCallable(() -> imGroupMemberService.removeOne(id)).subscribeOn(Schedulers.boundedElastic());
     }
 
 }

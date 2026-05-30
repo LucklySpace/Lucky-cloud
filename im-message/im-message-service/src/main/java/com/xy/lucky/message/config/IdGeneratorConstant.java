@@ -38,6 +38,11 @@ public interface IdGeneratorConstant {
     String group_message_id = "group:message:id";
 
     /**
+     * 群操作消息 id
+     */
+    String group_action_id = "group:action:id";
+
+    /**
      * 群邀请id
      */
     String group_invite_id = "group:invite:id";
@@ -46,5 +51,34 @@ public interface IdGeneratorConstant {
      * 会话
      */
     String chat_id = "chat:id";
-}
 
+    /**
+     * 消息操作消息 id
+     */
+    String message_action_id = "message:action:id";
+
+    /**
+     * 视频消息 id
+     */
+    String video_message_id = "video:message:id";
+
+    /**
+     * 会话 id
+     */
+    String session_id = "session:id";
+
+    /**
+     * 离线消息 id
+     */
+    String offline_message_id = "offline:message:id";
+
+    /**
+     * outbox 主键 id
+     */
+    String outbox_id = "outbox:id";
+
+    /**
+     * broker 关联 id
+     */
+    String correlation_id = "correlation:id";
+}

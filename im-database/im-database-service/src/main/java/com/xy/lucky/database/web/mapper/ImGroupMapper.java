@@ -8,12 +8,14 @@ import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
+/**
+ * 群基础信息 Mapper。
+ */
 @Mapper
 public interface ImGroupMapper extends BaseMapper<ImGroupPo> {
 
-    List<ImGroupPo> selectGroupsByUserId(@Param("userId") String userId);
+    List<ImGroupPo> selectGroupsByUserId(@Param("userId") Long userId);
 }
-
 
 
 

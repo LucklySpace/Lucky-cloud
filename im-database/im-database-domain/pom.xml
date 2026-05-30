@@ -45,6 +45,14 @@
         <!--            <artifactId>jackson-databind</artifactId>-->
         <!--        </dependency>-->
 
+        <!-- PostgreSQL：inet 等类型的 MyBatis TypeHandler（optional，避免非 PG 场景传递依赖） -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <version>${postgresql.version}</version>
+            <optional>true</optional>
+        </dependency>
+
         <!--mybatis-plus 启动器-->
         <dependency>
             <groupId>com.baomidou</groupId>

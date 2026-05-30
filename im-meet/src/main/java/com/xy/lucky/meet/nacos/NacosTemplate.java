@@ -13,16 +13,16 @@ import lombok.extern.slf4j.Slf4j;
 public class NacosTemplate {
 
 
-    @Value("nacos.config.address")
+    @Value("lucky.im.meet.nacos.config.address")
     private String serverIp;
 
-    @Value("nacos.config.port")
+    @Value("lucky.im.meet.nacos.config.port")
     private Integer serverPort;
 
-    @Value("nacos.config.name")
+    @Value("lucky.im.meet.nacos.config.name")
     private String serviceName;
 
-    @Value("nacos.config.version")
+    @Value("lucky.im.meet.nacos.config.version")
     private String version;
 
     @Value("brokerId")

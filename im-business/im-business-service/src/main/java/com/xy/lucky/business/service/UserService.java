@@ -10,11 +10,11 @@ public interface UserService {
 
     List<UserVo> list(UserDto userDto);
 
-    UserVo one(String userId);
+    UserVo one(Long userId);
 
     UserVo create(UserDto userDto);
 
     Boolean update(UserDto userDto);
 
-    Boolean delete(String userId);
+    Boolean delete(Long userId);
 }

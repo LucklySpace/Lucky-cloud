@@ -16,26 +16,24 @@ import java.util.List;
 public class ImUserService extends ServiceImpl<ImUserMapper, ImUserPo>
         implements ImUserDubboService {
 
-    private final ImUserMapper imUserMapper;
-
     @Override
     public List<ImUserPo> queryList() {
         return super.list();
     }
 
     @Override
-    public ImUserPo queryOne(String userId) {
+    public ImUserPo queryOne(Long userId) {
         return super.getById(userId);
     }
 
     @Override
-    public Boolean creat(ImUserPo userPo) {
+    public Boolean create(ImUserPo userPo) {
         return super.save(userPo);
     }
 
     @Override
-    public Boolean creatBatch(List<ImUserPo> userPoList) {
-        return !imUserMapper.insert(userPoList).isEmpty();
+    public Boolean createBatch(List<ImUserPo> userPoList) {
+        return super.saveBatch(userPoList);
     }
 
     @Override
@@ -51,7 +49,7 @@ public class ImUserService extends ServiceImpl<ImUserMapper, ImUserPo>
     }
 
     @Override
-    public Boolean removeOne(String userId) {
+    public Boolean removeOne(Long userId) {
         return super.removeById(userId);
     }
 

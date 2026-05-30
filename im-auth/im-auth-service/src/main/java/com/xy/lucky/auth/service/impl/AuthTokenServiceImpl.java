@@ -1,6 +1,6 @@
 package com.xy.lucky.auth.service.impl;
 
-import com.xy.lucky.auth.domain.AuthTokenPair;
+import com.xy.lucky.auth.domain.dto.AuthTokenPair;
 import com.xy.lucky.auth.service.AuthTokenService;
 import com.xy.lucky.auth.service.TokenVersionService;
 import com.xy.lucky.auth.utils.RedisCache;
@@ -9,8 +9,10 @@ import com.xy.lucky.core.utils.JwtUtil;
 import com.xy.lucky.domain.po.ImAuthTokenPo;
 import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.rpc.api.database.auth.ImAuthTokenDubboService;
+import com.xy.lucky.rpc.api.leaf.ImIdDubboService;
 import com.xy.lucky.security.SecurityAuthProperties;
 import com.xy.lucky.security.exception.AuthenticationFailException;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.digest.DigestUtils;
 import org.apache.dubbo.config.annotation.DubboReference;
@@ -19,29 +21,36 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.io.Serializable;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
-import java.util.*;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Service
 public class AuthTokenServiceImpl implements AuthTokenService {
 
-    // ==================== Redis Key 前缀定义 ====================
-
     private static final String USER_TOKEN_META_KEY = "im:auth:token:meta:";
-
-    /**
-     * 令牌黑名单
-     */
     private static final String BLACKLIST_KEY = "im:auth:token:blacklist:";
-
-    // ==================== 依赖注入 ====================
+    private static final String REFRESH_TOKEN_HEADER = "X-Refresh-Token";
+    private static final int DEFAULT_ACCESS_TTL_MINUTES = 30;
+    private static final int DEFAULT_REFRESH_TTL_HOURS = 720;
 
     private final RedisCache redisCache;
     private final SecurityAuthProperties authProperties;
     private final TokenVersionService tokenVersionService;
     private final TaskExecutor taskExecutor;
+
+
+    @DubboReference
+    private ImIdDubboService imIdDubboService;
 
     public AuthTokenServiceImpl(RedisCache redisCache,
                                 SecurityAuthProperties authProperties,
@@ -56,30 +65,57 @@ public class AuthTokenServiceImpl implements AuthTokenService {
     @DubboReference
     private ImAuthTokenDubboService authTokenDubboService;
 
-    // ==================== 令牌签发 ====================
-
     @Override
-    public AuthTokenPair issueTokens(String userId, String deviceId, String clientIp) {
-        Objects.requireNonNull(userId, "userId 不能为空");
-        return createTokenPair(userId, deviceId, clientIp);
+    public AuthTokenPair issueTokens(String userId, String deviceId, String clientIp, Long tokenVersionHint) {
+        return createTokenPair(requireUserId(userId), normalizeDeviceId(deviceId), clientIp, tokenVersionHint);
     }
 
-    private AuthTokenPair createTokenPair(String userId, String deviceId, String clientIp) {
-        int accessTtlMinutes = Optional.ofNullable(authProperties.getExpiration()).orElse(30);
-        int refreshTtlHours = Optional.ofNullable(authProperties.getRefreshExpiration()).orElse(720);
+    private AuthTokenPair createTokenPair(String userId, String deviceId, String clientIp, Long tokenVersionHint) {
+        Long persistentUserId = parseRequiredLongId(userId, "userId");
+        Long persistentDeviceId = parseOptionalLongId(deviceId);
+        int accessTtlMinutes = getAccessTtlMinutes();
+        int refreshTtlHours = getRefreshTtlHours();
         long accessExpiresIn = TimeUnit.MINUTES.toSeconds(accessTtlMinutes);
         long refreshExpiresIn = TimeUnit.HOURS.toSeconds(refreshTtlHours);
-        long tokenVersion = tokenVersionService.getCurrentVersion(userId);
+        long tokenVersion = tokenVersionHint != null
+                ? tokenVersionHint
+                : tokenVersionService.getCurrentVersion(userId);
         long now = System.currentTimeMillis();
 
-        String accessToken = JwtUtil.createToken(userId, tokenVersion, accessTtlMinutes, ChronoUnit.MINUTES);
-        String refreshToken = JwtUtil.createToken(userId, tokenVersion, refreshTtlHours, ChronoUnit.HOURS);
+        CompletableFuture<String> accessFut = CompletableFuture.supplyAsync(
+                () -> JwtUtil.createToken(userId, tokenVersion, accessTtlMinutes, ChronoUnit.MINUTES),
+                taskExecutor);
+        CompletableFuture<String> refreshFut = CompletableFuture.supplyAsync(
+                () -> JwtUtil.createToken(userId, tokenVersion, refreshTtlHours, ChronoUnit.HOURS),
+                taskExecutor);
+        String accessToken;
+        String refreshToken;
+        try {
+            accessToken = accessFut.join();
+            refreshToken = refreshFut.join();
+        } catch (CompletionException ex) {
+            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+            log.error("JWT 签发失败: {}", cause.getMessage(), cause);
+            throw new AuthenticationFailException(ResultCode.SERVICE_EXCEPTION);
+        }
 
-        cacheUserTokenMeta(userId, deviceId, tokenVersion, now, accessExpiresIn, refreshExpiresIn, accessToken, refreshToken);
-        persistTokenRecordAsync(userId, deviceId, clientIp, tokenVersion, now, accessExpiresIn, accessToken, refreshToken);
+        TokenMeta tokenMeta = new TokenMeta(
+                accessToken,
+                refreshToken,
+                deviceId,
+                tokenVersion,
+                now,
+                now + TimeUnit.SECONDS.toMillis(accessExpiresIn),
+                now + TimeUnit.SECONDS.toMillis(refreshExpiresIn)
+        );
+        cacheUserTokenMeta(userId, tokenMeta, refreshExpiresIn);
+        persistTokenRecordAsync(persistentUserId, persistentDeviceId, clientIp, tokenVersion,
+                now, accessExpiresIn, refreshExpiresIn, accessToken, refreshToken);
 
-        log.info("令牌签发成功：userId={}, deviceId={}, version={}, ip={}",
-                userId, deviceId, tokenVersion, clientIp);
+        if (log.isDebugEnabled()) {
+            log.debug("令牌签发成功：userId={}, deviceId={}, version={}, ip={}",
+                    userId, deviceId, tokenVersion, clientIp);
+        }
 
         return new AuthTokenPair()
                 .setUserId(userId)
@@ -88,8 +124,6 @@ public class AuthTokenServiceImpl implements AuthTokenService {
                 .setAccessExpiresIn(accessExpiresIn)
                 .setRefreshExpiresIn(refreshExpiresIn);
     }
-
-    // ==================== 令牌刷新 ====================
 
     @Override
     public AuthTokenPair refreshTokens(String refreshToken, String clientIp, String deviceId) {
@@ -108,45 +142,38 @@ public class AuthTokenServiceImpl implements AuthTokenService {
             throw new AuthenticationFailException(ResultCode.TOKEN_EXPIRED);
         }
 
-        String userId = JwtUtil.getUsername(refreshToken);
+        String userId = requireUserId(JwtUtil.getUsername(refreshToken));
         long tokenVersion = JwtUtil.getTokenVersion(refreshToken);
-        if (!StringUtils.hasText(userId)) {
-            log.warn("刷新令牌无法解析用户信息：{}", maskToken(refreshToken));
-            throw new AuthenticationFailException(ResultCode.TOKEN_IS_INVALID);
-        }
-
         if (!tokenVersionService.isVersionValid(userId, tokenVersion)) {
             log.warn("令牌版本已失效：userId={}, tokenVersion={}", userId, tokenVersion);
             throw new AuthenticationFailException(ResultCode.TOKEN_VERSION_INVALID);
         }
 
-        Map<String, Object> tokenMeta = redisCache.get(USER_TOKEN_META_KEY + userId);
+        TokenMeta tokenMeta = readTokenMeta(userId);
         if (tokenMeta == null) {
             log.warn("刷新令牌不存在或已过期：{}", maskToken(refreshToken));
             throw new AuthenticationFailException(ResultCode.TOKEN_EXPIRED);
         }
 
-        Object refreshTokenValue = tokenMeta.get("refreshToken");
-        String storedRefreshToken = refreshTokenValue == null ? null : refreshTokenValue.toString();
-        if (!refreshToken.equals(storedRefreshToken)) {
+        if (!refreshToken.equals(tokenMeta.refreshToken())) {
             log.warn("刷新令牌不匹配：{}", maskToken(refreshToken));
             throw new AuthenticationFailException(ResultCode.TOKEN_IS_INVALID);
         }
 
-        Object deviceIdValue = tokenMeta.get("deviceId");
-        String storedDeviceId = deviceIdValue == null ? null : deviceIdValue.toString();
-        String boundDeviceId = StringUtils.hasText(deviceId) ? deviceId : storedDeviceId;
+        String normalizedDeviceId = normalizeDeviceId(deviceId);
+        String storedDeviceId = tokenMeta.deviceId();
+        String boundDeviceId = StringUtils.hasText(normalizedDeviceId) ? normalizedDeviceId : storedDeviceId;
         if (StringUtils.hasText(storedDeviceId)
-                && StringUtils.hasText(deviceId)
-                && !storedDeviceId.equals(deviceId)) {
+                && StringUtils.hasText(normalizedDeviceId)
+                && !storedDeviceId.equals(normalizedDeviceId)) {
             log.warn("设备绑定校验失败：storedDevice={}, requestDevice={}",
-                    storedDeviceId, deviceId);
+                    storedDeviceId, normalizedDeviceId);
             throw new AuthenticationFailException(ResultCode.DEVICE_MISMATCH);
         }
 
         boolean reuseRefreshToken = Boolean.TRUE.equals(authProperties.getReuseRefreshTokens());
         if (reuseRefreshToken) {
-            int accessTtlMinutes = Optional.ofNullable(authProperties.getExpiration()).orElse(30);
+            int accessTtlMinutes = getAccessTtlMinutes();
             long accessExpiresIn = TimeUnit.MINUTES.toSeconds(accessTtlMinutes);
             long refreshExpiresIn = JwtUtil.getRemaining(refreshToken, TimeUnit.SECONDS);
             if (refreshExpiresIn <= 0) {
@@ -156,8 +183,18 @@ public class AuthTokenServiceImpl implements AuthTokenService {
 
             long now = System.currentTimeMillis();
             String accessToken = JwtUtil.createToken(userId, tokenVersion, accessTtlMinutes, ChronoUnit.MINUTES);
-            cacheUserTokenMeta(userId, boundDeviceId, tokenVersion, now, accessExpiresIn, refreshExpiresIn, accessToken, refreshToken);
-            persistTokenRecordAsync(userId, boundDeviceId, clientIp, tokenVersion, now, accessExpiresIn, accessToken, refreshToken);
+            TokenMeta refreshedMeta = new TokenMeta(
+                    accessToken,
+                    refreshToken,
+                    boundDeviceId,
+                    tokenVersion,
+                    now,
+                    now + TimeUnit.SECONDS.toMillis(accessExpiresIn),
+                    now + TimeUnit.SECONDS.toMillis(refreshExpiresIn)
+            );
+            cacheUserTokenMeta(userId, refreshedMeta, refreshExpiresIn);
+            persistTokenRecordAsync(parseRequiredLongId(userId, "userId"), parseOptionalLongId(boundDeviceId),
+                    clientIp, tokenVersion, now, accessExpiresIn, refreshExpiresIn, accessToken, refreshToken);
 
             log.info("令牌刷新成功：userId={}", userId);
 
@@ -168,15 +205,13 @@ public class AuthTokenServiceImpl implements AuthTokenService {
                     .setAccessExpiresIn(accessExpiresIn)
                     .setRefreshExpiresIn(refreshExpiresIn);
         } else {
-            AuthTokenPair newPair = createTokenPair(userId, boundDeviceId, clientIp);
-            blacklistToken(refreshToken, true);
+            AuthTokenPair newPair = createTokenPair(userId, boundDeviceId, clientIp, null);
+            blacklistToken(refreshToken, getRefreshTokenTtlSeconds());
             redisCache.del(USER_TOKEN_META_KEY + userId);
             log.info("令牌刷新成功：userId={}", userId);
             return newPair;
         }
     }
-
-    // ==================== 令牌撤销 ====================
 
     @Override
     public void revokeTokens(String accessToken, String refreshToken) {
@@ -193,17 +228,8 @@ public class AuthTokenServiceImpl implements AuthTokenService {
      * 撤销访问令牌
      */
     private void revokeAccessToken(String accessToken) {
-        long ttlSeconds = JwtUtil.getRemaining(accessToken, TimeUnit.SECONDS);
-        if (ttlSeconds <= 0) {
-            ttlSeconds = TimeUnit.MINUTES.toSeconds(
-                    Optional.ofNullable(authProperties.getExpiration()).orElse(30));
-        }
-
-        redisCache.set(BLACKLIST_KEY + accessToken, System.currentTimeMillis(), ttlSeconds, TimeUnit.SECONDS);
-        String userId = JwtUtil.getUsername(accessToken);
-        if (StringUtils.hasText(userId)) {
-            redisCache.del(USER_TOKEN_META_KEY + userId);
-        }
+        blacklistToken(accessToken, getAccessTokenTtlSeconds());
+        clearTokenMetaByToken(accessToken);
         log.debug("访问令牌已撤销：{}", maskToken(accessToken));
     }
 
@@ -211,33 +237,16 @@ public class AuthTokenServiceImpl implements AuthTokenService {
      * 撤销刷新令牌
      */
     private void revokeRefreshToken(String refreshToken) {
-        long ttlSeconds = JwtUtil.getRemaining(refreshToken, TimeUnit.SECONDS);
-        if (ttlSeconds <= 0) {
-            ttlSeconds = TimeUnit.HOURS.toSeconds(
-                    Optional.ofNullable(authProperties.getRefreshExpiration()).orElse(720));
-        }
-
-        redisCache.set(BLACKLIST_KEY + refreshToken, System.currentTimeMillis(), ttlSeconds, TimeUnit.SECONDS);
-        String userId = JwtUtil.getUsername(refreshToken);
-        if (StringUtils.hasText(userId)) {
-            redisCache.del(USER_TOKEN_META_KEY + userId);
-        }
+        blacklistToken(refreshToken, getRefreshTokenTtlSeconds());
+        clearTokenMetaByToken(refreshToken);
         log.debug("刷新令牌已撤销：{}", maskToken(refreshToken));
     }
 
     /**
      * 将令牌加入黑名单
      */
-    private void blacklistToken(String token, boolean isRefreshToken) {
-        long ttlSeconds;
-        if (isRefreshToken) {
-            ttlSeconds = TimeUnit.HOURS.toSeconds(
-                    Optional.ofNullable(authProperties.getRefreshExpiration()).orElse(720));
-        } else {
-            ttlSeconds = TimeUnit.MINUTES.toSeconds(
-                    Optional.ofNullable(authProperties.getExpiration()).orElse(30));
-        }
-
+    private void blacklistToken(String token, long fallbackTtlSeconds) {
+        long ttlSeconds = resolveTokenTtlSeconds(token, fallbackTtlSeconds);
         redisCache.set(BLACKLIST_KEY + token, System.currentTimeMillis(), ttlSeconds, TimeUnit.SECONDS);
     }
 
@@ -248,16 +257,16 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         return redisCache.hasKey(BLACKLIST_KEY + token);
     }
 
-    // ==================== 令牌解析 ====================
-
     @Override
-    public Optional<String> resolveAccessToken(String headerValue, String paramValue) {
-        return resolveToken(headerValue, paramValue);
+    public Optional<String> resolveAccessToken(HttpServletRequest request) {
+        return resolveToken(request.getHeader(IMConstant.AUTH_TOKEN_HEADER),
+                request.getParameter(IMConstant.ACCESS_TOKEN_PARAM));
     }
 
     @Override
-    public Optional<String> resolveRefreshToken(String headerValue, String paramValue) {
-        return resolveToken(headerValue, paramValue);
+    public Optional<String> resolveRefreshToken(HttpServletRequest request) {
+        return resolveToken(request.getHeader(REFRESH_TOKEN_HEADER),
+                request.getParameter(IMConstant.REFRESH_TOKEN_PARAM));
     }
 
     @Override
@@ -296,21 +305,24 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         return token.startsWith(prefix) ? token.substring(prefix.length()).trim() : token.trim();
     }
 
-    private void persistTokenRecordAsync(String userId, String deviceId, String clientIp, long tokenVersion,
-                                         long issuedAt, long accessExpiresIn, String accessToken, String refreshToken) {
+    private void persistTokenRecordAsync(Long userId, Long deviceId, String clientIp, long tokenVersion,
+                                         long issuedAt, long accessExpiresIn, long refreshExpiresIn,
+                                         String accessToken, String refreshToken) {
         taskExecutor.execute(() -> {
             try {
+                LocalDateTime issuedAtTime = toUtcLocalDateTime(issuedAt);
                 ImAuthTokenPo tokenPo = new ImAuthTokenPo()
-                        .setId(UUID.randomUUID().toString().replace("-", ""))
+                        .setTokenId(UUID.randomUUID().toString())
                         .setUserId(userId)
                         .setDeviceId(deviceId)
                         .setClientIp(clientIp)
                         .setAccessTokenHash(DigestUtils.sha256Hex(accessToken))
                         .setRefreshTokenHash(DigestUtils.sha256Hex(refreshToken))
                         .setTokenVersion(tokenVersion)
-                        .setIssuedAt(issuedAt)
-                        .setAccessExpiresAt(issuedAt + TimeUnit.SECONDS.toMillis(accessExpiresIn))
-                        .setUsed(0);
+                        .setIssuedAt(issuedAtTime)
+                        .setAccessExpiresAt(toUtcLocalDateTime(issuedAt + TimeUnit.SECONDS.toMillis(accessExpiresIn)))
+                        .setAbsoluteExpiresAt(toUtcLocalDateTime(issuedAt + TimeUnit.SECONDS.toMillis(refreshExpiresIn)))
+                        .setUsed(Boolean.FALSE);
                 authTokenDubboService.create(tokenPo);
             } catch (Exception e) {
                 log.warn("令牌记录失败：{}", e.getMessage());
@@ -318,26 +330,140 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         });
     }
 
-    private void cacheUserTokenMeta(String userId, String deviceId, long tokenVersion, long issuedAt,
-                                    long accessExpiresIn, long refreshExpiresIn,
-                                    String accessToken, String refreshToken) {
-        Map<String, Object> meta = new HashMap<>();
-        meta.put("accessToken", accessToken);
-        meta.put("refreshToken", refreshToken);
-        meta.put("deviceId", deviceId);
-        meta.put("tokenVersion", tokenVersion);
-        meta.put("issuedAt", issuedAt);
-        meta.put("accessExpiresAt", issuedAt + TimeUnit.SECONDS.toMillis(accessExpiresIn));
-        meta.put("refreshExpiresAt", issuedAt + TimeUnit.SECONDS.toMillis(refreshExpiresIn));
-        redisCache.set(USER_TOKEN_META_KEY + userId, meta, refreshExpiresIn, TimeUnit.SECONDS);
+    private void cacheUserTokenMeta(String userId, TokenMeta tokenMeta, long refreshExpiresIn) {
+        redisCache.set(USER_TOKEN_META_KEY + userId, tokenMeta.toCacheMap(), refreshExpiresIn, TimeUnit.SECONDS);
     }
-
-    // ==================== 工具方法 ====================
 
     private String maskToken(String token) {
         if (!StringUtils.hasText(token) || token.length() < 8) {
             return "***";
         }
         return token.substring(0, 4) + "****" + token.substring(token.length() - 4);
+    }
+
+    private TokenMeta readTokenMeta(String userId) {
+        Map<String, Object> rawMeta = redisCache.get(USER_TOKEN_META_KEY + userId);
+        return TokenMeta.fromCacheMap(rawMeta);
+    }
+
+    private void clearTokenMetaByToken(String token) {
+        String userId = JwtUtil.getUsername(token);
+        if (StringUtils.hasText(userId)) {
+            redisCache.del(USER_TOKEN_META_KEY + userId.trim());
+        }
+    }
+
+    private long resolveTokenTtlSeconds(String token, long fallbackTtlSeconds) {
+        long ttlSeconds = JwtUtil.getRemaining(token, TimeUnit.SECONDS);
+        return ttlSeconds > 0 ? ttlSeconds : fallbackTtlSeconds;
+    }
+
+    private int getAccessTtlMinutes() {
+        return Optional.ofNullable(authProperties.getExpiration()).orElse(DEFAULT_ACCESS_TTL_MINUTES);
+    }
+
+    private int getRefreshTtlHours() {
+        return Optional.ofNullable(authProperties.getRefreshExpiration()).orElse(DEFAULT_REFRESH_TTL_HOURS);
+    }
+
+    private long getAccessTokenTtlSeconds() {
+        return TimeUnit.MINUTES.toSeconds(getAccessTtlMinutes());
+    }
+
+    private long getRefreshTokenTtlSeconds() {
+        return TimeUnit.HOURS.toSeconds(getRefreshTtlHours());
+    }
+
+    private String requireUserId(String userId) {
+        String normalizedUserId = StringUtils.hasText(userId) ? userId.trim() : null;
+        if (!StringUtils.hasText(normalizedUserId)) {
+            throw new AuthenticationFailException(ResultCode.TOKEN_IS_INVALID);
+        }
+        return normalizedUserId;
+    }
+
+    private String normalizeDeviceId(String deviceId) {
+        return StringUtils.hasText(deviceId) ? deviceId.trim() : null;
+    }
+
+    private Long parseRequiredLongId(String value, String fieldName) {
+        Long parsed = parseOptionalLongId(value);
+        if (parsed == null) {
+            throw new IllegalArgumentException(fieldName + " 必须为 Long 类型数值");
+        }
+        return parsed;
+    }
+
+    private Long parseOptionalLongId(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
+    }
+
+    private LocalDateTime toUtcLocalDateTime(long epochMilli) {
+        return LocalDateTime.ofEpochSecond(epochMilli / 1000, (int) (epochMilli % 1000) * 1_000_000, ZoneOffset.UTC);
+    }
+
+    private record TokenMeta(String accessToken, String refreshToken, String deviceId,
+                             Long tokenVersion, Long issuedAt, Long accessExpiresAt,
+                             Long refreshExpiresAt) implements Serializable {
+
+        private static final String ACCESS_TOKEN = "accessToken";
+        private static final String REFRESH_TOKEN = "refreshToken";
+        private static final String DEVICE_ID = "deviceId";
+        private static final String TOKEN_VERSION = "tokenVersion";
+        private static final String ISSUED_AT = "issuedAt";
+        private static final String ACCESS_EXPIRES_AT = "accessExpiresAt";
+        private static final String REFRESH_EXPIRES_AT = "refreshExpiresAt";
+
+        private static TokenMeta fromCacheMap(Map<String, Object> cacheMap) {
+            if (cacheMap == null || cacheMap.isEmpty()) {
+                return null;
+            }
+            return new TokenMeta(
+                    toStringValue(cacheMap.get(ACCESS_TOKEN)),
+                    toStringValue(cacheMap.get(REFRESH_TOKEN)),
+                    toStringValue(cacheMap.get(DEVICE_ID)),
+                    toLongValue(cacheMap.get(TOKEN_VERSION)),
+                    toLongValue(cacheMap.get(ISSUED_AT)),
+                    toLongValue(cacheMap.get(ACCESS_EXPIRES_AT)),
+                    toLongValue(cacheMap.get(REFRESH_EXPIRES_AT))
+            );
+        }
+
+        private static String toStringValue(Object value) {
+            return value == null ? null : value.toString();
+        }
+
+        private static Long toLongValue(Object value) {
+            if (value == null) {
+                return null;
+            }
+            if (value instanceof Number number) {
+                return number.longValue();
+            }
+            try {
+                return Long.parseLong(value.toString().trim());
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+
+        private Map<String, Object> toCacheMap() {
+            Map<String, Object> cacheMap = new HashMap<>();
+            cacheMap.put(ACCESS_TOKEN, accessToken);
+            cacheMap.put(REFRESH_TOKEN, refreshToken);
+            cacheMap.put(DEVICE_ID, deviceId);
+            cacheMap.put(TOKEN_VERSION, tokenVersion);
+            cacheMap.put(ISSUED_AT, issuedAt);
+            cacheMap.put(ACCESS_EXPIRES_AT, accessExpiresAt);
+            cacheMap.put(REFRESH_EXPIRES_AT, refreshExpiresAt);
+            return cacheMap;
+        }
     }
 }

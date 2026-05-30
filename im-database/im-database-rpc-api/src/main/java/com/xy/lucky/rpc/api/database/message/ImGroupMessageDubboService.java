@@ -1,86 +1,66 @@
 package com.xy.lucky.rpc.api.database.message;
 
-import com.xy.lucky.domain.po.ImGroupMessagePo;
-import com.xy.lucky.domain.po.ImGroupMessageStatusPo;
+import com.xy.lucky.domain.po.ImMessagePo;
 
 import java.util.List;
 
 public interface ImGroupMessageDubboService {
 
     /**
-     * 查询群组消息列表
+     * 查询会话消息列表
      *
-     * @param groupId  群组ID
-     * @param sequence 消息序号
-     * @return 群组消息列表
+     * @param sessionId   会话ID
+     * @param minSequence 最小消息序列（用于增量拉取）
+     * @param limit       限制条数
+     * @return 消息列表
      */
-    List<ImGroupMessagePo> queryList(String groupId, Long sequence);
+    List<ImMessagePo> queryList(Long sessionId, Long minSequence, Integer limit);
 
     /**
-     * 查询群组消息
+     * 查询会话当前最大消息序列。
+     *
+     * @param sessionId 会话ID
+     * @return 最大消息序列，不存在时返回 0
+     */
+    Long queryMaxSequenceBySession(Long sessionId);
+
+    /**
+     * 查询消息
      *
      * @param messageId 消息ID
-     * @return 群组消息
+     * @return 消息
      */
-    ImGroupMessagePo queryOne(String messageId);
+    ImMessagePo queryOne(Long messageId);
 
     /**
-     * 插入群组消息
+     * 插入消息
      *
-     * @param groupMessagePo 群组消息
+     * @param messagePo 消息
      * @return 是否成功
      */
-    boolean creat(ImGroupMessagePo groupMessagePo);
+    boolean create(ImMessagePo messagePo);
 
     /**
-     * 批量插入群组消息
+     * 批量插入消息
      *
-     * @param groupMessagePoList 群组消息列表
+     * @param messagePoList 消息列表
      * @return 是否成功
      */
-    boolean creatBatch(List<ImGroupMessageStatusPo> groupMessagePoList);
+    boolean createBatch(List<ImMessagePo> messagePoList);
 
     /**
-     * 更新群组消息
+     * 更新消息
      *
-     * @param groupMessagePo 群组消息
+     * @param messagePo 消息
      * @return 是否成功
      */
-    boolean modify(ImGroupMessagePo groupMessagePo);
-
-
-    /**
-     * 批量更新群组消息
-     *
-     * @param imGroupMessageStatusPo 群组消息状态
-     * @return 是否成功
-     */
-    boolean modifyReadStatus(ImGroupMessageStatusPo imGroupMessageStatusPo);
+    boolean modify(ImMessagePo messagePo);
 
     /**
-     * 删除群组消息
+     * 删除消息
      *
      * @param messageId 群组消息ID
      * @return 是否成功
      */
-    boolean removeOne(String messageId);
-
-    /**
-     * 查询群组消息阅读状态
-     *
-     * @param groupId 群组ID
-     * @param userId  接收方ID
-     * @return 群组消息阅读状态
-     */
-    ImGroupMessagePo queryLast(String groupId, String userId);
-
-    /**
-     * 查询群组消息阅读状态
-     *
-     * @param groupId 群组ID
-     * @param ownerId 群主ID
-     * @param code    群组消息状态码
-     * @return 群组消息阅读状态
-     */
-    Integer queryReadStatus(String groupId, String ownerId, Integer code);
+    boolean removeOne(Long messageId);
 }

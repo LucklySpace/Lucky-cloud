@@ -1,0 +1,75 @@
+spring:
+  banner:
+    location: classpath:banner.txt
+  threads:
+    virtual:
+      enabled: true
+  data:
+    redis:
+      redisson:
+        address: redis://redis-cluster:6379
+      host: redis-cluster
+      port: 6379
+      password: ${REDIS_PASSWORD:}
+      database: 0
+      timeout: 3000
+
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            response-timeout: 5s
+            compression: true
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowed-origin-patterns: ${ALLOWED_ORIGINS:*}
+                allowed-methods: "*"
+                allowed-headers: "*"
+                allow-credentials: true
+                exposed-headers: "Content-Disposition,Content-Type,Cache-Control"
+          discovery:
+            locator:
+              enabled: true
+              lower-case-service-id: true
+
+lucky:
+  im:
+    gateway:
+      security:
+        enabled: true
+        ignore:
+          - '/auth/**'
+          - '/im/**'
+          - '/actuator/**'
+        auth:
+          enabled: true
+          check-blacklist-enabled: true
+          replay-protection-enabled: true
+        ip-guard:
+          enabled: true
+          max-requests: 50
+        sign:
+          enabled: true
+      route-cache:
+        cache-key: routes
+        data-id: ${spring.config.location}
+        group: ${spring.cloud.nacos.config.group}
+        timeout-ms: 5000
+      ip-guard:
+        enabled: true
+        window-seconds: 5
+        max-requests: 20
+        ban-seconds: 3600
+        bloom:
+          enabled: true
+          error-rate: 0.0001
+          capacity: 1000000
+          ttl-hours: 2
+
+logging:
+  config: classpath:logback-plus.xml
+  level:
+    com.xy.lucky.*: info
+    org.springframework: warn

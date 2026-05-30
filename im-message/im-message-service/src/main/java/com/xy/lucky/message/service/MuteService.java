@@ -1,7 +1,13 @@
 package com.xy.lucky.message.service;
 
+import com.xy.lucky.core.constants.IMConstant;
+import com.xy.lucky.message.config.MessageRabbitConstants;
+import com.xy.lucky.message.domain.dto.MuteReleaseEvent;
+import com.xy.lucky.utils.json.JacksonUtils;
 import com.xy.lucky.utils.time.DateTimeUtils;
 import lombok.RequiredArgsConstructor;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
@@ -19,6 +25,10 @@ public class MuteService {
     private static final long PERMANENT_SECONDS = 315360000L;
 
     private final RedisTemplate<String, Object> redisTemplate;
+    private final RabbitTemplate rabbitTemplate;
+
+    @Value("${lucky.im.message.rabbit.mute.delay-routing-key:" + MessageRabbitConstants.MUTE_DELAY_ROUTING_KEY + "}")
+    private String muteDelayRoutingKey;
 
     /**
      * 判断某个用户是否被禁言
@@ -97,7 +107,8 @@ public class MuteService {
      * @param endTimestamp 禁言到期时间戳
      */
     public void muteUserInGroup(String groupId, String userId, Long endTimestamp) {
-        setWithTtl(groupUserKey(groupId, userId), endTimestamp);
+        long ttlSeconds = setWithTtl(groupUserKey(groupId, userId), endTimestamp);
+        publishMuteReleaseEvent(MuteReleaseEvent.SCOPE_GROUP_USER, groupId, userId, endTimestamp, ttlSeconds);
     }
 
     /**
@@ -117,7 +128,8 @@ public class MuteService {
      * @param endTimestamp 禁言到期时间戳
      */
     public void muteAllInGroup(String groupId, Long endTimestamp) {
-        setWithTtl(groupAllKey(groupId), endTimestamp);
+        long ttlSeconds = setWithTtl(groupAllKey(groupId), endTimestamp);
+        publishMuteReleaseEvent(MuteReleaseEvent.SCOPE_GROUP_ALL, groupId, null, endTimestamp, ttlSeconds);
     }
 
     /**
@@ -135,14 +147,41 @@ public class MuteService {
      * @param key          键
      * @param endTimestamp 键的过期时间戳
      */
-    private void setWithTtl(String key, Long endTimestamp) {
+    private long setWithTtl(String key, Long endTimestamp) {
         redisTemplate.delete(key);
         long now = DateTimeUtils.getCurrentUTCTimestamp();
         long ttlSeconds = endTimestamp != null ? Math.max(0, (endTimestamp - now) / 1000) : PERMANENT_SECONDS;
         if (ttlSeconds <= 0) {
-            return;
+            return 0L;
         }
         redisTemplate.opsForValue().setIfAbsent(key, "1", Duration.ofSeconds(ttlSeconds));
+        return ttlSeconds;
+    }
+
+    private void publishMuteReleaseEvent(String scope, String groupId, String userId, Long endTimestamp, long ttlSeconds) {
+        if (endTimestamp == null || ttlSeconds <= 0 || !org.springframework.util.StringUtils.hasText(groupId)) {
+            return;
+        }
+        MuteReleaseEvent event = new MuteReleaseEvent();
+        event.setScope(scope);
+        event.setGroupId(groupId);
+        event.setUserId(userId);
+        event.setExpectedExpireAt(endTimestamp);
+
+        String payload = JacksonUtils.toJSONString(event);
+        if (!org.springframework.util.StringUtils.hasText(payload)) {
+            return;
+        }
+        long delayMs = Math.max(1000L, ttlSeconds * 1000L);
+        rabbitTemplate.convertAndSend(
+                IMConstant.MQ_EXCHANGE_NAME,
+                muteDelayRoutingKey,
+                payload,
+                message -> {
+                    message.getMessageProperties().setExpiration(String.valueOf(delayMs));
+                    return message;
+                }
+        );
     }
 
     private String userGlobalKey(String userId) {
@@ -160,6 +199,14 @@ public class MuteService {
 
     private String groupAllKey(String groupId) {
         return PREFIX + "ga:{" + groupId + "}";
+    }
+
+    public boolean isGroupUserMuted(String groupId, String userId) {
+        return Boolean.TRUE.equals(redisTemplate.hasKey(groupUserKey(groupId, userId)));
+    }
+
+    public boolean isGroupAllMuted(String groupId) {
+        return Boolean.TRUE.equals(redisTemplate.hasKey(groupAllKey(groupId)));
     }
 
     /**

@@ -1,21 +1,34 @@
 package com.xy.lucky.message.message.outbox;
 
-// 待处理，已发送，已送达，发送失败，死信
+/**
+ * Outbox 投递状态，需与 `im_outbox.status` 的短整型编码保持一致。
+ */
 public enum OutboxStatus {
-    PENDING,
-    SENT,
-    DELIVERED,
-    FAILED,
-    DLX;
+    PENDING((short) 0),
+    SENT((short) 1),
+    DELIVERED((short) 2),
+    FAILED((short) 3),
+    DLX((short) 4);
 
-    public String value() {
-        return name();
+    private final short value;
+
+    OutboxStatus(short value) {
+        this.value = value;
     }
 
-    public static OutboxStatus from(String value) {
-        if (value == null || value.isBlank()) {
+    public short value() {
+        return value;
+    }
+
+    public static OutboxStatus from(Short value) {
+        if (value == null) {
             return null;
         }
-        return OutboxStatus.valueOf(value.trim().toUpperCase());
+        for (OutboxStatus status : values()) {
+            if (status.value == value) {
+                return status;
+            }
+        }
+        throw new IllegalArgumentException("未知 Outbox 状态: " + value);
     }
 }

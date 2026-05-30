@@ -17,14 +17,14 @@ public class LogMaintenanceService {
 
     private final LogRepository repository;
 
-    @Value("${logging.retention.days:7}")
+    @Value("${lucky.im.logging.retention.days:7}")
     private int retentionDays;
 
     /**
      * 定时清理过期的日志
      */
     @Transactional
-    @Scheduled(fixedDelayString = "${logging.retention.cleanup-interval-ms:300000}")
+    @Scheduled(fixedDelayString = "${lucky.im.logging.retention.cleanup-interval-ms:300000}")
     public void cleanupExpired() {
         LocalDateTime cutoff = LocalDateTime.now().minusDays(retentionDays);
         repository.deleteByTsBefore(cutoff);

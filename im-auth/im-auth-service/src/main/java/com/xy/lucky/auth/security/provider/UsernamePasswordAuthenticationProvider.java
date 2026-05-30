@@ -10,11 +10,14 @@ import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
 /**
  * 用户名密码认证提供者
+ *
+ * <p>处理 {@link UsernamePasswordAuthenticationToken} 类型的认证请求。
+ * 流程：解密 RSA 密文 → 从缓存加载用户 → 校验密码 → 返回已认证令牌。
  */
 @Slf4j
 @Component
@@ -23,43 +26,40 @@ public class UsernamePasswordAuthenticationProvider implements AuthenticationPro
 
     private final AuthUserCacheHelper authUserCacheHelper;
     private final CryptoHelper cryptoHelper;
-    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+    /**
+     * 使用 Spring 托管的 PasswordEncoder（DelegatingPasswordEncoder，支持多算法兼容）
+     */
+    private final PasswordEncoder passwordEncoder;
 
+    /**
+     * 执行用户名密码认证
+     *
+     * @param authentication 待认证的令牌，principal=用户ID，credentials=RSA密文密码
+     * @return 认证成功的令牌
+     * @throws AuthenticationException 用户不存在或密码错误时抛出
+     */
     @Override
     public Authentication authenticate(Authentication authentication) throws AuthenticationException {
         String userId = (String) authentication.getPrincipal();
         String encryptedPassword = (String) authentication.getCredentials();
 
-        AuthUserCacheHelper.AuthUserSnapshot user = getUserByUserId(userId);
+        AuthUserCacheHelper.AuthUserSnapshot user = authUserCacheHelper.requirePresentByUserId(userId);
         String decryptedPassword = cryptoHelper.decrypt(encryptedPassword);
 
         if (!passwordEncoder.matches(decryptedPassword, user.password())) {
-            log.warn("密码错误: userId={}", userId);
+            log.warn("密码校验失败: userId={}", userId);
             throw new AuthenticationFailException(ResultCode.INVALID_CREDENTIALS);
         }
 
-        log.debug("用户登录成功: userId={}", userId);
-        return createAuthenticationToken(user, authentication);
+        log.debug("账号密码认证成功: userId={}", userId);
+        UsernamePasswordAuthenticationToken token =
+                new UsernamePasswordAuthenticationToken(user.userId(), user.password(), null);
+        token.setDetails(authentication.getDetails());
+        return token;
     }
 
     @Override
     public boolean supports(Class<?> authentication) {
         return UsernamePasswordAuthenticationToken.class.isAssignableFrom(authentication);
-    }
-
-    private AuthUserCacheHelper.AuthUserSnapshot getUserByUserId(String userId) {
-        AuthUserCacheHelper.AuthUserSnapshot user = authUserCacheHelper.requireByUserId(userId);
-        if (user == null) {
-            log.warn("用户不存在: userId={}", userId);
-            throw new AuthenticationFailException(ResultCode.ACCOUNT_NOT_FOUND);
-        }
-        return user;
-    }
-
-    private Authentication createAuthenticationToken(AuthUserCacheHelper.AuthUserSnapshot user, Authentication authentication) {
-        UsernamePasswordAuthenticationToken token = new UsernamePasswordAuthenticationToken(
-                user.userId(), user.password(), null);
-        token.setDetails(authentication.getDetails());
-        return token;
     }
 }

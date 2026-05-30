@@ -1,8 +1,13 @@
 package com.xy.lucky.business.controller;
 
-import com.xy.lucky.business.domain.dto.ChatDto;
+import com.xy.lucky.business.api.dto.chat.ChatCreateDto;
+import com.xy.lucky.business.api.dto.chat.ChatListDto;
+import com.xy.lucky.business.api.dto.chat.ChatOneDto;
+import com.xy.lucky.business.api.dto.chat.ChatReadDto;
+import com.xy.lucky.business.api.vo.chat.ChatSessionListVo;
+import com.xy.lucky.business.api.vo.chat.ChatSessionVo;
+import com.xy.lucky.business.api.mapper.ChatApiMapper;
 import com.xy.lucky.business.domain.dto.validation.ValidationGroups;
-import com.xy.lucky.business.domain.vo.ChatVo;
 import com.xy.lucky.business.service.ChatService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -14,7 +19,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
-import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.validation.annotation.Validated;
@@ -23,9 +28,11 @@ import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
-import java.util.List;
 import java.util.concurrent.Executor;
 
+/**
+ * 会话控制器：协议层使用 API DTO，业务层仍使用领域 {@link com.xy.lucky.business.domain.dto.ChatDto}。
+ */
 @Slf4j
 @Validated
 @RestController
@@ -35,6 +42,9 @@ public class ChatController {
 
     @Resource
     private ChatService chatService;
+
+    @Resource
+    private ChatApiMapper chatApiMapper;
 
     @Resource
     @Qualifier("virtualThreadExecutor")
@@ -48,13 +58,15 @@ public class ChatController {
     @Operation(summary = "查询会话列表", description = "查询用户的会话列表")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "查询成功",
-                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ChatVo.class)))
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ChatSessionListVo.class)))
     })
     @Parameters({
-            @Parameter(name = "chatDto", description = "查询条件", required = true, in = ParameterIn.DEFAULT)
+            @Parameter(name = "body", description = "查询条件", required = true, in = ParameterIn.DEFAULT)
     })
-    public Mono<List<ChatVo>> list(@RequestBody @Validated(ValidationGroups.Query.class) ChatDto chatDto) {
-        return Mono.fromCallable(() -> chatService.list(chatDto))
+    public Mono<ChatSessionListVo> list(
+            @RequestBody @Validated(ValidationGroups.Query.class) ChatListDto request) {
+        return Mono.fromCallable(() ->
+                        chatApiMapper.toListResponse(chatService.list(chatApiMapper.toChatDto(request))))
                 .subscribeOn(getScheduler());
     }
 
@@ -64,28 +76,27 @@ public class ChatController {
             @ApiResponse(responseCode = "200", description = "操作成功")
     })
     @Parameters({
-            @Parameter(name = "chatDto", description = "会话信息", required = true, in = ParameterIn.DEFAULT)
+            @Parameter(name = "body", description = "会话信息", required = true, in = ParameterIn.DEFAULT)
     })
-    public Mono<Void> read(@RequestBody @Validated(ValidationGroups.Create.class) ChatDto chatDto) {
-        return Mono.fromRunnable(() -> chatService.read(chatDto))
+    public Mono<Void> read(@RequestBody @Validated(ValidationGroups.Create.class) ChatReadDto request) {
+        return Mono.fromRunnable(() -> chatService.read(chatApiMapper.toChatDto(request)))
                 .subscribeOn(getScheduler())
                 .then();
     }
 
     @GetMapping("/one")
-    @Operation(summary = "查询单个会话", description = "根据所有者ID和目标ID查询会话详情")
+    @Operation(summary = "查询单个会话", description = "根据所有者ID和会话ID查询会话详情")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "查询成功",
-                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ChatVo.class)))
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ChatSessionVo.class)))
     })
     @Parameters({
             @Parameter(name = "ownerId", description = "所有者ID", required = true, in = ParameterIn.QUERY),
-            @Parameter(name = "toId", description = "目标ID", required = true, in = ParameterIn.QUERY)
+            @Parameter(name = "sessionId", description = "会话ID", required = true, in = ParameterIn.QUERY)
     })
-    public Mono<ChatVo> one(
-            @RequestParam("ownerId") @NotBlank(message = "所有者ID不能为空") String ownerId,
-            @RequestParam("toId") @NotBlank(message = "目标ID不能为空") String toId) {
-        return Mono.fromCallable(() -> chatService.one(ownerId, toId))
+    public Mono<ChatSessionVo> one(@Valid @ModelAttribute ChatOneDto request) {
+        return Mono.fromCallable(() ->
+                        chatApiMapper.toResponse(chatService.one(request.getOwnerId(), request.getSessionId())))
                 .subscribeOn(getScheduler());
     }
 
@@ -93,13 +104,15 @@ public class ChatController {
     @Operation(summary = "创建会话", description = "创建单向会话")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "创建成功",
-                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ChatVo.class)))
+                    content = @Content(mediaType = "application/json", schema = @Schema(implementation = ChatSessionVo.class)))
     })
     @Parameters({
-            @Parameter(name = "chatDto", description = "会话信息", required = true, in = ParameterIn.DEFAULT)
+            @Parameter(name = "body", description = "会话信息", required = true, in = ParameterIn.DEFAULT)
     })
-    public Mono<ChatVo> create(@RequestBody @Validated(ValidationGroups.Create.class) ChatDto chatDto) {
-        return Mono.fromCallable(() -> chatService.create(chatDto))
+    public Mono<ChatSessionVo> create(
+            @RequestBody @Validated(ValidationGroups.Create.class) ChatCreateDto request) {
+        return Mono.fromCallable(() ->
+                        chatApiMapper.toResponse(chatService.create(chatApiMapper.toChatDto(request))))
                 .subscribeOn(getScheduler());
     }
 }

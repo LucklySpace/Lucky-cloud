@@ -86,3 +86,11 @@ seata:
     rm:
       # 是否上报成功状态
       report-success-enable: true
+
+lucky:
+  im:
+    database:
+      sql-log:
+        enabled: false
+      mybatis:
+        batch-size: 500

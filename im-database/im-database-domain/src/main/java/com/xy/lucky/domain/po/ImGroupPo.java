@@ -10,85 +10,83 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
 
+import java.time.LocalDateTime;
+
 @Data
 @Accessors(chain = true)
 @NoArgsConstructor
 @AllArgsConstructor
 @Schema(description = "群基础信息")
-@TableName(value = "im_group")
+@TableName(value = "im_group_base")
 public class ImGroupPo extends BasePo {
 
     /**
      * 群组ID
      */
     @TableId(value = "group_id")
-    private String groupId;
+    private Long groupId;
     /**
      * 群主用户ID
      */
     @TableField(value = "owner_id")
-    private String ownerId;
+    private Long ownerId;
     /**
-     * 群类型（1私有群，2公开群）
+     * 群类型（1群聊/2聊天室/3频道）
      */
     @TableField(value = "group_type")
-    private Integer groupType;
+    private Short groupType;
+
     /**
      * 群名称
      */
     @TableField(value = "group_name")
     private String groupName;
-    /**
-     * 是否全员禁言（0不禁言，1禁言）
-     */
-    @TableField(value = "mute")
-    private Integer mute;
-    /**
-     * 申请加群方式（0禁止申请，1需要审批，2允许自由加入）
-     */
-    @TableField(value = "apply_join_type")
-    private Integer applyJoinType;
+
     /**
      * 群头像
      */
-    @TableField(value = "avatar")
-    private String avatar;
+    @TableField(value = "group_avatar")
+    private String groupAvatar;
+
+    /**
+     * 群状态（-1已删除/0已封禁/1正常/2已合并）
+     */
+    @TableField(value = "group_status")
+    private Short groupStatus;
+
     /**
      * 最大成员数
      */
     @TableField(value = "max_member_count")
     private Integer maxMemberCount;
-    /**
-     * 群简介
-     */
-    @TableField(value = "introduction")
-    private String introduction;
-    /**
-     * 群公告
-     */
-    @TableField(value = "notification")
-    private String notification;
-    /**
-     * 群状态（0正常，1解散）
-     */
-    @TableField(value = "status")
-    private Integer status;
-    /**
-     * 消息序列号
-     */
-    @TableField(value = "sequence")
-    private Long sequence;
 
     /**
-     * 成员数
+     * 当前成员数
      */
-    //@TableField(value = "member_count")
-    @TableField(exist = false)
+    @TableField(value = "member_count")
     private Integer memberCount;
 
     /**
-     * 扩展字段
+     * 最后消息时间
      */
-    @TableField(value = "extra")
-    private String extra;
+    @TableField(value = "last_message_time")
+    private LocalDateTime lastMessageTime;
+
+    /**
+     * 最后消息ID
+     */
+    @TableField(value = "last_message_id")
+    private Long lastMessageId;
+
+    /**
+     * 公告版本号
+     */
+    @TableField(value = "notice_version")
+    private Long noticeVersion;
+
+    /**
+     * 群备注
+     */
+    @TableField(value = "group_remark")
+    private String groupRemark;
 }

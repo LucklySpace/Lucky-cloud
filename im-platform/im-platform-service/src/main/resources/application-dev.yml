@@ -76,37 +76,40 @@ springdoc:
       paths-to-match: '/**'
       packages-to-scan: com.xy.lucky.platform  # 改为平台服务包名，确保文档扫描到控制器
 
-oss:
-  bucketName: box-im
-  providers:
-    default:
-      name: S3
-      endpoint: http://127.0.0.1:9000
-      region: us-east-1
-      access-key: admin
-      secret-key: admin123
-      path-style-access: true
-  defaultProvider: default
+lucky:
+  im:
+    oss:
+      bucketName: box-im
+      providers:
+        default:
+          name: S3
+          endpoint: http://127.0.0.1:9000
+          region: us-east-1
+          access-key: admin
+          secret-key: admin123
+          path-style-access: true
+      defaultProvider: default
 
-shortlink: # 短链接
-  domain: http://127.0.0.1:8090
+    platform:
+      shortlink: # 短链接
+        domain: http://127.0.0.1:8090
 
-email: # 邮件
-  enabled: false
-  default-provider: smtp
-  smtp:
-    host: ${EMAIL_SMTP_HOST:}
-    port: ${EMAIL_SMTP_PORT:587}
-    username: ${EMAIL_SMTP_USERNAME:}
-    password: ${EMAIL_SMTP_PASSWORD:}
-    from: ${EMAIL_SMTP_FROM:}
-    ssl: ${EMAIL_SMTP_SSL:false}
+      email: # 邮件
+        enabled: false
+        default-provider: smtp
+        smtp:
+          host: ${EMAIL_SMTP_HOST:}
+          port: ${EMAIL_SMTP_PORT:587}
+          username: ${EMAIL_SMTP_USERNAME:}
+          password: ${EMAIL_SMTP_PASSWORD:}
+          from: ${EMAIL_SMTP_FROM:}
+          ssl: ${EMAIL_SMTP_SSL:false}
 
-sms: # 短信
-  enabled: false
-  default-provider: zhenzi
-  zhenzi:
-    api-url: ${SMS_ZHENZI_API_URL:https://sms_developer.zhenzikj.com}
-    app-id: ${SMS_ZHENZI_APP_ID:}
-    app-secret: ${SMS_ZHENZI_APP_SECRET:}
-    default-template-id: ${SMS_ZHENZI_TEMPLATE_ID:10120}
+      sms: # 短信
+        enabled: false
+        default-provider: zhenzi
+        zhenzi:
+          api-url: ${SMS_ZHENZI_API_URL:https://sms_developer.zhenzikj.com}
+          app-id: ${SMS_ZHENZI_APP_ID:}
+          app-secret: ${SMS_ZHENZI_APP_SECRET:}
+          default-template-id: ${SMS_ZHENZI_TEMPLATE_ID:10120}

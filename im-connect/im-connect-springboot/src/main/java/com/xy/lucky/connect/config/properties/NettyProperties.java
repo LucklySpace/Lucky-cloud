@@ -29,7 +29,7 @@ import java.util.List;
  * </pre>
  */
 @Data
-@ConfigurationProperties(prefix = "netty.config")
+@ConfigurationProperties(prefix = "lucky.im.connect.netty")
 public class NettyProperties {
 
     /**

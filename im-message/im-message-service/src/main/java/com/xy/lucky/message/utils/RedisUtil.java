@@ -1,6 +1,7 @@
 package com.xy.lucky.message.utils;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
@@ -41,11 +42,12 @@ public class RedisUtil {
      * @return 值
      */
     public List<Object> batchGet(List<String> keys) {
-        if (CollectionUtils.isEmpty(keys)) {
-            return Collections.emptyList();
-        }
-        List<Object> values = redisTemplate.opsForValue().multiGet(keys);
-        return Objects.requireNonNullElse(values, Collections.emptyList());
+        return redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
+            for (String key : keys) {
+                connection.get(key.getBytes());
+            }
+            return null;
+        });
     }
 
     /**

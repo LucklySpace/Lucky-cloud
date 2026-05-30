@@ -11,7 +11,10 @@ import org.springframework.stereotype.Component;
 import java.security.PrivateKey;
 
 /**
- * 加密解密助手类 - 支持密钥平滑过渡
+ * RSA 加解密助手
+ *
+ * <p>封装对 {@link RSAKeyProperties} 的访问，统一处理密钥平滑过渡逻辑。
+ * 解密时优先使用当前密钥，失败后自动降级到前一版本密钥（过渡窗口内兼容旧加密数据）。
  */
 @Slf4j
 @Component
@@ -21,19 +24,24 @@ public class CryptoHelper {
     private final RSAKeyProperties rsaKeyProperties;
 
     /**
-     * 解密密文（支持新旧密钥平滑过渡）
+     * 解密 RSA 密文，支持新旧密钥平滑过渡
+     *
+     * <p>Base64 URL 编码传输时空格会被替换为 {@code +}，需先还原再解密。
+     *
+     * @param encryptedText RSA 密文（可能含空格替换的 +）
+     * @return 解密后的明文
+     * @throws AuthenticationFailException 新旧密钥均无法解密时抛出
      */
     public String decrypt(String encryptedText) {
+        // URL 传输时 + 被替换为空格，需还原
         String normalized = encryptedText.replace(' ', '+');
 
-        // 优先使用当前密钥解密
         try {
             return RSAUtil.decrypt(normalized, rsaKeyProperties.getPrivateKeyStr());
         } catch (Exception e) {
             log.debug("当前密钥解密失败，尝试前一版本密钥");
         }
 
-        // 尝试前一版本密钥（平滑过渡）
         PrivateKey previousKey = rsaKeyProperties.getPreviousPrivateKey();
         if (previousKey != null) {
             try {
@@ -47,7 +55,11 @@ public class CryptoHelper {
     }
 
     /**
-     * 加密明文
+     * 使用当前 RSA 公钥加密明文
+     *
+     * @param plainText 明文
+     * @return RSA 密文
+     * @throws AuthenticationFailException 加密失败时抛出
      */
     public String encrypt(String plainText) {
         try {

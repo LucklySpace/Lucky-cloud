@@ -15,7 +15,7 @@ public interface ImGroupDubboService {
      * @param userId 用户ID
      * @return 群列表
      */
-    List<ImGroupPo> queryList(String userId);
+    List<ImGroupPo> queryList(Long userId);
 
     /**
      * 按群ID列表批量获取群信息
@@ -23,7 +23,7 @@ public interface ImGroupDubboService {
      * @param groupIdList 群ID列表
      * @return 群信息列表
      */
-    List<ImGroupPo> queryListByIds(List<String> groupIdList);
+    List<ImGroupPo> queryListByIds(List<Long> groupIdList);
 
     /**
      * 获取群信息
@@ -31,7 +31,7 @@ public interface ImGroupDubboService {
      * @param groupId 群ID
      * @return 群信息
      */
-    ImGroupPo queryOne(String groupId);
+    ImGroupPo queryOne(Long groupId);
 
     /**
      * 插入群信息
@@ -39,7 +39,7 @@ public interface ImGroupDubboService {
      * @param groupPo 群信息
      * @return 是否成功
      */
-    Boolean creat(ImGroupPo groupPo);
+    Boolean create(ImGroupPo groupPo);
 
     /**
      * 更新群信息
@@ -56,7 +56,7 @@ public interface ImGroupDubboService {
      * @param list 群信息列表
      * @return 是否成功
      */
-    Boolean creatBatch(List<ImGroupPo> list);
+    Boolean createBatch(List<ImGroupPo> list);
 
     /**
      * 删除群信息
@@ -64,5 +64,5 @@ public interface ImGroupDubboService {
      * @param groupId 群ID
      * @return 是否成功
      */
-    Boolean removeOne(String groupId);
+    Boolean removeOne(Long groupId);
 }

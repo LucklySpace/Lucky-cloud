@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit;
  */
 @Slf4j
 @Setter
-@ConfigurationProperties(prefix = "security.rsa")
+@ConfigurationProperties(prefix = "lucky.im.security.rsa")
 public class RSAKeyProperties {
 
     private static final int KEY_SIZE = 1024;

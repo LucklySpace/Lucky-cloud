@@ -22,7 +22,7 @@ import lombok.Data;
  */
 @Data
 @Component
-@ConfigurationProperties(prefix = "rabbitmq")
+@ConfigurationProperties(prefix = "lucky.im.connect.rabbitmq")
 public class RabbitMQProperties {
 
     /**

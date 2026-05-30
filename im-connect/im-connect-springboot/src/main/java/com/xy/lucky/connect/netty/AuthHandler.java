@@ -50,10 +50,10 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String BEARER_PREFIX = "bearer ";
 
-    @Value("${netty.config.heartBeatTime}")
+    @Value("${lucky.im.connect.netty.heartBeatTime}")
     private Integer heartBeatTime;
 
-    @Value("${netty.config.protocol:json}")
+    @Value("${lucky.im.connect.netty.protocol:json}")
     private String protocolType;
 
     @Autowired

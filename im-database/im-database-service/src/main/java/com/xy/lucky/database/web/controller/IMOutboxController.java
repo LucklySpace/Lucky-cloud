@@ -1,8 +1,8 @@
 package com.xy.lucky.database.web.controller;
 
 
-import com.xy.lucky.database.web.service.IMOutboxService;
-import com.xy.lucky.domain.po.IMOutboxPo;
+import com.xy.lucky.database.web.service.ImOutboxService;
+import com.xy.lucky.domain.po.ImOutboxPo;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -28,7 +28,7 @@ import java.util.List;
 public class IMOutboxController {
 
     @Resource
-    private IMOutboxService imOutboxService;
+    private ImOutboxService imOutboxService;
 
     /**
      * 查询消息列表
@@ -40,9 +40,9 @@ public class IMOutboxController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "成功",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = IMOutboxPo.class)))
+                            schema = @Schema(implementation = ImOutboxPo.class)))
     })
-    public Mono<List<IMOutboxPo>> listOutboxMessages() {
+    public Mono<List<ImOutboxPo>> listOutboxMessages() {
         return Mono.fromCallable(imOutboxService::queryList).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -57,10 +57,10 @@ public class IMOutboxController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "成功",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = IMOutboxPo.class))),
+                            schema = @Schema(implementation = ImOutboxPo.class))),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<IMOutboxPo> getOutboxMessageById(@RequestParam("id") @NotNull @Positive Long id) {
+    public Mono<ImOutboxPo> getOutboxMessageById(@RequestParam("id") @NotNull @Positive Long id) {
         return Mono.fromCallable(() -> imOutboxService.queryOne(id)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -75,8 +75,8 @@ public class IMOutboxController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
-    public Mono<Boolean> createOutboxMessage(@RequestBody @Valid IMOutboxPo outboxPo) {
-        return Mono.fromCallable(() -> imOutboxService.creat(outboxPo)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<Boolean> createOutboxMessage(@RequestBody @Valid ImOutboxPo outboxPo) {
+        return Mono.fromCallable(() -> imOutboxService.create(outboxPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
     /**
@@ -90,8 +90,8 @@ public class IMOutboxController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
-    public Mono<Boolean> createOutboxMessagesBatch(@RequestBody @NotEmpty List<@Valid IMOutboxPo> outboxPoList) {
-        return Mono.fromCallable(() -> imOutboxService.creatBatch(outboxPoList)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<Boolean> createOutboxMessagesBatch(@RequestBody @NotEmpty List<@Valid ImOutboxPo> outboxPoList) {
+        return Mono.fromCallable(() -> imOutboxService.createBatch(outboxPoList)).subscribeOn(Schedulers.boundedElastic());
     }
 
     /**
@@ -105,7 +105,7 @@ public class IMOutboxController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "更新成功")
     })
-    public Mono<Boolean> updateOutboxMessage(@RequestBody @Valid IMOutboxPo outboxPo) {
+    public Mono<Boolean> updateOutboxMessage(@RequestBody @Valid ImOutboxPo outboxPo) {
         return Mono.fromCallable(() -> imOutboxService.modify(outboxPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -137,9 +137,9 @@ public class IMOutboxController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "成功",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = IMOutboxPo.class)))
+                            schema = @Schema(implementation = ImOutboxPo.class)))
     })
-    public Mono<List<IMOutboxPo>> listOutboxMessagesByStatus(@RequestParam("status") @NotBlank @Pattern(regexp = "PENDING|SENT|DELIVERED|FAILED") String status,
+    public Mono<List<ImOutboxPo>> listOutboxMessagesByStatus(@RequestParam("status") @NotNull Short status,
                                                              @RequestParam("limit") @NotNull @Positive @Max(1000) Integer limit) {
         return Mono.fromCallable(() -> imOutboxService.queryByStatus(status, limit)).subscribeOn(Schedulers.boundedElastic());
     }
@@ -158,7 +158,7 @@ public class IMOutboxController {
             @ApiResponse(responseCode = "200", description = "更新成功")
     })
     public Mono<Boolean> updateOutboxStatus(@RequestParam("id") @NotNull @Positive Long id,
-                                            @RequestParam("status") @NotBlank @Pattern(regexp = "PENDING|SENT|DELIVERED|FAILED") String status,
+                                            @RequestParam("status") @NotNull Short status,
                                             @RequestParam("attempts") @NotNull @PositiveOrZero @Max(1000) Integer attempts) {
         return Mono.fromCallable(() -> imOutboxService.modifyStatus(id, status, attempts)).subscribeOn(Schedulers.boundedElastic());
     }

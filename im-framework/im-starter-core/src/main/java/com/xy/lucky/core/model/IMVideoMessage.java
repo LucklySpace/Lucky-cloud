@@ -14,7 +14,7 @@ import java.io.Serializable;
 @SuperBuilder
 @NoArgsConstructor
 @AllArgsConstructor
-public class IMVideoMessage implements Serializable {
+public class IMVideoMessage extends IMessage implements Serializable {
 
     @Serial
     private static final long serialVersionUID = 1L;

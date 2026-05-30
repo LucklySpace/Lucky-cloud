@@ -13,6 +13,7 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -185,7 +186,17 @@ public class RabbitTemplate {
                 consumerChannel = connection.createChannel();
                 publishChannel = connection.createChannel();
                 consumerChannel.exchangeDeclare(exchangeName, BuiltinExchangeType.DIRECT, true);
-                consumerChannel.queueDeclare(queueName, true, false, false, null);
+
+                consumerChannel.queueDeclare(
+                        queueName,
+                        true,
+                        false,
+                        true,
+                        Map.of(
+                                "x-expires", 1000 * 60 * 5
+                        )
+                );
+
                 consumerChannel.queueBind(queueName, exchangeName, queueName);
                 publishChannel.queueDeclare(errorQueue, true, false, false, null);
                 publishChannel.queueBind(errorQueue, exchangeName, errorQueue);

@@ -1,0 +1,110 @@
+spring:
+  banner:
+    location: classpath:banner.txt
+  threads:
+    virtual:
+      enabled: true
+  data:
+    redis:
+      redisson:
+        address: redis://localhost:6379
+      host: redis
+      port: 6379
+      password: lucky
+      database: 0
+      timeout: 1800000
+
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            response-timeout: 5s
+            compression: true
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowed-origin-patterns: "*"
+                allowed-methods: "*"
+                allowed-headers: "*"
+                allow-credentials: true
+                exposed-headers: "Content-Disposition,Content-Type,Cache-Control"
+          discovery:
+            locator:
+              enabled: true
+              lower-case-service-id: true
+
+
+knife4j:
+  gateway:
+    enabled: true
+    basic:
+      enable: true
+      username: lucky
+      password: lucky
+    routes:
+      - name: Chat
+        url: /chat/v3/api-docs?group=default
+        service-name: chat
+      - name: Database
+        url: /database/v3/api-docs?group=default
+        service-name: database
+      - name: Auth
+        url: /auth/v3/api-docs?group=default
+        service-name: auth
+      - name: Lbs
+        url: /lbs/v3/api-docs?group=default
+        service-name: lbs
+      - name: Logging
+        url: /log/v3/api-docs?group=default
+        service-name: logging
+      - name: Platform
+        url: /plat/v3/api-docs?group=default
+        service-name: platform
+      - name: Leaf
+        url: /gen/v3/api-docs?group=default
+        service-name: leaf
+      - name: Oss
+        url: /oss/v3/api-docs?group=default
+        service-name: oss
+
+lucky:
+  im:
+    gateway:
+      security:
+        enabled: true
+        ignore:
+          - '/auth/**'
+          - '/im/**'
+          - '/actuator/**'
+          - '/v3/api-docs/**'
+          - '/swagger-ui/**'
+        auth:
+          enabled: true
+          check-blacklist-enabled: true
+          replay-protection-enabled: true
+        ip-guard:
+          enabled: false
+        sign:
+          enabled: false
+      route-cache:
+        cache-key: routes
+        data-id: ${spring.config.location}
+        group: ${spring.cloud.nacos.config.group}
+        timeout-ms: 5000
+      ip-guard:
+        enabled: false
+        window-seconds: 5
+        max-requests: 12
+        ban-seconds: 600
+        bloom:
+          enabled: false
+          error-rate: 0.0001
+          capacity: 1000000
+          ttl-hours: 2
+
+logging:
+  config: classpath:logback-plus.xml
+  level:
+    com.xy.lucky.*: debug
+    org.springframework: info

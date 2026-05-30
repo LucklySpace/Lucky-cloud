@@ -10,29 +10,27 @@ import java.util.List;
 public interface ImChatDubboService {
 
     /**
-     * 查询某个会话
+     * 查询某个会话的用户视图记录
      *
-     * @param ownerId  所属人
-     * @param toId     会话对象
-     * @param chatType 会话类型
-     * @return 会话信息
+     * @param userId    用户ID
+     * @param sessionId 会话ID
      */
-    ImChatPo queryOne(String ownerId, String toId, Integer chatType);
+    ImChatPo queryOne(Long userId, Long sessionId);
 
     /**
      * 查询用户所有会话
      *
-     * @param ownerId  所属用户id
-     * @param sequence 时序
+     * @param userId          用户ID
+     * @param minLastSequence 最小 last_sequence（用于增量拉取）
      */
-    List<ImChatPo> queryList(String ownerId, Long sequence);
+    List<ImChatPo> queryList(Long userId, Long minLastSequence);
 
     /**
      * 插入会话信息
      *
      * @param chatPo 会话信息
      */
-    Boolean creat(ImChatPo chatPo);
+    Boolean create(ImChatPo chatPo);
 
     /**
      * 更新会话信息
@@ -46,24 +44,12 @@ public interface ImChatDubboService {
      *
      * @param chatPo 会话信息
      */
-    Boolean creatOrModify(ImChatPo chatPo);
+    Boolean createOrModify(ImChatPo chatPo);
 
     /**
      * 删除会话信息
      *
-     * @param id 会话id
+     * @param chatId 会话视图ID
      */
-    Boolean removeOne(String id);
-
-    /**
-     * 按 ownerId + toId + chatType 进行会话时序 UPSERT。
-     *
-     * @param ownerId    会话所属用户
-     * @param toId       会话目标（对端用户/群）
-     * @param chatType   会话类型
-     * @param sequence   最新时序
-     * @param defaultId  当记录不存在时使用的 chatId
-     * @return 是否执行成功
-     */
-    Boolean upsertSequence(String ownerId, String toId, Integer chatType, Long sequence, String defaultId);
+    Boolean removeOne(Long chatId);
 }

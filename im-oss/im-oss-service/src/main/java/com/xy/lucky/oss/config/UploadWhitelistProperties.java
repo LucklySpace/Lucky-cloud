@@ -14,7 +14,7 @@ import java.util.Set;
 @Getter
 @Setter
 @Component
-@ConfigurationProperties(prefix = "upload.whitelist")
+@ConfigurationProperties(prefix = "lucky.im.upload.whitelist")
 public class UploadWhitelistProperties {
 
     /**

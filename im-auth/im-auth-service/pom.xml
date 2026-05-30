@@ -13,6 +13,12 @@
 
     <dependencies>
 
+        <!-- 登录热路径：令牌版本本地短缓存 -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
+
         <!-- 日志埋点服务依赖 -->
         <dependency>
             <groupId>com.xy.lucky</groupId>
@@ -158,6 +164,10 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-leaf-rpc-api</artifactId>
         </dependency>
 
     </dependencies>

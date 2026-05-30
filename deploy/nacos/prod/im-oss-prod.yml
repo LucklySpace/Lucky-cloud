@@ -1,0 +1,29 @@
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: jdbc:postgresql://${DB_HOST:postgres}:${DB_PORT:5432}/${DB_NAME:lucky_workflow}
+    username: ${DB_USER:}
+    password: ${DB_PASS:}
+  data:
+    redis:
+      host: redis-cluster
+      port: 6379
+      password: ${REDIS_PASSWORD:}
+
+lucky:
+  im:
+    oss:
+      providers:
+        default:
+          name: MinIO
+          endpoint: ${MINIO_ENDPOINT:http://minio:9000}
+          region: us-east-1
+          access-key: ${MINIO_ACCESS_KEY:}
+          secret-key: ${MINIO_SECRET_KEY:}
+          path-style-access: true
+      defaultProvider: default
+      bucketProviderByCode:
+        image: default
+        video: default
+        avatar: default
+        other: default

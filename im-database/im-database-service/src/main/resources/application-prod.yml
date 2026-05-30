@@ -28,9 +28,23 @@ spring:
       max-file-size: 10MB
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: jdbc:postgresql://127.0.0.1:5432/im-core
-    username: postgres # 数据库账号
-    password: 123456 # 数据库密码
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5432/im-core}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:}
+    hikari:
+      pool-name: IM-Database-HikariCP
+      maximum-pool-size: 100
+      minimum-idle: 20
+      connection-timeout: 10000
+      idle-timeout: 300000
+      max-lifetime: 1500000
+      leak-detection-threshold: 0
+      auto-commit: true
+      data-source-properties:
+        cachePrepStmts: true
+        prepStmtCacheSize: 512
+        prepStmtCacheSqlLimit: 4096
+        reWriteBatchedInserts: true
 
   #    引入sharding配置
   #    driver-class-name: org.apache.shardingsphere.driver.ShardingSphereDriver
@@ -56,6 +70,7 @@ spring:
 mybatis-plus:
   # xml扫描，多个目录用逗号或者分号分隔（告诉 Mapper 所对应的 XML 文件位置）
   mapper-locations: classpath:/mapper/*.xml
+  executor-type: reuse
   # 以下配置均有默认值,可以不设置
   global-config:
     db-config:
@@ -64,7 +79,7 @@ mybatis-plus:
       #字段策略 IGNORED:"忽略判断"  NOT_NULL:"非 NULL 判断")  NOT_EMPTY:"非空判断"
       field-strategy: NOT_EMPTY
       #数据库类型
-      db-type: MYSQL
+      db-type: POSTGRE_SQL
   configuration:
     # 是否开启自动驼峰命名规则映射:从数据库列名到Java属性驼峰命名的类似映射
     map-underscore-to-camel-case: true
@@ -73,6 +88,8 @@ mybatis-plus:
     # 这个配置会将执行的sql打印出来，在开发或测试的时候可以用
     #log-impl: org.apache.ibatis.logging.stdout.StdOutImpl   #打印sql
     log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+    local-cache-scope: statement
+    default-fetch-size: 200
 
 # TODO: log settings
 logging:
@@ -80,4 +97,3 @@ logging:
   level:
     com.xy.lucky.*: info
     org.springframework: warn
-

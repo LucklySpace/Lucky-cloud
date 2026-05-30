@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 日志上报配置
  */
 @Data
-@ConfigurationProperties(prefix = "im.logging")
+@ConfigurationProperties(prefix = "lucky.im.logging")
 public class LoggingProperties {
     private boolean enabled = true;
     private String serverBaseUrl = "http://localhost:8200";

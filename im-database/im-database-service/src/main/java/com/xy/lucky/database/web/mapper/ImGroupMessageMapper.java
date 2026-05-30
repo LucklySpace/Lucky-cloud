@@ -2,29 +2,24 @@ package com.xy.lucky.database.web.mapper;
 
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.xy.lucky.domain.po.ImGroupMessagePo;
+import com.xy.lucky.domain.po.ImMessagePo;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
 /**
- * @author dense
- * @description 针对表【im_group_message】的数据库操作Mapper
+ * 群消息 Mapper。
  */
 @Mapper
-public interface ImGroupMessageMapper extends BaseMapper<ImGroupMessagePo> {
+public interface ImGroupMessageMapper extends BaseMapper<ImMessagePo> {
 
-    List<ImGroupMessagePo> selectGroupMessageByGroupId(@Param("userId") String userId, @Param("groupId") String groupId, @Param("sequence") Long sequence);
+    List<ImMessagePo> selectBySession(@Param("sessionId") Long sessionId,
+                                      @Param("minSequence") Long minSequence,
+                                      @Param("limit") Integer limit);
 
-    List<ImGroupMessagePo> selectGroupMessage(@Param("userId") String userId, @Param("sequence") Long sequence);
-
-    ImGroupMessagePo selectLastGroupMessage(@Param("userId") String userId, @Param("groupId") String groupId);
-
-    Integer selectReadStatus(@Param("groupId") String groupId, @Param("toId") String toId, @Param("status") Integer code);
+    Long selectMaxSequenceBySession(@Param("sessionId") Long sessionId);
 
 }
-
-
 
 

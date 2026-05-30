@@ -10,28 +10,41 @@ import com.xy.lucky.rpc.api.database.group.ImGroupInviteRequestDubboService;
 import lombok.RequiredArgsConstructor;
 import org.apache.dubbo.config.annotation.DubboService;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 @DubboService
 @RequiredArgsConstructor
 public class ImGroupInviteRequestService extends ServiceImpl<ImGroupInviteRequestMapper, ImGroupInviteRequestPo> implements ImGroupInviteRequestDubboService {
 
-    private final ImGroupInviteRequestMapper imGroupInviteRequestMapper;
+    @Override
+    public List<ImGroupInviteRequestPo> queryList(Long groupId, Short status, Long minUpdateTimeMs) {
+        LocalDateTime minUpdateTime = null;
+        if (minUpdateTimeMs != null) {
+            minUpdateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(minUpdateTimeMs), ZoneOffset.UTC);
+        }
+        var wrapper = Wrappers.<ImGroupInviteRequestPo>lambdaQuery()
+                .eq(ImGroupInviteRequestPo::getGroupId, groupId);
+        if (status != null) {
+            wrapper.eq(ImGroupInviteRequestPo::getStatus, status);
+        }
+        if (minUpdateTime != null) {
+            wrapper.gt(ImGroupInviteRequestPo::getUpdateTime, minUpdateTime);
+        }
+        return super.list(wrapper);
+    }
 
     @Override
-    public List<ImGroupInviteRequestPo> queryList(String userId) {
+    public ImGroupInviteRequestPo queryOne(Long applyId) {
         Wrapper<ImGroupInviteRequestPo> queryWrapper = Wrappers.<ImGroupInviteRequestPo>lambdaQuery()
-                .eq(ImGroupInviteRequestPo::getToId, userId);
-        return super.list(queryWrapper);
+                .eq(ImGroupInviteRequestPo::getApplyId, applyId);
+        return super.getOne(queryWrapper);
     }
 
     @Override
-    public ImGroupInviteRequestPo queryOne(ImGroupInviteRequestPo imGroupInviteRequestPo) {
-        return super.getById(imGroupInviteRequestPo);
-    }
-
-    @Override
-    public Boolean creat(ImGroupInviteRequestPo imGroupInviteRequestPo) {
+    public Boolean create(ImGroupInviteRequestPo imGroupInviteRequestPo) {
         return super.save(imGroupInviteRequestPo);
     }
 
@@ -41,12 +54,12 @@ public class ImGroupInviteRequestService extends ServiceImpl<ImGroupInviteReques
     }
 
     @Override
-    public Boolean removeOne(String requestId) {
-        return super.removeById(requestId);
+    public Boolean removeOne(Long id) {
+        return super.removeById(id);
     }
 
     @Override
-    public Boolean creatBatch(List<ImGroupInviteRequestPo> list) {
-        return !imGroupInviteRequestMapper.insert(list).isEmpty();
+    public Boolean createBatch(List<ImGroupInviteRequestPo> list) {
+        return super.saveBatch(list);
     }
 }

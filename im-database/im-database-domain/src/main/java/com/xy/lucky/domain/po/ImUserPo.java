@@ -10,6 +10,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
 
+import java.time.LocalDateTime;
+
 @Data
 @Accessors(chain = true)
 @NoArgsConstructor
@@ -22,14 +24,14 @@ public class ImUserPo extends BasePo {
      * 用户ID
      */
     @TableId(value = "user_id")
-    private String userId;
+    private Long userId;
     /**
      * 用户名
      */
     @TableField(value = "user_name")
     private String userName;
     /**
-     * 密码
+     * 密码哈希
      */
     @TableField(value = "password")
     private String password;
@@ -38,5 +40,23 @@ public class ImUserPo extends BasePo {
      */
     @TableField(value = "mobile")
     private String mobile;
+
+    /**
+     * 邮箱
+     */
+    @TableField(value = "email")
+    private String email;
+
+    /**
+     * 用户状态（0禁用/1正常）
+     */
+    @TableField(value = "user_status")
+    private Short userStatus;
+
+    /**
+     * 最后登录时间
+     */
+    @TableField(value = "last_login_time")
+    private LocalDateTime lastLoginTime;
 
 }

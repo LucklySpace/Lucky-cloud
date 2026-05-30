@@ -48,7 +48,13 @@ spring:
       # 连接最大生存时间(毫秒)
       max-lifetime: 1800000
       # 连接泄漏检测阈值(毫秒)
-      leak-detection-threshold: 60000
+      leak-detection-threshold: 0
+      auto-commit: true
+      data-source-properties:
+        cachePrepStmts: true
+        prepStmtCacheSize: 256
+        prepStmtCacheSqlLimit: 2048
+        reWriteBatchedInserts: true
 
   #    引入sharding配置
   #    driver-class-name: org.apache.shardingsphere.driver.ShardingSphereDriver
@@ -73,6 +79,7 @@ spring:
 mybatis-plus:
   # xml扫描，多个目录用逗号或者分号分隔（告诉 Mapper 所对应的 XML 文件位置）
   mapper-locations: classpath:/mapper/*.xml
+  executor-type: reuse
   # 以下配置均有默认值,可以不设置
   global-config:
     db-config:
@@ -90,6 +97,8 @@ mybatis-plus:
     # 这个配置会将执行的sql打印出来，在开发或测试的时候可以用
     #log-impl: org.apache.ibatis.logging.stdout.StdOutImpl   #打印sql
     log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
+    local-cache-scope: statement
+    default-fetch-size: 200
 
 #springdoc相关配置
 springdoc:

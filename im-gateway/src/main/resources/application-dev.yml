@@ -83,39 +83,40 @@ knife4j:
 
 
 lucky:
-  gateway:
-    security:
-      enabled: true
-      ignore:
-        - '/auth/**'
-        - '/im/**'
-        - '/actuator/**'
-        - '/v3/api-docs/**'
-        - '/swagger-ui/**'
-      auth:
+  im:
+    gateway:
+      security:
         enabled: true
-        check-blacklist-enabled: true
-        replay-protection-enabled: true
+        ignore:
+          - '/auth/**'
+          - '/im/**'
+          - '/actuator/**'
+          - '/v3/api-docs/**'
+          - '/swagger-ui/**'
+        auth:
+          enabled: true
+          check-blacklist-enabled: true
+          replay-protection-enabled: true
+        ip-guard:
+          enabled: true
+          max-requests: 50
+        sign:
+          enabled: false
+      route-cache:
+        cache-key: routes
+        data-id: gateway-routes-web.yml
+        group: ${spring.cloud.nacos.config.group}
+        timeout-ms: 5000
       ip-guard:
         enabled: true
-        max-requests: 50
-      sign:
-        enabled: false
-    route-cache:
-      cache-key: routes
-      data-id: gateway-routes-web.yml
-      group: ${spring.cloud.nacos.config.group}
-      timeout-ms: 5000
-    ip-guard:
-      enabled: true
-      window-seconds: 5
-      max-requests: 12
-      ban-seconds: 600
-      bloom:
-        enabled: true
-        error-rate: 0.0001
-        capacity: 1000000
-        ttl-hours: 2
+        window-seconds: 5
+        max-requests: 12
+        ban-seconds: 600
+        bloom:
+          enabled: true
+          error-rate: 0.0001
+          capacity: 1000000
+          ttl-hours: 2
 
 # TODO: log settings
 logging:

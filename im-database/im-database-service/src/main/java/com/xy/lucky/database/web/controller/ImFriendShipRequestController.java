@@ -12,8 +12,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -40,20 +41,21 @@ public class ImFriendShipRequestController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ImFriendshipRequestPo.class)))
     })
-    public Mono<List<ImFriendshipRequestPo>> listFriendshipRequests(@RequestParam("userId") @NotBlank @Size(max = 64) String userId) {
-        return Mono.fromCallable(() -> imFriendshipRequestService.queryList(userId)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<List<ImFriendshipRequestPo>> listFriendshipRequests(@RequestParam("targetId") @NotNull @Positive Long targetId,
+                                                                    @RequestParam(value = "minUpdateTimeMs", required = false) @PositiveOrZero Long minUpdateTimeMs) {
+        return Mono.fromCallable(() -> imFriendshipRequestService.queryList(targetId, minUpdateTimeMs)).subscribeOn(Schedulers.boundedElastic());
     }
 
-    @PostMapping("/selectOne")
-    @Operation(summary = "获取单个好友请求", description = "根据请求内容查询单个好友请求")
+    @GetMapping("/selectOne")
+    @Operation(summary = "获取单个好友请求", description = "根据申请单号查询单个好友请求")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "成功",
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ImFriendshipRequestPo.class))),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<ImFriendshipRequestPo> getFriendshipRequest(@RequestBody @Valid ImFriendshipRequestPo requestPo) {
-        return Mono.fromCallable(() -> imFriendshipRequestService.queryOne(requestPo)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<ImFriendshipRequestPo> getFriendshipRequest(@RequestParam("applyId") @NotNull @Positive Long applyId) {
+        return Mono.fromCallable(() -> imFriendshipRequestService.queryOne(applyId)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PostMapping("/insert")
@@ -62,7 +64,7 @@ public class ImFriendShipRequestController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createFriendshipRequest(@RequestBody @Valid ImFriendshipRequestPo requestPo) {
-        return Mono.fromCallable(() -> imFriendshipRequestService.creat(requestPo)).subscribeOn(Schedulers.boundedElastic());
+        return Mono.fromCallable(() -> imFriendshipRequestService.create(requestPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PutMapping("/update")
@@ -80,37 +82,8 @@ public class ImFriendShipRequestController {
             @ApiResponse(responseCode = "200", description = "删除成功"),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<Boolean> deleteFriendshipRequestById(@RequestParam("requestId") @NotBlank @Size(max = 64) String requestId) {
-        return Mono.fromCallable(() -> imFriendshipRequestService.removeOne(requestId)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<Boolean> deleteFriendshipRequestById(@RequestParam("id") @NotNull @Positive Long id) {
+        return Mono.fromCallable(() -> imFriendshipRequestService.removeOne(id)).subscribeOn(Schedulers.boundedElastic());
     }
 
 }
-
-
-//
-//    /**
-//     * 添加好友请求
-//     *
-//     * @param request 好友请求信息
-//     */
-//    @PostMapping("/request/add")
-//    public void addFriendRequest(@RequestBody ImFriendshipRequestPo request) {
-//        request.setId(UUID.randomUUID().toString());
-//        imFriendshipService.insert(request);
-//    }
-//
-//    @PostMapping("/request/update")
-//    public void updateFriendRequest(@RequestBody ImFriendshipRequestPo request) {
-//        imFriendshipService.updateFriendRequest(request);
-//    }
-//
-//    /**
-//     * 更新好友请求状态
-//     *
-//     * @param requestId 请求ID
-//     * @param status    审批状态
-//     */
-//    @PutMapping("/request/updateStatus")
-//    public void updateFriendRequestStatus(@RequestParam("requestId") String requestId, @RequestParam("status") Integer status) {
-//        imFriendshipService.updateFriendRequestStatus(requestId, status);
-//    }

@@ -8,113 +8,97 @@ import org.apache.commons.io.IOUtils;
 
 import java.io.*;
 import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 
 /**
- * 使用response返回的工具类
+ * HTTP 响应输出工具类
  *
- * @author lyn
+ * <p>用于在过滤器或无 Spring MVC 上下文的场景（如 Security 过滤链）中直接向响应写出 JSON 或文件。
+ * 常规 Controller 应优先使用 Spring MVC 的返回值机制，而非直接调用此类。
  */
 @Slf4j
 public class ResponseUtil {
 
     /**
-     * 使用response输出JSON
+     * 向响应输出 JSON 序列化结果
      *
-     * @param response 响应对象
-     * @param result   需要输出的结果对象
+     * <p>若响应已提交（{@link HttpServletResponse#isCommitted()}），则不做任何操作并记录错误日志。
+     *
+     * @param response 响应对象（必须是 {@link HttpServletResponse} 实例）
+     * @param result   待序列化输出的对象
      */
     public static void out(ServletResponse response, Object result) {
-
-        // 检查response是否是HttpServletResponse类型
-        if (!(response instanceof HttpServletResponse httpServletResponse)) {
-            log.error("Response is not an instance of HttpServletResponse");
+        if (!(response instanceof HttpServletResponse httpResponse)) {
+            log.error("response 不是 HttpServletResponse 实例，无法输出 JSON");
+            return;
+        }
+        if (httpResponse.isCommitted()) {
+            log.error("响应已提交，无法再写出 JSON");
             return;
         }
 
-        PrintWriter out = null;
-        try {
-            httpServletResponse.setCharacterEncoding("UTF-8");
-            httpServletResponse.setContentType("application/json");
+        httpResponse.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        httpResponse.setContentType("application/json");
 
-            // 确保在调用getWriter之前没有调用getOutputStream
-            if (httpServletResponse.isCommitted()) {
-                log.error("Response is already committed.");
-                return;
-            }
-            out = httpServletResponse.getWriter();
-            out.println(JacksonUtils.toJSONString(result));
+        try (PrintWriter writer = httpResponse.getWriter()) {
+            writer.println(JacksonUtils.toJSONString(result));
+            writer.flush();
         } catch (IOException e) {
-            log.error("输出JSON时发生错误", e);
-        } finally {
-            if (out != null) {
-                try {
-                    out.flush();
-                    out.close();
-                } catch (Exception e) {
-                    throw new RuntimeException(e);
-                }
-            }
+            log.error("输出 JSON 时发生错误", e);
         }
     }
 
     /**
-     * 将字符串渲染到客户端
+     * 向响应直接写出字符串（不做 JSON 序列化）
      *
-     * @param response 渲染对象
-     * @param string   待渲染的字符串
-     * @return null
+     * @param response 响应对象
+     * @param content  待输出的字符串内容
      */
-    public static String renderString(HttpServletResponse response, String string) {
+    public static void renderString(HttpServletResponse response, String content) {
+        if (response.isCommitted()) {
+            log.error("响应已提交，无法再写出字符串");
+            return;
+        }
+        response.setStatus(HttpServletResponse.SC_OK);
+        response.setContentType("application/json");
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+
         try {
-            response.setStatus(HttpServletResponse.SC_OK);
-            response.setContentType("application/json");
-            response.setCharacterEncoding("utf-8");
-
-            // 确保在调用getWriter之前没有调用getOutputStream
-            if (response.isCommitted()) {
-                log.error("Response is already committed.");
-                return null;
-            }
-
-            response.getWriter().print(string);
+            response.getWriter().print(content);
         } catch (IOException e) {
             log.error("渲染字符串时发生错误", e);
         }
-        return null;
     }
 
     /**
-     * 使用response输出文件
+     * 向响应输出文件下载流
      *
-     * @param response
-     * @param is       文件流
-     * @param fileName 文件名
+     * <p>自动对文件名进行 URL 编码（UTF-8），以兼容中文文件名。
+     * 输入流在方法返回后会被安全关闭。
+     *
+     * @param response 响应对象
+     * @param is       文件输入流
+     * @param fileName 下载时显示的文件名
      */
     public static void outFile(HttpServletResponse response, InputStream is, String fileName) {
-        // 设置强制下载不打开
+        if (response.isCommitted()) {
+            log.error("响应已提交，无法输出文件");
+            return;
+        }
         response.setContentType("application/force-download");
-
-        // 设置文件名
         try {
-            fileName = URLEncoder.encode(fileName, "UTF-8");
-            response.addHeader("Content-Disposition", "attachment; filename=\"" + fileName + "\"");
+            String encodedName = URLEncoder.encode(fileName, StandardCharsets.UTF_8);
+            response.addHeader("Content-Disposition", "attachment; filename=\"" + encodedName + "\"");
 
-            // 确保没有调用过getWriter
-            if (response.isCommitted()) {
-                log.error("Response is already committed.");
-                return;
+            try (BufferedInputStream bis = new BufferedInputStream(is);
+                 OutputStream out = response.getOutputStream()) {
+                IOUtils.copy(bis, out);
+                out.flush();
             }
-
-            OutputStream outputStream = response.getOutputStream();
-            BufferedInputStream bis = new BufferedInputStream(is);
-
-            // 使用IOUtils将输入流写入到响应的输出流中
-            IOUtils.copy(bis, outputStream);
-            outputStream.flush();
         } catch (IOException e) {
-            log.error("输出文件时发生错误", e);
+            log.error("输出文件时发生错误: fileName={}", fileName, e);
         } finally {
-            IOUtils.closeQuietly(is); // 安全关闭InputStream
+            IOUtils.closeQuietly(is);
         }
     }
 }

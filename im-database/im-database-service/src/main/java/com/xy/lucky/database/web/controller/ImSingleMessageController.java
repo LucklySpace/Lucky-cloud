@@ -3,7 +3,7 @@ package com.xy.lucky.database.web.controller;
 
 import com.xy.lucky.database.web.security.SecurityInner;
 import com.xy.lucky.database.web.service.ImSingleMessageService;
-import com.xy.lucky.domain.po.ImSingleMessagePo;
+import com.xy.lucky.domain.po.ImMessagePo;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -32,7 +32,6 @@ public class ImSingleMessageController {
     @Resource
     private ImSingleMessageService imSingleMessageService;
 
-
     /**
      * 根据id查询私聊消息
      *
@@ -44,66 +43,35 @@ public class ImSingleMessageController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "成功",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = ImSingleMessagePo.class))),
+                            schema = @Schema(implementation = ImMessagePo.class))),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<ImSingleMessagePo> getSingleMessageById(@RequestParam("messageId") @NotBlank @Size(max = 64) String messageId) {
+    public Mono<ImMessagePo> getSingleMessageById(@RequestParam("messageId") @NotNull @Positive Long messageId) {
         return Mono.fromCallable(() -> imSingleMessageService.queryOne(messageId)).subscribeOn(Schedulers.boundedElastic());
     }
 
     /**
      * 获取用户私聊消息
      *
-     * @param userId   用户id
-     * @param sequence 时间序列
+     * @param sessionId   会话ID
+     * @param minSequence 最小消息序列
+     * @param limit       限制条数
      * @return 用户私聊消息
      */
     @GetMapping("/selectList")
-    @Operation(summary = "获取用户单聊消息列表", description = "按用户ID与序列获取单聊消息列表")
+    @Operation(summary = "获取会话消息列表", description = "按会话ID与序列获取消息列表")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "成功",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = ImSingleMessagePo.class)))
+                            schema = @Schema(implementation = ImMessagePo.class)))
     })
-    public Mono<List<ImSingleMessagePo>> listSingleMessages(@RequestParam("userId") @NotBlank @Size(max = 64) String userId, @RequestParam("sequence") @NotNull @PositiveOrZero Long sequence) {
-        return Mono.fromCallable(() -> imSingleMessageService.queryList(userId, sequence)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<List<ImMessagePo>> listSingleMessages(@RequestParam("sessionId") @NotNull @Positive Long sessionId,
+                                                      @RequestParam(value = "minSequence", required = false) @PositiveOrZero Long minSequence,
+                                                      @RequestParam(value = "limit", required = false) @Positive @Max(1000) Integer limit) {
+        return Mono.fromCallable(() -> imSingleMessageService.queryList(sessionId, minSequence, limit)).subscribeOn(Schedulers.boundedElastic());
     }
 
     /**
-     * 获取最后一条消息
-     *
-     * @param fromId 发送者id
-     * @param toId   接受者id
-     * @return 私聊消息
-     */
-    @GetMapping("/last")
-    @Operation(summary = "获取最后一条单聊消息", description = "按双方ID查询最新单聊消息")
-    @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "成功",
-                    content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = ImSingleMessagePo.class)))
-    })
-    public Mono<ImSingleMessagePo> getLastSingleMessage(@RequestParam("fromId") @NotBlank @Size(max = 64) String fromId, @RequestParam("toId") @NotBlank @Size(max = 64) String toId) {
-        return Mono.fromCallable(() -> imSingleMessageService.queryLast(fromId, toId)).subscribeOn(Schedulers.boundedElastic());
-    }
-
-    /**
-     * 查询阅读状态
-     *
-     * @param fromId 发送者id
-     * @param toId   接受者id
-     * @param code   阅读状态码
-     * @return 未/已读消息数
-     */
-    @GetMapping("/selectReadStatus")
-    @Operation(summary = "查询单聊消息阅读状态", description = "按双方ID与状态码统计消息阅读状态")
-    @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "成功")
-    })
-    public Mono<Integer> getSingleMessageReadStatus(@RequestParam("fromId") @NotBlank @Size(max = 64) String fromId, @RequestParam("toId") @NotBlank @Size(max = 64) String toId, @RequestParam("code") @NotNull @PositiveOrZero Integer code) {
-        return Mono.fromCallable(() -> imSingleMessageService.queryReadStatus(fromId, toId, code)).subscribeOn(Schedulers.boundedElastic());
-    }
-
     /**
      * 插入私聊消息
      *
@@ -114,8 +82,8 @@ public class ImSingleMessageController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
-    public Mono<Boolean> createSingleMessage(@RequestBody @Valid ImSingleMessagePo messagePo) {
-        return Mono.fromCallable(() -> imSingleMessageService.creat(messagePo)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<Boolean> createSingleMessage(@RequestBody @Valid ImMessagePo messagePo) {
+        return Mono.fromCallable(() -> imSingleMessageService.create(messagePo)).subscribeOn(Schedulers.boundedElastic());
     }
 
 
@@ -130,7 +98,7 @@ public class ImSingleMessageController {
             @ApiResponse(responseCode = "200", description = "删除成功"),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<Boolean> deleteSingleMessageById(@RequestParam("messageId") @NotBlank @Size(max = 64) String messageId) {
+    public Mono<Boolean> deleteSingleMessageById(@RequestParam("messageId") @NotNull @Positive Long messageId) {
         return Mono.fromCallable(() -> imSingleMessageService.removeOne(messageId)).subscribeOn(Schedulers.boundedElastic());
     }
     
@@ -144,8 +112,8 @@ public class ImSingleMessageController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
-    public Mono<Boolean> createSingleMessagesBatch(@RequestBody @NotEmpty List<@Valid ImSingleMessagePo> messagePoList) {
-        return Mono.fromCallable(() -> imSingleMessageService.creatBatch(messagePoList)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<Boolean> createSingleMessagesBatch(@RequestBody @NotEmpty List<@Valid ImMessagePo> messagePoList) {
+        return Mono.fromCallable(() -> imSingleMessageService.createBatch(messagePoList)).subscribeOn(Schedulers.boundedElastic());
     }
 
     /**
@@ -158,7 +126,7 @@ public class ImSingleMessageController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "操作成功")
     })
-    public Mono<Boolean> upsertSingleMessage(@RequestBody @Valid ImSingleMessagePo messagePo) {
+    public Mono<Boolean> upsertSingleMessage(@RequestBody @Valid ImMessagePo messagePo) {
         return Mono.fromCallable(() -> imSingleMessageService.saveOrUpdate(messagePo)).subscribeOn(Schedulers.boundedElastic());
     }
     
@@ -172,7 +140,7 @@ public class ImSingleMessageController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "更新成功")
     })
-    public Mono<Boolean> updateSingleMessage(@RequestBody @Valid ImSingleMessagePo messagePo) {
+    public Mono<Boolean> updateSingleMessage(@RequestBody @Valid ImMessagePo messagePo) {
         return Mono.fromCallable(() -> imSingleMessageService.modify(messagePo)).subscribeOn(Schedulers.boundedElastic());
     }
 

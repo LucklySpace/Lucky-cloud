@@ -31,7 +31,7 @@ import java.util.List;
  */
 @Data
 @Component
-@ConfigurationProperties(prefix = "netty.config")
+@ConfigurationProperties(prefix = "lucky.im.connect.netty.config")
 public class NettyProperties {
 
     /**

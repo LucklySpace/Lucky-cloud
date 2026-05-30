@@ -39,7 +39,7 @@ public class ChatController {
 
     private final ChatClient chatClient;
 
-    @Value("${im.ai.prompt.chat-template:请用简洁中文回答：{text}}")
+    @Value("${lucky.im.ai.prompt.chat-template:请用简洁中文回答：{text}}")
     private String chatTemplate;
 
     @Resource

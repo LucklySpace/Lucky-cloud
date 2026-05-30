@@ -51,10 +51,10 @@ public class NacosTemplate {
     @Value("${brokerId:}")
     private String brokerId;
 
-    @Value("${netty.config.protocol:proto}")
+    @Value("${lucky.im.connect.netty.config.protocol:proto}")
     protected String protocolType;
 
-    @Value("${netty.config.path:/im}")
+    @Value("${lucky.im.connect.netty.config.path:/im}")
     protected String wsPath;
 
 

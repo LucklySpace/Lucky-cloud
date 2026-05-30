@@ -31,10 +31,10 @@ import java.util.concurrent.TimeUnit;
 @Component
 public class IMeetChatServer {
 
-    @Value("netty.config.websocket.port")
+    @Value("lucky.im.meet.netty.config.websocket.port")
     protected List<Integer> webSocketPort;
 
-    @Value("netty.config.heartBeatTime")
+    @Value("lucky.im.meet.netty.config.heartBeatTime")
     protected Integer heartBeatTime;
 
     @Autowired

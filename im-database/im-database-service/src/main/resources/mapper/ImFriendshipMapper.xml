@@ -5,25 +5,32 @@
 <mapper namespace="com.xy.lucky.database.web.mapper.ImFriendshipMapper">
 
     <select id="selectFriendList" resultType="com.xy.lucky.domain.po.ImFriendshipPo">
-        select owner_id,
-               to_id,
-               remark,
-               black,
-               sequence,
-               black_sequence,
-               add_source,
-               extra,
+        select id,
+        user_id,
+        friend_id,
+        relation_status,
+        source_type,
+        source_id,
+        friend_since_time,
+        last_chat_time,
+        last_read_sequence,
+        shard_key,
+        creator,
                create_time,
+        updater,
                update_time,
-               del_flag,
+        deleted,
+        deleted_time,
+        deleter,
                version
-        from im_friendship
+        from im_friend_relation
         <where>
-            <if test="ownerId != null and ownerId != ''">
-                AND owner_id = #{ownerId}
+            <if test="userId != null">
+                AND user_id = #{userId}
             </if>
-            <if test="sequence != null">
-                AND sequence > #{sequence}
+            AND deleted = false
+            <if test="minUpdateTime != null">
+                AND update_time &gt; #{minUpdateTime}
             </if>
         </where>
     </select>

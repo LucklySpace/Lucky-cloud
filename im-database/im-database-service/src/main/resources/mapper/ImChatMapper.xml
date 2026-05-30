@@ -6,52 +6,29 @@
 
     <select id="getChatList" resultType="com.xy.lucky.domain.po.ImChatPo">
         SELECT chat_id,
-               chat_type,
-               owner_id,
-               to_id,
+        user_id,
+        session_id,
                is_mute,
                is_top,
-               sequence,
+        last_message_id,
+        last_sequence,
                read_sequence,
+        unread_count,
+        last_chat_time,
+        shard_key,
+        creator,
                create_time,
+        updater,
                update_time,
-               del_flag,
+        deleted,
+        deleted_time,
+        deleter,
                version
         FROM im_chat
-        WHERE owner_id = #{ownerId}
-          AND sequence > #{sequence}
+        WHERE user_id = #{userId}
+        AND deleted = false
+        AND last_sequence > COALESCE(#{minLastSequence}, 0)
+        ORDER BY last_sequence ASC
     </select>
 
-    <insert id="upsertSequence">
-        INSERT INTO im_chat (
-            chat_id,
-            chat_type,
-            owner_id,
-            to_id,
-            is_mute,
-            is_top,
-            sequence,
-            read_sequence,
-            create_time,
-            update_time,
-            del_flag,
-            version
-        ) VALUES (
-            #{chatId},
-            #{chatType},
-            #{ownerId},
-            #{toId},
-            0,
-            0,
-            #{sequence},
-            0,
-            #{sequence},
-            #{sequence},
-            1,
-            0
-        )
-        ON DUPLICATE KEY UPDATE
-            sequence = GREATEST(sequence, VALUES(sequence)),
-            update_time = VALUES(update_time)
-    </insert>
 </mapper>

@@ -1,10 +1,10 @@
 package com.xy.lucky.business.service;
 
 
-import com.xy.lucky.domain.po.ImGroupPo;
 import com.xy.lucky.business.domain.dto.GroupDto;
 import com.xy.lucky.business.domain.dto.GroupInviteDto;
 import com.xy.lucky.business.domain.dto.GroupMemberDto;
+import com.xy.lucky.business.domain.vo.GroupVo;
 
 import java.util.Map;
 
@@ -33,7 +33,7 @@ public interface GroupService {
     /**
      * 获取群信息
      */
-    ImGroupPo groupInfo(GroupDto groupDto);
+    GroupVo groupInfo(GroupDto groupDto);
 
     /**
      * 更新群信息

@@ -7,45 +7,38 @@ import java.util.List;
 public interface ImGroupInviteRequestDubboService {
 
     /**
-     * 查询群邀请请求列表
+     * 查询群申请列表
      *
-     * @param userId
-     * @return
+     * @param groupId          群ID
+     * @param status           状态（可选）
+     * @param minUpdateTimeMs  最小更新时间（UTC 毫秒，可选）
      */
-    List<ImGroupInviteRequestPo> queryList(String userId);
+    List<ImGroupInviteRequestPo> queryList(Long groupId, Short status, Long minUpdateTimeMs);
 
     /**
-     * 查询一个群邀请请求
+     * 查询单个群申请
      *
-     * @param imGroupInviteRequestPo
-     * @return
+     * @param applyId 申请单号
      */
-    ImGroupInviteRequestPo queryOne(ImGroupInviteRequestPo imGroupInviteRequestPo);
-
+    ImGroupInviteRequestPo queryOne(Long applyId);
 
     /**
-     * 添加群邀请请求
-     *
-     * @param imGroupInviteRequestPo
-     * @return
+     * 创建群申请
      */
-    Boolean creat(ImGroupInviteRequestPo imGroupInviteRequestPo);
+    Boolean create(ImGroupInviteRequestPo imGroupInviteRequestPo);
 
     /**
-     * 修改群邀请请求
-     *
-     * @param imGroupInviteRequestPo
-     * @return
+     * 批量创建群申请
+     */
+    Boolean createBatch(List<ImGroupInviteRequestPo> requests);
+
+    /**
+     * 更新群申请
      */
     Boolean modify(ImGroupInviteRequestPo imGroupInviteRequestPo);
 
     /**
-     * 删除群邀请请求
-     *
-     * @param requestId
-     * @return
+     * 删除群申请
      */
-    Boolean removeOne(String requestId);
-
-    Boolean creatBatch(List<ImGroupInviteRequestPo> requests);
+    Boolean removeOne(Long id);
 }

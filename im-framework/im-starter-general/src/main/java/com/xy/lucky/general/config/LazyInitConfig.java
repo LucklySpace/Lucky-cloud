@@ -49,14 +49,14 @@ public class LazyInitConfig implements EnvironmentAware {
                 String applicationName = environment.getProperty("spring.application.name", "");
 
                 // Read lazy-init configuration from Nacos
-                // im.lazy-init.config is a list, each item has 'id', 'enabled' and 'exclude-patterns'
+                // lucky.im.lazy-init.config is a list, each item has 'id', 'enabled' and 'exclude-patterns'
                 List<String> defaultPatterns = new ArrayList<>();
                 List<String> servicePatterns = new ArrayList<>();
                 Boolean lazyEnabled = null;
 
                 int configIndex = 0;
                 while (true) {
-                    String idKey = "im.lazy-init.config[" + configIndex + "].id";
+                    String idKey = "lucky.im.lazy-init.config[" + configIndex + "].id";
                     String configId = environment.getProperty(idKey);
 
                     if (configId == null) {
@@ -64,7 +64,7 @@ public class LazyInitConfig implements EnvironmentAware {
                     }
 
                     // Read exclude-patterns for this config item
-                    String patternPrefix = "im.lazy-init.config[" + configIndex + "].exclude-patterns";
+                    String patternPrefix = "lucky.im.lazy-init.config[" + configIndex + "].exclude-patterns";
                     List<String> patterns = readListProperty(patternPrefix);
 
                     if (DEFAULT_LAZY_INIT_KEY.equals(configId)) {
@@ -74,7 +74,7 @@ public class LazyInitConfig implements EnvironmentAware {
                         // This is the service-specific configuration
                         servicePatterns.addAll(patterns);
                         // Read the enabled flag for this service
-                        String enabledKey = "im.lazy-init.config[" + configIndex + "].enabled";
+                        String enabledKey = "lucky.im.lazy-init.config[" + configIndex + "].enabled";
                         String enabledValue = environment.getProperty(enabledKey, "false");
                         lazyEnabled = Boolean.parseBoolean(enabledValue);
                     }

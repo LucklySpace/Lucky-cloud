@@ -13,9 +13,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotEmpty;
-import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -48,7 +46,7 @@ public class ImUserController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ImUserPo.class)))
     })
-    public Mono<ImUserPo> getUserById(@RequestParam("userId") @NotBlank @Size(max = 64) String userId) {
+    public Mono<ImUserPo> getUserById(@RequestParam("userId") @NotNull @Positive Long userId) {
         return Mono.fromCallable(() -> imUserService.queryOne(userId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -86,7 +84,7 @@ public class ImUserController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ImUserPo.class)))
     })
-    public Mono<List<ImUserPo>> listUsersByIds(@RequestBody @NotEmpty List<@NotBlank @Size(max = 64) String> userIdList) {
+    public Mono<List<ImUserPo>> listUsersByIds(@RequestBody @NotEmpty List<@NotNull @Positive Long> userIdList) {
         return Mono.fromCallable(() -> imUserService.listByIds(userIdList)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -103,7 +101,7 @@ public class ImUserController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createUser(@RequestBody @Valid ImUserPo userPo) {
-        return Mono.fromCallable(() -> imUserService.creat(userPo)).subscribeOn(Schedulers.boundedElastic());
+        return Mono.fromCallable(() -> imUserService.create(userPo)).subscribeOn(Schedulers.boundedElastic());
     }
     
     /**
@@ -118,7 +116,7 @@ public class ImUserController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createUsersBatch(@RequestBody @NotEmpty List<@Valid ImUserPo> userPoList) {
-        return Mono.fromCallable(() -> imUserService.creatBatch(userPoList)).subscribeOn(Schedulers.boundedElastic());
+        return Mono.fromCallable(() -> imUserService.createBatch(userPoList)).subscribeOn(Schedulers.boundedElastic());
     }
     
     /**
@@ -148,7 +146,7 @@ public class ImUserController {
             @ApiResponse(responseCode = "200", description = "删除成功"),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<Boolean> deleteUserById(@RequestParam("userId") @NotBlank @Size(max = 64) String userId) {
+    public Mono<Boolean> deleteUserById(@RequestParam("userId") @NotNull @Positive Long userId) {
         return Mono.fromCallable(() -> imUserService.removeOne(userId)).subscribeOn(Schedulers.boundedElastic());
     }
 }

@@ -1,0 +1,24 @@
+lucky:
+  im:
+    lazy-init:
+      config:
+        - id: default
+          exclude-patterns:
+            - .*StartupMetricsConfig.*
+            - .*I18nService.*
+            - .*com.xy.lucky.logging*.
+
+        - id: im-gateway
+          exclude-patterns:
+
+        - id: im-chat
+          exclude-patterns:
+
+        - id: im-auth
+          exclude-patterns:
+
+        - id: im-leaf
+          exclude-patterns:
+
+        - id: im-database
+          exclude-patterns:

@@ -22,7 +22,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class RedisMessageStatusService implements MessageStatusService {
 
-    private static final String STATUS_KEY_PREFIX = "im-msg-status:";
+    private static final String STATUS_KEY_PREFIX = "im:message:status:";
     private static final Duration STATUS_TTL = Duration.ofDays(7);
     private static final String ACKED = "ACKED";
 

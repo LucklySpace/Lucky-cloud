@@ -79,9 +79,9 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
 
     @Value("${nsfw.api.url:http://localhost:3000/classify}")
     private String nsfwApiUrl;
-    @Value("${oss.local-meta-cache.ttl-seconds:15}")
+    @Value("${lucky.im.oss.local-meta-cache.ttl-seconds:15}")
     private long localMetaCacheTtlSeconds;
-    @Value("${oss.local-meta-cache.max-entries:10000}")
+    @Value("${lucky.im.oss.local-meta-cache.max-entries:10000}")
     private int localMetaCacheMaxEntries;
 
     private final Map<String, LocalCacheEntry<OssFileImagePo>> localImageMetaCache = new ConcurrentHashMap<>();

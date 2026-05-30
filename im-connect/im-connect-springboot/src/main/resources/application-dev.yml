@@ -38,8 +38,10 @@ logging:
     com.xy.lucky.*: error
     org.springframework: debug
 
-netty:
-  config:
+lucky:
+  im:
+    connect:
+      netty:
     # 序列化协议: json 或 proto
     protocol: proto
     # 心跳超时时间（毫秒）

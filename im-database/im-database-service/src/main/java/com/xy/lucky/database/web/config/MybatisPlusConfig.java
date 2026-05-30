@@ -6,6 +6,7 @@ import com.xy.lucky.database.web.utils.DateTimeUtils;
 import org.apache.ibatis.mapping.DatabaseIdProvider;
 import org.apache.ibatis.mapping.VendorDatabaseIdProvider;
 import org.apache.ibatis.reflection.MetaObject;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -14,6 +15,9 @@ import java.util.Properties;
 @Configuration
 //@MapperScan("com.xy.databse.mapper")
 public class MybatisPlusConfig implements MetaObjectHandler {
+
+    @Value("${lucky.im.database.sql-log.enabled:false}")
+    private boolean sqlLogEnabled;
 
     /**
      * 动态识别 JDBC 数据库类型
@@ -37,22 +41,26 @@ public class MybatisPlusConfig implements MetaObjectHandler {
     @Bean
     public MybatisPlusInterceptor mybatisPlusInterceptor() {
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
-        // ✅ 让 SQL 带参数
-        interceptor.addInnerInterceptor(new MybatisPlusSqlLogger());
+        if (sqlLogEnabled) {
+            interceptor.addInnerInterceptor(new MybatisPlusSqlLogger());
+        }
         return interceptor;
     }
 
     @Override
     public void insertFill(MetaObject metaObject) {
-        setFieldValByName("createTime", DateTimeUtils.getUTCDateTime(), metaObject);
-        setFieldValByName("updateTime", DateTimeUtils.getUTCDateTime(), metaObject);
-        //setFieldValByName("delFlag", IMStatus.NO.getCode(), metaObject);
+        setFieldValByName("shardKey", 0L, metaObject);
+        setFieldValByName("creator", "", metaObject);
+        setFieldValByName("updater", "", metaObject);
+        setFieldValByName("createTime", DateTimeUtils.getUtcLocalDateTime(), metaObject);
+        setFieldValByName("updateTime", DateTimeUtils.getUtcLocalDateTime(), metaObject);
+        setFieldValByName("deleted", false, metaObject);
+        setFieldValByName("version", 0, metaObject);
     }
 
     @Override
     public void updateFill(MetaObject metaObject) {
-        setFieldValByName("updateTime", DateTimeUtils.getUTCDateTime(), metaObject);
+        setFieldValByName("updateTime", DateTimeUtils.getUtcLocalDateTime(), metaObject);
     }
 
 }
-

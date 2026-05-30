@@ -34,10 +34,10 @@ public class HeartBeatProcess implements WebsocketProcess {
     @Autowired
     private NettyProperties nettyProperties;
 
-    @Value("${auth.tokenExpired:2}")
+    @Value("${lucky.im.connect.auth.tokenExpired:2}")
     private Integer tokenExpired;
 
-    @Value("${netty.config.heartbeatRedisCheckIntervalMs:5000}")
+    @Value("${lucky.im.connect.netty.config.heartbeatRedisCheckIntervalMs:5000}")
     private long heartbeatRedisCheckIntervalMs;
 
     @Autowired

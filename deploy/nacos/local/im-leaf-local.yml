@@ -1,0 +1,32 @@
+spring:
+  jackson:
+    time-zone: UTC
+  banner:
+    location: classpath:banner.txt
+  threads:
+    virtual:
+      enabled: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: jdbc:postgresql://localhost:5432/im-core
+    username: lucky
+    password: lucky
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      password: lucky
+      timeout: 2000
+      lettuce:
+        pool:
+          max-active: 100
+          max-wait: -1ms

@@ -70,13 +70,17 @@ logging:
   level:
     com.xy.lucky.*: info
     org.springframework: warn
-  pipeline:
-    ring-buffer-size: 65536
-    thread-count: 2
-  retention:
-    days: 7
-    cleanup-interval-ms: 300000
-  api-key: ""
+
+lucky:
+  im:
+    logging:
+      pipeline:
+        ring-buffer-size: 65536
+        thread-count: 2
+      retention:
+        days: 7
+        cleanup-interval-ms: 300000
+      api-key: ""
 
 # Actuator 健康检查配置
 management:

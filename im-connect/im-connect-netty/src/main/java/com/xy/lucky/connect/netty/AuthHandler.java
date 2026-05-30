@@ -49,7 +49,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String BEARER_PREFIX = "bearer ";
 
-    @Value("${netty.config.protocol:json}")
+    @Value("${lucky.im.connect.netty.config.protocol:json}")
     private String protocolType;
 
     @Autowired

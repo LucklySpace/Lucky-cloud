@@ -12,7 +12,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.*;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -38,9 +40,9 @@ public class ImChatController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ImChatPo.class)))
     })
-    public Mono<List<ImChatPo>> listChats(@RequestParam("ownerId") @NotBlank @Size(max = 64) String ownerId,
-                                          @RequestParam("sequence") @NotNull @PositiveOrZero Long sequence) {
-        return Mono.fromCallable(() -> imChatService.queryList(ownerId, sequence)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<List<ImChatPo>> listChats(@RequestParam("userId") @NotNull @Positive Long userId,
+                                          @RequestParam(value = "minLastSequence", required = false) @PositiveOrZero Long minLastSequence) {
+        return Mono.fromCallable(() -> imChatService.queryList(userId, minLastSequence)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @GetMapping("/selectOne")
@@ -51,10 +53,9 @@ public class ImChatController {
                             schema = @Schema(implementation = ImChatPo.class))),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<ImChatPo> getChat(@RequestParam("ownerId") @NotBlank @Size(max = 64) String ownerId,
-                                  @RequestParam("toId") @NotBlank @Size(max = 64) String toId,
-                                  @RequestParam(value = "chatType", required = false) @Min(0) Integer chatType) {
-        return Mono.fromCallable(() -> imChatService.queryOne(ownerId, toId, chatType)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<ImChatPo> getChat(@RequestParam("userId") @NotNull @Positive Long userId,
+                                  @RequestParam("sessionId") @NotNull @Positive Long sessionId) {
+        return Mono.fromCallable(() -> imChatService.queryOne(userId, sessionId)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PostMapping("/insert")
@@ -63,7 +64,7 @@ public class ImChatController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createChat(@RequestBody @Valid ImChatPo chatPo) {
-        return Mono.fromCallable(() -> imChatService.creat(chatPo)).subscribeOn(Schedulers.boundedElastic());
+        return Mono.fromCallable(() -> imChatService.create(chatPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @SecurityInner
@@ -82,8 +83,8 @@ public class ImChatController {
             @ApiResponse(responseCode = "200", description = "删除成功"),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<Boolean> deleteChatById(@RequestParam("id") @NotBlank @Size(max = 64) String id) {
-        return Mono.fromCallable(() -> imChatService.removeOne(id)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<Boolean> deleteChatById(@RequestParam("chatId") @NotNull @Positive Long chatId) {
+        return Mono.fromCallable(() -> imChatService.removeOne(chatId)).subscribeOn(Schedulers.boundedElastic());
     }
 
 }

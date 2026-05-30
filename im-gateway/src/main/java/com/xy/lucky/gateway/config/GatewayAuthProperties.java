@@ -11,7 +11,7 @@ import java.util.List;
  * 网关安全与认证配置属性
  */
 @Data
-@ConfigurationProperties(prefix = "lucky.gateway.security")
+@ConfigurationProperties(prefix = "lucky.im.gateway.security")
 public class GatewayAuthProperties {
 
     /**

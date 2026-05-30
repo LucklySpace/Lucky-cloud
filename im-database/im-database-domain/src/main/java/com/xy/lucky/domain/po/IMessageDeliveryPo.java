@@ -1,40 +1,43 @@
 package com.xy.lucky.domain.po;
 
-import com.baomidou.mybatisplus.annotation.*;
-import com.fasterxml.jackson.annotation.JsonFormat;
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
 import com.xy.lucky.domain.BasePo;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
-import org.springframework.format.annotation.DateTimeFormat;
+
+import java.time.LocalDateTime;
 
 @Data
 @Accessors(chain = true)
 @NoArgsConstructor
 @AllArgsConstructor
 @Schema(description = "消息投递状态记录")
-@TableName(value = "im_message_delivery", excludeProperty = {"createTime", "updateTime", "delFlag", "version"})
+@TableName(value = "im_message_delivery")
 public class IMessageDeliveryPo extends BasePo {
 
     /**
      * 主键ID
      */
-    @TableId(value = "id", type = IdType.AUTO)
+    @TableId(value = "id", type = IdType.NONE)
     private Long id;
 
     /**
      * 消息ID
      */
     @TableField(value = "message_id")
-    private String messageId;
+    private Long messageId;
 
     /**
      * 用户ID
      */
     @TableField(value = "user_id")
-    private String userId;
+    private Long userId;
 
     /**
      * im-connect实例ID
@@ -43,10 +46,10 @@ public class IMessageDeliveryPo extends BasePo {
     private String brokerId;
 
     /**
-     * 状态 (PENDING / SENT / DELIVERED / FAILED)
+     * 状态（0待投递/1已发送/2已送达/3失败）
      */
     @TableField(value = "status")
-    private String status;
+    private Short status;
 
     /**
      * 尝试次数
@@ -57,24 +60,12 @@ public class IMessageDeliveryPo extends BasePo {
     /**
      * 最后尝试时间
      */
-    @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @TableField(value = "last_attempt_at")
-    private Long lastAttemptAt;
+    @TableField(value = "last_attempt_time")
+    private LocalDateTime lastAttemptTime;
 
     /**
      * 投递时间
      */
-    @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @TableField(value = "delivered_at")
-    private Long deliveredAt;
-
-    /**
-     * 创建时间
-     */
-    @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @TableField(value = "created_at", fill = FieldFill.INSERT)
-    private Long createdAt;
+    @TableField(value = "delivered_time")
+    private LocalDateTime deliveredTime;
 }

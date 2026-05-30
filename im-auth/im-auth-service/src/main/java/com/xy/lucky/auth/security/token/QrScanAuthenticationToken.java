@@ -8,6 +8,10 @@ import java.util.Collection;
 
 /**
  * 二维码扫码认证令牌
+ *
+ * <p>{@code principal} 为二维码 ID，{@code credentials} 为一次性临时密码。
+ * 认证成功后由 {@link com.xy.lucky.auth.security.provider.QrScanAuthenticationProvider}
+ * 使用携带 authorities 的构造创建已认证实例。
  */
 public class QrScanAuthenticationToken extends AbstractAuthenticationToken {
 

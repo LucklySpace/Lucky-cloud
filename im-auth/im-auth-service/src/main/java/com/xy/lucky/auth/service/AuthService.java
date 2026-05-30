@@ -1,12 +1,8 @@
 package com.xy.lucky.auth.service;
 
-
-import com.xy.lucky.auth.domain.AuthRefreshTokenResult;
-import com.xy.lucky.auth.domain.ChangePasswordRequest;
-import com.xy.lucky.auth.domain.LoginRequest;
-import com.xy.lucky.auth.domain.LoginResult;
-import com.xy.lucky.auth.domain.QRCodeResult;
-import com.xy.lucky.auth.domain.vo.UserVo;
+import com.xy.lucky.auth.api.dto.*;
+import com.xy.lucky.auth.api.vo.*;
+import com.xy.lucky.auth.api.vo.UserVo;
 import jakarta.servlet.http.HttpServletRequest;
 
 import java.util.Map;
@@ -14,27 +10,32 @@ import java.util.Map;
 /**
  * 统一身份认证服务接口
  *
- * @author dense
+ * <p>提供登录、令牌管理、二维码、用户信息等认证相关能力，
+ * 支持账号密码（form）、手机短信（sms）、二维码扫码（scan）三种认证方式。
  */
 public interface AuthService {
 
     /**
-     * 执行统一登录（支持表单、短信、扫码等多种方式）
-     * @param loginRequest 登录请求参数
-     * @param request      原始请求
-     * @return 登录结果（包含Token 和连接端点）
+     * 统一登录入口，根据 {@link LoginDto#getAuthType()} 分发到对应认证逻辑
+     *
+     * @param loginRequest 登录请求（含认证类型、主体、凭证）
+     * @param request      原始 HTTP 请求（用于提取 IP、设备 ID）
+     * @return 登录结果（含 Token 对和 im-connect 端点列表）
      */
-    LoginResult login(LoginRequest loginRequest, HttpServletRequest request);
+    LoginVo login(LoginDto loginRequest, HttpServletRequest request);
 
     /**
-     * 获取指定用户的详细信息
+     * 查询指定用户的基本信息
+     *
      * @param userId 用户唯一标识
-     * @return 用户视图对象
+     * @return 用户视图对象，不存在时返回空对象
      */
     UserVo info(String userId);
 
     /**
-     * 检查用户当前是否在线（是否存在有效的长连接或会话）
+     * 检查用户当前是否在线
+     *
+     * <p>通过判断 Redis 中是否存在用户缓存 Key 来确定在线状态。
      *
      * @param userId 用户唯一标识
      * @return true 表示在线
@@ -42,56 +43,81 @@ public interface AuthService {
     Boolean isOnline(String userId);
 
     /**
-     * 使用刷新令牌获取新的访问令牌
+     * 使用刷新令牌换取新的访问令牌
      *
-     * @param request 包含刷新令牌的请求
-     * @return 新的令牌
+     * <p>刷新令牌优先从请求头 {@code X-Refresh-Token} 读取，其次从参数中获取。
+     *
+     * @param request 包含刷新令牌的 HTTP 请求
+     * @return 新的令牌对
      */
-    AuthRefreshTokenResult refreshToken(HttpServletRequest request);
+    AuthRefreshTokenVo refreshToken(HttpServletRequest request);
 
     /**
-     * 生成一个新的认证二维码
+     * 生成一个新的登录二维码
      *
-     * @param qrCodeId 二维码标识     * @return 二维码渲染信息
+     * @param qrCodeId 二维码唯一标识（由客户端生成，用于后续轮询）
+     * @return 二维码状态、Base64 图片和过期时间
      */
-    QRCodeResult generateQRCode(String qrCodeId);
+    QRCodeVo generateQRCode(String qrCodeId);
 
     /**
-     * 手机端扫描二维码并授权
-     * @param payload 扫码授权负载
-     * @return 处理结果
+     * 手机端扫码并完成用户授权
+     *
+     * <p>将二维码状态从 {@code PENDING} 流转为 {@code AUTHORIZED}，
+     * 并绑定授权的用户 ID。
+     *
+     * @param request 规范化的扫码授权请求
+     * @return 授权结果
      */
-    QRCodeResult scanQRCode(Map<String, String> payload);
+    QRCodeVo scanQRCode(QrCodeScanDto request);
 
     /**
      * 轮询获取二维码的最新状态
-     * @param qrCodeId 二维码标志
-     * @return 二维码当前状态（如已授权、已过期等）
+     *
+     * <p>若状态为 {@code AUTHORIZED}，服务端会生成一次性临时密码附在响应中，
+     * 客户端凭此密码和二维码 ID 调用 {@link #login} 完成登录。
+     *
+     * @param qrCodeId 二维码唯一标识
+     * @return 当前状态及（可选）临时密码
      */
-    QRCodeResult getQRCodeStatus(String qrCodeId);
+    QRCodeVo getQRCodeStatus(String qrCodeId);
 
     /**
-     * 获取用于数据加密 RSA 公钥
+     * 获取 RSA 公钥（用于前端加密密码等敏感信息）
      *
-     * @return 公钥字符 Map
+     * @return 包含 {@code publicKey} 字段的 Map
      */
     Map<String, String> getPublicKey();
 
     /**
-     * 发送短信验证码，并进行频率限制
+     * 发送登录短信验证码
      *
-     * @param phone    手机号码     * @param clientIp 客户端IP
+     * <p>先执行频率限制校验，通过后生成验证码并异步发送短信。
+     *
+     * @param phone    手机号
+     * @param clientIp 客户端 IP
      * @param deviceId 设备 ID
-     * @return 响应结果
+     * @return true 表示发送成功
      */
     Boolean sendSms(String phone, String clientIp, String deviceId);
 
-    Boolean changePassword(ChangePasswordRequest request, HttpServletRequest httpServletRequest);
+    /**
+     * 修改用户密码
+     *
+     * <p>修改成功后，当前用户所有已签发令牌将立即失效（通过令牌版本号实现），
+     * 需要重新登录获取新令牌。
+     *
+     * @param request            修改密码请求（含 RSA 加密的旧/新密码）
+     * @param httpServletRequest 原始 HTTP 请求（用于身份核验和撤销当前 Token）
+     * @return true 表示修改成功
+     */
+    Boolean changePassword(ChangePasswordDto request, HttpServletRequest httpServletRequest);
 
     /**
      * 退出登录，撤销当前会话的所有令牌
-     * @param request 当前请求
-     * @return true 表示退出成功
+     *
+     * @param request 携带 access token 或 refresh token 的 HTTP 请求
+     * @return true 表示成功撤销了至少一个令牌
      */
     Boolean logout(HttpServletRequest request);
 }

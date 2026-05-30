@@ -16,7 +16,7 @@ import java.util.Map;
  * 同时提供连接参数、超时、path-style 等通用设置
  */
 @Data
-@ConfigurationProperties(prefix = "oss")
+@ConfigurationProperties(prefix = "lucky.im.oss")
 public class OssProperties {
 
     private String endpoint;

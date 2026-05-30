@@ -7,7 +7,11 @@ import java.io.Serial;
 import java.util.Collection;
 
 /**
- * 手机验证码认证令牌
+ * 手机短信验证码认证令牌
+ *
+ * <p>{@code principal} 为手机号，{@code credentials} 为明文验证码。
+ * 未认证时使用单参数构造，认证成功后由 {@link com.xy.lucky.auth.security.provider.MobileAuthenticationProvider}
+ * 使用双参数构造（携带 authorities）创建已认证实例。
  */
 public class MobileAuthenticationToken extends AbstractAuthenticationToken {
 

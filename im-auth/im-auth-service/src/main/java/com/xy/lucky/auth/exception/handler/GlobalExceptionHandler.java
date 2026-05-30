@@ -1,11 +1,10 @@
 package com.xy.lucky.auth.exception.handler;
 
-
 import com.xy.lucky.auth.exception.ResponseNotIntercept;
 import com.xy.lucky.general.response.domain.Result;
 import com.xy.lucky.general.response.domain.ResultCode;
-import com.xy.lucky.utils.json.JacksonUtils;
 import com.xy.lucky.security.exception.AuthenticationFailException;
+import com.xy.lucky.utils.json.JacksonUtils;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.MethodParameter;
@@ -18,7 +17,6 @@ import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.BindException;
-import org.springframework.validation.ObjectError;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
@@ -27,17 +25,23 @@ import javax.naming.SizeLimitExceededException;
 import java.rmi.ServerException;
 
 /**
- * 全局异常处理
+ * 全局异常处理器
  *
- * @author dense
+ * <p>同时承担两个职责：
+ * <ol>
+ *   <li>异常拦截：将各类异常统一转换为 {@link Result} JSON 响应</li>
+ *   <li>响应增强：通过 {@link ResponseBodyAdvice} 将正常返回值包装为 {@link Result} 结构</li>
+ * </ol>
+ *
+ * <p>可通过 {@link ResponseNotIntercept} 注解在类或方法级别跳过响应包装。
  */
 @Slf4j
 @RestControllerAdvice(basePackages = "com.xy.lucky.auth")
-@Order(Ordered.HIGHEST_PRECEDENCE)// 设置最高优先级
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
 
     /**
-     * 自定义认证异常（业务可预期）
+     * 处理业务认证异常（预期内的认证失败，如密码错误、Token 过期等）
      */
     @ExceptionHandler(AuthenticationFailException.class)
     public Result<?> handleAuthenticationFailException(AuthenticationFailException ex) {
@@ -46,10 +50,7 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
     }
 
     /**
-     * 自定义认证异常
-     *
-     * @param ex
-     * @return
+     * 处理 Spring Security 原生认证异常
      */
     @ExceptionHandler(AuthenticationException.class)
     public Result<?> handleAuthenticationException(AuthenticationException ex) {
@@ -58,97 +59,81 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
     }
 
     /**
-     * 处理Validated验证异常
-     *
-     * @param e
-     * @return
+     * 处理 Bean Validation 参数校验失败异常
      */
-    @ExceptionHandler({BindException.class})
-    public Result<?> bindExceptionHandler(BindException e) {
-        ObjectError objectError = e.getBindingResult().getAllErrors().get(0);
-        log.warn("参数校验失败: {}", objectError.getDefaultMessage());
-        return Result.failed(ResultCode.BAD_REQUEST.getCode(), objectError.getDefaultMessage());
+    @ExceptionHandler(BindException.class)
+    public Result<?> handleBindException(BindException ex) {
+        String message = ex.getBindingResult().getAllErrors().get(0).getDefaultMessage();
+        log.warn("参数校验失败: {}", message);
+        return Result.failed(ResultCode.BAD_REQUEST.getCode(), message);
     }
 
-
     /**
-     * 处理请求数据超大异常
-     *
-     * @param e
-     * @return
-     * @ExceptionHandler
+     * 处理请求体超出大小限制异常
      */
     @ExceptionHandler(SizeLimitExceededException.class)
-    public Result<?> sizeLimitExceededExceptionHandler(SizeLimitExceededException e) {
-        log.warn("请求数据过大: {}", e.getMessage());
-        // "请求数据大小不允许超过10MB"
+    public Result<?> handleSizeLimitExceededException(SizeLimitExceededException ex) {
+        log.warn("请求数据过大: {}", ex.getMessage());
         return Result.failed(ResultCode.REQUEST_DATA_TOO_LARGE);
     }
 
-
     /**
-     * 空值异常
-     *
-     * @param ex
-     * @return
+     * 处理空指针异常（通常为代码 Bug，需关注日志）
      */
-    @ExceptionHandler(value = NullPointerException.class)
+    @ExceptionHandler(NullPointerException.class)
     public Result<?> handleNullPointerException(NullPointerException ex) {
-        // 对空指针异常的处理逻辑
         log.error("空指针异常", ex);
         return Result.failed(ResultCode.INTERNAL_SERVER_ERROR);
     }
 
-
     /**
-     * 服务异常
-     *
-     * @param ex
-     * @return
+     * 处理 RMI 服务端异常
      */
     @ExceptionHandler(ServerException.class)
     public Result<?> handleServerException(ServerException ex) {
-        log.error("Server error: {}", ex.getMessage(), ex);
-        // 服务异常
+        log.error("服务端异常: {}", ex.getMessage(), ex);
         return Result.failed(ResultCode.SERVICE_EXCEPTION);
     }
 
     /**
-     * 权限不足
-     *
-     * @param ex
-     * @return
+     * 处理权限不足异常
      */
     @ExceptionHandler(AccessDeniedException.class)
     public Result<?> handleAccessDeniedException(AccessDeniedException ex) {
-        log.warn("Access denied: {}", ex.getMessage(), ex);
-        // 没有权限
+        log.warn("权限不足: {}", ex.getMessage());
         return Result.failed(ResultCode.NO_PERMISSION);
     }
 
     /**
-     * 通用异常处理
+     * 兜底处理所有未被上面捕获的异常
      */
     @ExceptionHandler(Exception.class)
     public Result<?> handleGeneralException(Exception ex) {
-        log.error("Unhandled exception: {}", ex.getMessage(), ex);
-        // 服务器内部异常，请稍后重试
+        log.error("未处理的异常: {}", ex.getMessage(), ex);
         return Result.failed(ResultCode.INTERNAL_SERVER_ERROR);
     }
 
+    // ==================== ResponseBodyAdvice ====================
+
+    /**
+     * 判断是否需要对响应体进行包装
+     *
+     * <p>若控制器类或方法标注了 {@link ResponseNotIntercept} 则跳过包装。
+     */
     @Override
     public boolean supports(MethodParameter returnType, Class<? extends HttpMessageConverter<?>> converterType) {
         if (returnType.getDeclaringClass().isAnnotationPresent(ResponseNotIntercept.class)) {
             return false;
         }
-        if (returnType.getMethod() != null && returnType.getMethod().isAnnotationPresent(ResponseNotIntercept.class)) {
-            return false;
-        }
-        return true;
+        return returnType.getMethod() == null
+                || !returnType.getMethod().isAnnotationPresent(ResponseNotIntercept.class);
     }
 
     /**
-     * 统一响应封装，确保业务接口返回 Result JSON 结构。
+     * 将控制器返回值统一包装为 {@link Result} 结构
+     *
+     * <p>已是 {@link Result} 类型的直接返回；{@code String} 类型需序列化为 JSON 字符串，
+     * 否则 Spring MVC 会将包装后的对象再次作为字符串处理导致格式错误。
      */
     @SneakyThrows
     @Override
@@ -164,5 +149,4 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
         }
         return wrapped;
     }
-
 }

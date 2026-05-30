@@ -8,18 +8,13 @@ import org.apache.ibatis.annotations.Param;
 
 import java.util.List;
 
+/**
+ * 会话 Mapper。
+ */
 @Mapper
 public interface ImChatMapper extends BaseMapper<ImChatPo> {
 
 
-    List<ImChatPo> getChatList(@Param("ownerId") String ownerId, @Param("sequence") Long sequence);
-
-    int upsertSequence(@Param("ownerId") String ownerId,
-                       @Param("toId") String toId,
-                       @Param("chatType") Integer chatType,
-                       @Param("sequence") Long sequence,
-                       @Param("chatId") String chatId);
+    List<ImChatPo> getChatList(@Param("userId") Long userId, @Param("minLastSequence") Long minLastSequence);
 }
-
-
 

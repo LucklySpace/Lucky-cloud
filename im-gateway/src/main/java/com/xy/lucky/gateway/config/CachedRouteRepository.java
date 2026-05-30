@@ -70,20 +70,20 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
             .build();
 
     private final NacosConfigManager nacosConfigManager;
-    @Value("${lucky.gateway.route-cache.data-id}")
+    @Value("${lucky.im.gateway.route-cache.data-id}")
     private String dataId;
 
-    @Value("${lucky.gateway.route-cache.cache-key:routes}")
+    @Value("${lucky.im.gateway.route-cache.cache-key:routes}")
     private String CACHE_KEY = "routes";
 
     public CachedRouteRepository(NacosConfigManager nacosConfigManager) {
         this.nacosConfigManager = nacosConfigManager;
     }
 
-    @Value("${lucky.gateway.route-cache.group:DEFAULT_GROUP}")
+    @Value("${lucky.im.gateway.route-cache.group:DEFAULT_GROUP}")
     private String group;
 
-    @Value("${lucky.gateway.route-cache.timeout-ms:5000}")
+    @Value("${lucky.im.gateway.route-cache.timeout-ms:5000}")
     private long timeoutMillis;
 
     // 安全转换辅助

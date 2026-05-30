@@ -31,6 +31,7 @@ public final class JacksonUtil {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final ObjectMapper COMPAT_TYPED_MAPPER = new ObjectMapper();
+    private static final ObjectMapper REDIS_TYPED_MAPPER = new ObjectMapper();
     private static final ObjectMapper LEGACY_WRAPPER_TYPED_MAPPER = new ObjectMapper();
 
     private static final String DATE_FORMAT = "yyyy-MM-dd HH:mm:ss";
@@ -38,11 +39,17 @@ public final class JacksonUtil {
     static {
         configureMapper(MAPPER);
         configureMapper(COMPAT_TYPED_MAPPER);
+        configureMapper(REDIS_TYPED_MAPPER);
         configureMapper(LEGACY_WRAPPER_TYPED_MAPPER);
 
         COMPAT_TYPED_MAPPER.activateDefaultTyping(
                 LaissezFaireSubTypeValidator.instance,
                 ObjectMapper.DefaultTyping.NON_FINAL,
+                JsonTypeInfo.As.PROPERTY
+        );
+        REDIS_TYPED_MAPPER.activateDefaultTyping(
+                LaissezFaireSubTypeValidator.instance,
+                ObjectMapper.DefaultTyping.EVERYTHING,
                 JsonTypeInfo.As.PROPERTY
         );
         LEGACY_WRAPPER_TYPED_MAPPER.activateDefaultTyping(
@@ -206,6 +213,21 @@ public final class JacksonUtil {
             return object instanceof String ? (String) object : MAPPER.writeValueAsString(object);
         } catch (JsonProcessingException e) {
             log.error("对象转换为 JSON 字符串失败，对象：{}", object, e);
+            return null;
+        }
+    }
+
+    /**
+     * 对象转 JSON 字符串（包含类型信息，供 Redis 跨模块反序列化使用）
+     */
+    public static String toTypedJSONString(Object object) {
+        if (object == null) {
+            return null;
+        }
+        try {
+            return object instanceof String ? (String) object : REDIS_TYPED_MAPPER.writeValueAsString(object);
+        } catch (JsonProcessingException e) {
+            log.error("对象转换为带类型 JSON 字符串失败，对象：{}", object, e);
             return null;
         }
     }

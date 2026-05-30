@@ -7,10 +7,12 @@ import com.xy.lucky.database.web.mapper.ImFriendshipMapper;
 import com.xy.lucky.domain.BasePo;
 import com.xy.lucky.domain.po.ImFriendshipPo;
 import com.xy.lucky.rpc.api.database.friend.ImFriendshipDubboService;
-import com.xy.lucky.utils.time.DateTimeUtils;
 import lombok.RequiredArgsConstructor;
 import org.apache.dubbo.config.annotation.DubboService;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 @DubboService
@@ -21,28 +23,32 @@ public class ImFriendshipService extends ServiceImpl<ImFriendshipMapper, ImFrien
     private final ImFriendshipMapper imFriendshipMapper;
 
     @Override
-    public List<ImFriendshipPo> queryList(String ownerId, Long sequence) {
-        return imFriendshipMapper.selectFriendList(ownerId, sequence);
+    public List<ImFriendshipPo> queryList(Long userId, Long minUpdateTimeMs) {
+        LocalDateTime minUpdateTime = null;
+        if (minUpdateTimeMs != null) {
+            minUpdateTime = LocalDateTime.ofInstant(Instant.ofEpochMilli(minUpdateTimeMs), ZoneOffset.UTC);
+        }
+        return imFriendshipMapper.selectFriendList(userId, minUpdateTime);
     }
 
     @Override
-    public List<ImFriendshipPo> queryListByIds(String ownerId, List<String> ids) {
+    public List<ImFriendshipPo> queryListByIds(Long userId, List<Long> friendIds) {
         Wrapper<ImFriendshipPo> queryWrapper = Wrappers.<ImFriendshipPo>lambdaQuery()
-                .eq(ImFriendshipPo::getOwnerId, ownerId)
-                .in(ImFriendshipPo::getToId, ids);
+                .eq(ImFriendshipPo::getUserId, userId)
+                .in(ImFriendshipPo::getFriendId, friendIds);
         return super.list(queryWrapper);
     }
 
     @Override
-    public ImFriendshipPo queryOne(String ownerId, String toId) {
+    public ImFriendshipPo queryOne(Long userId, Long friendId) {
         Wrapper<ImFriendshipPo> queryWrapper = Wrappers.<ImFriendshipPo>lambdaQuery()
-                .eq(ImFriendshipPo::getOwnerId, ownerId)
-                .eq(ImFriendshipPo::getToId, toId);
+                .eq(ImFriendshipPo::getUserId, userId)
+                .eq(ImFriendshipPo::getFriendId, friendId);
         return super.getOne(queryWrapper);
     }
 
     @Override
-    public Boolean creat(ImFriendshipPo friendship) {
+    public Boolean create(ImFriendshipPo friendship) {
         return super.save(friendship);
     }
 
@@ -52,12 +58,12 @@ public class ImFriendshipService extends ServiceImpl<ImFriendshipMapper, ImFrien
     }
 
     @Override
-    public Boolean removeOne(String ownerId, String friendId) {
+    public Boolean removeOne(Long userId, Long friendId) {
         Wrapper<ImFriendshipPo> updateWrapper = Wrappers.<ImFriendshipPo>lambdaUpdate()
-                .eq(ImFriendshipPo::getOwnerId, ownerId)
-                .eq(ImFriendshipPo::getToId, friendId)
-                .set(ImFriendshipPo::getSequence, DateTimeUtils.getCurrentUTCTimestamp())
-                .set(BasePo::getDelFlag, 0);
+                .eq(ImFriendshipPo::getUserId, userId)
+                .eq(ImFriendshipPo::getFriendId, friendId)
+                .set(BasePo::getDeleted, true)
+                .set(BasePo::getDeletedTime, LocalDateTime.now(ZoneOffset.UTC));
         return super.update(updateWrapper);
     }
 }

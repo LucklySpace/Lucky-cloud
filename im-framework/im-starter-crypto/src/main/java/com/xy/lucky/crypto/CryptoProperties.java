@@ -38,7 +38,7 @@ import java.util.List;
  */
 @Data
 @Slf4j
-@ConfigurationProperties(prefix = "security")
+@ConfigurationProperties(prefix = "lucky.im.security")
 public class CryptoProperties {
 
     /**

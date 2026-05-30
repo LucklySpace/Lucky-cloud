@@ -12,17 +12,17 @@ public interface ImUserDataDubboService {
     /**
      * 获取用户信息
      */
-    ImUserDataPo queryOne(String userId);
+    ImUserDataPo queryOne(Long userId);
 
     /**
      * 创建用户信息
      */
-    Boolean creat(ImUserDataPo userDataPo);
+    Boolean create(ImUserDataPo userDataPo);
 
     /**
      * 批量创建用户信息
      */
-    Boolean creatBatch(List<ImUserDataPo> userDataPoList);
+    Boolean createBatch(List<ImUserDataPo> userDataPoList);
 
     /**
      * 更新用户信息
@@ -37,10 +37,10 @@ public interface ImUserDataDubboService {
     /**
      * 批量获取用户
      */
-    List<ImUserDataPo> queryListByIds(List<String> userIdList);
+    List<ImUserDataPo> queryListByIds(List<Long> userIdList);
 
     /**
      * 删除用户信息
      */
-    Boolean removeOne(String userId);
+    Boolean removeOne(Long userId);
 }

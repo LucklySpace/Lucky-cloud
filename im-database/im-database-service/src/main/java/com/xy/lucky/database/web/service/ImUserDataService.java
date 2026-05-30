@@ -1,6 +1,5 @@
 package com.xy.lucky.database.web.service;
 
-import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.xy.lucky.database.web.mapper.ImUserDataMapper;
@@ -16,41 +15,44 @@ import java.util.List;
 public class ImUserDataService extends ServiceImpl<ImUserDataMapper, ImUserDataPo>
         implements ImUserDataDubboService {
 
-    private final ImUserDataMapper imUserDataMapper;
-
     public List<ImUserDataPo> queryList() {
         return super.list();
     }
 
     @Override
-    public ImUserDataPo queryOne(String id) {
-        return super.getById(id);
+    public ImUserDataPo queryOne(Long userId) {
+        return super.getById(userId);
     }
 
     @Override
     public List<ImUserDataPo> queryByKeyword(String keyword) {
-        Wrapper<ImUserDataPo> wrapper = Wrappers.<ImUserDataPo>lambdaQuery()
-                .select(ImUserDataPo::getUserId, ImUserDataPo::getName, ImUserDataPo::getAvatar, ImUserDataPo::getGender,
-                        ImUserDataPo::getBirthday, ImUserDataPo::getLocation, ImUserDataPo::getExtra)
-                .eq(ImUserDataPo::getUserId, keyword);
+        var wrapper = Wrappers.<ImUserDataPo>lambdaQuery()
+                .select(ImUserDataPo::getUserId, ImUserDataPo::getNickname, ImUserDataPo::getAvatar, ImUserDataPo::getGender,
+                        ImUserDataPo::getBirthday, ImUserDataPo::getLocation, ImUserDataPo::getExtra);
+        try {
+            Long userId = Long.parseLong(keyword);
+            wrapper.eq(ImUserDataPo::getUserId, userId);
+        } catch (NumberFormatException ignored) {
+            wrapper.like(ImUserDataPo::getNickname, keyword);
+        }
         return super.list(wrapper);
     }
 
     @Override
-    public List<ImUserDataPo> queryListByIds(List<String> userIdList) {
-        return imUserDataMapper.selectByIds(userIdList);
+    public List<ImUserDataPo> queryListByIds(List<Long> userIdList) {
+        return super.listByIds(userIdList);
     }
 
 
     @Override
-    public Boolean creat(ImUserDataPo userDataPo) {
+    public Boolean create(ImUserDataPo userDataPo) {
         return super.save(userDataPo);
     }
 
 
     @Override
-    public Boolean creatBatch(List<ImUserDataPo> userDataPoList) {
-        return !imUserDataMapper.insert(userDataPoList).isEmpty();
+    public Boolean createBatch(List<ImUserDataPo> userDataPoList) {
+        return super.saveBatch(userDataPoList);
     }
 
     @Override
@@ -59,7 +61,7 @@ public class ImUserDataService extends ServiceImpl<ImUserDataMapper, ImUserDataP
     }
 
     @Override
-    public Boolean removeOne(String id) {
-        return super.removeById(id);
+    public Boolean removeOne(Long userId) {
+        return super.removeById(userId);
     }
 }

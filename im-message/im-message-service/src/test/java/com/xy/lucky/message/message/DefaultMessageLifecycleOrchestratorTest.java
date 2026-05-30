@@ -2,6 +2,7 @@ package com.xy.lucky.message.message;
 
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.model.IMRegisterUser;
+import com.xy.lucky.message.common.LeafIdGenerator;
 import com.xy.lucky.message.message.monitor.MessageMetricsRecorder;
 import com.xy.lucky.message.message.offline.OfflineMessageRecord;
 import com.xy.lucky.message.message.offline.OfflineMessageService;
@@ -47,6 +48,8 @@ class DefaultMessageLifecycleOrchestratorTest {
     private MessageMetricsRecorder messageMetricsRecorder;
     @Mock
     private RedisTemplate<String, Object> redisTemplate;
+    @Mock
+    private LeafIdGenerator leafIdGenerator;
 
     private DefaultMessageLifecycleOrchestrator orchestrator;
 
@@ -59,7 +62,8 @@ class DefaultMessageLifecycleOrchestratorTest {
                 offlineMessageService,
                 outboxRecordService,
                 messageMetricsRecorder,
-                redisTemplate
+                redisTemplate,
+                leafIdGenerator
         );
         ReflectionTestUtils.setField(orchestrator, "messagePushExecutor", Executors.newSingleThreadExecutor());
         ScheduledExecutorService scheduledExecutor = Executors.newSingleThreadScheduledExecutor();

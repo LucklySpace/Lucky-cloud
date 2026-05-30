@@ -1,0 +1,100 @@
+version: "3.9"
+
+services:
+
+  redis:
+    image: redis
+    container_name: lucky-cloud-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - ../redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - redis_data:/data
+    command: redis-server /usr/local/etc/redis/redis.conf
+
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: lucky-cloud-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5432:5432"
+    volumes:
+      - ../sql:/docker-entrypoint-initdb.d:ro
+      - postgres_data:/var/lib/postgresql/data
+
+
+  minio:
+    image: minio/minio
+    container_name: lucky-cloud-minio
+    ports:
+      - "9000:9000"
+      - "9090:9090"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9090" --address ":9000"
+
+
+  nacos:
+    image: nacos/nacos-server:v3.1.0
+    container_name: lucky-cloud-nacos
+    ports:
+      - "8080:8080"
+      - "8848:8848"
+      - "9848:9848"
+    environment:
+      PREFER_HOST_MODE: hostname
+      MODE: standalone
+      NACOS_AUTH_IDENTITY_KEY: ${NACOS_AUTH_IDENTITY_KEY}
+      NACOS_AUTH_IDENTITY_VALUE: ${NACOS_AUTH_IDENTITY_VALUE}
+      NACOS_AUTH_TOKEN: SecretKey012345678901234567890123456789012345678901234567890123456789
+    tty: true
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:8848/nacos/v1/console/health/readiness" ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  rabbitmq:
+    image: rabbitmq
+    container_name: lucky-cloud-mq
+    ports:
+      - "15672:15672"
+      - "5671:5671"
+      - "5672:5672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
+    tty: true
+    command: rabbitmq-server
+
+
+#  srs:
+#    image: registry.cn-hangzhou.aliyuncs.com/ossrs/srs:6.0-d2
+#    container_name: lucky-cloud-srs
+#    ports:
+#      - "1935:1935"
+#      - "1985:1985"
+#      - "8080:8080"
+#      - "1990:1990"
+#      - "8088:8088"
+#      - "8000:8000/udp"
+#    environment:
+#      - CANDIDATE=${SRS_CANDIDATE}
+#    tty: true
+
+volumes:
+  postgres_data:
+  minio_data:
+  redis_data:
+
+networks:
+  default:
+    driver: bridge

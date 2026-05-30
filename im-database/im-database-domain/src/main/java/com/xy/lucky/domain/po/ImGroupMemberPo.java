@@ -11,6 +11,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
 
+import java.time.LocalDateTime;
+
 @Data
 @Accessors(chain = true)
 @Builder
@@ -21,75 +23,138 @@ import lombok.experimental.Accessors;
 public class ImGroupMemberPo extends BasePo {
 
     /**
-     * 群成员ID
+     * 主键ID
      */
-    @TableId(value = "group_member_id")
-    private String groupMemberId;
+    @TableId(value = "id")
+    private Long id;
     /**
      * 群组ID
      */
     @TableField(value = "group_id")
-    private String groupId;
+    private Long groupId;
     /**
      * 成员用户ID
      */
-    @TableField(value = "member_id")
-    private String memberId;
+    @TableField(value = "user_id")
+    private Long userId;
     /**
-     * 群成员角色（0普通成员，1管理员，2群主）
+     * 成员状态（1正常/2已退出/3已踢出/4后台移除/5已封禁）
      */
-    @TableField(value = "role")
-    private Integer role;
+    @TableField(value = "member_status")
+    private Short memberStatus;
+
+    /**
+     * 群角色（0普通成员/1群主/2群管理员）
+     */
+    @TableField(value = "group_role")
+    private Short groupRole;
+
+    /**
+     * 是否真实成员（1真实/0虚拟）
+     */
+    @TableField(value = "is_virtual")
+    private Short isVirtual;
+
+    /**
+     * 群内昵称
+     */
+    @TableField(value = "nickname_ingroup")
+    private String nicknameIngroup;
+
+    /**
+     * 群成员头像
+     */
+    @TableField(value = "member_profile")
+    private String memberProfile;
+
+    /**
+     * 标识图标
+     */
+    @TableField(value = "logo_icon")
+    private String logoIcon;
+
+    /**
+     * 标识颜色
+     */
+    @TableField(value = "logo_color")
+    private String logoColor;
+
+    /**
+     * 入群时间
+     */
+    @TableField(value = "join_time")
+    private LocalDateTime joinTime;
+
+    /**
+     * 退群/移除时间
+     */
+    @TableField(value = "exit_time")
+    private LocalDateTime exitTime;
+
+    /**
+     * 邀请人ID
+     */
+    @TableField(value = "be_invite_user_id")
+    private Long beInviteUserId;
+
+    /**
+     * 成为群主时间
+     */
+    @TableField(value = "be_owner_time")
+    private LocalDateTime beOwnerTime;
+
     /**
      * 最后发言时间
      */
-    @TableField(value = "speak_date")
-    private Long speakDate;
-    /**
-     * 是否禁言（0不禁言，1禁言）
-     */
-    @TableField(value = "mute")
-    private Integer mute;
-    /**
-     * 禁言开始时间（毫秒时间戳）
-     */
-    @TableField(value = "mute_start_time")
-    private Long muteStartTime;
-    /**
-     * 禁言结束时间（毫秒时间戳，null 表示永久禁言）
-     */
-    @TableField(value = "mute_end_time")
-    private Long muteEndTime;
-    /**
-     * 群昵称
-     */
-    @TableField(value = "alias")
-    private String alias;
-    /**
-     * 加入时间
-     */
-    @TableField(value = "join_time")
-    private Long joinTime;
-    /**
-     * 离开时间
-     */
-    @TableField(value = "leave_time")
-    private Long leaveTime;
-    /**
-     * 加入类型
-     */
-    @TableField(value = "join_type")
-    private String joinType;
+    @TableField(value = "last_speak_time")
+    private LocalDateTime lastSpeakTime;
 
     /**
-     * 群备注
+     * 消息接收起始时间
      */
-    @TableField(value = "remark")
-    private String remark;
+    @TableField(value = "msg_time_start")
+    private LocalDateTime msgTimeStart;
+
     /**
-     * 扩展字段
+     * 进群来源
      */
-    @TableField(value = "extra")
-    private String extra;
+    @TableField(value = "join_source")
+    private String joinSource;
+
+    /**
+     * 成员排序值
+     */
+    @TableField(value = "member_sort")
+    private Long memberSort;
+
+    /**
+     * 是否群公告置顶
+     */
+    @TableField(value = "group_notice_top")
+    private Short groupNoticeTop;
+
+    /**
+     * 是否允许发言
+     */
+    @TableField(value = "is_allow_mute")
+    private Short isAllowMute;
+
+    /**
+     * 是否允许发图片
+     */
+    @TableField(value = "is_allow_image")
+    private Short isAllowImage;
+
+    /**
+     * 是否允许发语音
+     */
+    @TableField(value = "is_allow_voice")
+    private Short isAllowVoice;
+
+    /**
+     * 最大发言条数
+     */
+    @TableField(value = "max_statement")
+    private Integer maxStatement;
 
 }

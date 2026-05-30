@@ -65,6 +65,10 @@ public class DateTimeUtils extends DateUtils {
         return Instant.now().toEpochMilli();
     }
 
+    public static LocalDateTime getUtcLocalDateTime() {
+        return LocalDateTime.now(ZoneOffset.UTC);
+    }
+
     /**
      * 比较日期大小
      *

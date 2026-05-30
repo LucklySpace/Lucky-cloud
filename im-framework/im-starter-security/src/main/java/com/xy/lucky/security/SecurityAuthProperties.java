@@ -5,7 +5,7 @@ import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @Data
-@ConfigurationProperties(prefix = "security.auth")
+@ConfigurationProperties(prefix = "lucky.im.security.auth")
 public class SecurityAuthProperties {
 
     /**

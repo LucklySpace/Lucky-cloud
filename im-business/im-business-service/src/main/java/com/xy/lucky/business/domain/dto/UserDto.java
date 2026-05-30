@@ -3,7 +3,7 @@ package com.xy.lucky.business.domain.dto;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.xy.lucky.business.domain.dto.validation.ValidationGroups;
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -22,15 +22,14 @@ import java.io.Serializable;
 @Accessors(chain = true)
 @NoArgsConstructor
 @AllArgsConstructor
-@Schema(description = "用户对象")
+@Schema(description = "用户资料入参")
 public class UserDto implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
-    @NotBlank(message = "用户ID不能为空", groups = {ValidationGroups.Create.class, ValidationGroups.Update.class, ValidationGroups.Query.class})
-    @Size(max = 64, message = "用户ID长度不能超过64个字符")
+    @NotNull(message = "用户ID不能为空", groups = {ValidationGroups.Create.class, ValidationGroups.Update.class, ValidationGroups.Query.class})
     @Schema(description = "用户ID")
-    private String userId;
+    private Long userId;
 
     @Size(max = 50, message = "用户名称长度不能超过50个字符")
     @Schema(description = "用户名称")
@@ -40,7 +39,7 @@ public class UserDto implements Serializable {
     @Schema(description = "用户头像")
     private String avatar;
 
-    @Schema(description = "用户性别 (0: 未知, 1: 男, 2: 女)")
+    @Schema(description = "用户性别，0 未知，1 男，2 女")
     private Integer gender;
 
     @DateTimeFormat(pattern = "yyyy-MM-dd")

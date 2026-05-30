@@ -31,7 +31,7 @@ public final class IMConstant {
     /**
      * Redis 中存储在线用户信息的 key 前缀
      */
-    public static final String USER_CACHE_PREFIX = "IM-USER-";
+    public static final String USER_CACHE_PREFIX = "im:user:";
 
     // ------------------------------------------------------------------------
     // 用户缓存、消息队列相关

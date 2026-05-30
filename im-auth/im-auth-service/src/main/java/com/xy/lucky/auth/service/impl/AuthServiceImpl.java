@@ -1,10 +1,11 @@
 package com.xy.lucky.auth.service.impl;
 
-
+import com.xy.lucky.auth.api.dto.*;
+import com.xy.lucky.auth.api.vo.*;
+import com.xy.lucky.auth.domain.dto.AuthTokenPair;
+import com.xy.lucky.auth.domain.model.QRCode;
 import com.alibaba.nacos.common.utils.JacksonUtils;
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.xy.lucky.auth.domain.*;
-import com.xy.lucky.auth.domain.vo.UserVo;
 import com.xy.lucky.auth.security.config.RSAKeyProperties;
 import com.xy.lucky.auth.security.domain.AuthRequestContext;
 import com.xy.lucky.auth.security.helper.AuthUserCacheHelper;
@@ -12,10 +13,8 @@ import com.xy.lucky.auth.security.helper.CryptoHelper;
 import com.xy.lucky.auth.security.token.MobileAuthenticationToken;
 import com.xy.lucky.auth.security.token.QrScanAuthenticationToken;
 import com.xy.lucky.auth.security.token.UserAuthenticationToken;
-import com.xy.lucky.auth.service.AuthService;
-import com.xy.lucky.auth.service.AuthTokenService;
-import com.xy.lucky.auth.service.SmsService;
-import com.xy.lucky.auth.service.TokenVersionService;
+import com.xy.lucky.auth.repository.AuthAccountRepository;
+import com.xy.lucky.auth.service.*;
 import com.xy.lucky.auth.utils.QRCodeUtil;
 import com.xy.lucky.auth.utils.RedisCache;
 import com.xy.lucky.auth.utils.RequestContextUtil;
@@ -25,45 +24,71 @@ import com.xy.lucky.core.constants.ServiceNameConstants;
 import com.xy.lucky.core.utils.JwtUtil;
 import com.xy.lucky.domain.po.ImUserPo;
 import com.xy.lucky.general.response.domain.ResultCode;
-import com.xy.lucky.rpc.api.database.user.ImUserDataDubboService;
-import com.xy.lucky.rpc.api.database.user.ImUserDubboService;
 import com.xy.lucky.security.exception.AuthenticationFailException;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.digest.DigestUtils;
-import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.core.task.TaskExecutor;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StopWatch;
 import org.springframework.util.StringUtils;
 
+import java.time.Duration;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
+/**
+ * 统一身份认证服务实现
+ *
+ * <p>核心职责：
+ * <ul>
+ *   <li>登录：多认证方式分发（表单/短信/二维码）→ 限流 → 认证 → 签发令牌</li>
+ *   <li>令牌：刷新、撤销（退出登录、修改密码）</li>
+ *   <li>二维码：生成、扫码确认、状态轮询</li>
+ *   <li>用户：信息查询、在线状态检查</li>
+ * </ul>
+ *
+ * <p>性能关键点：
+ * <ul>
+ *   <li>连接端点（im-connect）通过内存本地缓存+异步刷新，不阻塞登录主链路</li>
+ *   <li>用户信息通过 {@link AuthUserCacheHelper} 短期缓存，减少 RPC 调用</li>
+ * </ul>
+ */
 @Slf4j
 @Service
 public class AuthServiceImpl implements AuthService {
-    private static final String LOGIN_RATE_LIMIT_PRINCIPAL_KEY_PREFIX = "im:auth:rate_limit:login:principal:";
-    private static final String LOGIN_RATE_LIMIT_IP_KEY_PREFIX = "im:auth:rate_limit:login:ip:";
 
-    @DubboReference
-    private ImUserDubboService imUserDubboService;
+    /**
+     * 登录频率限制 Redis Key 前缀
+     */
+    private static final String RATE_LIMIT_PRINCIPAL_PREFIX = "im:auth:rate_limit:login:principal:";
+    private static final String RATE_LIMIT_IP_PREFIX = "im:auth:rate_limit:login:ip:";
+    private static final int LOGIN_RATE_LIMIT_MAX = 10;
+    private static final long LOGIN_RATE_LIMIT_WINDOW_SEC = TimeUnit.MINUTES.toSeconds(5);
 
-    @DubboReference
-    private ImUserDataDubboService imUserDataDubboService;
+    @Resource
+    private AuthAccountRepository authAccountRepository;
 
     @Resource
     private RedisCache redisCache;
@@ -71,8 +96,14 @@ public class AuthServiceImpl implements AuthService {
     private AuthenticationManager authenticationManager;
     @Resource
     private AuthTokenService authTokenService;
+    /**
+     * 异步刷新连接端点时的互斥标志，防止并发重复刷新
+     */
+    private final AtomicBoolean endpointRefreshing = new AtomicBoolean(false);
     @Resource
-    private RSAKeyProperties iMRSAKeyProperties;
+    private RateLimitService rateLimitService;
+    @Resource
+    private TokenVersionService tokenVersionService;
     @Resource
     private DiscoveryClient discoveryClient;
     @Resource
@@ -82,141 +113,253 @@ public class AuthServiceImpl implements AuthService {
     @Resource
     private PasswordEncoder passwordEncoder;
     @Resource
-    private TokenVersionService tokenVersionService;
-    @Resource
     private TaskExecutor taskExecutor;
     @Resource
     private AuthUserCacheHelper authUserCacheHelper;
+
+    @Autowired(required = false)
+    private MeterRegistry meterRegistry;
+
     @org.springframework.beans.factory.annotation.Value("${auth.connect-endpoint-cache-seconds:10}")
     private long connectEndpointCacheSeconds;
-    private final AtomicBoolean endpointRefreshing = new AtomicBoolean(false);
+    @Resource
+    private RSAKeyProperties rsaKeyProperties;
+    /**
+     * 连接端点本地缓存（volatile 保证可见性，record 保证不可变）
+     */
     private volatile EndpointCache endpointCache = new EndpointCache(Collections.emptyList(), 0L);
 
-    // --------------------------------------------------
-    // 1. 统一登录接口
-    // --------------------------------------------------
+    // ==================== 登录 ====================
 
     /**
-     * 根据不同 authType 执行用户名密码、短信或扫码登录。
+     * 执行统一登录，支持表单、短信、二维码三种认证方式。
+     *
+     * <p>使用 {@link StopWatch} 分段计时并打日志；若存在 {@link MeterRegistry}，
+     * 同时上报 Micrometer Timer {@code auth.login}（供 Actuator/Prometheus）。
      */
     @Override
-    public LoginResult login(LoginRequest req, HttpServletRequest request) {
-        long begin = System.currentTimeMillis();
+    public LoginVo login(LoginDto req, HttpServletRequest request) {
+        StopWatch watch = new StopWatch("auth.login");
+        watch.setKeepTaskList(true);
+        String authTypeLabel = sanitizeAuthTypeTag(req.getAuthType());
+        Timer.Sample meterSample = meterRegistry != null ? Timer.start(meterRegistry) : null;
+        AtomicReference<Long> formTokenVersionHint = new AtomicReference<>();
 
-        String clientIp = RequestContextUtil.resolveClientIp(request);
-        String deviceId = RequestContextUtil.resolveDeviceId(request, clientIp);
-        enforceLoginRateLimit(req, clientIp);
+        try {
+            IpDevice ctx = runTimed(watch, "prepare", () -> {
+                String ip = RequestContextUtil.resolveClientIp(request);
+                String dev = RequestContextUtil.resolveDeviceId(request, ip);
+                return new IpDevice(ip, dev);
+            });
 
-        // 1. 核心认证逻辑
-        Authentication auth = authenticate(req, clientIp, deviceId);
+            runTimed(watch, "rateLimit", () -> {
+                if (IMConstant.AUTH_TYPE_FORM.equals(req.getAuthType()) && StringUtils.hasText(req.getPrincipal())) {
+                    String pid = req.getPrincipal().trim();
+                    CompletableFuture<Void> rateFuture = CompletableFuture.runAsync(
+                            () -> enforceLoginRateLimit(req, ctx.ip()), taskExecutor);
+                    CompletableFuture<Long> versionFuture = CompletableFuture.supplyAsync(
+                            () -> tokenVersionService.getCurrentVersion(pid), taskExecutor);
+                    CompletableFuture.allOf(rateFuture, versionFuture).join();
+                    formTokenVersionHint.set(versionFuture.join());
+                } else {
+                    enforceLoginRateLimit(req, ctx.ip());
+                }
+            });
 
-        // 2. 签发会话令牌
-        LoginResult loginResult = generateAuthInfo(auth, deviceId, clientIp);
+            Authentication auth = runTimed(watch, "authenticate", () ->
+                    doAuthenticate(req, ctx.ip(), ctx.id()));
 
-        // 3. connect 端点仅走本地缓存，缓存刷新改为异步，不阻塞登录主链路
-        loginResult.setConnectEndpoints(fetchConnectServerEndpointsFast());
-        log.info("用户登录成功: authType={}, userId={}, costMs={}",
-                req.getAuthType(), loginResult.getUserId(), System.currentTimeMillis() - begin);
-        return loginResult;
-    }
+            Long versionHint = IMConstant.AUTH_TYPE_FORM.equals(req.getAuthType())
+                    ? formTokenVersionHint.get()
+                    : null;
+            LoginVo result = runTimed(watch, "issueTokens", () ->
+                    buildLoginResult(auth, ctx.id(), ctx.ip(), versionHint));
 
-    private void enforceLoginRateLimit(LoginRequest req, String clientIp) {
-        String principal = Optional.ofNullable(req.getPrincipal()).orElse("");
-        String pKey = LOGIN_RATE_LIMIT_PRINCIPAL_KEY_PREFIX + DigestUtils.sha256Hex(principal);
-        String iKey = LOGIN_RATE_LIMIT_IP_KEY_PREFIX + Optional.ofNullable(clientIp).orElse("");
-        int limit = 10;
-        long windowSec = TimeUnit.MINUTES.toSeconds(5);
-        long pc = redisCache.incr(pKey, 1);
-        if (pc == 1L) redisCache.expire(pKey, windowSec);
-        long ic = redisCache.incr(iKey, 1);
-        if (ic == 1L) redisCache.expire(iKey, windowSec);
-        if (pc > limit || ic > limit) {
-            throw new AuthenticationFailException(ResultCode.TOO_MANY_REQUESTS);
+            runTimed(watch, "endpoints", () ->
+                    result.setConnectEndpoints(fetchEndpointsFast()));
+
+            logLoginTiming("success", req, auth.getPrincipal().toString(), watch, authTypeLabel, null);
+            recordLoginMeter(meterSample, authTypeLabel, "success");
+            return result;
+        } catch (AuthenticationFailException ex) {
+            logLoginTiming("failure", req, null, watch, authTypeLabel,
+                    "code_" + ex.getResultCode().getCode());
+            recordLoginMeter(meterSample, authTypeLabel, "failure");
+            throw ex;
+        } catch (RuntimeException ex) {
+            logLoginTiming("error", req, null, watch, authTypeLabel, ex.getClass().getSimpleName());
+            recordLoginMeter(meterSample, authTypeLabel, "error");
+            throw ex;
         }
     }
 
+    private record IpDevice(String ip, String id) {
+    }
+
+    private void runTimed(StopWatch watch, String task, Runnable action) {
+        watch.start(task);
+        try {
+            action.run();
+        } finally {
+            if (watch.isRunning()) {
+                watch.stop();
+            }
+        }
+    }
+
+    private <T> T runTimed(StopWatch watch, String task, Supplier<T> supplier) {
+        watch.start(task);
+        try {
+            return supplier.get();
+        } finally {
+            if (watch.isRunning()) {
+                watch.stop();
+            }
+        }
+    }
+
+    private void logLoginTiming(String outcome,
+                                LoginDto req,
+                                String userId,
+                                StopWatch watch,
+                                String authTypeLabel,
+                                String errorHint) {
+        long totalMs = watch.getTotalTimeMillis();
+        String breakdown = formatLoginTaskBreakdown(watch);
+        if ("success".equals(outcome)) {
+            log.info("login.performance outcome=success auth_type={} principal_len={} userId={} totalMs={} tasks=[{}]",
+                    authTypeLabel, principalLen(req), userId, totalMs, breakdown);
+        } else {
+            log.warn("login.performance outcome={} auth_type={} principal_len={} totalMs={} tasks=[{}] err={}",
+                    outcome, authTypeLabel, principalLen(req), totalMs, breakdown,
+                    errorHint != null ? errorHint : "n/a");
+        }
+    }
+
+    private static int principalLen(LoginDto req) {
+        String p = req != null ? req.getPrincipal() : null;
+        return p != null ? p.length() : 0;
+    }
+
+    private void recordLoginMeter(Timer.Sample sample, String authTypeLabel, String outcome) {
+        if (sample == null || meterRegistry == null) {
+            return;
+        }
+        sample.stop(Timer.builder("auth.login")
+                .description("Unified login latency")
+                .tag("auth_type", authTypeLabel)
+                .tag("outcome", outcome)
+                .register(meterRegistry));
+    }
+
+    private static String sanitizeAuthTypeTag(String authType) {
+        if (!StringUtils.hasText(authType)) {
+            return "unknown";
+        }
+        return authType.trim();
+    }
+
+    private static String formatLoginTaskBreakdown(StopWatch watch) {
+        return Arrays.stream(watch.getTaskInfo())
+                .map(t -> t.getTaskName() + "=" + t.getTimeMillis() + "ms")
+                .collect(Collectors.joining(", "));
+    }
+
     /**
-     * 内部认证分发逻辑
+     * 对登录主体（用户名/手机号）和客户端 IP 进行双维度频率限制
+     *
+     * <p>5 分钟窗口内最多 10 次，超出即拒绝，防止暴力破解和撞库攻击。
      */
-    private Authentication authenticate(LoginRequest req, String clientIp, String deviceId) {
+    private void enforceLoginRateLimit(LoginDto req, String clientIp) {
+        String principal = Optional.ofNullable(req.getPrincipal()).orElse("");
+        String principalKey = RATE_LIMIT_PRINCIPAL_PREFIX + DigestUtils.sha256Hex(principal);
+        String ipKey = RATE_LIMIT_IP_PREFIX + Optional.ofNullable(clientIp).orElse("");
+        rateLimitService.enforceDualKeyFixedWindow(
+                principalKey,
+                ipKey,
+                LOGIN_RATE_LIMIT_MAX,
+                Duration.ofSeconds(LOGIN_RATE_LIMIT_WINDOW_SEC));
+    }
+
+    /**
+     * 根据 authType 将认证请求分发给对应的 AuthenticationProvider
+     *
+     * @param req      登录请求
+     * @param clientIp 客户端 IP
+     * @param deviceId 设备 ID
+     * @return 认证成功的 Authentication 对象
+     */
+    private Authentication doAuthenticate(LoginDto req, String clientIp, String deviceId) {
         try {
             return switch (req.getAuthType()) {
-                case IMConstant.AUTH_TYPE_FORM ->
-                        authenticationManager.authenticate(new UserAuthenticationToken(req.getPrincipal(), req.getCredentials()));
+                case IMConstant.AUTH_TYPE_FORM -> authenticationManager.authenticate(
+                        new UserAuthenticationToken(req.getPrincipal(), req.getCredentials()));
                 case IMConstant.AUTH_TYPE_SMS -> {
-                    MobileAuthenticationToken token = new MobileAuthenticationToken(req.getPrincipal(), req.getCredentials());
+                    MobileAuthenticationToken token = new MobileAuthenticationToken(
+                            req.getPrincipal(), req.getCredentials());
                     token.setDetails(new AuthRequestContext(clientIp, deviceId));
                     yield authenticationManager.authenticate(token);
                 }
-                case IMConstant.AUTH_TYPE_QR ->
-                        authenticationManager.authenticate(new QrScanAuthenticationToken(req.getPrincipal(), req.getCredentials()));
+                case IMConstant.AUTH_TYPE_QR -> authenticationManager.authenticate(
+                        new QrScanAuthenticationToken(req.getPrincipal(), req.getCredentials()));
                 default -> throw new AuthenticationFailException(ResultCode.UNSUPPORTED_AUTHENTICATION_TYPE);
             };
         } catch (AuthenticationFailException ex) {
-            log.warn("身份认证失败 [{}]: {}", req.getAuthType(), ex.getResultCode().getCode());
+            log.warn("认证失败 [{}]: {}", req.getAuthType(), ex.getResultCode().getCode());
             throw ex;
         } catch (Exception ex) {
-            log.error("身份认证系统异常 [{}]: {}", req.getAuthType(), ex.getMessage(), ex);
+            log.error("认证系统异常 [{}]: {}", req.getAuthType(), ex.getMessage(), ex);
             throw new AuthenticationFailException(ResultCode.AUTHENTICATION_FAILED);
         }
     }
 
     /**
-     * 获取用户连接服务端信息
-     * <p>
-     * 策略：从不同的 broker 分组中选择实例，打乱顺序后返回最多 3 个端点，实现负载均衡。
+     * 根据认证结果签发令牌，构建登录响应
      */
-    private List<ConnectEndpointMetadata> fetchConnectServerEndpoints() {
-        List<ServiceInstance> instances = discoveryClient.getInstances(ServiceNameConstants.SVC_IM_CONNECT);
-        if (CollectionUtils.isEmpty(instances)) {
-            return Collections.emptyList();
-        }
-
-        // 按 brokerId 分组，避免同一物理机/容器过度集中
-        return instances.stream()
-                .collect(Collectors.groupingBy(instance ->
-                        instance.getMetadata().getOrDefault(NacosMetadataConstants.BROKER_ID, instance.getHost())))
-                .values()
-                .stream()
-                // 每个 Broker 组内随机抽取一个实例
-                .map(group -> group.get(ThreadLocalRandom.current().nextInt(group.size())))
-                // 打乱 Broker 间的顺序
-                .collect(Collectors.collectingAndThen(Collectors.toList(), list -> {
-                    Collections.shuffle(list);
-                    return list.stream();
-                }))
-                .limit(3)
-                .map(this::buildIMConnectEndpointMetadata)
-                .toList();
+    private LoginVo buildLoginResult(Authentication auth, String deviceId, String clientIp, Long tokenVersionHint) {
+        String userId = auth.getPrincipal().toString();
+        AuthTokenPair pair = authTokenService.issueTokens(userId, deviceId, clientIp, tokenVersionHint);
+        return LoginVo.builder()
+                .userId(userId)
+                .accessToken(pair.getAccessToken())
+                .refreshToken(pair.getRefreshToken())
+                .accessExpiration(pair.getAccessExpiresIn())
+                .refreshExpiration(pair.getRefreshExpiresIn())
+                .build();
     }
 
-    private List<ConnectEndpointMetadata> fetchConnectServerEndpointsFast() {
+    // ==================== 连接端点 ====================
+
+    /**
+     * 快速返回连接端点（优先命中本地内存缓存，过期后异步刷新）
+     *
+     * <p>缓存未命中时立即返回旧值，不阻塞当前请求。
+     */
+    private List<ConnectEndpointVo> fetchEndpointsFast() {
         long ttlMs = Math.max(1L, connectEndpointCacheSeconds) * 1000L;
         long now = System.currentTimeMillis();
         EndpointCache current = endpointCache;
         if (current.expireAtMs > now) {
             return current.endpoints;
         }
-        // 缓存过期后触发异步刷新，当前请求直接返回旧值（或空列表）
-        refreshConnectEndpointsAsync(ttlMs);
+        triggerAsyncEndpointRefresh(ttlMs);
         return current.endpoints;
     }
 
-    private void refreshConnectEndpointsAsync(long ttlMs) {
+    private void triggerAsyncEndpointRefresh(long ttlMs) {
         if (!endpointRefreshing.compareAndSet(false, true)) {
             return;
         }
         taskExecutor.execute(() -> {
             try {
                 long now = System.currentTimeMillis();
-                EndpointCache current = endpointCache;
-                if (current.expireAtMs > now) {
+                if (endpointCache.expireAtMs > now) {
                     return;
                 }
-                List<ConnectEndpointMetadata> refreshed = fetchConnectServerEndpoints();
-                endpointCache = new EndpointCache(refreshed, now + ttlMs);
+                List<ConnectEndpointVo> fresh = loadEndpointsFromDiscovery();
+                endpointCache = new EndpointCache(fresh, now + ttlMs);
             } catch (Exception ex) {
-                log.warn("异步刷新连接端点缓存失败: {}", ex.getMessage());
+                log.warn("异步刷新连接端点失败: {}", ex.getMessage());
             } finally {
                 endpointRefreshing.set(false);
             }
@@ -224,21 +367,37 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /**
-     * 构建连接元数据。
+     * 从注册中心加载 im-connect 实例，每个 Broker 随机取一个，最多返回 3 个
      *
-     * @param instance 服务实例
-     * @return 连接元数据
+     * <p>按 brokerId 分组可避免同一物理节点被重复选中，实现简单的负载均衡。
      */
-    private ConnectEndpointMetadata buildIMConnectEndpointMetadata(ServiceInstance instance) {
-        Map<String, String> instanceMetadata = instance.getMetadata();
-        int priority = parsePriority(instanceMetadata.get(NacosMetadataConstants.PRIORITY));
-        List<String> protocols = parseProtocols(instanceMetadata.get(NacosMetadataConstants.PROTOCOLS));
-        return ConnectEndpointMetadata.builder()
-                .region(instanceMetadata.get(NacosMetadataConstants.REGION))
-                .priority(priority)
-                .wsPath(instanceMetadata.get(NacosMetadataConstants.WS_PATH))
+    private List<ConnectEndpointVo> loadEndpointsFromDiscovery() {
+        List<ServiceInstance> instances = discoveryClient.getInstances(ServiceNameConstants.SVC_IM_CONNECT);
+        if (CollectionUtils.isEmpty(instances)) {
+            return Collections.emptyList();
+        }
+        return instances.stream()
+                .collect(Collectors.groupingBy(inst ->
+                        inst.getMetadata().getOrDefault(NacosMetadataConstants.BROKER_ID, inst.getHost())))
+                .values().stream()
+                .map(group -> group.get(ThreadLocalRandom.current().nextInt(group.size())))
+                .collect(Collectors.collectingAndThen(Collectors.toList(), list -> {
+                    Collections.shuffle(list);
+                    return list.stream();
+                }))
+                .limit(3)
+                .map(this::toEndpointMetadata)
+                .toList();
+    }
+
+    private ConnectEndpointVo toEndpointMetadata(ServiceInstance instance) {
+        Map<String, String> meta = instance.getMetadata();
+        return ConnectEndpointVo.builder()
+                .region(meta.get(NacosMetadataConstants.REGION))
+                .priority(parsePriority(meta.get(NacosMetadataConstants.PRIORITY)))
+                .wsPath(meta.get(NacosMetadataConstants.WS_PATH))
                 .endpoint(instance.getHost() + ":" + instance.getPort())
-                .protocols(protocols)
+                .protocols(parseProtocols(meta.get(NacosMetadataConstants.PROTOCOLS)))
                 .createdAt(System.currentTimeMillis() / 1000L)
                 .build();
     }
@@ -246,71 +405,76 @@ public class AuthServiceImpl implements AuthService {
     private int parsePriority(String priority) {
         try {
             return Integer.parseInt(priority);
-        } catch (Exception ex) {
+        } catch (Exception e) {
             return 0;
         }
     }
 
     private List<String> parseProtocols(String protocols) {
         try {
-            List<String> parsed = JacksonUtils.toObj(protocols, new TypeReference<>() {
-            });
+            List<String> parsed = JacksonUtils.toObj(protocols, new TypeReference<>() {});
             return parsed == null ? Collections.emptyList() : parsed;
-        } catch (Exception ex) {
+        } catch (Exception e) {
             return Collections.emptyList();
         }
     }
 
-    private record EndpointCache(List<ConnectEndpointMetadata> endpoints, long expireAtMs) {
-    }
-
-    // --------------------------------------------------
-    // 2. 用户信息与在线状态
-    // --------------------------------------------------
-
     /**
-     * 查询用户基本信息。
+     * 查询用户基本信息
      *
      * @param userId 用户 ID
-     * @return 用户视图对象
+     * @return 用户视图对象，不存在时返回空对象
      */
     @Override
     public UserVo info(String userId) {
-        log.debug("获取用户信息：userId={}", userId);
-        return Optional.ofNullable(imUserDataDubboService.queryOne(userId))
+        log.debug("查询用户信息: userId={}", userId);
+        return Optional.ofNullable(authAccountRepository.findUserDataById(Long.valueOf(userId)))
                 .map(data -> {
                     UserVo vo = new UserVo();
                     BeanUtils.copyProperties(data, vo);
                     return vo;
-                }).orElseGet(UserVo::new);
+                })
+                .orElseGet(UserVo::new);
     }
 
+    // ==================== 用户信息 ====================
+
+    /**
+     * 检查用户是否在线（通过 Redis 用户缓存 Key 判断）
+     *
+     * @param userId 用户 ID
+     * @return true 表示在线
+     */
     @Override
     public Boolean isOnline(String userId) {
         boolean online = redisCache.hasKey(IMConstant.USER_CACHE_PREFIX + userId);
-        log.debug("用户在线检查：userId={}, online={}", userId, online);
+        log.debug("在线状态检查: userId={}, online={}", userId, online);
         return online;
     }
 
     /**
-     * 刷新访问令牌逻辑
+     * 使用刷新令牌获取新的访问令牌
+     *
+     * <p>令牌优先从请求头 {@code X-Refresh-Token} 读取，其次从参数中获取。
+     *
+     * @param request HTTP 请求
+     * @return 新的令牌对
      */
     @Override
-    public AuthRefreshTokenResult refreshToken(HttpServletRequest request) {
-        String refreshHeader = request.getHeader("X-Refresh-Token");
-        String refreshParam = request.getParameter(IMConstant.REFRESH_TOKEN_PARAM);
-        String refreshToken = authTokenService.resolveRefreshToken(refreshHeader, refreshParam).orElse(null);
+    public AuthRefreshTokenVo refreshToken(HttpServletRequest request) {
+        String refreshToken = authTokenService.resolveRefreshToken(request).orElse(null);
+
         if (!StringUtils.hasText(refreshToken)) {
-            log.warn("刷新 Token 失败：请求中未包含 refresh token");
+            log.warn("刷新令牌失败：请求中未包含 refresh token");
             throw new AuthenticationFailException(ResultCode.TOKEN_IS_NULL);
         }
 
         String clientIp = RequestContextUtil.resolveClientIp(request);
         String deviceId = RequestContextUtil.resolveDeviceId(request, clientIp);
         AuthTokenPair pair = authTokenService.refreshTokens(refreshToken, clientIp, deviceId);
-        log.info("Token 刷新成功");
+        log.info("令牌刷新成功");
 
-        return AuthRefreshTokenResult.builder()
+        return AuthRefreshTokenVo.builder()
                 .userId(pair.getUserId())
                 .accessToken(pair.getAccessToken())
                 .refreshToken(pair.getRefreshToken())
@@ -319,130 +483,72 @@ public class AuthServiceImpl implements AuthService {
                 .build();
     }
 
+    // ==================== 令牌管理 ====================
+
+    /**
+     * 获取用于前端加密的 RSA 公钥
+     *
+     * @return 包含 Base64 公钥字符串的 Map
+     */
     @Override
     public Map<String, String> getPublicKey() {
-        log.debug("获取 RSA 公钥");
-        return Map.of("publicKey", iMRSAKeyProperties.getPublicKeyStr());
+        return Map.of("publicKey", rsaKeyProperties.getPublicKeyStr());
     }
 
     /**
-     * 生成登录认证二维码
+     * 退出登录，撤销当前请求中携带的所有令牌
+     *
+     * @param request HTTP 请求（需携带 access token 或 refresh token）
+     * @return true 表示至少撤销了一个令牌
      */
     @Override
-    public QRCodeResult generateQRCode(String qrCodeId) {
-        log.info("生成登录二维码：qrCodeId={}", qrCodeId);
-        String redisKey = IMConstant.QRCODE_KEY_PREFIX + qrCodeId;
-        String image = createCodeToBase64(redisKey);
+    public Boolean logout(HttpServletRequest request) {
+        String accessToken = authTokenService.resolveAccessToken(request).orElse(null);
 
-        QRCode qr = QRCode.builder()
-                .code(qrCodeId)
-                .status(IMConstant.QRCODE_PENDING)
-                .createdAt(System.currentTimeMillis())
-                .build();
+        String refreshToken = authTokenService.resolveRefreshToken(request).orElse(null);
 
-        // 有效期 3 分钟
-        redisCache.set(redisKey, qr, 3, TimeUnit.MINUTES);
-        log.info("二维码生成成功：qrCodeId={}", qrCodeId);
-        return new QRCodeResult()
-                .setCode(qrCodeId)
-                .setStatus(IMConstant.QRCODE_PENDING)
-                .setImageBase64(image)
-                .setExpireAt(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(3));
+        if (!StringUtils.hasText(accessToken) && !StringUtils.hasText(refreshToken)) {
+            return Boolean.FALSE;
+        }
+        authTokenService.revokeTokens(accessToken, refreshToken);
+        log.info("用户退出登录成功");
+        return Boolean.TRUE;
     }
 
     /**
-     * 手机端扫码并确认授权
+     * 修改用户密码
+     *
+     * <p>安全策略：
+     * <ol>
+     *   <li>校验请求者身份（JWT userId 必须与目标 userId 一致）</li>
+     *   <li>RSA 解密旧/新密码，校验旧密码正确性，确保新旧密码不同</li>
+     *   <li>更新密码后清理用户缓存、递增令牌版本号（使所有已签发令牌失效）</li>
+     *   <li>撤销当前会话 Token</li>
+     * </ol>
+     *
+     * @param request            修改密码请求（含 RSA 加密的旧/新密码）
+     * @param httpServletRequest 原始 HTTP 请求（用于提取当前会话 Token）
+     * @return true 表示修改成功
      */
     @Override
-    public QRCodeResult scanQRCode(Map<String, String> payload) {
-        String qrCodeId = payload.get("qrCode");
-        String userId = payload.get("userId");
-        log.info("扫码授权请求：qrCodeId={}, userId={}", qrCodeId, userId);
-
-        String redisKey = IMConstant.QRCODE_KEY_PREFIX + qrCodeId;
-        QRCode qr = redisCache.get(redisKey);
-
-        if (qr == null) {
-            log.warn("二维码不存在：qrCodeId={}", qrCodeId);
-            return new QRCodeResult().setCode(qrCodeId).setStatus(IMConstant.QRCODE_EXPIRED);
-        }
-
-        // 状态流转：PENDING -> AUTHORIZED
-        qr.setStatus(IMConstant.QRCODE_AUTHORIZED)
-                .setUserId(userId)
-                .setScannedAt(System.currentTimeMillis());
-
-        // 授权后有效期缩短，需尽快完成登录
-        redisCache.set(redisKey, qr, 30, TimeUnit.SECONDS);
-
-        log.info("二维码授权成功：qrCodeId={}, userId={}", qrCodeId, userId);
-        return new QRCodeResult()
-                .setCode(qrCodeId)
-                .setStatus(IMConstant.QRCODE_AUTHORIZED)
-                .setExpireAt(System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(30));
-    }
-
-    /**
-     * 轮询获取二维码状态及登录凭证
-     */
-    @Override
-    public QRCodeResult getQRCodeStatus(String qrCodeId) {
-        String redisKey = IMConstant.QRCODE_KEY_PREFIX + qrCodeId;
-        QRCode qr = redisCache.get(redisKey);
-
-        if (qr == null) {
-            return new QRCodeResult().setCode(qrCodeId).setStatus(IMConstant.QRCODE_EXPIRED);
-        }
-
-        // 若已授权，生成临时登录凭证
-        if (IMConstant.QRCODE_AUTHORIZED.equals(qr.getStatus())) {
-            String tempPwd = String.format("%06d", ThreadLocalRandom.current().nextInt(1000000));
-            qr.setPassword(tempPwd).setLoggedInAt(System.currentTimeMillis());
-            redisCache.set(redisKey, qr, 20, TimeUnit.SECONDS);
-
-            log.info("二维码登录凭证已签发：qrCodeId={}", qrCodeId);
-
-            return new QRCodeResult()
-                    .setCode(qrCodeId)
-                    .setStatus(IMConstant.QRCODE_AUTHORIZED)
-                    .setExpireAt(System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(20))
-                    .setExtra(Map.of("password", tempPwd));
-        }
-
-        return new QRCodeResult().setCode(qrCodeId).setStatus(qr.getStatus());
-    }
-
-    private LoginResult generateAuthInfo(Authentication auth, String deviceId, String clientIp) {
-        String userId = auth.getPrincipal().toString();
-        AuthTokenPair pair = authTokenService.issueTokens(userId, deviceId, clientIp);
-        log.debug("生成认证信息：userId={}, accessExpiresIn={}", userId, pair.getAccessExpiresIn());
-
-        return LoginResult.builder()
-                .userId(userId)
-                .accessToken(pair.getAccessToken())
-                .refreshToken(pair.getRefreshToken())
-                .accessExpiration(pair.getAccessExpiresIn())
-                .refreshExpiration(pair.getRefreshExpiresIn()).build();
-    }
-
-    @Override
-    public Boolean changePassword(ChangePasswordRequest request, HttpServletRequest httpServletRequest) {
+    public Boolean changePassword(ChangePasswordDto request, HttpServletRequest httpServletRequest) {
         String userId = Optional.ofNullable(request.getUserId()).map(String::trim).orElse("");
         if (!StringUtils.hasText(userId)) {
             throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
         }
 
-        String requesterUserId = resolveRequesterUserId(httpServletRequest);
+        String requesterUserId = resolveUserIdFromToken(httpServletRequest);
         if (StringUtils.hasText(requesterUserId) && !userId.equals(requesterUserId)) {
             throw new AuthenticationFailException(ResultCode.NO_PERMISSION);
         }
 
-        ImUserPo user = Optional.ofNullable(imUserDubboService.queryOne(userId))
+        ImUserPo user = Optional.ofNullable(authAccountRepository.findAccountById(Long.valueOf(userId)))
                 .orElseThrow(() -> new AuthenticationFailException(ResultCode.ACCOUNT_NOT_FOUND));
 
         String oldPassword = cryptoHelper.decrypt(request.getOldPassword());
         String newPassword = cryptoHelper.decrypt(request.getNewPassword());
-        if (!StringUtils.hasText(oldPassword) || !StringUtils.hasText(newPassword) || oldPassword.equals(newPassword)) {
+        if (!StringUtils.hasText(oldPassword) || !StringUtils.hasText(newPassword)
+                || oldPassword.equals(newPassword)) {
             throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
         }
         if (!passwordEncoder.matches(oldPassword, user.getPassword())) {
@@ -450,30 +556,31 @@ public class AuthServiceImpl implements AuthService {
         }
 
         user.setPassword(passwordEncoder.encode(newPassword));
-        if (!Boolean.TRUE.equals(imUserDubboService.modify(user))) {
+        if (!authAccountRepository.updateAccount(user)) {
             throw new AuthenticationFailException(ResultCode.SERVICE_EXCEPTION);
         }
 
+        // 清理缓存、踢出所有会话
         authUserCacheHelper.evictByUserId(userId);
-
         tokenVersionService.incrementVersion(userId);
 
-        String accessHeader = httpServletRequest.getHeader(IMConstant.AUTH_TOKEN_HEADER);
-        String accessParam = httpServletRequest.getParameter(IMConstant.ACCESS_TOKEN_PARAM);
-        String refreshHeader = httpServletRequest.getHeader("X-Refresh-Token");
-        String refreshParam = httpServletRequest.getParameter(IMConstant.REFRESH_TOKEN_PARAM);
-        String accessToken = authTokenService.resolveAccessToken(accessHeader, accessParam).orElse(null);
-        String refreshToken = authTokenService.resolveRefreshToken(refreshHeader, refreshParam).orElse(null);
+        // 撤销当前请求携带的 Token
+        String accessToken = authTokenService.resolveAccessToken(httpServletRequest).orElse(null);
+        String refreshToken = authTokenService.resolveRefreshToken(httpServletRequest).orElse(null);
         authTokenService.revokeTokens(accessToken, refreshToken);
 
-        log.info("用户密码修改成功：userId={}", userId);
+        log.info("密码修改成功: userId={}", userId);
         return Boolean.TRUE;
     }
 
-    private String resolveRequesterUserId(HttpServletRequest request) {
-        String accessHeader = request.getHeader(IMConstant.AUTH_TOKEN_HEADER);
-        String accessParam = request.getParameter(IMConstant.ACCESS_TOKEN_PARAM);
-        String accessToken = authTokenService.resolveAccessToken(accessHeader, accessParam).orElse(null);
+    /**
+     * 从请求中解析访问令牌并获取其 userId（用于权限自检）
+     *
+     * @param request HTTP 请求
+     * @return userId，令牌无效时返回 null
+     */
+    private String resolveUserIdFromToken(HttpServletRequest request) {
+        String accessToken = authTokenService.resolveAccessToken(request).orElse(null);
         if (!StringUtils.hasText(accessToken) || !authTokenService.isAccessTokenValid(accessToken)) {
             return null;
         }
@@ -481,45 +588,144 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /**
-     * 会话注销逻辑
+     * 生成登录二维码
+     *
+     * <p>将二维码状态记录存入 Redis（有效期 3 分钟），并返回 Base64 编码的图片。
+     *
+     * @param qrCodeId 二维码唯一标识（由客户端生成）
+     * @return 包含 Base64 图片和过期时间的结果
      */
     @Override
-    public Boolean logout(HttpServletRequest request) {
-        String accessHeader = request.getHeader(IMConstant.AUTH_TOKEN_HEADER);
-        String accessParam = request.getParameter(IMConstant.ACCESS_TOKEN_PARAM);
-        String refreshHeader = request.getHeader("X-Refresh-Token");
-        String refreshParam = request.getParameter(IMConstant.REFRESH_TOKEN_PARAM);
+    public QRCodeVo generateQRCode(String qrCodeId) {
+        log.info("生成二维码: qrCodeId={}", qrCodeId);
+        String redisKey = IMConstant.QRCODE_KEY_PREFIX + qrCodeId;
+        String imageBase64 = generateQRImageBase64(redisKey);
 
-        String accessToken = authTokenService.resolveAccessToken(accessHeader, accessParam).orElse(null);
-        String refreshToken = authTokenService.resolveRefreshToken(refreshHeader, refreshParam).orElse(null);
+        QRCode qr = QRCode.builder()
+                .code(qrCodeId)
+                .status(IMConstant.QRCODE_PENDING)
+                .createdAt(System.currentTimeMillis())
+                .build();
+        redisCache.set(redisKey, qr, 3, TimeUnit.MINUTES);
 
-        if (!StringUtils.hasText(accessToken) && !StringUtils.hasText(refreshToken)) {
-            return Boolean.FALSE;
+        return new QRCodeVo()
+                .setCode(qrCodeId)
+                .setStatus(IMConstant.QRCODE_PENDING)
+                .setImageBase64(imageBase64)
+                .setExpireAt(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(3));
+    }
+
+    // ==================== 二维码 ====================
+
+    /**
+     * 手机端扫码并授权
+     *
+     * <p>状态流转：{@code PENDING} → {@code AUTHORIZED}，有效期缩短为 30 秒，
+     * 要求桌面端尽快完成轮询和登录。
+     *
+     * @param request 扫码授权请求（含 qrCode 与 userId）
+     * @return 授权结果
+     */
+    @Override
+    public QRCodeVo scanQRCode(QrCodeScanDto request) {
+        String qrCodeId = request.getQrCode();
+        String userId = request.getUserId();
+        log.info("二维码扫码授权: qrCodeId={}, userId={}", qrCodeId, userId);
+
+        String redisKey = IMConstant.QRCODE_KEY_PREFIX + qrCodeId;
+        QRCode qr = redisCache.get(redisKey);
+        if (qr == null) {
+            log.warn("二维码不存在或已过期: qrCodeId={}", qrCodeId);
+            return new QRCodeVo().setCode(qrCodeId).setStatus(IMConstant.QRCODE_EXPIRED);
         }
-        authTokenService.revokeTokens(accessToken, refreshToken);
-        log.info("用户成功退出登录");
-        return Boolean.TRUE;
+
+        qr.setStatus(IMConstant.QRCODE_AUTHORIZED)
+                .setUserId(userId)
+                .setScannedAt(System.currentTimeMillis());
+        redisCache.set(redisKey, qr, 30, TimeUnit.SECONDS);
+
+        log.info("二维码授权成功: qrCodeId={}, userId={}", qrCodeId, userId);
+        return new QRCodeVo()
+                .setCode(qrCodeId)
+                .setStatus(IMConstant.QRCODE_AUTHORIZED)
+                .setExpireAt(System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(30));
     }
 
     /**
-     * 生成 Base64 二维码
+     * 桌面端轮询二维码状态
+     *
+     * <p>若二维码已被授权（{@code AUTHORIZED}），服务端生成一次性临时密码并附在响应中，
+     * 桌面端使用此密码和二维码ID调用登录接口完成扫码登录，临时密码 20 秒内有效。
+     *
+     * @param qrCodeId 二维码唯一标识
+     * @return 包含当前状态和（可选）临时密码的结果
      */
-    private String createCodeToBase64(String content) {
-        try {
-            return  QRCodeUtil.generateQRCodeBase64(content, "png");
-        } catch (Exception e) {
-            log.error("二维码生成失败：content={}", content, e);
-            throw new AuthenticationFailException(ResultCode.SERVICE_EXCEPTION);
+    @Override
+    public QRCodeVo getQRCodeStatus(String qrCodeId) {
+        String redisKey = IMConstant.QRCODE_KEY_PREFIX + qrCodeId;
+        QRCode qr = redisCache.get(redisKey);
+        if (qr == null) {
+            return new QRCodeVo().setCode(qrCodeId).setStatus(IMConstant.QRCODE_EXPIRED);
         }
+
+        if (IMConstant.QRCODE_AUTHORIZED.equals(qr.getStatus())) {
+            String tempPwd = String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000));
+            qr.setPassword(tempPwd).setLoggedInAt(System.currentTimeMillis());
+            redisCache.set(redisKey, qr, 20, TimeUnit.SECONDS);
+            log.info("二维码临时密码已签发: qrCodeId={}", qrCodeId);
+
+            return new QRCodeVo()
+                    .setCode(qrCodeId)
+                    .setStatus(IMConstant.QRCODE_AUTHORIZED)
+                    .setExpireAt(System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(20))
+                    .setExtra(Map.of("password", tempPwd));
+        }
+
+        return new QRCodeVo().setCode(qrCodeId).setStatus(qr.getStatus());
     }
 
+    /**
+     * 发送短信验证码
+     *
+     * @param phone    手机号
+     * @param clientIp 客户端 IP
+     * @param deviceId 设备 ID
+     * @return true 表示发送成功
+     */
     @Override
     public Boolean sendSms(String phone, String clientIp, String deviceId) {
         try {
             return smsService.sendMessage(phone, clientIp, deviceId);
+        } catch (AuthenticationFailException ex) {
+            throw ex;
         } catch (Exception e) {
             log.error("短信发送异常: phone={}", phone, e);
             throw new AuthenticationFailException(ResultCode.SMS_ERROR);
         }
+    }
+
+    // ==================== 短信 ====================
+
+    /**
+     * 生成二维码图片并返回 Base64 字符串
+     *
+     * @param content 二维码内容（通常为 Redis Key）
+     * @return Base64 编码的图片字符串（含 data URI 前缀）
+     */
+    private String generateQRImageBase64(String content) {
+        try {
+            return QRCodeUtil.generateQRCodeBase64(content, "png");
+        } catch (Exception e) {
+            log.error("二维码图片生成失败: content={}", content, e);
+            throw new AuthenticationFailException(ResultCode.SERVICE_EXCEPTION);
+        }
+    }
+
+    // ==================== 工具方法 ====================
+
+    /**
+     * 连接端点本地缓存条目（不可变，天然线程安全）
+     */
+    private record EndpointCache(List<ConnectEndpointVo> endpoints, long expireAtMs) {
     }
 }

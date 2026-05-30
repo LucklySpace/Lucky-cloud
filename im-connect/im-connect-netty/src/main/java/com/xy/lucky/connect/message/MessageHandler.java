@@ -36,10 +36,10 @@ public class MessageHandler {
     private final ConcurrentHashMap<String, Long> processedRequestIdMap = new ConcurrentHashMap<>();
     private final AtomicLong processCounter = new AtomicLong(0);
 
-    @Value("${netty.config.mqDeduplicateWindowMs:300000}")
+    @Value("${lucky.im.connect.netty.config.mqDeduplicateWindowMs:300000}")
     private long mqDeduplicateWindowMs;
 
-    @Value("${netty.config.mqDeduplicateMaxEntries:200000}")
+    @Value("${lucky.im.connect.netty.config.mqDeduplicateMaxEntries:200000}")
     private int mqDeduplicateMaxEntries;
 
     @EventListener(MessageEvent.class)

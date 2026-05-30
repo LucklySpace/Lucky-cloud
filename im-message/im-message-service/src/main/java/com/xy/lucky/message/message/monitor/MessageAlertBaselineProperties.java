@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 @Getter
 @Setter
 @Component
-@ConfigurationProperties(prefix = "message.alert.baseline")
+@ConfigurationProperties(prefix = "lucky.im.message.alert.baseline")
 public class MessageAlertBaselineProperties {
 
     private int minConnectionCount = 1;

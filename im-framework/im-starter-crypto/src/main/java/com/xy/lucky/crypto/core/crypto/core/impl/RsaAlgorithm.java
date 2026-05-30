@@ -19,7 +19,7 @@ import org.springframework.util.StringUtils;
  */
 @Slf4j
 @Component
-@ConditionalOnProperty(prefix = "security.crypto", name = "rsa-public-key")
+@ConditionalOnProperty(prefix = "lucky.im.security.crypto", name = "rsa-public-key")
 public class RsaAlgorithm implements CryptoAlgorithm {
 
     @Resource

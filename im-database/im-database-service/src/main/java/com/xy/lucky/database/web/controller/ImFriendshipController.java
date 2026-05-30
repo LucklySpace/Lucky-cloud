@@ -12,7 +12,10 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.*;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -39,8 +42,9 @@ public class ImFriendshipController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ImFriendshipPo.class)))
     })
-    public Mono<List<ImFriendshipPo>> listFriendships(@RequestParam("ownerId") @NotBlank @Size(max = 64) String ownerId, @RequestParam("sequence") @NotNull @PositiveOrZero Long sequence) {
-        return Mono.fromCallable(() -> imFriendshipService.queryList(ownerId, sequence)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<List<ImFriendshipPo>> listFriendships(@RequestParam("userId") @NotNull @Positive Long userId,
+                                                      @RequestParam(value = "minUpdateTimeMs", required = false) @PositiveOrZero Long minUpdateTimeMs) {
+        return Mono.fromCallable(() -> imFriendshipService.queryList(userId, minUpdateTimeMs)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @GetMapping("/ship/selectOne")
@@ -51,8 +55,9 @@ public class ImFriendshipController {
                             schema = @Schema(implementation = ImFriendshipPo.class))),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<ImFriendshipPo> getFriendship(@RequestParam("ownerId") @NotBlank @Size(max = 64) String ownerId, @RequestParam("toId") @NotBlank @Size(max = 64) String toId) {
-        return Mono.fromCallable(() -> imFriendshipService.queryOne(ownerId, toId)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<ImFriendshipPo> getFriendship(@RequestParam("userId") @NotNull @Positive Long userId,
+                                              @RequestParam("friendId") @NotNull @Positive Long friendId) {
+        return Mono.fromCallable(() -> imFriendshipService.queryOne(userId, friendId)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @GetMapping("/ship/selectByIds")
@@ -62,8 +67,9 @@ public class ImFriendshipController {
                     content = @Content(mediaType = "application/json",
                             schema = @Schema(implementation = ImFriendshipPo.class)))
     })
-    public Mono<List<ImFriendshipPo>> listFriendshipsByIds(@RequestParam("ownerId") @NotBlank @Size(max = 64) String ownerId, @RequestParam("ids") @NotEmpty List<@NotBlank @Size(max = 64) String> ids) {
-        return Mono.fromCallable(() -> imFriendshipService.queryListByIds(ownerId, ids)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<List<ImFriendshipPo>> listFriendshipsByIds(@RequestParam("userId") @NotNull @Positive Long userId,
+                                                           @RequestParam("friendIds") @NotEmpty List<@NotNull @Positive Long> friendIds) {
+        return Mono.fromCallable(() -> imFriendshipService.queryListByIds(userId, friendIds)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PostMapping("/insert")
@@ -72,7 +78,7 @@ public class ImFriendshipController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Void> createFriendship(@RequestBody @Valid ImFriendshipPo friendship) {
-        return Mono.fromRunnable(() -> imFriendshipService.creat(friendship)).subscribeOn(Schedulers.boundedElastic()).then();
+        return Mono.fromRunnable(() -> imFriendshipService.create(friendship)).subscribeOn(Schedulers.boundedElastic()).then();
     }
 
     @PutMapping("/update")
@@ -90,8 +96,9 @@ public class ImFriendshipController {
             @ApiResponse(responseCode = "200", description = "删除成功"),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<Boolean> deleteFriendship(@RequestParam("ownerId") @NotBlank @Size(max = 64) String ownerId, @RequestParam("friendId") @NotBlank @Size(max = 64) String friendId) {
-        return Mono.fromCallable(() -> imFriendshipService.removeOne(ownerId, friendId)).subscribeOn(Schedulers.boundedElastic());
+    public Mono<Boolean> deleteFriendship(@RequestParam("userId") @NotNull @Positive Long userId,
+                                          @RequestParam("friendId") @NotNull @Positive Long friendId) {
+        return Mono.fromCallable(() -> imFriendshipService.removeOne(userId, friendId)).subscribeOn(Schedulers.boundedElastic());
     }
 
 }

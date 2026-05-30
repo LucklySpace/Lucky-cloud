@@ -1,53 +1,83 @@
 package com.xy.lucky.auth.service.impl;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import com.xy.lucky.auth.service.TokenVersionService;
-import com.xy.lucky.auth.utils.RedisCache;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
+import java.time.Duration;
 import java.util.Optional;
 
+/**
+ * 令牌版本：Redis 权威 + 进程内极短 TTL 缓存，降低登录签发路径上的读放大。
+ *
+ * <p>使用 {@link org.springframework.data.redis.core.StringRedisTemplate} 与限流等热路径一致，
+ * 避免 {@code RedisTemplate} 值序列化开销。
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class TokenVersionServiceImpl implements TokenVersionService {
 
-    /**
-     * 用户全局令牌版本号 key: auth:version:{userId}
-     */
     private static final String VERSION_KEY_PREFIX = "im:auth:token:version:";
 
-    private final RedisCache redisCache;
+    /**
+     * 极短窗口：仅合并同用户短时间内的重复读；{@link #incrementVersion} 会立即失效对应条目。
+     */
+    private final Cache<String, Long> localVersionCache = Caffeine.newBuilder()
+            .maximumSize(50_000)
+            .expireAfterWrite(Duration.ofSeconds(3))
+            .build();
+
+    private final StringRedisTemplate stringRedisTemplate;
 
     @Override
     public long getCurrentVersion(String userId) {
-        String key = VERSION_KEY_PREFIX + userId;
-        Long version = redisCache.get(key);
-        return Optional.ofNullable(version).orElse(0L);
+        if (!StringUtils.hasText(userId)) {
+            return 0L;
+        }
+        String key = userId.trim();
+        return localVersionCache.get(key, this::loadVersionFromRedis);
+    }
+
+    private long loadVersionFromRedis(String userId) {
+        String raw = stringRedisTemplate.opsForValue().get(VERSION_KEY_PREFIX + userId);
+        if (!StringUtils.hasText(raw)) {
+            return 0L;
+        }
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException ex) {
+            log.warn("令牌版本 Redis 值非数字: userId={}", userId);
+            return 0L;
+        }
     }
 
     @Override
     public long incrementVersion(String userId) {
-        String key = VERSION_KEY_PREFIX + userId;
-        long newVersion = redisCache.incr(key, 1);
-        log.info("用户 {} 令牌版本递增至 {}", userId, newVersion);
+        if (!StringUtils.hasText(userId)) {
+            return 0L;
+        }
+        String key = userId.trim();
+        String redisKey = VERSION_KEY_PREFIX + key;
+        Long next = stringRedisTemplate.opsForValue().increment(redisKey, 1);
+        long newVersion = Optional.ofNullable(next).orElse(0L);
+        localVersionCache.invalidate(key);
+        log.info("令牌版本递增: userId={}, newVersion={}", userId, newVersion);
         return newVersion;
     }
 
     @Override
     public boolean isVersionValid(String userId, long tokenVersion) {
-        long currentVersion = getCurrentVersion(userId);
-        // 令牌版本必须大于等于当前版本才有效
-        // 注意：这里使用 >= 而不是 ==，允许在版本递增前签发的令牌继续使用
-        // 如果需要更严格的控制，可以改为 ==
-        boolean valid = tokenVersion >= currentVersion;
+        long current = getCurrentVersion(userId);
+        boolean valid = tokenVersion >= current;
         if (!valid) {
-            log.debug("令牌版本校验失败：userId={}, tokenVersion={}, currentVersion={}",
-                    userId, tokenVersion, currentVersion);
+            log.debug("令牌版本失效: userId={}, tokenVersion={}, currentVersion={}", userId, tokenVersion, current);
         }
         return valid;
     }
-
 }
-

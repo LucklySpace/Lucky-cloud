@@ -35,7 +35,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class NacosWebsocketClusterChooseRule implements ReactorServiceInstanceLoadBalancer {
 
     // 用户前缀
-    private static final String IM_USER_PREFIX = "IM-USER-";
+    private static final String IM_USER_PREFIX = "im:user:";
 
     // 机器码
     private static final String IM_BROKER = "brokerId";

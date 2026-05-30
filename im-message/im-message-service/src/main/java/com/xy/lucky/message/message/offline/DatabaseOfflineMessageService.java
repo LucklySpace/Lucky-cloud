@@ -1,9 +1,9 @@
 package com.xy.lucky.message.message.offline;
 
-import com.xy.lucky.domain.po.IMOfflineMessagePo;
-import com.xy.lucky.rpc.api.database.offline.IMOfflineMessageDubboService;
-import com.xy.lucky.utils.id.IdUtils;
-import com.xy.lucky.utils.time.DateTimeUtils;
+import com.xy.lucky.domain.po.ImOfflineMessagePo;
+import com.xy.lucky.message.common.LeafIdGenerator;
+import com.xy.lucky.message.config.IdGeneratorConstant;
+import com.xy.lucky.rpc.api.database.offline.ImOfflineMessageDubboService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.dubbo.config.annotation.DubboReference;
@@ -13,10 +13,16 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
+/**
+ * 基于数据库的离线消息存储实现。
+ * 数据库存储失败时自动降级到 Redis，优先保证离线消息不丢失。
+ */
 @Slf4j
 @Primary
 @Service
@@ -27,23 +33,29 @@ public class DatabaseOfflineMessageService implements OfflineMessageService {
     private static final Duration OFFLINE_TTL = Duration.ofDays(7);
 
     @DubboReference
-    private IMOfflineMessageDubboService offlineMessageDubboService;
+    private ImOfflineMessageDubboService offlineMessageDubboService;
     private final RedisOfflineMessageService redisOfflineMessageService;
+    private final LeafIdGenerator leafIdGenerator;
 
     @Override
     public void store(String userId, OfflineMessageRecord record) {
         if (!StringUtils.hasText(userId) || record == null || !StringUtils.hasText(record.messageId()) || !StringUtils.hasText(record.payload())) {
             return;
         }
-        long now = DateTimeUtils.getCurrentUTCTimestamp();
-        IMOfflineMessagePo po = new IMOfflineMessagePo()
-                .setId(IdUtils.snowflakeId())
-                .setUserId(userId)
-                .setMessageId(record.messageId())
-                .setMessageType(record.messageType())
+        Long targetUserId = parseLongId(userId);
+        Long messageId = parseLongId(record.messageId());
+        if (targetUserId == null || messageId == null) {
+            log.warn("忽略非法离线消息入库请求: userId={}, messageId={}", userId, record.messageId());
+            return;
+        }
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        ImOfflineMessagePo po = new ImOfflineMessagePo()
+                .setId(leafIdGenerator.nextLong(IdGeneratorConstant.offline_message_id))
+                .setUserId(targetUserId)
+                .setMessageId(messageId)
                 .setPayload(record.payload())
-                .setCreatedAt(now)
-                .setExpireAt(now + OFFLINE_TTL.toMillis());
+                .setCreatedTime(now)
+                .setExpireTime(now.plus(OFFLINE_TTL));
         try {
             Boolean created = offlineMessageDubboService.create(po);
             if (!Boolean.TRUE.equals(created)) {
@@ -61,14 +73,19 @@ public class DatabaseOfflineMessageService implements OfflineMessageService {
         if (!StringUtils.hasText(userId) || max <= 0) {
             return Collections.emptyList();
         }
+        Long targetUserId = parseLongId(userId);
+        if (targetUserId == null) {
+            log.warn("忽略非法离线消息拉取请求: userId={}", userId);
+            return Collections.emptyList();
+        }
         int pullLimit = Math.min(MAX_PULL_LIMIT, max);
         List<OfflineMessageRecord> result = new ArrayList<>(pullLimit);
-        List<IMOfflineMessagePo> records;
+        List<ImOfflineMessagePo> records;
         try {
             records = offlineMessageDubboService.pullAndRemoveByUserId(
-                    userId,
+                    targetUserId,
                     pullLimit,
-                    DateTimeUtils.getCurrentUTCTimestamp()
+                    LocalDateTime.now(ZoneOffset.UTC)
             );
         } catch (Exception e) {
             log.error("离线消息拉取失败: userId={}", userId, e);
@@ -76,11 +93,10 @@ public class DatabaseOfflineMessageService implements OfflineMessageService {
         }
         if (!CollectionUtils.isEmpty(records)) {
             result.addAll(records.stream()
-                    .filter(record -> StringUtils.hasText(record.getMessageId()) && StringUtils.hasText(record.getPayload()))
+                    .filter(record -> record.getMessageId() != null && record.getPayload() != null)
                     .map(record -> OfflineMessageRecord.builder()
-                            .messageId(record.getMessageId())
-                            .messageType(record.getMessageType())
-                            .payload(record.getPayload())
+                            .messageId(String.valueOf(record.getMessageId()))
+                            .payload(String.valueOf(record.getPayload()))
                             .build())
                     .toList());
         }
@@ -92,5 +108,16 @@ public class DatabaseOfflineMessageService implements OfflineMessageService {
             return Collections.emptyList();
         }
         return result;
+    }
+
+    private Long parseLongId(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 }

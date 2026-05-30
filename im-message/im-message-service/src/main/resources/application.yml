@@ -88,20 +88,31 @@ seata:
       # 是否上报成功状态
       report-success-enable: true
 
-message:
-  dispatch:
-    max-retry: 3
-    retry-delay-ms: 1000
-    worker-size: 4
-    confirm-timeout-ms: 5000
-    confirm-timeout-check-interval-ms: 1000
-    retry-wheel:
-      tick-ms: 100
-      slots: 512
-  alert:
-    baseline:
-      min-connection-count: 1
-      max-consumer-backlog: 2000
-      min-success-rate: 0.99
-      max-retry-rate: 0.05
-      max-p99-ms: 300
+lucky:
+  im:
+    message:
+      dispatch:
+        max-retry: 3
+        retry-delay-ms: 1000
+        worker-size: 4
+        confirm-timeout-ms: 5000
+        confirm-timeout-check-interval-ms: 1000
+        retry-wheel:
+          tick-ms: 100
+          slots: 512
+      alert:
+        baseline:
+          min-connection-count: 1
+          max-consumer-backlog: 2000
+          min-success-rate: 0.99
+          max-retry-rate: 0.05
+          max-p99-ms: 300
+      rabbit:
+        upstream:
+          queue: im.message.upstream.queue
+          routing-key: IM-MESSAGE
+        mute:
+          delay-queue: im.message.mute.delay.queue
+          delay-routing-key: IM-MUTE-DELAY
+          release-queue: im.message.mute.release.queue
+          release-routing-key: IM-MUTE-RELEASE

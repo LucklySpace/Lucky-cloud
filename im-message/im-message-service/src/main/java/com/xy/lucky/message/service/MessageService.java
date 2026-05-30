@@ -3,13 +3,12 @@ package com.xy.lucky.message.service;
 
 import com.xy.lucky.message.domain.dto.ChatDto;
 import com.xy.lucky.core.model.*;
-import com.xy.lucky.domain.po.ImGroupMessagePo;
-import com.xy.lucky.domain.po.ImSingleMessagePo;
+import com.xy.lucky.domain.po.ImMessagePo;
 
 import java.util.List;
 
 /**
- * 消息业务服务，负责消息发送、撤回、确认以及历史消息查询。
+ * 消息业务服务，负责消息发送、消息操作、确认以及历史消息查询。
  */
 public interface MessageService {
 
@@ -37,9 +36,10 @@ public interface MessageService {
     void sendVideoMessage(IMVideoMessage videoMessageDto);
 
     /**
-     * 撤回已发送消息。
+     * 处理消息操作。
+     * 兼容既有方法名，当前支持撤回与编辑两类操作。
      *
-     * @param dto 撤回动作参数
+     * @param dto 消息操作参数
      */
     void recallMessage(IMessageAction dto);
 
@@ -71,7 +71,7 @@ public interface MessageService {
      * @param chatDto 查询条件
      * @return 单聊消息列表
      */
-    List<ImSingleMessagePo> singleList(ChatDto chatDto);
+    List<ImMessagePo> singleList(ChatDto chatDto);
 
     /**
      * 查询群聊消息列表。
@@ -79,5 +79,5 @@ public interface MessageService {
      * @param chatDto 查询条件
      * @return 群聊消息列表
      */
-    List<ImGroupMessagePo> groupList(ChatDto chatDto);
+    List<ImMessagePo> groupList(ChatDto chatDto);
 }

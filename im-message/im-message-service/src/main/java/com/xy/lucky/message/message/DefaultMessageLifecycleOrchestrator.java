@@ -3,6 +3,8 @@ package com.xy.lucky.message.message;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.model.IMRegisterUser;
 import com.xy.lucky.core.model.IMessageWrap;
+import com.xy.lucky.message.common.LeafIdGenerator;
+import com.xy.lucky.message.config.IdGeneratorConstant;
 import com.xy.lucky.message.message.dispatch.LightweightTimeWheel;
 import com.xy.lucky.message.message.dispatch.MessageDispatchTask;
 import com.xy.lucky.message.message.monitor.MessageMetricsRecorder;
@@ -12,7 +14,6 @@ import com.xy.lucky.message.message.outbox.OutboxRecordService;
 import com.xy.lucky.message.message.status.MessageStatusService;
 import com.xy.lucky.message.utils.RedisUtil;
 import com.xy.lucky.mq.rabbit.core.RabbitTemplateFactory;
-import com.xy.lucky.utils.id.IdUtils;
 import com.xy.lucky.utils.json.JacksonUtils;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -54,6 +55,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     private final OutboxRecordService outboxRecordService;
     private final MessageMetricsRecorder messageMetricsRecorder;
     private final RedisTemplate<String, Object> redisTemplate;
+    private final LeafIdGenerator leafIdGenerator;
     private BlockingQueue<MessageDispatchTask> dispatchQueue;
     private final Map<String, MessageDispatchTask> pendingTaskMap = new ConcurrentHashMap<>();
     private final Map<String, Long> pendingTaskStartMap = new ConcurrentHashMap<>();
@@ -64,33 +66,33 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     @Resource(name = "scheduledExecutor")
     private ScheduledExecutorService scheduledExecutor;
 
-    @Value("${message.dispatch.max-retry:3}")
+    @Value("${lucky.im.message.dispatch.max-retry:3}")
     private int maxRetry;
 
-    @Value("${message.dispatch.retry-delay-ms:1000}")
+    @Value("${lucky.im.message.dispatch.retry-delay-ms:1000}")
     private long retryDelayMs;
 
-    @Value("${message.dispatch.worker-size:4}")
+    @Value("${lucky.im.message.dispatch.worker-size:4}")
     private int workerSize;
 
-    @Value("${message.dispatch.queue-capacity:10000}")
+    @Value("${lucky.im.message.dispatch.queue-capacity:10000}")
     private int queueCapacity;
 
-    @Value("${message.dispatch.retry-wheel.tick-ms:100}")
+    @Value("${lucky.im.message.dispatch.retry-wheel.tick-ms:100}")
     private long retryWheelTickMs;
 
-    @Value("${message.dispatch.retry-wheel.slots:512}")
+    @Value("${lucky.im.message.dispatch.retry-wheel.slots:512}")
     private int retryWheelSlots;
 
-    @Value("${message.dispatch.confirm-timeout-ms:5000}")
+    @Value("${lucky.im.message.dispatch.confirm-timeout-ms:5000}")
     private long confirmTimeoutMs;
 
-    @Value("${message.dispatch.confirm-timeout-check-interval-ms:1000}")
+    @Value("${lucky.im.message.dispatch.confirm-timeout-check-interval-ms:1000}")
     private long confirmTimeoutCheckIntervalMs;
 
-    @Value("${message.dispatch.connection-count-refresh-interval-seconds:60}")
+    @Value("${lucky.im.message.dispatch.connection-count-refresh-interval-seconds:60}")
     private long connectionCountRefreshIntervalSeconds;
-    @Value("${message.dispatch.connection-count-scan-enabled:false}")
+    @Value("${lucky.im.message.dispatch.connection-count-scan-enabled:false}")
     private boolean connectionCountScanEnabled;
 
     private RabbitTemplate rabbitTemplate;
@@ -397,7 +399,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     }
 
     private String buildCorrelationId(String messageId, String brokerId) {
-        return messageId + ":" + brokerId + ":" + IdUtils.snowflakeIdStr();
+        return messageId + ":" + brokerId + ":" + leafIdGenerator.nextString(IdGeneratorConstant.correlation_id);
     }
 
     private void refreshConnectionCount() {

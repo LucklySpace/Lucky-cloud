@@ -1,9 +1,8 @@
 package com.xy.lucky.database.web.service;
 
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.xy.lucky.database.web.mapper.ImSingleMessageMapper;
-import com.xy.lucky.domain.po.ImSingleMessagePo;
+import com.xy.lucky.domain.po.ImMessagePo;
 import com.xy.lucky.rpc.api.database.message.ImSingleMessageDubboService;
 import lombok.RequiredArgsConstructor;
 import org.apache.dubbo.config.annotation.DubboService;
@@ -12,62 +11,44 @@ import java.util.List;
 
 @DubboService
 @RequiredArgsConstructor
-public class ImSingleMessageService extends ServiceImpl<ImSingleMessageMapper, ImSingleMessagePo>
+public class ImSingleMessageService extends ServiceImpl<ImSingleMessageMapper, ImMessagePo>
         implements ImSingleMessageDubboService {
 
     private final ImSingleMessageMapper imSingleMessageMapper;
 
 
     @Override
-    public List<ImSingleMessagePo> queryList(String userId, Long sequence) {
-        return imSingleMessageMapper.selectSingleMessage(userId, sequence);
+    public List<ImMessagePo> queryList(Long sessionId, Long minSequence, Integer limit) {
+        return imSingleMessageMapper.selectBySession(sessionId, minSequence, limit);
     }
 
     @Override
-    public ImSingleMessagePo queryOne(String messageId) {
+    public ImMessagePo queryOne(Long messageId) {
         return super.getById(messageId);
     }
 
     @Override
-    public Boolean creat(ImSingleMessagePo singleMessagePo) {
-        return super.save(singleMessagePo);
+    public Long queryMaxSequenceBySession(Long sessionId) {
+        return imSingleMessageMapper.selectMaxSequenceBySession(sessionId);
     }
 
     @Override
-    public Boolean creatBatch(List<ImSingleMessagePo> singleMessagePoList) {
-        return !imSingleMessageMapper.insert(singleMessagePoList).isEmpty();
+    public Boolean create(ImMessagePo messagePo) {
+        return super.save(messagePo);
     }
 
     @Override
-    public Boolean modify(ImSingleMessagePo singleMessagePo) {
-        return super.updateById(singleMessagePo);
+    public Boolean createBatch(List<ImMessagePo> messagePoList) {
+        return super.saveBatch(messagePoList);
     }
 
     @Override
-    public Boolean modifyReadStatus(ImSingleMessagePo singleMessagePo) {
-        LambdaUpdateWrapper<ImSingleMessagePo> updateWrapper = new LambdaUpdateWrapper<>();
-        updateWrapper.eq(ImSingleMessagePo::getFromId, singleMessagePo.getFromId())
-                .eq(ImSingleMessagePo::getToId, singleMessagePo.getToId()).or(
-                        wrapper -> wrapper.eq(ImSingleMessagePo::getFromId, singleMessagePo.getToId())
-                                .eq(ImSingleMessagePo::getToId, singleMessagePo.getFromId())
-                )
-                .set(ImSingleMessagePo::getReadStatus, singleMessagePo.getReadStatus());
-        return super.update(updateWrapper);
+    public Boolean modify(ImMessagePo messagePo) {
+        return super.updateById(messagePo);
     }
 
     @Override
-    public Boolean removeOne(String messageId) {
+    public Boolean removeOne(Long messageId) {
         return super.removeById(messageId);
     }
-
-    @Override
-    public ImSingleMessagePo queryLast(String fromId, String toId) {
-        return imSingleMessageMapper.selectLastSingleMessage(fromId, toId);
-    }
-
-    @Override
-    public Integer queryReadStatus(String fromId, String toId, Integer code) {
-        return imSingleMessageMapper.selectReadStatus(fromId, toId, code);
-    }
-
 }

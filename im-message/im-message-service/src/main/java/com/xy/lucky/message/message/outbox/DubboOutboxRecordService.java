@@ -1,17 +1,23 @@
 package com.xy.lucky.message.message.outbox;
 
-import com.xy.lucky.domain.po.IMOutboxPo;
-import com.xy.lucky.rpc.api.database.outbox.IMOutboxDubboService;
-import com.xy.lucky.utils.id.IdUtils;
-import com.xy.lucky.utils.time.DateTimeUtils;
+import com.xy.lucky.domain.po.ImOutboxPo;
+import com.xy.lucky.message.common.LeafIdGenerator;
+import com.xy.lucky.message.config.IdGeneratorConstant;
+import com.xy.lucky.rpc.api.database.outbox.ImOutboxDubboService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+
 /**
- * 基于 Dubbo 数据服务的 Outbox 记录实现，负责状态机驱动的状态更新。
+ * 基于 Dubbo 数据服务的 Outbox 记录实现。
+ * 这里只负责数据库状态持久化，不承载额外业务语义。
  */
 @Slf4j
 @Service
@@ -19,9 +25,10 @@ import org.springframework.util.StringUtils;
 public class DubboOutboxRecordService implements OutboxRecordService {
 
     @DubboReference
-    private IMOutboxDubboService outboxDubboService;
+    private ImOutboxDubboService outboxDubboService;
 
     private final OutboxStateMachine stateMachine;
+    private final LeafIdGenerator leafIdGenerator;
 
     /**
      * 创建待发送 Outbox 记录。
@@ -34,20 +41,21 @@ public class DubboOutboxRecordService implements OutboxRecordService {
      */
     @Override
     public Long createPending(String messageId, String payload, String exchange, String routingKey) {
-        Long outboxId = IdUtils.snowflakeId();
-        long now = DateTimeUtils.getCurrentUTCTimestamp();
-        IMOutboxPo po = new IMOutboxPo()
+        Long businessMessageId = parseRequiredLong(messageId, "messageId");
+        Long outboxId = leafIdGenerator.nextLong(IdGeneratorConstant.outbox_id);
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        ImOutboxPo po = new ImOutboxPo()
                 .setId(outboxId)
-                .setMessageId(messageId)
+                .setMessageId(businessMessageId)
                 .setPayload(payload)
                 .setExchange(exchange)
                 .setRoutingKey(routingKey)
                 .setAttempts(0)
                 .setStatus(stateMachine.transit(null, OutboxEvent.CREATE).value())
-                .setCreatedAt(now)
-                .setUpdatedAt(now)
-                .setNextTryAt(now);
-        outboxDubboService.creat(po);
+                .setNextTryTime(now);
+        if (!Boolean.TRUE.equals(outboxDubboService.create(po))) {
+            throw new IllegalStateException("创建 Outbox 记录失败");
+        }
         return outboxId;
     }
 
@@ -94,17 +102,24 @@ public class DubboOutboxRecordService implements OutboxRecordService {
      */
     @Override
     public boolean markDeliveredByMessageId(String messageId) {
-        if (!StringUtils.hasText(messageId)) {
+        Long businessMessageId = parseOptionalLong(messageId);
+        if (businessMessageId == null) {
             return false;
         }
-        // ACK 回写走一次原子更新，避免 query + N 次 modify 带来的额外开销。
         OutboxStatus target = stateMachine.transit(OutboxStatus.SENT, OutboxEvent.CLIENT_ACK);
-        long now = DateTimeUtils.getCurrentUTCTimestamp();
-        return Boolean.TRUE.equals(outboxDubboService.modifyStatusByMessageId(
-                messageId,
+        List<ImOutboxPo> records = outboxDubboService.queryByMessageIdAndStatus(
+                businessMessageId,
                 OutboxStatus.SENT.value(),
+                1
+        );
+        if (records == null || records.isEmpty()) {
+            return false;
+        }
+        ImOutboxPo record = records.get(0);
+        return Boolean.TRUE.equals(outboxDubboService.modifyStatus(
+                record.getId(),
                 target.value(),
-                now
+                record.getAttempts()
         ));
     }
 
@@ -125,20 +140,18 @@ public class DubboOutboxRecordService implements OutboxRecordService {
         if (outboxId == null) {
             return;
         }
-        IMOutboxPo original = outboxDubboService.queryOne(outboxId);
+        ImOutboxPo original = outboxDubboService.queryOne(outboxId);
         if (original == null) {
             return;
         }
         OutboxStatus current = OutboxStatus.from(original.getStatus());
         OutboxStatus next = nextStateSupplier.apply(current);
-        long now = DateTimeUtils.getCurrentUTCTimestamp();
-        IMOutboxPo update = new IMOutboxPo()
+        ImOutboxPo update = new ImOutboxPo()
                 .setId(outboxId)
                 .setStatus(next.value())
-                .setAttempts(Math.max(0, attempts))
-                .setUpdatedAt(now);
+                .setAttempts(Math.max(0, attempts));
         if (nextTryAt != null) {
-            update.setNextTryAt(nextTryAt);
+            update.setNextTryTime(LocalDateTime.ofInstant(Instant.ofEpochMilli(nextTryAt), ZoneOffset.UTC));
         }
         if (StringUtils.hasText(reason)) {
             String trimmed = reason.length() > 1024 ? reason.substring(0, 1024) : reason;
@@ -148,6 +161,29 @@ public class DubboOutboxRecordService implements OutboxRecordService {
         if (next == OutboxStatus.DLX) {
             log.warn("outbox 进入 DLX: outboxId={}, messageId={}, attempts={}, reason={}",
                     outboxId, original.getMessageId(), attempts, update.getLastError());
+        }
+    }
+
+    /**
+     * 解析必须为雪花 ID 的字符串参数，避免把脏数据写入数据库。
+     */
+    private Long parseRequiredLong(String value, String fieldName) {
+        Long parsed = parseOptionalLong(value);
+        if (parsed == null) {
+            throw new IllegalArgumentException(fieldName + " 必须是有效的 Long ID");
+        }
+        return parsed;
+    }
+
+    private Long parseOptionalLong(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException ex) {
+            log.warn("忽略非法 Long ID: {}", value);
+            return null;
         }
     }
 }

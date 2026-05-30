@@ -3,14 +3,16 @@ package com.xy.lucky.domain.po;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.fasterxml.jackson.annotation.JsonFormat;
+import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import com.xy.lucky.domain.BasePo;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
-import org.springframework.format.annotation.DateTimeFormat;
+
+import java.time.LocalDate;
+import java.util.Map;
 
 @Data
 @Accessors(chain = true)
@@ -24,13 +26,13 @@ public class ImUserDataPo extends BasePo {
      * 用户ID
      */
     @TableId(value = "user_id")
-    private String userId;
+    private Long userId;
 
     /**
      * 昵称
      */
-    @TableField(value = "name")
-    private String name;
+    @TableField(value = "nickname")
+    private String nickname;
 
     /**
      * 头像
@@ -42,15 +44,13 @@ public class ImUserDataPo extends BasePo {
      * 性别
      */
     @TableField(value = "gender")
-    private Integer gender;
+    private Short gender;
 
     /**
      * 生日
      */
-    @DateTimeFormat(pattern = "yyyy-MM-dd")
-    @JsonFormat(pattern = "yyyy-MM-dd")
     @TableField(value = "birthday")
-    private String birthday;
+    private LocalDate birthday;
 
     /**
      * 地址
@@ -68,35 +68,35 @@ public class ImUserDataPo extends BasePo {
      * 加好友验证类型（1无需验证，2需要验证）
      */
     @TableField(value = "friend_allow_type")
-    private Integer friendAllowType;
+    private Short friendAllowType;
 
     /**
      * 禁用标识（1禁用）
      */
     @TableField(value = "forbidden_flag")
-    private Integer forbiddenFlag;
+    private Short forbiddenFlag;
 
     /**
      * 管理员禁止添加好友：0未禁用，1已禁用
      */
     @TableField(value = "disable_add_friend")
-    private Integer disableAddFriend;
+    private Short disableAddFriend;
 
     /**
      * 禁言标识（1禁言）
      */
     @TableField(value = "silent_flag")
-    private Integer silentFlag;
+    private Short silentFlag;
 
     /**
      * 用户类型（1普通用户，2客服，3机器人）
      */
     @TableField(value = "user_type")
-    private Integer userType;
+    private Short userType;
 
     /**
      * 扩展字段
      */
-    @TableField(value = "extra")
-    private String extra;
+    @TableField(value = "extra", typeHandler = JacksonTypeHandler.class)
+    private Map<String, Object> extra;
 }

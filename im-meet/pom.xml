@@ -27,7 +27,7 @@
         <hutool.version>5.8.25</hutool.version>
 
         <!-- JSON处理库版本 -->
-        <jackson.version>2.15.2</jackson.version>
+        <jackson.version>2.19.4</jackson.version>
 
         <!-- 代码生成工具版本 -->
         <lombok.version>1.18.42</lombok.version>

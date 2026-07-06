@@ -1,20 +1,20 @@
 package com.xy.lucky.business.service;
 
-import com.xy.lucky.business.domain.dto.UserDto;
-import com.xy.lucky.business.domain.vo.UserVo;
-
-import java.util.List;
+import com.xy.lucky.business.api.dto.user.UserCreateDto;
+import com.xy.lucky.business.api.dto.user.UserListDto;
+import com.xy.lucky.business.api.dto.user.UserUpdateDto;
+import com.xy.lucky.business.api.vo.user.UserProfileListVo;
+import com.xy.lucky.business.api.vo.user.UserProfileVo;
 
 public interface UserService {
 
+    UserProfileListVo list(UserListDto request);
 
-    List<UserVo> list(UserDto userDto);
+    UserProfileVo one(Long userId);
 
-    UserVo one(Long userId);
+    UserProfileVo create(UserCreateDto request);
 
-    UserVo create(UserDto userDto);
-
-    Boolean update(UserDto userDto);
+    Boolean update(UserUpdateDto request);
 
     Boolean delete(Long userId);
 }

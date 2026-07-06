@@ -1,11 +1,13 @@
 package com.xy.lucky.auth.service.impl;
 
+import com.xy.lucky.auth.api.dto.oauth.OAuth2AuthorizeDto;
+import com.xy.lucky.auth.api.dto.oauth.OAuth2TokenDto;
+import com.xy.lucky.auth.api.vo.oauth.OAuth2AuthorizeVo;
+import com.xy.lucky.auth.api.vo.oauth.OAuth2TokenVo;
 import com.xy.lucky.auth.domain.dto.AuthTokenPair;
 import com.xy.lucky.auth.domain.dto.OAuth2AuthorizationCode;
-import com.xy.lucky.auth.api.dto.oauth.OAuth2AuthorizeDto;
-import com.xy.lucky.auth.api.vo.oauth.OAuth2AuthorizeVo;
-import com.xy.lucky.auth.api.dto.oauth.OAuth2TokenDto;
-import com.xy.lucky.auth.api.vo.oauth.OAuth2TokenVo;
+import com.xy.lucky.auth.domain.mapper.AuthTokenMapper;
+import com.xy.lucky.auth.domain.mapper.OAuth2AuthorizeMapper;
 import com.xy.lucky.auth.security.config.OAuth2Properties;
 import com.xy.lucky.auth.security.helper.PkceUtils;
 import com.xy.lucky.auth.service.AuthTokenService;
@@ -60,6 +62,8 @@ public class OAuth2ServiceImpl implements OAuth2Service {
     private final RedisCache redisCache;
     private final AuthTokenService authTokenService;
     private final RateLimitService rateLimitService;
+    private final AuthTokenMapper authTokenMapper;
+    private final OAuth2AuthorizeMapper oauth2AuthorizeMapper;
 
     /**
      * 授权端点：生成一次性授权码
@@ -126,11 +130,7 @@ public class OAuth2ServiceImpl implements OAuth2Service {
                 oAuth2Properties.getAuthorizationCodeTtlSeconds(), TimeUnit.SECONDS);
 
         log.info("OAuth2 授权码已签发: clientId={}, userId={}", clientId, userId);
-        return new OAuth2AuthorizeVo()
-                .setCode(code)
-                .setState(state)
-                .setRedirectUri(redirectUri)
-                .setExpiresIn(oAuth2Properties.getAuthorizationCodeTtlSeconds());
+        return oauth2AuthorizeMapper.toAuthorizeVo(code, state, redirectUri, oAuth2Properties.getAuthorizationCodeTtlSeconds());
     }
 
     /**
@@ -193,11 +193,7 @@ public class OAuth2ServiceImpl implements OAuth2Service {
         AuthTokenPair pair = authTokenService.issueTokens(record.getUserId(), deviceId, clientIp);
 
         log.info("OAuth2 令牌换取成功: clientId={}, userId={}", clientId, record.getUserId());
-        return new OAuth2TokenVo()
-                .setAccessToken(pair.getAccessToken())
-                .setRefreshToken(pair.getRefreshToken())
-                .setExpiresIn(pair.getAccessExpiresIn())
-                .setScope(record.getScopes());
+        return authTokenMapper.toOAuth2TokenVo(pair, record.getScopes());
     }
 
     // ==================== 限流 ====================

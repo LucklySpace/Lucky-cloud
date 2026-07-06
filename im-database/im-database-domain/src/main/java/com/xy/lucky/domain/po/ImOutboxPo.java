@@ -61,8 +61,8 @@ public class ImOutboxPo extends BasePo {
     /**
      * 投递状态：PENDING(待投递) / SENT(已确认) / FAILED(失败，需要人工介入) / DLX(死信)
      */
-    @TableField(value = "status")
-    private Short status;
+    @TableField(value = "outbox_status")
+    private Short outboxStatus;
 
     /**
      * 最后错误信息

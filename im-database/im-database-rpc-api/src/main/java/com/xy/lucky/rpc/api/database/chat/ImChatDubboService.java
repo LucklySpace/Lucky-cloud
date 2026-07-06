@@ -18,6 +18,21 @@ public interface ImChatDubboService {
     ImChatPo queryOne(Long userId, Long sessionId);
 
     /**
+     * 批量查询用户在某会话下的聊天视图行。
+     */
+    List<ImChatPo> queryByUserAndSessionIds(Long userId, List<Long> sessionIds);
+
+    /**
+     * 同一会话下批量查询多个用户的聊天视图。
+     */
+    List<ImChatPo> queryBySessionIdAndUserIds(Long sessionId, List<Long> userIds);
+
+    /**
+     * 批量创建或更新聊天视图。
+     */
+    Boolean createOrModifyBatch(List<ImChatPo> chatList);
+
+    /**
      * 查询用户所有会话
      *
      * @param userId          用户ID

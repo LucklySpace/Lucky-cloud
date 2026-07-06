@@ -42,7 +42,7 @@ import java.util.concurrent.TimeUnit;
 @ConfigurationProperties(prefix = "lucky.im.security.rsa")
 public class RSAKeyProperties {
 
-    private static final int KEY_SIZE = 1024;
+    private static final int KEY_SIZE = 2048;
     private static final long TIMEOUT_MS = 5000;
     private static final String LOCK_DATA_ID = "rsa-key-refresh.lock";
     private static final long LOCK_TTL_MS = TimeUnit.SECONDS.toMillis(10);
@@ -50,7 +50,7 @@ public class RSAKeyProperties {
     /**
      * 定时刷新间隔（毫秒）
      */
-    private final String checkInterval = "1800000";
+    private static final String CHECK_INTERVAL = "1800000";
     /**
      * 盐值
      */
@@ -126,7 +126,7 @@ public class RSAKeyProperties {
     /**
      * 生成新密钥并发布到 Nacos
      */
-    public void generateAndPublish() throws Exception {
+    private void generateAndPublish() throws Exception {
         KeyPair keyPair = RSAUtil.generateKeyPair(KEY_SIZE, secret);
         String version = Instant.now().toString();
 
@@ -197,7 +197,7 @@ public class RSAKeyProperties {
      * 定时检查并刷新 RSA 密钥
      * 默认每小时检查一次，通过 Nacos 分布式锁确保只有一个实例执行刷新
      */
-    @Scheduled(fixedDelayString = checkInterval)
+    @Scheduled(fixedDelayString = CHECK_INTERVAL)
     public void scheduledRefresh() {
         if (!refreshEnabled || current == null) {
             return;

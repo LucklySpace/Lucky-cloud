@@ -58,7 +58,7 @@ public class ImOutboxService extends ServiceImpl<ImOutboxPoMapper, ImOutboxPo> i
         int a = attempts == null ? 0 : Math.max(0, attempts);
         Wrapper<ImOutboxPo> updateWrapper = Wrappers.<ImOutboxPo>lambdaUpdate()
                 .eq(ImOutboxPo::getId, id)
-                .set(ImOutboxPo::getStatus, status)
+                .set(ImOutboxPo::getOutboxStatus, status)
                 .set(ImOutboxPo::getAttempts, a);
         return super.update(updateWrapper);
     }
@@ -81,7 +81,7 @@ public class ImOutboxService extends ServiceImpl<ImOutboxPoMapper, ImOutboxPo> i
         lim = Math.max(1, Math.min(lim, 1000));
 
         Wrapper<ImOutboxPo> updateWrapper = Wrappers.<ImOutboxPo>lambdaQuery()
-                .eq(ImOutboxPo::getStatus, status)
+                .eq(ImOutboxPo::getOutboxStatus, status)
                 .last("limit " + lim);
         return super.list(updateWrapper);
     }
@@ -93,7 +93,7 @@ public class ImOutboxService extends ServiceImpl<ImOutboxPoMapper, ImOutboxPo> i
 
         Wrapper<ImOutboxPo> queryWrapper = Wrappers.<ImOutboxPo>lambdaQuery()
                 .eq(ImOutboxPo::getMessageId, messageId)
-                .eq(ImOutboxPo::getStatus, status)
+                .eq(ImOutboxPo::getOutboxStatus, status)
                 .last("limit " + lim);
         return super.list(queryWrapper);
     }

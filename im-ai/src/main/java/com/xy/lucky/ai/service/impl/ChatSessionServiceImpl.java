@@ -59,7 +59,7 @@ public class ChatSessionServiceImpl implements ChatSessionService {
     public ChatSessionVo create(String userId) {
         ChatSessionPo session = new ChatSessionPo();
         session.setId(UUID.randomUUID().toString());
-        session.setUserId(userId);
+        session.setOwnerId(userId);
         session.setCreatedAt(LocalDateTime.now());
         session.setStatus("active");
         session.setMessageCount(0);

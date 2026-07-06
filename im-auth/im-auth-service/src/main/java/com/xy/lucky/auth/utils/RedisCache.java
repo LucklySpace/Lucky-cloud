@@ -1,6 +1,7 @@
 package com.xy.lucky.auth.utils;
 
 import jakarta.annotation.Resource;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.RedisOperations;
@@ -19,11 +20,11 @@ import java.util.concurrent.TimeUnit;
  */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 @SuppressWarnings({"unchecked", "rawtypes"})
 public final class RedisCache {
 
-    @Resource
-    private RedisTemplate redisTemplate;
+    private final RedisTemplate redisTemplate;
 
     /**
      * 设置键的过期时间（秒）
@@ -135,6 +136,21 @@ public final class RedisCache {
             return true;
         } catch (Exception e) {
             log.error("Redis set 失败: key={}, time={}, unit={}", key, time, timeUnit, e);
+            return false;
+        }
+    }
+
+    public <T> boolean setIfAbsent(String key, T value, long time, TimeUnit timeUnit) {
+        try {
+            Boolean success;
+            if (time > 0) {
+                success = redisTemplate.opsForValue().setIfAbsent(key, value, time, timeUnit);
+            } else {
+                success = redisTemplate.opsForValue().setIfAbsent(key, value);
+            }
+            return Boolean.TRUE.equals(success);
+        } catch (Exception e) {
+            log.error("Redis setIfAbsent 失败: key={}, time={}, unit={}", key, time, timeUnit, e);
             return false;
         }
     }

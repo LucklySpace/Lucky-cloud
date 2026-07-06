@@ -23,16 +23,15 @@ public class ImSessionReadCursorPo extends BasePo {
     @TableId(value = "id")
     private Long id;
 
-    @TableField(value = "user_id")
-    private Long userId;
+    @TableField(value = "owner_id")
+    private Long ownerId;
 
     @TableField(value = "session_id")
     private Long sessionId;
 
-    @TableField(value = "read_sequence")
-    private Long readSequence;
+    @TableField(value = "read_seq")
+    private Long readSeq;
 
     @TableField(value = "last_read_time")
     private LocalDateTime lastReadTime;
 }
-

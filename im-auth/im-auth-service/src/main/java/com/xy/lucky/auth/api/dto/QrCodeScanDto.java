@@ -2,6 +2,7 @@ package com.xy.lucky.auth.api.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -25,7 +26,7 @@ public class QrCodeScanDto implements Serializable {
     /**
      * 授权用户 ID（移动端当前登录用户）。
      */
-    @NotBlank(message = "userId 不能为空")
+    @NotNull(message = "userId 不能为空")
     @Schema(description = "授权用户 ID", requiredMode = Schema.RequiredMode.REQUIRED)
-    private String userId;
+    private Long userId;
 }

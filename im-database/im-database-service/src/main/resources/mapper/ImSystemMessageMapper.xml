@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.xy.lucky.database.web.mapper.ImSystemMessageMapper">
+
+    <select id="selectByToUser" resultType="com.xy.lucky.domain.po.ImSystemMessagePo">
+        SELECT message_id,
+               to_user_id,
+               message_type,
+               message,
+               message_time,
+               message_temp_id,
+               extra,
+               shard_key,
+               creator,
+               create_time,
+               updater,
+               update_time,
+               deleted,
+               deleted_time,
+               deleter,
+               version
+        FROM im_system_message
+        WHERE to_user_id = #{toUserId}
+          AND deleted = false
+          AND message_id &gt; COALESCE(#{minSequence}, 0)
+        ORDER BY message_id ASC
+        <choose>
+            <when test="limit != null">
+                LIMIT #{limit}
+            </when>
+            <otherwise>
+                LIMIT 200
+            </otherwise>
+        </choose>
+    </select>
+
+    <select id="selectMaxSequenceByToUser" resultType="java.lang.Long">
+        SELECT COALESCE(MAX(message_id), 0)
+        FROM im_system_message
+        WHERE to_user_id = #{toUserId}
+          AND deleted = false
+    </select>
+
+</mapper>

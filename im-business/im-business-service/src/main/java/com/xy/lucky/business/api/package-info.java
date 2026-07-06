@@ -1,13 +1,12 @@
 /**
- * HTTP 网关协议层：与 {@link com.xy.lucky.business.domain} 领域模型分离。
+ * HTTP 协议层（对齐 im-auth）：
  *
  * <ul>
- *   <li>{@link com.xy.lucky.business.api.dto} — 入参（Request Body / Query），类名以 {@code Dto} 结尾；</li>
- *   <li>{@link com.xy.lucky.business.api.vo} — 出参（Response Body），类名以 {@code Vo} 结尾；</li>
- *   <li>{@link com.xy.lucky.business.api.mapper} — API 与领域 DTO/VO 的装配。</li>
+ *   <li>{@link com.xy.lucky.business.api.dto} — 入参 DTO；</li>
+ *   <li>{@link com.xy.lucky.business.api.vo} — 出参 VO；</li>
+ *   <li>{@link com.xy.lucky.business.api.validation} — 校验分组。</li>
  * </ul>
  *
- * <p>持久化实体见 {@code im-database-domain} 中的 {@code *Po}；本模块领域层使用
- * {@link com.xy.lucky.business.domain.dto} / {@link com.xy.lucky.business.domain.vo}。
+ * <p>PO ↔ API 映射仅在 {@link com.xy.lucky.business.domain.mapper}；Controller 直调 Service，无 api.mapper 装配层。
  */
 package com.xy.lucky.business.api;

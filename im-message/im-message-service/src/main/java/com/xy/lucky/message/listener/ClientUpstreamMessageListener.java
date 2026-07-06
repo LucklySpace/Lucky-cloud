@@ -1,7 +1,13 @@
 package com.xy.lucky.message.listener;
 
 import com.xy.lucky.core.enums.IMessageType;
-import com.xy.lucky.core.model.*;
+import com.xy.lucky.core.model.IMessage;
+import com.xy.lucky.core.model.IMessageWrap;
+import com.xy.lucky.core.model.IMSingleMessage;
+import com.xy.lucky.core.model.IMGroupMessage;
+import com.xy.lucky.core.model.IMVideoMessage;
+import com.xy.lucky.core.model.IMGroupAction;
+import com.xy.lucky.core.model.IMessageAction;
 import com.xy.lucky.message.config.MessageRabbitConstants;
 import com.xy.lucky.message.service.MessageService;
 import com.xy.lucky.utils.json.JacksonUtils;
@@ -68,6 +74,27 @@ public class ClientUpstreamMessageListener {
         handlerMap.put(IMessageType.VIDEO_MESSAGE, (wrap, fromId) -> decodeAndConsume(wrap, fromId, IMVideoMessage.class, messageService::sendVideoMessage));
         handlerMap.put(IMessageType.GROUP_OPERATION, (wrap, fromId) -> decodeAndConsume(wrap, fromId, IMGroupAction.class, messageService::sendGroupAction));
         handlerMap.put(IMessageType.MESSAGE_OPERATION, (wrap, fromId) -> decodeAndConsume(wrap, fromId, IMessageAction.class, messageService::recallMessage));
+        // 业务 ACK：客户端确认已收到消息（userId 取自上行 metadata/fromId，避免伪造）
+        handlerMap.put(IMessageType.ACK, this::consumeAck);
+    }
+
+    private void consumeAck(IMessageWrap<Object> wrap, String fromId) {
+        if (!StringUtils.hasText(fromId)) {
+            return;
+        }
+        Map<String, Object> map = JacksonUtils.parseObject(wrap.getData(), Map.class);
+        if (map == null) {
+            return;
+        }
+        Object mid = map.get("messageId");
+        if (mid == null) {
+            return;
+        }
+        String messageId = String.valueOf(mid);
+        if (!StringUtils.hasText(messageId)) {
+            return;
+        }
+        messageService.acknowledge(messageId, fromId);
     }
 
     private void invokeSafely(IMessageType messageType,

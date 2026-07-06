@@ -12,7 +12,7 @@ public interface LocationConverter {
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "createTime", ignore = true)
     @Mapping(target = "geohash", ignore = true)
-    @Mapping(target = "userId", ignore = true)
+    @Mapping(target = "ownerId", ignore = true)
     LocationHistoryPo toPo(LocationUpdateDto dto);
 
     @Mapping(target = "distance", ignore = true)

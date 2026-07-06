@@ -94,7 +94,10 @@ public class OssFileDownloadRange {
 
             //如果需要读取的片段，比单次读取的4096小，则使用读取片段大小读取
             if (toRead < buffer.length) {
-                output.write(buffer, 0, randomAccessFile.read(new byte[(int) toRead]));
+                read = randomAccessFile.read(buffer, 0, (int) toRead);
+                if (read > 0) {
+                    output.write(buffer, 0, read);
+                }
                 return;
             }
             while ((read = randomAccessFile.read(buffer)) > 0) {

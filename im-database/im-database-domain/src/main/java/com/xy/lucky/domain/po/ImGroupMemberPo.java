@@ -59,7 +59,7 @@ public class ImGroupMemberPo extends BasePo {
      * 群内昵称
      */
     @TableField(value = "nickname_ingroup")
-    private String nicknameIngroup;
+    private String groupNickname;
 
     /**
      * 群成员头像
@@ -80,6 +80,12 @@ public class ImGroupMemberPo extends BasePo {
     private String logoColor;
 
     /**
+     * 群内备注
+     */
+    @TableField(value = "remark")
+    private String remark;
+
+    /**
      * 入群时间
      */
     @TableField(value = "join_time")
@@ -94,14 +100,14 @@ public class ImGroupMemberPo extends BasePo {
     /**
      * 邀请人ID
      */
-    @TableField(value = "be_invite_user_id")
-    private Long beInviteUserId;
+    @TableField(value = "inviter_user_id")
+    private Long inviterUserId;
 
     /**
      * 成为群主时间
      */
-    @TableField(value = "be_owner_time")
-    private LocalDateTime beOwnerTime;
+    @TableField(value = "became_owner_time")
+    private LocalDateTime becameOwnerTime;
 
     /**
      * 最后发言时间
@@ -113,7 +119,7 @@ public class ImGroupMemberPo extends BasePo {
      * 消息接收起始时间
      */
     @TableField(value = "msg_time_start")
-    private LocalDateTime msgTimeStart;
+    private LocalDateTime messageTimeStart;
 
     /**
      * 进群来源

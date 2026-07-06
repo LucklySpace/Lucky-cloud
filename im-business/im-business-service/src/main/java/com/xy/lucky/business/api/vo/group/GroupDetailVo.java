@@ -17,11 +17,12 @@ public class GroupDetailVo implements Serializable {
     private Long ownerId;
     private Integer groupType;
     private String groupName;
-    private Integer status;
-    private Integer mute;
-    private Integer applyJoinType;
-    private String avatar;
+    private Integer groupStatus;
+    private Integer muteAll;
+    private Integer joinType;
+    private String groupAvatar;
     private Integer memberCount;
     private String introduction;
     private String notification;
+    private Long createTime;
 }

@@ -7,13 +7,17 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.io.Serializable;
+
 @Data
 @Builder
 @AllArgsConstructor
 @NoArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @Schema(description = "文件下载范围")
-public class FileDownloadRangeDto {
+public class FileDownloadRangeDto implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     @Schema(description = "开始位置")
     private Long start;

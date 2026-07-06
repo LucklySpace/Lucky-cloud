@@ -2,6 +2,7 @@ package com.xy.lucky.auth.api.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -17,9 +18,9 @@ import lombok.NoArgsConstructor;
 @Schema(description = "修改密码请求")
 public class ChangePasswordDto {
 
-    @NotBlank(message = "用户ID不能为空")
+    @NotNull(message = "用户ID不能为空")
     @Schema(description = "用户ID")
-    private String userId;
+    private Long userId;
 
     @NotBlank(message = "旧密码不能为空")
     @Schema(description = "旧密码密文（RSA加密）")

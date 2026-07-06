@@ -6,12 +6,14 @@ import com.xy.lucky.oss.client.OssProperties;
 import com.xy.lucky.oss.client.OssTemplate;
 import com.xy.lucky.oss.domain.OssFileUploadProgress;
 import com.xy.lucky.oss.domain.po.OssFilePo;
-import com.xy.lucky.oss.domain.vo.FileChunkVo;
 import com.xy.lucky.oss.enums.StorageBucketEnum;
 import com.xy.lucky.oss.exception.FileException;
+import com.xy.lucky.rpc.api.leaf.ImBizIdDubboService;
+import com.xy.lucky.rpc.api.oss.vo.FileChunkVo;
 import com.xy.lucky.utils.string.StringUtils;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -67,6 +69,17 @@ public class OssUtils {
     @Resource
     private OssProperties ossProperties;
 
+    @DubboReference
+    private ImBizIdDubboService bizIdService;
+
+    public String nextUploadId() {
+        return bizIdService.nextOssUploadId();
+    }
+
+    public String nextObjectNameToken() {
+        return bizIdService.nextOssObjectNameToken();
+    }
+
     // ==================== 分片上传 ====================
 
     /**
@@ -80,7 +93,7 @@ public class OssUtils {
     public FileChunkVo initUpload(OssFilePo req) {
         String bucket = getOrCreateBucketByFileName(req.getFileName());
         String object = getObjectName(generatePath(), req.getFileName());
-        String uploadId = UUID.randomUUID().toString();
+        String uploadId = nextUploadId();
         req.setObjectKey(object);
         req.setBucketName(bucket);
         req.setUploadId(uploadId);
@@ -306,6 +319,18 @@ public class OssUtils {
         }
     }
 
+    public void deleteObjectQuietly(String bucketName, String objectName) {
+        if (StringUtils.isBlank(bucketName) || StringUtils.isBlank(objectName)) {
+            return;
+        }
+        try {
+            ossTemplate.deleteObject(bucketName, objectName);
+            log.info("删除对象成功 {}/{}", bucketName, objectName);
+        } catch (Exception e) {
+            log.warn("删除对象失败 {}/{}", bucketName, objectName, e);
+        }
+    }
+
     /**
      * 支持断点续传的下载
      * <p>
@@ -341,27 +366,27 @@ public class OssUtils {
                 return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE).build();
             }
 
-            // 获取对象内容
+            // 获取对象内容 —— 使用 try-with-resources 确保关闭
             S3Object s3Object = ossTemplate.getObject(bucket, object);
-            InputStream is = s3Object.getObjectContent();
+            try (InputStream is = s3Object.getObjectContent()) {
+                // 跳到起始位置
+                is.skip(start);
 
-            // 跳到起始位置
-            is.skip(start);
+                HttpHeaders headers = new HttpHeaders();
+                headers.setContentDisposition(ContentDisposition.builder("attachment")
+                        .filename(fileName, StandardCharsets.UTF_8)
+                        .build());
+                headers.add(HttpHeaders.ACCEPT_RANGES, "bytes");
+                headers.add(HttpHeaders.CONTENT_TYPE, metadata.getContentType());
+                headers.setContentLength(end - start + 1L);
 
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentDisposition(ContentDisposition.builder("attachment")
-                    .filename(fileName, StandardCharsets.UTF_8)
-                    .build());
-            headers.add(HttpHeaders.ACCEPT_RANGES, "bytes");
-            headers.add(HttpHeaders.CONTENT_TYPE, metadata.getContentType());
-            headers.setContentLength(end - start + 1L);
+                if (hasRange) {
+                    headers.set(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + fileSize);
+                }
 
-            if (hasRange) {
-                headers.set(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + fileSize);
+                HttpStatus status = hasRange ? HttpStatus.PARTIAL_CONTENT : HttpStatus.OK;
+                return ResponseEntity.status(status).headers(headers).body(new InputStreamResource(is));
             }
-
-            HttpStatus status = hasRange ? HttpStatus.PARTIAL_CONTENT : HttpStatus.OK;
-            return ResponseEntity.status(status).headers(headers).body(new InputStreamResource(is));
 
         } catch (IllegalArgumentException iae) {
             log.warn("下载参数非法 bucket={} object={} range={}", bucket, object, range, iae);

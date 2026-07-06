@@ -8,6 +8,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.io.Serializable;
 import java.util.Map;
 
 @Data
@@ -16,7 +17,9 @@ import java.util.Map;
 @NoArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @Schema(description = "文件上传进度")
-public class FileUploadProgressVo {
+public class FileUploadProgressVo implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     @Schema(description = "是否为新文件 （从未上传过的文件）,1是 0否")
     private Integer isNew;

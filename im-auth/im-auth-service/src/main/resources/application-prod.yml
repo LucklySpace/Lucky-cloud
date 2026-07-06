@@ -54,11 +54,11 @@ lucky:
       crypto:
         default-encrypt: AES
         default-decrypt: AES
-        aes-key: g64fi7uihebib6d34njcbybfiuyiusyhdf98q38i7unqi7ew
+        aes-key: ${IM_AUTH_AES_KEY:}
       sign:
-        secret: g876q3f4fiddybc7684cq87b634fg87
+        secret: ${IM_AUTH_SIGN_SECRET:}
       rsa:
-        secret: g876q3f4fiddybc7684cq87b634fg87  # 可选，用于确定性生成
+        secret: ${IM_AUTH_RSA_SECRET:}
         data-id: im-rsa-keys.yml
         refresh-enabled: true
         check-interval: 1800000 # 单位：毫秒
@@ -84,7 +84,7 @@ lucky:
         expiration: 30                                                      #JWT过期时间 单位：min
         refresh-expiration: 168                                             #refreshToken 过期时间 单位：hour
         reuse-refresh-tokens: true
-        secret: 'dasfdffdsfgfadgfshfghfgdsfgxcxfdghhfh'                     #JWT盐值
+        secret: ${IM_AUTH_JWT_SECRET:}
         ignore:
           - '/api/v1/auth/login'
           - '/api/v1/auth/encrypt'

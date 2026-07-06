@@ -21,11 +21,9 @@ import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
-import org.springframework.data.redis.connection.ReactiveRedisConnectionFactory;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
-import org.springframework.data.redis.core.ReactiveRedisTemplate;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.listener.RedisMessageListenerContainer;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
 import org.springframework.data.redis.serializer.RedisSerializer;
@@ -34,18 +32,10 @@ import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 
-@EnableCaching  //开启缓存注解功能
+@EnableCaching
 @Configuration
 public class RedisConfig extends CachingConfigurerSupport {
 
-//    @Value("${spring.data.redis.redisson.address}")
-//    private String address;
-//
-//    @Bean(destroyMethod = "shutdown")
-//    public RedissonClient redisson() throws IOException {
-//        return Redisson.create(
-//                Config.fromYAML(new ClassPathResource(address).getInputStream()));
-//    }
 
     @Value("${spring.data.redis.redisson.address}")
     private String address;
@@ -71,6 +61,7 @@ public class RedisConfig extends CachingConfigurerSupport {
         return Redisson.create(config);
     }
 
+
     @Bean
     public RedisCacheConfiguration redisCacheConfiguration() {
         RedisSerializer<Object> valueSerializer = redisValueSerializer();
@@ -83,13 +74,8 @@ public class RedisConfig extends CachingConfigurerSupport {
 
 
     @Bean
-    public ReactiveRedisTemplate<String, Object> reactiveRedisTemplate(ReactiveRedisConnectionFactory factory) {
-        StringRedisSerializer keySerializer = new StringRedisSerializer();
-        RedisSerializer<Object> valueSerializer = redisValueSerializer();
-        RedisSerializationContext.RedisSerializationContextBuilder<String, Object> builder =
-                RedisSerializationContext.newSerializationContext(keySerializer);
-        RedisSerializationContext<String, Object> context = builder.value(valueSerializer).hashValue(valueSerializer).build();
-        return new ReactiveRedisTemplate<>(factory, context);
+    public StringRedisTemplate stringRedisTemplate(RedisConnectionFactory factory) {
+        return new StringRedisTemplate(factory);
     }
 
     @Bean
@@ -106,13 +92,6 @@ public class RedisConfig extends CachingConfigurerSupport {
 
         template.afterPropertiesSet();
         return template;
-    }
-
-    @Bean
-    public RedisMessageListenerContainer redisMessageListenerContainer(RedisConnectionFactory factory) {
-        RedisMessageListenerContainer container = new RedisMessageListenerContainer();
-        container.setConnectionFactory(factory);
-        return container;
     }
 
     private RedisSerializer<Object> redisValueSerializer() {
@@ -135,7 +114,7 @@ public class RedisConfig extends CachingConfigurerSupport {
 
         objectMapper.activateDefaultTyping(
                 LaissezFaireSubTypeValidator.instance,
-                ObjectMapper.DefaultTyping.EVERYTHING,
+                ObjectMapper.DefaultTyping.NON_FINAL,
                 JsonTypeInfo.As.PROPERTY
         );
         return objectMapper;

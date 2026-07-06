@@ -6,10 +6,9 @@ import lombok.Data;
 import lombok.experimental.Accessors;
 
 import java.io.Serializable;
-import java.time.LocalDateTime;
 
 /**
- * 会话列表/详情 API 响应（与 {@link com.xy.lucky.business.domain.vo.ChatVo} 字段对齐）。
+ * 会话列表/详情响应。
  */
 @Data
 @Accessors(chain = true)
@@ -19,6 +18,9 @@ public class ChatSessionVo implements Serializable {
 
     @Schema(description = "会话视图 ID")
     private Long chatId;
+
+    @Schema(description = "底层 session 主键（消息历史拉取使用）")
+    private Long sessionId;
 
     @Schema(description = "消息类型编码：1000 单聊，1001 群聊")
     private Integer chatType;
@@ -39,16 +41,13 @@ public class ChatSessionVo implements Serializable {
     private Long sequence;
 
     @Schema(description = "未读条数")
-    private Long unreadCount;
+    private Integer unread;
 
     @Schema(description = "展示名称")
     private String name;
 
     @Schema(description = "展示头像")
     private String avatar;
-
-    @Schema(description = "兼容字段：未读标记")
-    private Integer unread;
 
     @Schema(description = "展示对象 ID")
     private Long id;
@@ -59,6 +58,9 @@ public class ChatSessionVo implements Serializable {
     @Schema(description = "最后一条消息内容类型")
     private Integer messageContentType;
 
-    @Schema(description = "最后一条消息时间")
-    private LocalDateTime messageTime;
+    @Schema(description = "最后一条消息时间（毫秒时间戳）")
+    private Long messageTime;
+
+    @Schema(description = "消息草稿")
+    private String draft;
 }

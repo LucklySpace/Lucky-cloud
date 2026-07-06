@@ -1,43 +1,60 @@
 package com.xy.lucky.gateway.utils;
 
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.util.DigestUtils;
-
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
-@Slf4j
 public class SignUtils {
+
+    private static final String HMAC_SHA256 = "HmacSHA256";
+
+    private SignUtils() {
+    }
 
     /**
      * 计算签名：过滤掉复杂对象，只保留 string/number/boolean 字符串表示
      */
     public static String calculateSign(Map<String, ?> params, String appSecret) {
-        // 1. TreeMap 排序
         SortedMap<String, String> sortedParams = new TreeMap<>();
-        for (Map.Entry<String, ?> entry : params.entrySet()) {
-            String key = entry.getKey();
-            if ("sign".equalsIgnoreCase(key)) continue;
+        if (params != null) {
+            for (Map.Entry<String, ?> entry : params.entrySet()) {
+                String key = entry.getKey();
+                if ("sign".equalsIgnoreCase(key)) {
+                    continue;
+                }
 
-            Object value = entry.getValue();
-            if (value instanceof String || value instanceof Number || value instanceof Boolean) {
-                sortedParams.put(key, String.valueOf(value));
+                Object value = entry.getValue();
+                if (value instanceof String || value instanceof Number || value instanceof Boolean) {
+                    sortedParams.put(key, String.valueOf(value));
+                }
             }
         }
 
-        // 2. 拼接字符串 key1=val1&key2=val2&...&appSecret=xxx
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<String, String> entry : sortedParams.entrySet()) {
             sb.append(entry.getKey()).append("=").append(entry.getValue()).append("&");
         }
-        sb.append("appSecret=").append(appSecret);
+        if (!sb.isEmpty()) {
+            sb.setLength(sb.length() - 1);
+        }
+        return hmacSha256Hex(sb.toString(), appSecret == null ? "" : appSecret);
+    }
 
-        // 3. 打印调试用
-        log.info("后端签名前 sb: " + sb);
-
-        // 4. MD5 转大写
-        return DigestUtils.md5DigestAsHex(sb.toString().getBytes(StandardCharsets.UTF_8)).toUpperCase();
+    private static String hmacSha256Hex(String payload, String secret) {
+        try {
+            Mac mac = Mac.getInstance(HMAC_SHA256);
+            mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), HMAC_SHA256));
+            byte[] digest = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(String.format("%02X", b));
+            }
+            return hex.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("calculate gateway sign failed", e);
+        }
     }
 }

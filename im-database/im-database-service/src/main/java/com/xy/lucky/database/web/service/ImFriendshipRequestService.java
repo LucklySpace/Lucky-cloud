@@ -61,7 +61,7 @@ public class ImFriendshipRequestService extends ServiceImpl<ImFriendshipRequestM
     public Boolean modifyStatus(Long applyId, Short status) {
         Wrapper<ImFriendshipRequestPo> updateWrapper = Wrappers.<ImFriendshipRequestPo>lambdaUpdate()
                 .eq(ImFriendshipRequestPo::getApplyId, applyId)
-                .set(ImFriendshipRequestPo::getStatus, status);
+                .set(ImFriendshipRequestPo::getApplyStatus, status);
         return super.update(null, updateWrapper);
     }
 

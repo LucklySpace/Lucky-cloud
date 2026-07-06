@@ -4,8 +4,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 简单的环形缓冲区，用于缓存ID
- * 使用无锁队列和原子计数保证线程安全，减少锁竞争
+ * 有界并发队列，用于缓存预生成的 ID。
  *
  * @param <E> 元素类型
  */

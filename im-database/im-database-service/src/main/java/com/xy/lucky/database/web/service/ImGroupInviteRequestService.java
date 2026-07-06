@@ -28,7 +28,7 @@ public class ImGroupInviteRequestService extends ServiceImpl<ImGroupInviteReques
         var wrapper = Wrappers.<ImGroupInviteRequestPo>lambdaQuery()
                 .eq(ImGroupInviteRequestPo::getGroupId, groupId);
         if (status != null) {
-            wrapper.eq(ImGroupInviteRequestPo::getStatus, status);
+            wrapper.eq(ImGroupInviteRequestPo::getInviteStatus, status);
         }
         if (minUpdateTime != null) {
             wrapper.gt(ImGroupInviteRequestPo::getUpdateTime, minUpdateTime);

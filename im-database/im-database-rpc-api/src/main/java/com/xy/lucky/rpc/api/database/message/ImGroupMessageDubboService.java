@@ -1,6 +1,6 @@
 package com.xy.lucky.rpc.api.database.message;
 
-import com.xy.lucky.domain.po.ImMessagePo;
+import com.xy.lucky.domain.po.ImGroupMessagePo;
 
 import java.util.List;
 
@@ -14,7 +14,7 @@ public interface ImGroupMessageDubboService {
      * @param limit       限制条数
      * @return 消息列表
      */
-    List<ImMessagePo> queryList(Long sessionId, Long minSequence, Integer limit);
+    List<ImGroupMessagePo> queryList(Long sessionId, Long minSequence, Integer limit);
 
     /**
      * 查询会话当前最大消息序列。
@@ -30,7 +30,7 @@ public interface ImGroupMessageDubboService {
      * @param messageId 消息ID
      * @return 消息
      */
-    ImMessagePo queryOne(Long messageId);
+    ImGroupMessagePo queryOne(Long messageId);
 
     /**
      * 插入消息
@@ -38,29 +38,11 @@ public interface ImGroupMessageDubboService {
      * @param messagePo 消息
      * @return 是否成功
      */
-    boolean create(ImMessagePo messagePo);
+    Boolean create(ImGroupMessagePo messagePo);
 
-    /**
-     * 批量插入消息
-     *
-     * @param messagePoList 消息列表
-     * @return 是否成功
-     */
-    boolean createBatch(List<ImMessagePo> messagePoList);
+    Boolean createBatch(List<ImGroupMessagePo> messagePoList);
 
-    /**
-     * 更新消息
-     *
-     * @param messagePo 消息
-     * @return 是否成功
-     */
-    boolean modify(ImMessagePo messagePo);
+    Boolean modify(ImGroupMessagePo messagePo);
 
-    /**
-     * 删除消息
-     *
-     * @param messageId 群组消息ID
-     * @return 是否成功
-     */
-    boolean removeOne(Long messageId);
+    Boolean removeOne(Long messageId);
 }

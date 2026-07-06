@@ -9,7 +9,9 @@ import com.xy.lucky.auth.security.config.QRCodeProperties;
 import lombok.extern.slf4j.Slf4j;
 
 import javax.imageio.ImageIO;
-import java.awt.*;
+import java.awt.AlphaComposite;
+import java.awt.Color;
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -35,7 +37,7 @@ import java.util.Map;
 @Slf4j
 public class QRCodeUtil {
 
-    private static QRCodeProperties config = new QRCodeProperties();
+    private static volatile QRCodeProperties config = new QRCodeProperties();
 
     /**
      * 注入二维码全局配置（通常在 Spring 启动时调用一次）
@@ -43,7 +45,13 @@ public class QRCodeUtil {
      * @param qrCodeConfig 二维码配置对象
      */
     public static void setQRCodeConfig(QRCodeProperties qrCodeConfig) {
-        config = qrCodeConfig;
+        if (qrCodeConfig != null) {
+            config = qrCodeConfig;
+        }
+    }
+
+    // Private constructor to prevent instantiation
+    private QRCodeUtil() {
     }
 
     // ==================== 文件输出 ====================

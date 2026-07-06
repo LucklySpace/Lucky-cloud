@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.xy.lucky.database.web.mapper.ImGroupMemberMapper;
+import com.xy.lucky.database.web.utils.EntityMergeUtils;
 import com.xy.lucky.domain.po.ImGroupMemberPo;
 import com.xy.lucky.rpc.api.database.group.ImGroupMemberDubboService;
 import lombok.RequiredArgsConstructor;
@@ -51,12 +52,30 @@ public class ImGroupMemberService extends ServiceImpl<ImGroupMemberMapper, ImGro
 
     @Override
     public Boolean modify(ImGroupMemberPo groupMember) {
-        return super.updateById(groupMember);
+        if (groupMember == null || groupMember.getId() == null) {
+            return false;
+        }
+        ImGroupMemberPo existing = super.getById(groupMember.getId());
+        if (existing == null) {
+            return false;
+        }
+        EntityMergeUtils.copyNonNullProperties(groupMember, existing);
+        if (existing.getVersion() == null) {
+            existing.setVersion(0);
+        }
+        return super.updateById(existing);
     }
 
     @Override
     public Boolean modifyBatch(List<ImGroupMemberPo> groupMemberList) {
-        return super.updateBatchById(groupMemberList);
+        if (groupMemberList == null || groupMemberList.isEmpty()) {
+            return true;
+        }
+        boolean ok = true;
+        for (ImGroupMemberPo patch : groupMemberList) {
+            ok = modify(patch) && ok;
+        }
+        return ok;
     }
 
     @Override

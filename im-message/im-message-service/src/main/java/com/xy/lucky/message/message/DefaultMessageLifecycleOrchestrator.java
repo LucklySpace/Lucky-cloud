@@ -1,10 +1,9 @@
 package com.xy.lucky.message.message;
 
 import com.xy.lucky.core.constants.IMConstant;
+import com.xy.lucky.domain.po.ImOutboxPo;
 import com.xy.lucky.core.model.IMRegisterUser;
 import com.xy.lucky.core.model.IMessageWrap;
-import com.xy.lucky.message.common.LeafIdGenerator;
-import com.xy.lucky.message.config.IdGeneratorConstant;
 import com.xy.lucky.message.message.dispatch.LightweightTimeWheel;
 import com.xy.lucky.message.message.dispatch.MessageDispatchTask;
 import com.xy.lucky.message.message.monitor.MessageMetricsRecorder;
@@ -17,12 +16,11 @@ import com.xy.lucky.mq.rabbit.core.RabbitTemplateFactory;
 import com.xy.lucky.utils.json.JacksonUtils;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
-import jakarta.annotation.Resource;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.core.ReturnedMessage;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.RedisCallback;
@@ -32,8 +30,20 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
-import java.util.*;
-import java.util.concurrent.*;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 默认消息生命周期编排器。
@@ -41,7 +51,6 @@ import java.util.concurrent.*;
  */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrchestrator {
 
     private static final String OUTBOX_MARK_KEY_PREFIX = "im:outbox:delivered:";
@@ -55,16 +64,12 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     private final OutboxRecordService outboxRecordService;
     private final MessageMetricsRecorder messageMetricsRecorder;
     private final RedisTemplate<String, Object> redisTemplate;
-    private final LeafIdGenerator leafIdGenerator;
+    private final ExecutorService messagePushExecutor;
+    private final ScheduledExecutorService scheduledExecutor;
+
     private BlockingQueue<MessageDispatchTask> dispatchQueue;
     private final Map<String, MessageDispatchTask> pendingTaskMap = new ConcurrentHashMap<>();
     private final Map<String, Long> pendingTaskStartMap = new ConcurrentHashMap<>();
-
-    @Resource(name = "messagePushExecutor")
-    private ExecutorService messagePushExecutor;
-
-    @Resource(name = "scheduledExecutor")
-    private ScheduledExecutorService scheduledExecutor;
 
     @Value("${lucky.im.message.dispatch.max-retry:3}")
     private int maxRetry;
@@ -95,8 +100,35 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     @Value("${lucky.im.message.dispatch.connection-count-scan-enabled:false}")
     private boolean connectionCountScanEnabled;
 
+    @Value("${lucky.im.message.dispatch.outbox-recovery-enabled:true}")
+    private boolean outboxRecoveryEnabled;
+
+    @Value("${lucky.im.message.dispatch.outbox-recovery-limit:500}")
+    private int outboxRecoveryLimit;
+
     private RabbitTemplate rabbitTemplate;
     private LightweightTimeWheel retryTimeWheel;
+
+    public DefaultMessageLifecycleOrchestrator(
+            RedisUtil redisUtil,
+            RabbitTemplateFactory rabbitTemplateFactory,
+            MessageStatusService messageStatusService,
+            OfflineMessageService offlineMessageService,
+            OutboxRecordService outboxRecordService,
+            MessageMetricsRecorder messageMetricsRecorder,
+            RedisTemplate<String, Object> redisTemplate,
+            @Qualifier("messagePushExecutor") ExecutorService messagePushExecutor,
+            @Qualifier("scheduledExecutor") ScheduledExecutorService scheduledExecutor) {
+        this.redisUtil = redisUtil;
+        this.rabbitTemplateFactory = rabbitTemplateFactory;
+        this.messageStatusService = messageStatusService;
+        this.offlineMessageService = offlineMessageService;
+        this.outboxRecordService = outboxRecordService;
+        this.messageMetricsRecorder = messageMetricsRecorder;
+        this.redisTemplate = redisTemplate;
+        this.messagePushExecutor = messagePushExecutor;
+        this.scheduledExecutor = scheduledExecutor;
+    }
 
     /**
      * 初始化分发器，构建 MQ 模板并启动任务消费循环。
@@ -123,6 +155,9 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         int size = Math.max(1, workerSize);
         for (int i = 0; i < size; i++) {
             messagePushExecutor.execute(this::dispatchLoop);
+        }
+        if (outboxRecoveryEnabled) {
+            scheduledExecutor.schedule(this::recoverPendingOutbox, 2, TimeUnit.SECONDS);
         }
         log.info("消息生命周期编排器启动完成: workerSize={}, queueCapacity={}, maxRetry={}, retryDelayMs={}, retryWheelTickMs={}, retryWheelSlots={}",
                 size, capacity, maxRetry, retryDelayMs, retryWheelTickMs, retryWheelSlots);
@@ -202,7 +237,8 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         }
         List<OfflineMessageRecord> records = offlineMessageService.pull(userId, OFFLINE_REPLAY_BATCH_SIZE);
         for (OfflineMessageRecord record : records) {
-            enqueueDispatch(record.messageId(), onlineUser.getBrokerId(), List.of(userId), record.payload(), 0, System.currentTimeMillis());
+            enqueueDispatch(String.valueOf(record.messageId()), onlineUser.getBrokerId(), List.of(userId), record.payload(), 0, System.currentTimeMillis());
+            offlineMessageService.ack(userId, List.of(record));
         }
     }
 
@@ -367,12 +403,70 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         messageMetricsRecorder.onDispatchCreated();
     }
 
+    private void recoverPendingOutbox() {
+        try {
+            List<ImOutboxPo> records = outboxRecordService.recoverPending(outboxRecoveryLimit);
+            if (CollectionUtils.isEmpty(records)) {
+                return;
+            }
+            long now = System.currentTimeMillis();
+            int recovered = 0;
+            for (ImOutboxPo record : records) {
+                if (record == null || record.getId() == null || record.getMessageId() == null
+                        || !StringUtils.hasText(record.getRoutingKey()) || record.getPayload() == null) {
+                    continue;
+                }
+                String payload = payloadToString(record.getPayload());
+                List<String> userIds = extractUserIds(payload);
+                MessageDispatchTask task = MessageDispatchTask.builder()
+                        .correlationId(buildCorrelationId(String.valueOf(record.getMessageId()), record.getRoutingKey()))
+                        .messageId(String.valueOf(record.getMessageId()))
+                        .outboxId(record.getId())
+                        .brokerId(record.getRoutingKey())
+                        .userIds(userIds)
+                        .payload(payload)
+                        .attempt(Math.max(0, Optional.ofNullable(record.getAttempts()).orElse(0)))
+                        .firstEnqueueAt(now)
+                        .build();
+                offerDispatch(task);
+                recovered++;
+            }
+            log.info("恢复待投递 outbox 完成: scanned={}, recovered={}", records.size(), recovered);
+        } catch (Exception e) {
+            log.error("恢复待投递 outbox 失败", e);
+        }
+    }
+
+    private String payloadToString(Object payload) {
+        if (payload instanceof String text) {
+            return text;
+        }
+        return JacksonUtils.toJSONString(payload);
+    }
+
+    private List<String> extractUserIds(String payload) {
+        try {
+            IMessageWrap<?> wrapper = JacksonUtils.parseObject(payload, IMessageWrap.class);
+            if (wrapper == null || CollectionUtils.isEmpty(wrapper.getIds())) {
+                return List.of();
+            }
+            return wrapper.getIds().stream()
+                    .map(String::valueOf)
+                    .filter(StringUtils::hasText)
+                    .distinct()
+                    .toList();
+        } catch (Exception e) {
+            log.warn("恢复 outbox 时解析目标用户失败: {}", e.getMessage());
+            return List.of();
+        }
+    }
+
     /**
      * 将离线用户消息落库到 Redis，供后续上线补发。
      */
     private void storeOfflineMessage(String userId, String messageId, Integer messageType, String payload) {
         offlineMessageService.store(userId, OfflineMessageRecord.builder()
-                .messageId(messageId)
+                .messageId(messageId != null ? Long.valueOf(messageId) : null)
                 .messageType(messageType)
                 .payload(payload)
                 .build());
@@ -399,7 +493,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     }
 
     private String buildCorrelationId(String messageId, String brokerId) {
-        return messageId + ":" + brokerId + ":" + leafIdGenerator.nextString(IdGeneratorConstant.correlation_id);
+        return messageId + ":" + brokerId + ":" + UUID.randomUUID();
     }
 
     private void refreshConnectionCount() {

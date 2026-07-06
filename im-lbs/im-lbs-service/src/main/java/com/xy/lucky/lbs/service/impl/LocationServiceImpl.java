@@ -96,7 +96,7 @@ public class LocationServiceImpl implements LocationService {
     public void saveToHistoryAsync(String userId, LocationUpdateDto dto, String geohash) {
         try {
             LocationHistoryPo history = converter.toPo(dto);
-            history.setUserId(userId);
+            history.setOwnerId(userId);
             history.setGeohash(geohash);
             history.setCreateTime(LocalDateTime.now());
             locationHistoryMapper.insert(history);

@@ -46,7 +46,7 @@
 /// /
 /// /            AiSession ent = new AiSession();
 /// /            ent.setSessionId(conversationId);
-/// /            ent.setType(msg.getMessageType().getValue());
+/// /            ent.setType(msg.getMessageContentType().getValue());
 /// /            ent.setText(text);
 /// /            listIn.add(ent);
 /// /        }

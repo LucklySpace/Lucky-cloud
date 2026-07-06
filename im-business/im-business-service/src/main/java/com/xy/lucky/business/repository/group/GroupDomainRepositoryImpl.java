@@ -9,11 +9,7 @@ import com.xy.lucky.domain.po.ImGroupMemberPo;
 import com.xy.lucky.domain.po.ImGroupNoticePo;
 import com.xy.lucky.domain.po.ImGroupPo;
 import com.xy.lucky.domain.po.ImUserDataPo;
-import com.xy.lucky.rpc.api.database.group.ImGroupDubboService;
-import com.xy.lucky.rpc.api.database.group.ImGroupExtDubboService;
-import com.xy.lucky.rpc.api.database.group.ImGroupInviteRequestDubboService;
-import com.xy.lucky.rpc.api.database.group.ImGroupMemberDubboService;
-import com.xy.lucky.rpc.api.database.group.ImGroupNoticeDubboService;
+import com.xy.lucky.rpc.api.database.group.*;
 import com.xy.lucky.rpc.api.database.user.ImUserDataDubboService;
 import com.xy.lucky.rpc.api.message.MessageDubboService;
 import com.xy.lucky.rpc.api.oss.media.MediaDubboService;
@@ -122,6 +118,11 @@ public class GroupDomainRepositoryImpl implements GroupDomainRepository {
     }
 
     @Override
+    public List<ImGroupInviteRequestPo> listInviteRequests(Long groupId, Short status) {
+        return groupInviteRequestDubboService.queryList(groupId, status, null);
+    }
+
+    @Override
     public Boolean createGroupExt(ImGroupExtPo po) {
         return groupExtDubboService.create(po);
     }
@@ -142,6 +143,11 @@ public class GroupDomainRepositoryImpl implements GroupDomainRepository {
     }
 
     @Override
+    public List<ImGroupExtPo> listGroupExtByGroupIds(List<Long> groupIds) {
+        return groupExtDubboService.queryByGroupIds(groupIds);
+    }
+
+    @Override
     public List<ImGroupNoticePo> listGroupNotices(Long groupId) {
         return groupNoticeDubboService.queryList(groupId);
     }
@@ -154,6 +160,11 @@ public class GroupDomainRepositoryImpl implements GroupDomainRepository {
     @Override
     public ImGroupNoticePo queryTopGroupNotice(Long groupId) {
         return groupNoticeDubboService.queryTopOne(groupId);
+    }
+
+    @Override
+    public List<ImGroupNoticePo> listTopGroupNoticesByGroupIds(List<Long> groupIds) {
+        return groupNoticeDubboService.queryTopByGroupIds(groupIds);
     }
 
     @Override

@@ -29,7 +29,7 @@ public class MyThread extends Thread {
                     System.out.println("窗口" + Thread.currentThread().getName() + "票已经售完");
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                throw new IllegalStateException("ticket worker failed", e);
             } finally {
                 lock.unlock();//手动解锁
             }

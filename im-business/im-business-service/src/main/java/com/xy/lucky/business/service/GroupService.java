@@ -1,110 +1,48 @@
 package com.xy.lucky.business.service;
 
-
-import com.xy.lucky.business.domain.dto.GroupDto;
-import com.xy.lucky.business.domain.dto.GroupInviteDto;
-import com.xy.lucky.business.domain.dto.GroupMemberDto;
-import com.xy.lucky.business.domain.vo.GroupVo;
-
-import java.util.Map;
+import com.xy.lucky.business.api.dto.group.*;
+import com.xy.lucky.business.api.vo.common.BooleanResultVo;
+import com.xy.lucky.business.api.vo.group.GroupDetailVo;
+import com.xy.lucky.business.api.vo.group.GroupInviteRequestListVo;
+import com.xy.lucky.business.api.vo.group.GroupMembersMapVo;
+import com.xy.lucky.business.api.vo.group.GroupTextResultVo;
 
 /**
- * 群组服务接口
- *
- * @author xy
+ * 群组服务：入参 API DTO，出参 API VO。
  */
 public interface GroupService {
 
-    /**
-     * 获取群成员列表
-     */
-    Map<?, ?> getGroupMembers(GroupDto groupDto);
+    GroupMembersMapVo getGroupMembers(GroupDto request);
 
-    /**
-     * 退出群聊
-     */
-    void quitGroup(GroupDto groupDto);
+    void quitGroup(GroupDto request);
 
-    /**
-     * 邀请/创建群组
-     */
-    String inviteGroup(GroupInviteDto groupInviteDto);
+    GroupTextResultVo createGroup(GroupCreateDto request);
 
-    /**
-     * 获取群信息
-     */
-    GroupVo groupInfo(GroupDto groupDto);
+    GroupTextResultVo inviteMembersToGroup(GroupInviteMembersDto request);
 
-    /**
-     * 更新群信息
-     */
-    Boolean updateGroupInfo(GroupDto groupDto);
+    GroupDetailVo groupInfo(GroupDto request);
 
-    /**
-     * 审批群邀请
-     */
-    String approveGroupInvite(GroupInviteDto groupInviteDto);
+    BooleanResultVo updateGroupInfo(GroupDto request);
 
-    /**
-     * 更新群成员信息
-     */
-    Boolean updateGroupMember(GroupMemberDto groupMemberDto);
+    GroupTextResultVo approveGroupInvite(GroupInviteDto request);
 
-    // ==================== 群管理操作 ====================
+    GroupInviteRequestListVo listGroupInviteRequests(GroupInviteListQueryDto request);
 
-    /**
-     * 踢出群成员
-     *
-     * @param dto 包含 groupId、userId（操作者）、targetUserId（被踢人）
-     */
-    void kickMember(GroupMemberDto dto);
+    BooleanResultVo updateGroupMember(GroupMemberDto request);
 
-    /**
-     * 设置/取消管理员
-     *
-     * @param dto 包含 groupId、userId（群主）、targetUserId（目标成员）、role
-     */
-    void setAdmin(GroupMemberDto dto);
+    void kickMember(GroupMemberDto request);
 
-    /**
-     * 移交群主
-     *
-     * @param dto 包含 groupId、userId（当前群主）、targetUserId（新群主）
-     */
-    void transferOwner(GroupMemberDto dto);
+    void setAdmin(GroupMemberDto request);
 
-    /**
-     * 设置群加入方式
-     *
-     * @param dto 包含 groupId、userId（管理员）、applyJoinType
-     */
-    void setJoinMode(GroupDto dto);
+    void transferOwner(GroupMemberDto request);
 
-    /**
-     * 禁言/取消禁言成员
-     *
-     * @param dto 包含 groupId、userId（操作者）、targetUserId（被禁言人）、mute
-     */
-    void muteMember(GroupMemberDto dto);
+    void setJoinMode(GroupDto request);
 
-    /**
-     * 全员禁言/取消全员禁言
-     *
-     * @param dto 包含 groupId、userId（管理员）、muteAll
-     */
-    void muteAll(GroupDto dto);
+    void muteMember(GroupMemberDto request);
 
-    /**
-     * 解散群组
-     *
-     * @param dto 包含 groupId、userId（群主）
-     */
-    void dismissGroup(GroupDto dto);
+    void muteAll(GroupDto request);
 
-    /**
-     * 设置群公告
-     *
-     * @param dto 包含 groupId、userId（管理员）、notification
-     */
-    void setAnnouncement(GroupDto dto);
+    void dismissGroup(GroupDto request);
+
+    void setAnnouncement(GroupDto request);
 }

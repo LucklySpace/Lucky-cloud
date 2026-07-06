@@ -1,12 +1,10 @@
 package com.xy.lucky.oss.domain.mapper;
 
-
 import com.xy.lucky.oss.domain.OssFileUploadProgress;
 import com.xy.lucky.oss.domain.po.OssFileImagePo;
 import com.xy.lucky.oss.domain.po.OssFilePo;
-import com.xy.lucky.oss.domain.vo.FileUploadProgressVo;
-import com.xy.lucky.oss.domain.vo.FileVo;
-import com.xy.lucky.oss.domain.vo.ImageVo;
+import com.xy.lucky.rpc.api.oss.vo.FileUploadProgressVo;
+import com.xy.lucky.rpc.api.oss.vo.FileVo;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
@@ -14,18 +12,20 @@ import org.mapstruct.Mapping;
 public interface FileVoMapper {
 
     @Mapping(target = "name", source = "fileName")
-    @Mapping(target = "key", source = "identifier")
+    @Mapping(target = "identifier", source = "identifier")
     @Mapping(target = "type", source = "fileType")
     @Mapping(target = "size", source = "fileSize")
+    @Mapping(target = "path", ignore = true)
+    @Mapping(target = "thumbnailPath", ignore = true)
     FileVo toVo(OssFilePo entity);
 
     @Mapping(target = "name", source = "fileName")
-    @Mapping(target = "key", source = "identifier")
+    @Mapping(target = "identifier", source = "identifier")
     @Mapping(target = "type", source = "fileType")
     @Mapping(target = "size", source = "fileSize")
-    @Mapping(target = "suffix", source = "suffix")
-    ImageVo toVo(OssFileImagePo entity);
-
+    @Mapping(target = "path", ignore = true)
+    @Mapping(target = "thumbnailPath", ignore = true)
+    FileVo toVo(OssFileImagePo entity);
 
     FileUploadProgressVo toVo(OssFileUploadProgress entity);
 }

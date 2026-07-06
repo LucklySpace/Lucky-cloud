@@ -5,8 +5,6 @@ import com.xy.lucky.oss.domain.OssFileMediaInfo;
 import com.xy.lucky.oss.domain.mapper.FileVoMapper;
 import com.xy.lucky.oss.domain.po.OssFileImagePo;
 import com.xy.lucky.oss.domain.po.OssFilePo;
-import com.xy.lucky.oss.domain.vo.FileVo;
-import com.xy.lucky.oss.domain.vo.ImageVo;
 import com.xy.lucky.oss.exception.FileException;
 import com.xy.lucky.oss.handler.ImageProcessingStrategy;
 import com.xy.lucky.oss.repository.OssFileImageRepository;
@@ -16,7 +14,7 @@ import com.xy.lucky.oss.util.FileTypeDetector;
 import com.xy.lucky.oss.util.MD5Utils;
 import com.xy.lucky.oss.util.OssUtils;
 import com.xy.lucky.oss.util.RedisUtils;
-import com.xy.lucky.utils.id.IdUtils;
+import com.xy.lucky.rpc.api.oss.vo.FileVo;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -88,10 +86,10 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
     private final Map<String, LocalCacheEntry<OssFilePo>> localFileMetaCache = new ConcurrentHashMap<>();
 
     @Override
-    public ImageVo uploadImage(String identifier, MultipartFile file) {
+    public FileVo uploadImage(String identifier, MultipartFile file) {
         OssFileImagePo ossFileByIdentifier = precheckUpload(identifier, file);
         if (Objects.nonNull(ossFileByIdentifier)) {
-            return buildImageVo(ossFileByIdentifier);
+            return buildMediaFileVo(ossFileByIdentifier);
         }
 
         FileTypeDetector.DetectedFileType detectedFileType = fileTypeDetector.detect(file);
@@ -198,10 +196,10 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
     }
 
     @Override
-    public ImageVo uploadAvatar(String identifier, MultipartFile file) {
+    public FileVo uploadAvatar(String identifier, MultipartFile file) {
         OssFileImagePo ossFileByIdentifier = precheckUpload(identifier, file);
         if (Objects.nonNull(ossFileByIdentifier)) {
-            return buildImageVo(ossFileByIdentifier);
+            return buildMediaFileVo(ossFileByIdentifier);
         }
 
         FileTypeDetector.DetectedFileType detectedFileType = fileTypeDetector.detect(file);
@@ -382,9 +380,9 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
     }
 
     @Override
-    public ImageVo getImagePresignedPutUrl(String identifier) {
+    public FileVo getImagePresignedPutUrl(String identifier) {
         OssFileImagePo file = getRequiredImageFileByIdentifier(identifier);
-        return buildImageVo(file);
+        return buildMediaFileVo(file);
     }
 
     @Override
@@ -397,9 +395,9 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
     /**
      * 保存文件信息
      */
-    private ImageVo persistAndReturn(OssFileImagePo doc) {
+    private FileVo persistAndReturn(OssFileImagePo doc) {
         OssFileImagePo entity = ossFileImageRepository.save(doc);
-        return buildImageVo(entity);
+        return buildMediaFileVo(entity);
     }
 
     /**
@@ -410,13 +408,13 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
         return buildFileVo(entity);
     }
 
-    private ImageVo buildImageVo(OssFileImagePo entity) {
-        ImageVo vo = fileVoMapper.toVo(entity);
+    private FileVo buildMediaFileVo(OssFileImagePo entity) {
+        FileVo vo = fileVoMapper.toVo(entity);
         String path = getFilePath(entity.getBucketName(), entity.getObjectKey());
-        String thumbPath = Boolean.TRUE.equals(entity.getHasThumbnail())
+        String thumbnailPath = Boolean.TRUE.equals(entity.getHasThumbnail())
                 ? getFilePath(entity.getBucketName(), entity.getObjectKey() + THUMBNAIL_PREFIX)
                 : path;
-        return vo.setPath(path).setThumbPath(thumbPath);
+        return vo.setPath(path).setThumbnailPath(thumbnailPath);
     }
 
     private FileVo buildFileVo(OssFilePo entity) {
@@ -449,9 +447,9 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
     private String buildObjectName(String extension) {
         String suffix = StringUtils.hasText(extension) ? "." + extension : null;
         if (StringUtils.hasText(suffix)) {
-            return ossUtils.getObjectName(ossUtils.generatePath(), IdUtils.randomUUID()) + suffix;
+            return ossUtils.getObjectName(ossUtils.generatePath(), ossUtils.nextObjectNameToken()) + suffix;
         }
-        return ossUtils.getObjectName(ossUtils.generatePath(), IdUtils.randomUUID());
+        return ossUtils.getObjectName(ossUtils.generatePath(), ossUtils.nextObjectNameToken());
     }
 
     /**

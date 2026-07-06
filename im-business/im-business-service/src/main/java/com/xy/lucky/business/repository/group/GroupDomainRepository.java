@@ -58,6 +58,8 @@ public interface GroupDomainRepository {
 
     Boolean createInviteRequest(ImGroupInviteRequestPo po);
 
+    List<ImGroupInviteRequestPo> listInviteRequests(Long groupId, Short status);
+
     // --- 群扩展 ---
 
     Boolean createGroupExt(ImGroupExtPo po);
@@ -68,6 +70,8 @@ public interface GroupDomainRepository {
 
     ImGroupExtPo queryGroupExt(Long groupId);
 
+    List<ImGroupExtPo> listGroupExtByGroupIds(List<Long> groupIds);
+
     // --- 公告 ---
 
     List<ImGroupNoticePo> listGroupNotices(Long groupId);
@@ -75,6 +79,8 @@ public interface GroupDomainRepository {
     Boolean removeGroupNotice(Long id);
 
     ImGroupNoticePo queryTopGroupNotice(Long groupId);
+
+    List<ImGroupNoticePo> listTopGroupNoticesByGroupIds(List<Long> groupIds);
 
     Boolean createGroupNotice(ImGroupNoticePo po);
 

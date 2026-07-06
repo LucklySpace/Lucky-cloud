@@ -4,27 +4,33 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.xy.lucky.database.web.mapper.ImGroupMessageMapper">
 
-    <select id="selectBySession" resultType="com.xy.lucky.domain.po.ImMessagePo">
-        SELECT message_id,
-               session_id,
-               from_user_id,
-               message_type,
-               message_body,
-               message_time,
-               sequence,
-               client_message_id,
-               reply_to_message_id,
-               ext,
-               shard_key,
-               creator,
-               create_time,
-               updater,
-               update_time,
-               deleted,
-               deleted_time,
-               deleter,
-               version
-        FROM im_message
+    <sql id="groupMessageColumns">
+        message_id,
+        session_id,
+        from_user_id,
+        group_id,
+        message_content_type,
+        message,
+        message_time,
+        sequence,
+        message_temp_id,
+        reply_to_message_id,
+        extra,
+        shard_key,
+        creator,
+        create_time,
+        updater,
+        update_time,
+        deleted,
+        deleted_time,
+        deleter,
+        version
+    </sql>
+
+    <select id="selectBySession" resultType="com.xy.lucky.domain.po.ImGroupMessagePo">
+        SELECT
+        <include refid="groupMessageColumns"/>
+        FROM im_group_message
         WHERE session_id = #{sessionId}
           AND deleted = false
           AND sequence &gt; COALESCE(#{minSequence}, 0)
@@ -41,9 +47,8 @@
 
     <select id="selectMaxSequenceBySession" resultType="java.lang.Long">
         SELECT COALESCE(MAX(sequence), 0)
-        FROM im_message
+        FROM im_group_message
         WHERE session_id = #{sessionId}
           AND deleted = false
     </select>
-
 </mapper>

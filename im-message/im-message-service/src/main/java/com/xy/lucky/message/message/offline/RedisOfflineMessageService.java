@@ -9,7 +9,6 @@ import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -75,7 +74,7 @@ public class RedisOfflineMessageService implements OfflineMessageService {
         }
         int pullLimit = Math.min(MAX_PULL_LIMIT, max);
         String key = buildKey(userId);
-        List<?> values = redisTemplate.execute(BATCH_POP_SCRIPT, Collections.singletonList(key), String.valueOf(pullLimit));
+        List<?> values = redisTemplate.execute(BATCH_POP_SCRIPT, List.of(key), String.valueOf(pullLimit));
         if (values == null || values.isEmpty()) {
             return records;
         }

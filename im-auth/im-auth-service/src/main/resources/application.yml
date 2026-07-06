@@ -29,6 +29,8 @@ spring:
         group: @nacos.discovery.group@
       config: # 配置中心
         enabled: true
+        import-check:
+          enabled: false
         server-addr: @nacos.config.server-addr@
         namespace: @nacos.config.namespace@
         group: @nacos.config.group@
@@ -40,6 +42,9 @@ dubbo: # dubbo
     base-packages: com.xy.lucky.rpc.api
   application:
     serialize-check-status: WARN
+    register-mode: interface
+    service-discovery:
+      migration: FORCE_INTERFACE
   protocol: # dubbo协议
     name: dubbo
     port: -1
@@ -50,12 +55,14 @@ dubbo: # dubbo
   provider:
     delay: -1
     timeout: 5000
-  registry: # 注册到nacos
+  registry: # Dubbo 专用注册中心（namespace 与 Spring Cloud Discovery 隔离）
     address: nacos://@nacos.config.server-addr@
-    register-mode: instance
+    register-mode: interface
     group: @nacos.discovery.group@
     username: @nacos.discovery.username@
     password: @nacos.discovery.password@
+    parameters:
+      namespace: @dubbo.registry.namespace@
 
 # seata 配置
 seata:

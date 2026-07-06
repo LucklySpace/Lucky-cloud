@@ -29,7 +29,7 @@ public class GroupSummaryVo implements Serializable {
     private String groupName;
 
     @Schema(description = "群状态")
-    private Integer status;
+    private Integer groupStatus;
 
     @Schema(description = "全员禁言：1 正常，0 全员禁言")
     private Integer mute;

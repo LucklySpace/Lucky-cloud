@@ -154,7 +154,7 @@ public class MuteService {
         if (ttlSeconds <= 0) {
             return 0L;
         }
-        redisTemplate.opsForValue().setIfAbsent(key, "1", Duration.ofSeconds(ttlSeconds));
+        redisTemplate.opsForValue().set(key, "1", Duration.ofSeconds(ttlSeconds));
         return ttlSeconds;
     }
 

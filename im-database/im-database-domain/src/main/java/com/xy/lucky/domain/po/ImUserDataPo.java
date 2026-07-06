@@ -73,20 +73,20 @@ public class ImUserDataPo extends BasePo {
     /**
      * 禁用标识（1禁用）
      */
-    @TableField(value = "forbidden_flag")
-    private Short forbiddenFlag;
+    @TableField(value = "is_forbidden")
+    private Short isForbidden;
 
     /**
      * 管理员禁止添加好友：0未禁用，1已禁用
      */
     @TableField(value = "disable_add_friend")
-    private Short disableAddFriend;
+    private Short isAddFriendDisabled;
 
     /**
      * 禁言标识（1禁言）
      */
-    @TableField(value = "silent_flag")
-    private Short silentFlag;
+    @TableField(value = "is_silent")
+    private Short isSilent;
 
     /**
      * 用户类型（1普通用户，2客服，3机器人）
@@ -97,6 +97,6 @@ public class ImUserDataPo extends BasePo {
     /**
      * 扩展字段
      */
-    @TableField(value = "extra", typeHandler = JacksonTypeHandler.class)
-    private Map<String, Object> extra;
+    @TableField(value = "user_extra", typeHandler = JacksonTypeHandler.class)
+    private Map<String, Object> userExtra;
 }

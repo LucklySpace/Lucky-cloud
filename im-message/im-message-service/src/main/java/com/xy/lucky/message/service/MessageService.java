@@ -1,11 +1,15 @@
 package com.xy.lucky.message.service;
 
 
-import com.xy.lucky.message.domain.dto.ChatDto;
-import com.xy.lucky.core.model.*;
-import com.xy.lucky.domain.po.ImMessagePo;
-
-import java.util.List;
+import com.xy.lucky.core.model.IMSingleMessage;
+import com.xy.lucky.core.model.IMGroupMessage;
+import com.xy.lucky.core.model.IMVideoMessage;
+import com.xy.lucky.core.model.IMGroupAction;
+import com.xy.lucky.core.model.IMessageAction;
+import com.xy.lucky.message.api.dto.MessageHistoryQueryDto;
+import com.xy.lucky.message.api.vo.GroupMessageSendVo;
+import com.xy.lucky.message.api.vo.MessageHistoryListVo;
+import com.xy.lucky.message.api.vo.SingleMessageSendVo;
 
 /**
  * 消息业务服务，负责消息发送、消息操作、确认以及历史消息查询。
@@ -16,17 +20,17 @@ public interface MessageService {
      * 发送单聊消息。
      *
      * @param singleMessageDto 单聊消息内容
-     * @return 回填消息 ID 和时间后的消息对象
+     * @return 发送响应（含回填后的协议消息体）
      */
-    IMSingleMessage sendSingleMessage(IMSingleMessage singleMessageDto);
+    SingleMessageSendVo sendSingleMessage(IMSingleMessage singleMessageDto);
 
     /**
      * 发送群聊消息。
      *
      * @param groupMessageDto 群聊消息内容
-     * @return 回填消息 ID 和时间后的消息对象
+     * @return 发送响应（含回填后的协议消息体）
      */
-    IMGroupMessage sendGroupMessage(IMGroupMessage groupMessageDto);
+    GroupMessageSendVo sendGroupMessage(IMGroupMessage groupMessageDto);
 
     /**
      * 发送视频消息。
@@ -68,16 +72,16 @@ public interface MessageService {
     /**
      * 查询单聊消息列表。
      *
-     * @param chatDto 查询条件
-     * @return 单聊消息列表
+     * @param query 查询条件
+     * @return 单聊消息历史列表
      */
-    List<ImMessagePo> singleList(ChatDto chatDto);
+    MessageHistoryListVo singleList(MessageHistoryQueryDto query);
 
     /**
      * 查询群聊消息列表。
      *
-     * @param chatDto 查询条件
-     * @return 群聊消息列表
+     * @param query 查询条件
+     * @return 群聊消息历史列表
      */
-    List<ImMessagePo> groupList(ChatDto chatDto);
+    MessageHistoryListVo groupList(MessageHistoryQueryDto query);
 }

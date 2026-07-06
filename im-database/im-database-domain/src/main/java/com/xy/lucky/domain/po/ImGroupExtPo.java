@@ -86,8 +86,8 @@ public class ImGroupExtPo extends BasePo {
     /**
      * 是否全员禁言。
      */
-    @TableField("mute_all")
-    private Short muteAll;
+    @TableField("is_mute_all")
+    private Short isMuteAll;
 
     /**
      * 全员禁言截止时间。

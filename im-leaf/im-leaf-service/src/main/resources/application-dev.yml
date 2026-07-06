@@ -30,7 +30,7 @@ spring:
     driver-class-name: org.postgresql.Driver
     url: jdbc:postgresql://127.0.0.1:5432/im-core
     username: postgres # 数据库账号
-    password: 123456 # 数据库密码
+    password: ${IM_LEAF_DB_PASSWORD:} # 数据库密码
   jpa:
     hibernate:
       #     更新或者创建数据表结构

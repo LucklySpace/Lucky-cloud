@@ -28,7 +28,7 @@ public class LockExecutor {
     /**
      * 默认锁持有时间（秒）
      */
-    private static final long DEFAULT_LEASE_TIME = 10L;
+    private static final long DEFAULT_LEASE_TIME = 60L;
 
     private final RedissonClient redissonClient;
 
@@ -140,4 +140,3 @@ public class LockExecutor {
         T get() throws Exception;
     }
 }
-

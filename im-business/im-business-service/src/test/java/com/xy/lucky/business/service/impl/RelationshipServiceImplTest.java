@@ -1,64 +1,73 @@
 package com.xy.lucky.business.service.impl;
 
-import com.xy.lucky.business.common.LeafIdGenerator;
+import com.xy.lucky.business.api.dto.relationship.FriendAddDto;
+import com.xy.lucky.business.api.dto.relationship.FriendApproveDto;
+import com.xy.lucky.business.api.dto.relationship.FriendDeleteDto;
+import com.xy.lucky.business.api.dto.relationship.FriendRemarkUpdateDto;
 import com.xy.lucky.business.common.LockExecutor;
-import com.xy.lucky.business.config.IdGeneratorConstant;
-import com.xy.lucky.business.domain.dto.FriendRequestDto;
-import com.xy.lucky.business.domain.mapper.UserDataBeanMapper;
+import com.xy.lucky.business.config.BusinessRpcClients;
+import com.xy.lucky.business.domain.mapper.RelationshipMapper;
+import com.xy.lucky.business.domain.mapper.UserMapper;
+import com.xy.lucky.business.exception.MessageException;
+import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
+import com.xy.lucky.business.service.FriendAliasService;
 import com.xy.lucky.business.service.GroupViewAssembler;
 import com.xy.lucky.domain.po.ImFriendshipPo;
 import com.xy.lucky.domain.po.ImFriendshipRequestPo;
-import com.xy.lucky.rpc.api.database.friend.ImFriendshipDubboService;
-import com.xy.lucky.rpc.api.database.friend.ImFriendshipRequestDubboService;
-import com.xy.lucky.rpc.api.database.group.ImGroupDubboService;
-import com.xy.lucky.rpc.api.database.user.ImUserDataDubboService;
+import com.xy.lucky.rpc.api.leaf.ImBizIdDubboService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.util.ReflectionTestUtils;
+import org.mockito.quality.Strictness;
 
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.function.Supplier;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class RelationshipServiceImplTest {
 
     @Mock
     private LockExecutor lockExecutor;
     @Mock
-    private UserDataBeanMapper userDataBeanMapper;
+    private UserMapper userMapper;
+    @Mock
+    private RelationshipMapper relationshipMapper;
     @Mock
     private GroupViewAssembler groupViewAssembler;
     @Mock
-    private LeafIdGenerator leafIdGenerator;
+    private FriendshipRelationRepository friendshipRelationRepository;
     @Mock
-    private ImFriendshipDubboService friendshipDubboService;
+    private FriendAliasService friendAliasService;
     @Mock
-    private ImFriendshipRequestDubboService friendshipRequestDubboService;
+    private ImBizIdDubboService bizIdService;
     @Mock
-    private ImUserDataDubboService userDataDubboService;
-    @Mock
-    private ImGroupDubboService groupDubboService;
+    private BusinessRpcClients businessRpcClients;
 
     private RelationshipServiceImpl relationshipService;
 
     @BeforeEach
     void setUp() {
-        relationshipService = new RelationshipServiceImpl(lockExecutor, userDataBeanMapper, groupViewAssembler, leafIdGenerator);
-        ReflectionTestUtils.setField(relationshipService, "friendshipDubboService", friendshipDubboService);
-        ReflectionTestUtils.setField(relationshipService, "friendshipRequestDubboService", friendshipRequestDubboService);
-        ReflectionTestUtils.setField(relationshipService, "userDataDubboService", userDataDubboService);
-        ReflectionTestUtils.setField(relationshipService, "groupDubboService", groupDubboService);
+        when(businessRpcClients.getBizIdService()).thenReturn(bizIdService);
+        relationshipService = new RelationshipServiceImpl(
+                lockExecutor,
+                userMapper,
+                relationshipMapper,
+                groupViewAssembler,
+                friendshipRelationRepository,
+                friendAliasService,
+                businessRpcClients
+        );
 
         doAnswer(invocation -> {
             Supplier<?> supplier = invocation.getArgument(1);
@@ -72,44 +81,112 @@ class RelationshipServiceImplTest {
     }
 
     @Test
-    void addFriendShouldUseLeafKeysForApplyAndRequestIds() {
-        FriendRequestDto dto = new FriendRequestDto()
-                .setFromId(1L)
-                .setToId(2L)
-                .setMessage("hello");
+    void addFriendShouldUseTypedApplyAndRequestIds() {
+        FriendAddDto request = new FriendAddDto();
+        request.setFromId(1L);
+        request.setToId(2L);
+        request.setMessage("hello");
 
-        when(leafIdGenerator.nextLong(IdGeneratorConstant.friend_apply_id)).thenReturn(11L);
-        when(leafIdGenerator.nextLong(IdGeneratorConstant.friendship_request_id)).thenReturn(22L);
-        when(friendshipRequestDubboService.create(any(ImFriendshipRequestPo.class))).thenReturn(true);
+        when(friendshipRelationRepository.findUserData(2L)).thenReturn(new com.xy.lucky.domain.po.ImUserDataPo().setUserId(2L));
+        when(friendshipRelationRepository.findFriendship(1L, 2L)).thenReturn(null);
+        when(friendshipRelationRepository.findPendingFriendRequest(1L, 2L)).thenReturn(null);
+        when(friendshipRelationRepository.findPendingFriendRequest(2L, 1L)).thenReturn(null);
+        when(bizIdService.nextFriendApplyId()).thenReturn(11L);
+        when(bizIdService.nextFriendshipRequestId()).thenReturn(22L);
+        when(relationshipMapper.toNewFriendRequestPo(request)).thenReturn(new ImFriendshipRequestPo());
+        when(friendshipRelationRepository.createFriendshipRequest(any(ImFriendshipRequestPo.class))).thenReturn(true);
 
-        String result = relationshipService.addFriend(dto);
-
-        assertEquals("11", result);
-        verify(leafIdGenerator).nextLong(IdGeneratorConstant.friend_apply_id);
-        verify(leafIdGenerator).nextLong(IdGeneratorConstant.friendship_request_id);
+        assertEquals("11", relationshipService.addFriend(request));
+        verify(bizIdService).nextFriendApplyId();
+        verify(bizIdService).nextFriendshipRequestId();
 
         ArgumentCaptor<ImFriendshipRequestPo> requestCaptor = ArgumentCaptor.forClass(ImFriendshipRequestPo.class);
-        verify(friendshipRequestDubboService).create(requestCaptor.capture());
+        verify(friendshipRelationRepository).createFriendshipRequest(requestCaptor.capture());
         assertEquals(22L, requestCaptor.getValue().getId());
         assertEquals(11L, requestCaptor.getValue().getApplyId());
     }
 
     @Test
-    void approveFriendShouldUseLeafKeyForBidirectionalFriendshipIds() {
-        FriendRequestDto dto = new FriendRequestDto()
-                .setId(11L)
-                .setApproveStatus(1);
+    void addFriendShouldRejectSelfAdd() {
+        FriendAddDto request = new FriendAddDto();
+        request.setFromId(1L);
+        request.setToId(1L);
+        assertThrows(MessageException.class, () -> relationshipService.addFriend(request));
+    }
 
-        when(friendshipRequestDubboService.queryOne(11L)).thenReturn(new ImFriendshipRequestPo()
+    @Test
+    void approveFriendShouldUseTypedFriendshipIds() {
+        FriendApproveDto request = new FriendApproveDto();
+        request.setId(11L);
+        request.setApproveStatus(1);
+
+        when(friendshipRelationRepository.findFriendshipRequestByApplyId(11L)).thenReturn(new ImFriendshipRequestPo()
                 .setApplyId(11L)
                 .setUserId(1L)
-                .setTargetId(2L));
-        when(leafIdGenerator.nextLong(IdGeneratorConstant.friendship_id)).thenReturn(101L, 102L);
+                .setTargetId(2L)
+                .setApplyStatus((short) 0)
+                .setExpireTime(LocalDateTime.now(ZoneOffset.UTC).plusDays(1)));
+        when(friendshipRelationRepository.findFriendship(1L, 2L)).thenReturn(null);
+        when(bizIdService.nextFriendshipId()).thenReturn(101L, 102L);
+        when(friendshipRelationRepository.createFriendship(any(ImFriendshipPo.class))).thenReturn(true);
+        when(friendshipRelationRepository.modifyFriendshipRequestStatus(11L, (short) 1)).thenReturn(true);
 
-        relationshipService.approveFriend(dto);
+        relationshipService.approveFriend(request);
 
-        verify(leafIdGenerator, times(2)).nextLong(IdGeneratorConstant.friendship_id);
-        verify(friendshipDubboService, times(2)).create(any(ImFriendshipPo.class));
-        verify(friendshipRequestDubboService).modifyStatus(11L, (short) 1);
+        verify(bizIdService, times(2)).nextFriendshipId();
+        verify(friendshipRelationRepository, times(2)).createFriendship(any(ImFriendshipPo.class));
+        verify(friendshipRelationRepository).modifyFriendshipRequestStatus(11L, (short) 1);
+    }
+
+    @Test
+    void approveFriendShouldFailWhenRequestStatusUpdateFails() {
+        FriendApproveDto request = new FriendApproveDto();
+        request.setId(11L);
+        request.setApproveStatus(1);
+
+        when(friendshipRelationRepository.findFriendshipRequestByApplyId(11L)).thenReturn(new ImFriendshipRequestPo()
+                .setApplyId(11L)
+                .setUserId(1L)
+                .setTargetId(2L)
+                .setApplyStatus((short) 0)
+                .setExpireTime(LocalDateTime.now(ZoneOffset.UTC).plusDays(1)));
+        when(friendshipRelationRepository.findFriendship(1L, 2L)).thenReturn(new ImFriendshipPo());
+        when(friendshipRelationRepository.modifyFriendshipRequestStatus(11L, (short) 1)).thenReturn(false);
+
+        assertThrows(MessageException.class, () -> relationshipService.approveFriend(request));
+    }
+
+    @Test
+    void approveFriendShouldRejectProcessedRequest() {
+        FriendApproveDto request = new FriendApproveDto();
+        request.setId(11L);
+        request.setApproveStatus(1);
+        when(friendshipRelationRepository.findFriendshipRequestByApplyId(11L)).thenReturn(new ImFriendshipRequestPo()
+                .setApplyId(11L)
+                .setApplyStatus((short) 1));
+
+        assertThrows(MessageException.class, () -> relationshipService.approveFriend(request));
+        verify(friendshipRelationRepository, never()).createFriendship(any());
+    }
+
+    @Test
+    void updateFriendRemarkShouldPersistAliasForFriend() {
+        FriendRemarkUpdateDto request = new FriendRemarkUpdateDto();
+        request.setFromId(1L);
+        request.setToId(2L);
+        request.setRemark("同事");
+        when(friendshipRelationRepository.findFriendship(1L, 2L)).thenReturn(new ImFriendshipPo());
+
+        assertTrue(relationshipService.updateFriendRemark(request).isSuccess());
+        verify(friendAliasService).saveAlias(1L, 2L, "同事");
+    }
+
+    @Test
+    void delFriendShouldRemoveAlias() {
+        FriendDeleteDto request = new FriendDeleteDto();
+        request.setFromId(1L);
+        request.setToId(2L);
+        relationshipService.delFriend(request);
+        verify(friendAliasService).removeAlias(1L, 2L);
     }
 }

@@ -41,7 +41,7 @@ public class LoginVo implements Serializable {
     private String refreshToken;
 
     @Schema(description = "userId")
-    private String userId;
+    private Long userId;
 
     @Schema(description = "token 类型", example = "Bearer")
     private String tokenType = IMConstant.BEARER_PREFIX;

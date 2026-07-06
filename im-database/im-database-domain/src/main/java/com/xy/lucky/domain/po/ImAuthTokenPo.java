@@ -4,7 +4,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.xy.lucky.domain.BasePo;
-import com.xy.lucky.domain.typehandler.PgInetStringTypeHandler;
+import com.xy.lucky.domain.typehandler.PgInetTypeHandler;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -22,7 +22,7 @@ import java.time.LocalDateTime;
 public class ImAuthTokenPo extends BasePo {
 
     @TableId(value = "token_id")
-    private String tokenId;
+    private Long tokenId;
 
     @Schema(description = "用户id")
     @TableField(value = "user_id")
@@ -33,7 +33,7 @@ public class ImAuthTokenPo extends BasePo {
     private Long deviceId;
 
     @Schema(description = "客户端ip")
-    @TableField(value = "client_ip", typeHandler = PgInetStringTypeHandler.class)
+    @TableField(value = "client_ip", typeHandler = PgInetTypeHandler.class)
     private String clientIp;
 
     @Schema(description = "用户代理")
@@ -73,8 +73,8 @@ public class ImAuthTokenPo extends BasePo {
     private LocalDateTime absoluteExpiresAt;
 
     @Schema(description = "令牌是否被使用")
-    @TableField(value = "used")
-    private Boolean used;
+    @TableField(value = "is_used")
+    private Boolean isUsed;
 
     @Schema(description = "令牌是否被撤销")
     @TableField(value = "revoked_at")

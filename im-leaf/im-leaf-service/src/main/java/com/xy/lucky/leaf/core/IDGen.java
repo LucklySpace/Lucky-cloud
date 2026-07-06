@@ -4,30 +4,19 @@ import com.xy.lucky.core.model.IMetaId;
 import reactor.core.publisher.Mono;
 
 /**
- * ID生成器接口
- * 定义ID生成器的标准接口，支持同步和异步两种方式
+ * ID 生成器标准接口。
+ * <p>
+ * 实现类应在依赖注入完成后通过 {@code @PostConstruct} 完成初始化。
  */
 public interface IDGen {
+
     /**
-     * 异步获取一个唯一ID
-     *
-     * @param key 业务key，用于不同场景分隔
-     * @return Mono包装的ID对象
+     * 异步获取唯一 ID。
      */
     Mono<IMetaId> get(String key);
 
     /**
-     * 同步获取一个唯一ID
-     *
-     * @param key 业务key，用于不同场景分隔
-     * @return ID对象
+     * 同步获取唯一 ID。
      */
     IMetaId getId(String key);
-
-    /**
-     * 初始化生成器
-     *
-     * @return 是否初始化成功
-     */
-    boolean init();
 }

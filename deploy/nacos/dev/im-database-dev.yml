@@ -1,0 +1,32 @@
+spring:
+  jackson:
+    time-zone: UTC
+  banner:
+    location: classpath:banner.txt
+  threads:
+    virtual:
+      enabled: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+  datasource:
+    driver-class-name: org.apache.shardingsphere.driver.ShardingSphereDriver
+    url: jdbc:shardingsphere:classpath:sharding-config-local.yaml
+  data:
+    redis:
+      host: localhost
+      port: 6379
+      username:
+      database: 0
+      timeout: 1800000
+      lettuce:
+        pool:
+          max-active: 20
+          max-wait: -1
+          max-idle: 5
+          min-idle: 0
+
+lucky:
+  im:
+    database:
+      schema-script: classpath:sql/schema.sql

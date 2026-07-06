@@ -34,4 +34,7 @@ message IMessageWrap {
   string user_agent = 9;
   string device_name = 10;
   string device_type = 11;
+
+  // 目标用户 ID（用于定向发送）
+  repeated string ids = 12;
 }

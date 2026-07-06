@@ -6,8 +6,12 @@ import com.xy.lucky.database.web.mapper.ImGroupNoticeMapper;
 import com.xy.lucky.domain.po.ImGroupNoticePo;
 import com.xy.lucky.rpc.api.database.group.ImGroupNoticeDubboService;
 import org.apache.dubbo.config.annotation.DubboService;
+import org.springframework.util.CollectionUtils;
 
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * 群公告服务。
@@ -37,6 +41,30 @@ public class ImGroupNoticeService extends ServiceImpl<ImGroupNoticeMapper, ImGro
                 .eq(ImGroupNoticePo::getIsTop, (short) 1)
                 .orderByDesc(ImGroupNoticePo::getNoticeVersion)
                 .last("limit 1"));
+    }
+
+    @Override
+    public List<ImGroupNoticePo> queryTopByGroupIds(List<Long> groupIds) {
+        if (CollectionUtils.isEmpty(groupIds)) {
+            return Collections.emptyList();
+        }
+        List<ImGroupNoticePo> notices = this.list(Wrappers.<ImGroupNoticePo>lambdaQuery()
+                .in(ImGroupNoticePo::getGroupId, groupIds)
+                .eq(ImGroupNoticePo::getIsTop, (short) 1));
+        if (CollectionUtils.isEmpty(notices)) {
+            return Collections.emptyList();
+        }
+        return notices.stream()
+                .collect(Collectors.groupingBy(ImGroupNoticePo::getGroupId))
+                .values()
+                .stream()
+                .map(groupNotices -> groupNotices.stream()
+                        .max(Comparator
+                                .comparing(ImGroupNoticePo::getNoticeVersion, Comparator.nullsFirst(Long::compareTo))
+                                .thenComparing(ImGroupNoticePo::getId, Comparator.nullsFirst(Long::compareTo)))
+                        .orElse(null))
+                .filter(notice -> notice != null)
+                .toList();
     }
 
     @Override

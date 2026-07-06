@@ -39,15 +39,6 @@ import java.time.Duration;
 @Configuration
 public class RedisConfig extends CachingConfigurerSupport {
 
-//    @Value("${spring.data.redis.redisson.address}")
-//    private String address;
-//
-//    @Bean(destroyMethod = "shutdown")
-//    public RedissonClient redisson() throws IOException {
-//        return Redisson.create(
-//                Config.fromYAML(new ClassPathResource(address).getInputStream()));
-//    }
-
     @Value("${spring.data.redis.redisson.address}")
     private String address;
 

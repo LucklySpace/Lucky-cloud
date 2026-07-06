@@ -9,6 +9,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
 
+import java.io.Serializable;
 import java.util.Map;
 
 @Data
@@ -18,7 +19,9 @@ import java.util.Map;
 @AllArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @Schema(description = "分片上传信息")
-public class FileChunkVo {
+public class FileChunkVo implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     /**
      * 上传地址

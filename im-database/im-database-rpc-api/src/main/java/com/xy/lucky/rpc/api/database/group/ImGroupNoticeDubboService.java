@@ -34,6 +34,11 @@ public interface ImGroupNoticeDubboService {
     ImGroupNoticePo queryTopOne(Long groupId);
 
     /**
+     * 批量查询各群当前置顶公告（每个群最多一条）。
+     */
+    List<ImGroupNoticePo> queryTopByGroupIds(List<Long> groupIds);
+
+    /**
      * 创建公告。
      *
      * @param noticePo 公告

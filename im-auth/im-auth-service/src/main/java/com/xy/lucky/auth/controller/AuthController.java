@@ -1,7 +1,16 @@
 package com.xy.lucky.auth.controller;
 
-import com.xy.lucky.auth.api.dto.*;
-import com.xy.lucky.auth.api.vo.*;
+import com.xy.lucky.auth.api.dto.AuthUserIdQueryDto;
+import com.xy.lucky.auth.api.dto.ChangePasswordDto;
+import com.xy.lucky.auth.api.dto.LoginDto;
+import com.xy.lucky.auth.api.dto.PasswordEncodeQueryDto;
+import com.xy.lucky.auth.api.dto.QrCodeQueryDto;
+import com.xy.lucky.auth.api.dto.QrCodeScanDto;
+import com.xy.lucky.auth.api.dto.SmsSendQueryDto;
+import com.xy.lucky.auth.api.vo.AuthRefreshTokenVo;
+import com.xy.lucky.auth.api.vo.LoginVo;
+import com.xy.lucky.auth.api.vo.QRCodeVo;
+import com.xy.lucky.auth.api.vo.UserVo;
 import com.xy.lucky.auth.security.config.RSAKeyProperties;
 import com.xy.lucky.auth.service.AuthService;
 import com.xy.lucky.auth.utils.RequestContextUtil;
@@ -15,7 +24,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 

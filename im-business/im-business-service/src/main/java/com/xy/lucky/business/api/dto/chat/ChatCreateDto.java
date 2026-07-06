@@ -1,6 +1,6 @@
 package com.xy.lucky.business.api.dto.chat;
 
-import com.xy.lucky.business.domain.dto.validation.ValidationGroups;
+import com.xy.lucky.business.api.validation.ValidationGroups;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
@@ -20,7 +20,7 @@ public class ChatCreateDto implements Serializable {
 
     @NotNull(message = "发送人ID不能为空", groups = ValidationGroups.Create.class)
     @Schema(description = "当前用户 ID", requiredMode = Schema.RequiredMode.REQUIRED)
-    private Long fromId;
+    private Long ownerId;
 
     @NotNull(message = "接收人ID不能为空", groups = ValidationGroups.Create.class)
     @Schema(description = "对端用户 ID 或群 ID", requiredMode = Schema.RequiredMode.REQUIRED)

@@ -1,29 +1,23 @@
 package com.xy.lucky.message.repository;
 
-import com.xy.lucky.domain.po.ImChatPo;
-import com.xy.lucky.domain.po.ImGroupMemberPo;
-import com.xy.lucky.domain.po.ImMessagePo;
-import com.xy.lucky.domain.po.ImSessionPo;
+import com.xy.lucky.domain.po.*;
 import com.xy.lucky.rpc.api.database.chat.ImChatDubboService;
 import com.xy.lucky.rpc.api.database.group.ImGroupMemberDubboService;
 import com.xy.lucky.rpc.api.database.message.ImGroupMessageDubboService;
-import com.xy.lucky.rpc.api.database.message.ImSingleMessageDubboService;
+import com.xy.lucky.rpc.api.database.message.ImPrivateMessageDubboService;
 import com.xy.lucky.rpc.api.database.session.ImSessionDubboService;
 import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
 
-/**
- * {@link MessageDataRepository} 默认实现。
- */
 @Repository
 public class MessageDataRepositoryImpl implements MessageDataRepository {
 
     @DubboReference
     private ImSessionDubboService sessionDubboService;
     @DubboReference
-    private ImSingleMessageDubboService singleMessageDubboService;
+    private ImPrivateMessageDubboService privateMessageDubboService;
     @DubboReference
     private ImGroupMessageDubboService groupMessageDubboService;
     @DubboReference
@@ -32,23 +26,54 @@ public class MessageDataRepositoryImpl implements MessageDataRepository {
     private ImChatDubboService chatDubboService;
 
     @Override
-    public boolean createSingleMessage(ImMessagePo po) {
-        return Boolean.TRUE.equals(singleMessageDubboService.create(po));
+    public boolean createPrivateMessage(ImPrivateMessagePo po) {
+        return Boolean.TRUE.equals(privateMessageDubboService.create(po));
     }
 
     @Override
-    public boolean createGroupMessage(ImMessagePo po) {
+    public boolean createGroupMessage(ImGroupMessagePo po) {
         return Boolean.TRUE.equals(groupMessageDubboService.create(po));
     }
 
     @Override
-    public List<ImMessagePo> listSingleMessages(Long sessionId, Long fromSequenceExclusive, int limit) {
-        return singleMessageDubboService.queryList(sessionId, fromSequenceExclusive, limit);
+    public List<ImPrivateMessagePo> listPrivateMessages(Long sessionId, Long fromSequenceExclusive, int limit) {
+        return privateMessageDubboService.queryList(sessionId, fromSequenceExclusive, limit);
     }
 
     @Override
-    public List<ImMessagePo> listGroupMessages(Long sessionId, Long fromSequenceExclusive, int limit) {
-        return groupMessageDubboService.queryList(sessionId, fromSequenceExclusive, limit);
+    public List<ImGroupMessagePo> listGroupMessages(Long sessionId, Long fromSequenceExclusive, int limit) {
+        List<ImGroupMessagePo> list = groupMessageDubboService.queryList(sessionId, fromSequenceExclusive, limit);
+        return list == null ? List.of() : list;
+    }
+
+    @Override
+    public ImPrivateMessagePo findPrivateMessage(Long messageId) {
+        return privateMessageDubboService.queryOne(messageId);
+    }
+
+    @Override
+    public ImGroupMessagePo findGroupMessage(Long messageId) {
+        return groupMessageDubboService.queryOne(messageId);
+    }
+
+    @Override
+    public boolean modifyPrivateMessage(ImPrivateMessagePo po) {
+        return Boolean.TRUE.equals(privateMessageDubboService.modify(po));
+    }
+
+    @Override
+    public boolean modifyGroupMessage(ImGroupMessagePo po) {
+        return Boolean.TRUE.equals(groupMessageDubboService.modify(po));
+    }
+
+    @Override
+    public Long maxSequenceForPrivateSession(Long sessionId) {
+        return privateMessageDubboService.queryMaxSequenceBySession(sessionId);
+    }
+
+    @Override
+    public Long maxSequenceForGroupSession(Long sessionId) {
+        return groupMessageDubboService.queryMaxSequenceBySession(sessionId);
     }
 
     @Override
@@ -82,26 +107,6 @@ public class MessageDataRepositoryImpl implements MessageDataRepository {
     }
 
     @Override
-    public Long maxSequenceForGroupSession(Long sessionId) {
-        return groupMessageDubboService.queryMaxSequenceBySession(sessionId);
-    }
-
-    @Override
-    public Long maxSequenceForSingleSession(Long sessionId) {
-        return singleMessageDubboService.queryMaxSequenceBySession(sessionId);
-    }
-
-    @Override
-    public ImMessagePo findGroupMessage(Long messageId) {
-        return groupMessageDubboService.queryOne(messageId);
-    }
-
-    @Override
-    public ImMessagePo findSingleMessage(Long messageId) {
-        return singleMessageDubboService.queryOne(messageId);
-    }
-
-    @Override
     public ImSessionPo findSession(Long sessionId) {
         return sessionDubboService.queryOne(sessionId);
     }
@@ -109,15 +114,5 @@ public class MessageDataRepositoryImpl implements MessageDataRepository {
     @Override
     public ImGroupMemberPo findGroupMember(Long groupId, Long userId) {
         return groupMemberDubboService.queryOne(groupId, userId);
-    }
-
-    @Override
-    public boolean modifyGroupMessage(ImMessagePo po) {
-        return Boolean.TRUE.equals(groupMessageDubboService.modify(po));
-    }
-
-    @Override
-    public boolean modifySingleMessage(ImMessagePo po) {
-        return Boolean.TRUE.equals(singleMessageDubboService.modify(po));
     }
 }

@@ -9,14 +9,20 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @Slf4j
-@RestControllerAdvice(basePackages = "com.xy.lucky")
+@RestControllerAdvice(basePackages = "com.xy.lucky.leaf")
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class GlobalExceptionHandler {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public Result<?> handleIllegalArgument(IllegalArgumentException ex) {
-        log.warn("Bad request: {}", ex.getMessage(), ex);
+        log.warn("Bad request: {}", ex.getMessage());
         return Result.failed(ResultCode.VALIDATION_INCOMPLETE, ex.getMessage());
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    public Result<?> handleIllegalState(IllegalStateException ex) {
+        log.error("ID generation failed: {}", ex.getMessage(), ex);
+        return Result.failed(ResultCode.INTERNAL_SERVER_ERROR.getCode(), ex.getMessage());
     }
 
     @ExceptionHandler(Exception.class)

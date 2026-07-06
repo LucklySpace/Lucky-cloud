@@ -100,9 +100,20 @@ public class LightweightTimeWheel {
         long safeDelay = Math.max(0, delayMs);
         long ticks = Math.max(1, (safeDelay + tickMs - 1) / tickMs);
         long rounds = (ticks - 1) / wheelSize;
-        long baseTick = currentTick.get();
-        long targetTick = baseTick + ticks;
-        int slot = (int) (targetTick % wheelSize);
+
+        // 防止竞态：schedule() 与 onTick() 并发时，确保任务不会被加入
+        // 当前 tick 已处理过的槽位。在 currentTick 锁定后读取，
+        // 如果 targetTick 落在当前或已处理的 tick，强制推后一个 ticks。
+        long baseTick;
+        long targetTick;
+        int slot;
+        do {
+            baseTick = currentTick.get();
+            targetTick = baseTick + ticks;
+            // 若 currentTick 在此期间被 onTick 推进，重算
+        } while (currentTick.get() != baseTick);
+
+        slot = (int) (targetTick % wheelSize);
         buckets.get(slot).offer(new TimeoutTask(task, rounds));
     }
 

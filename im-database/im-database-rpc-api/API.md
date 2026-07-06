@@ -2,7 +2,7 @@
 
 ## 概述
 
-`im-database-rpc-api` 当前对外提供 **19 个** Dubbo 服务接口，本文档只描述当前源码中真实存在且仍在使用的接口签名与数据边界。
+`im-database-rpc-api` 当前对外提供 **20 个** Dubbo 服务接口，本文档只描述当前源码中真实存在且仍在使用的接口签名与数据边界。
 
 本文档用于替代旧版长文档，明确以下基线：
 
@@ -11,7 +11,7 @@
 - 公共审计字段统一来自 `BasePo`：`shardKey`、`creator`、`createTime`、`updater`、`updateTime`、`deleted`、`deletedTime`、`deleter`、`version`
 - 时间字段已从旧的毫秒时间戳逐步切换为 `LocalDateTime`
 - 群组模型已拆分为 `im_group_base`、`im_group_member`、`im_group_apply`、`im_group_ext`、`im_group_notice`
-- 消息接口名称仍区分单聊/群聊，但底层统一读写 `ImMessagePo`，对应表为 `im_message`
+- 消息按业务域拆分为三张物理表：`im_private_message`、`im_group_message`、`im_system_message`，分别对应 `ImPrivateMessagePo`、`ImGroupMessagePo`、`ImSystemMessagePo`
 - 旧文档中的 `String userId/groupId/messageId`、`delFlag`、`im_single_message`、`im_group_message`、`ImUserEmojiPackDubboService` 等内容均已失效
 
 ## 通用约束
@@ -43,32 +43,21 @@ public class BasePo {
 
 ### 消息模型
 
-```java
-@Schema(description = "消息（单聊/群聊统一存储）")
-@TableName("im_message")
-public class ImMessagePo extends BasePo {
-    private Long messageId;
-    private Long sessionId;
-    private Long fromUserId;
-    private Short messageType;
-    private Object messageBody;
-    private LocalDateTime messageTime;
-    private Long sequence;
-    private String clientMessageId;
-    private Long replyToMessageId;
-    private Object ext;
-}
-```
+| PO | 表 | 分片键 | Dubbo 服务 |
+|----|-----|--------|------------|
+| `ImPrivateMessagePo` | `im_private_message` | `session_id` | `ImPrivateMessageDubboService` |
+| `ImGroupMessagePo` | `im_group_message` | `session_id` | `ImGroupMessageDubboService` |
+| `ImSystemMessagePo` | `im_system_message` | `to_user_id` | `ImSystemMessageDubboService` |
 
 说明：
 
-- `ImSingleMessageDubboService` 与 `ImGroupMessageDubboService` 仍保留按业务域拆分的接口名
-- 两者底层都使用 `ImMessagePo`
-- 查询入参不再是用户 ID 或群 ID，而是统一使用 `sessionId`
+- 已废弃统一消息表 `im_message` 及 `ImMessagePo`；会话内私聊/群聊消息均按 `sessionId + sequence` 分页
+- 系统消息按接收用户 `to_user_id` 分片，无 `session_id` / `sequence`
+- 跨表会话摘要等内存视图使用 `SessionMessageHead`（domain 层，非持久化 PO）
 
 ## 服务清单
 
-当前有效接口共 19 个：
+当前有效接口共 20 个：
 
 1. `ImUserDubboService`
 2. `ImUserDataDubboService`
@@ -79,16 +68,17 @@ public class ImMessagePo extends BasePo {
 7. `ImGroupInviteRequestDubboService`
 8. `ImGroupExtDubboService`
 9. `ImGroupNoticeDubboService`
-10. `ImSingleMessageDubboService`
+10. `ImPrivateMessageDubboService`
 11. `ImGroupMessageDubboService`
-12. `ImChatDubboService`
-13. `ImSessionDubboService`
-14. `ImSessionReadCursorDubboService`
-15. `IMOfflineMessageDubboService`
-16. `IMOutboxDubboService`
-17. `ImSystemNoticeDubboService`
-18. `ImSystemNoticeUserDubboService`
-19. `ImAuthTokenDubboService`
+12. `ImSystemMessageDubboService`
+13. `ImChatDubboService`
+14. `ImSessionDubboService`
+15. `ImSessionReadCursorDubboService`
+16. `ImOfflineMessageDubboService`
+17. `ImOutboxDubboService`
+18. `ImSystemNoticeDubboService`
+19. `ImSystemNoticeUserDubboService`
+20. `ImAuthTokenDubboService`
 
 ## 用户域
 
@@ -257,33 +247,47 @@ Boolean removeOne(Long id);
 
 ## 消息与会话域
 
-### ImSingleMessageDubboService
+### ImPrivateMessageDubboService
 
 ```java
-List<ImMessagePo> queryList(Long sessionId, Long minSequence, Integer limit);
-ImMessagePo queryOne(Long messageId);
-Boolean create(ImMessagePo messagePo);
-Boolean createBatch(List<ImMessagePo> messagePoList);
-Boolean modify(ImMessagePo messagePo);
+List<ImPrivateMessagePo> queryList(Long sessionId, Long minSequence, Integer limit);
+Long queryMaxSequenceBySession(Long sessionId);
+ImPrivateMessagePo queryOne(Long messageId);
+Boolean create(ImPrivateMessagePo messagePo);
+Boolean createBatch(List<ImPrivateMessagePo> messagePoList);
+Boolean modify(ImPrivateMessagePo messagePo);
 Boolean removeOne(Long messageId);
 ```
 
 ### ImGroupMessageDubboService
 
 ```java
-List<ImMessagePo> queryList(Long sessionId, Long minSequence, Integer limit);
-ImMessagePo queryOne(Long messageId);
-boolean create(ImMessagePo messagePo);
-boolean createBatch(List<ImMessagePo> messagePoList);
-boolean modify(ImMessagePo messagePo);
-boolean removeOne(Long messageId);
+List<ImGroupMessagePo> queryList(Long sessionId, Long minSequence, Integer limit);
+Long queryMaxSequenceBySession(Long sessionId);
+ImGroupMessagePo queryOne(Long messageId);
+Boolean create(ImGroupMessagePo messagePo);
+Boolean createBatch(List<ImGroupMessagePo> messagePoList);
+Boolean modify(ImGroupMessagePo messagePo);
+Boolean removeOne(Long messageId);
+```
+
+### ImSystemMessageDubboService
+
+```java
+List<ImSystemMessagePo> queryListByToUser(Long toUserId, Long minSequence, Integer limit);
+Long queryMaxSequenceByToUser(Long toUserId);
+ImSystemMessagePo queryOne(Long messageId);
+Boolean create(ImSystemMessagePo messagePo);
+Boolean createBatch(List<ImSystemMessagePo> messagePoList);
+Boolean modify(ImSystemMessagePo messagePo);
+Boolean removeOne(Long messageId);
 ```
 
 说明：
 
-- 单聊与群聊接口的查询签名完全收敛到 `sessionId + minSequence + limit`
-- 旧文档中的 `ImSingleMessagePo`、`ImGroupMessagePo`、`queryLast(...)`、`queryReadStatus(...)` 已不存在于当前接口层
-- 当前 `ImGroupMessageDubboService` 使用基本类型 `boolean` 返回值，这是源码现状
+- 私聊/群聊查询签名：`sessionId + minSequence + limit`
+- 系统消息查询签名：`toUserId + minSequence + limit`
+- 已移除 `ImMessagePo`、`ImSingleMessageDubboService` 及统一表 `im_message`
 
 ### ImChatDubboService
 
@@ -434,5 +438,5 @@ Boolean revokeByRefreshHash(String refreshTokenHash, String reason);
 - 统一使用 `Long` 主键和关联键
 - 统一使用 `deleted` 软删语义
 - 群组读取应按五表模型聚合
-- 消息读写应按 `sessionId + ImMessagePo` 统一建模
+- 消息读写应按分表 PO（`ImPrivateMessagePo` / `ImGroupMessagePo` / `ImSystemMessagePo`）建模
 - Outbox、离线消息、已读游标均已切到新 schema 语义

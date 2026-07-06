@@ -1,7 +1,15 @@
 package com.xy.lucky.auth.service;
 
-import com.xy.lucky.auth.api.dto.*;
-import com.xy.lucky.auth.api.vo.*;
+import com.xy.lucky.auth.api.dto.AuthUserIdQueryDto;
+import com.xy.lucky.auth.api.dto.ChangePasswordDto;
+import com.xy.lucky.auth.api.dto.LoginDto;
+import com.xy.lucky.auth.api.dto.PasswordEncodeQueryDto;
+import com.xy.lucky.auth.api.dto.QrCodeQueryDto;
+import com.xy.lucky.auth.api.dto.QrCodeScanDto;
+import com.xy.lucky.auth.api.dto.SmsSendQueryDto;
+import com.xy.lucky.auth.api.vo.AuthRefreshTokenVo;
+import com.xy.lucky.auth.api.vo.LoginVo;
+import com.xy.lucky.auth.api.vo.QRCodeVo;
 import com.xy.lucky.auth.api.vo.UserVo;
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -30,7 +38,7 @@ public interface AuthService {
      * @param userId 用户唯一标识
      * @return 用户视图对象，不存在时返回空对象
      */
-    UserVo info(String userId);
+    UserVo info(Long userId);
 
     /**
      * 检查用户当前是否在线
@@ -40,7 +48,7 @@ public interface AuthService {
      * @param userId 用户唯一标识
      * @return true 表示在线
      */
-    Boolean isOnline(String userId);
+    Boolean isOnline(Long userId);
 
     /**
      * 使用刷新令牌换取新的访问令牌

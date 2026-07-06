@@ -2,16 +2,17 @@ package com.xy.lucky.message.message;
 
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.model.IMRegisterUser;
-import com.xy.lucky.message.common.LeafIdGenerator;
+import com.xy.lucky.domain.po.ImOutboxPo;
+import com.xy.lucky.message.message.dispatch.MessageDispatchTask;
 import com.xy.lucky.message.message.monitor.MessageMetricsRecorder;
 import com.xy.lucky.message.message.offline.OfflineMessageRecord;
 import com.xy.lucky.message.message.offline.OfflineMessageService;
-import com.xy.lucky.message.message.dispatch.MessageDispatchTask;
 import com.xy.lucky.message.message.outbox.OutboxRecordService;
 import com.xy.lucky.message.message.status.MessageStatusService;
 import com.xy.lucky.message.utils.RedisUtil;
 import com.xy.lucky.mq.rabbit.core.RabbitTemplateFactory;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -21,8 +22,10 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentMap;
+import java.util.Arrays;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 
@@ -48,13 +51,14 @@ class DefaultMessageLifecycleOrchestratorTest {
     private MessageMetricsRecorder messageMetricsRecorder;
     @Mock
     private RedisTemplate<String, Object> redisTemplate;
-    @Mock
-    private LeafIdGenerator leafIdGenerator;
-
     private DefaultMessageLifecycleOrchestrator orchestrator;
+    private ExecutorService messagePushExecutor;
+    private ScheduledExecutorService scheduledExecutor;
 
     @BeforeEach
     void setUp() {
+        messagePushExecutor = Executors.newSingleThreadExecutor();
+        scheduledExecutor = Executors.newSingleThreadScheduledExecutor();
         orchestrator = new DefaultMessageLifecycleOrchestrator(
                 redisUtil,
                 rabbitTemplateFactory,
@@ -63,21 +67,26 @@ class DefaultMessageLifecycleOrchestratorTest {
                 outboxRecordService,
                 messageMetricsRecorder,
                 redisTemplate,
-                leafIdGenerator
+                messagePushExecutor,
+                scheduledExecutor
         );
-        ReflectionTestUtils.setField(orchestrator, "messagePushExecutor", Executors.newSingleThreadExecutor());
-        ScheduledExecutorService scheduledExecutor = Executors.newSingleThreadScheduledExecutor();
-        ReflectionTestUtils.setField(orchestrator, "scheduledExecutor", scheduledExecutor);
+        ReflectionTestUtils.setField(orchestrator, "dispatchQueue", new java.util.concurrent.LinkedBlockingQueue<>());
+    }
+
+    @AfterEach
+    void tearDown() {
+        messagePushExecutor.shutdownNow();
+        scheduledExecutor.shutdownNow();
     }
 
     @Test
     void dispatchShouldStoreOfflineMessageWhenUserNotOnline() {
         IMRegisterUser onlineUser = new IMRegisterUser().setUserId("u1").setBrokerId("broker-1");
-        when(redisUtil.batchGet(any())).thenReturn(List.of(onlineUser, null));
+        when(redisUtil.batchGet(any())).thenReturn(Arrays.asList(onlineUser, null));
 
-        orchestrator.dispatch(1, Map.of("k", "v"), List.of("u1", "u2"), "m1");
+        orchestrator.dispatch(1, Map.of("k", "v"), List.of("u1", "u2"), "100");
 
-        verify(messageStatusService).markPending(eq("m1"), anyCollection());
+        verify(messageStatusService).markPending(eq("100"), anyCollection());
         verify(offlineMessageService).store(eq("u2"), any(OfflineMessageRecord.class));
         BlockingQueue<?> queue = (BlockingQueue<?>) ReflectionTestUtils.getField(orchestrator, "dispatchQueue");
         assertThat(queue).isNotNull();
@@ -89,8 +98,8 @@ class DefaultMessageLifecycleOrchestratorTest {
         IMRegisterUser onlineUser = new IMRegisterUser().setUserId("u1").setBrokerId("broker-1");
         when(redisUtil.get(IMConstant.USER_CACHE_PREFIX + "u1")).thenReturn(onlineUser);
         when(offlineMessageService.pull("u1", 200)).thenReturn(List.of(
-                new OfflineMessageRecord("m1", 1, "{}"),
-                new OfflineMessageRecord("m2", 1, "{}")
+                new OfflineMessageRecord(11L, 1L, 1, "{}", "token-1"),
+                new OfflineMessageRecord(12L, 2L, 1, "{}", "token-1")
         ));
 
         orchestrator.replayOfflineMessages("u1");
@@ -98,6 +107,8 @@ class DefaultMessageLifecycleOrchestratorTest {
         BlockingQueue<?> queue = (BlockingQueue<?>) ReflectionTestUtils.getField(orchestrator, "dispatchQueue");
         assertThat(queue).isNotNull();
         assertThat(queue).hasSize(2);
+        verify(offlineMessageService).ack(eq("u1"), argThat(records -> records.size() == 1 && records.get(0).offlineId().equals(11L)));
+        verify(offlineMessageService).ack(eq("u1"), argThat(records -> records.size() == 1 && records.get(0).offlineId().equals(12L)));
     }
 
     @Test
@@ -142,5 +153,26 @@ class DefaultMessageLifecycleOrchestratorTest {
         assertThat(pendingTaskMap).doesNotContainKey("c1");
         assertThat(pendingTaskStartMap).doesNotContainKey("c1");
         verify(outboxRecordService).markPendingForRetry(eq(1L), eq(1), anyLong(), eq("broker confirm timeout"));
+    }
+
+    @Test
+    void recoverPendingOutboxShouldRequeueDurableRecords() {
+        ImOutboxPo record = new ImOutboxPo()
+                .setId(10L)
+                .setMessageId(100L)
+                .setRoutingKey("broker-1")
+                .setPayload("{\"code\":1,\"ids\":[\"u1\",\"u2\"],\"data\":{\"k\":\"v\"}}")
+                .setAttempts(1);
+        when(outboxRecordService.recoverPending(anyInt())).thenReturn(List.of(record));
+
+        ReflectionTestUtils.invokeMethod(orchestrator, "recoverPendingOutbox");
+
+        BlockingQueue<?> queue = (BlockingQueue<?>) ReflectionTestUtils.getField(orchestrator, "dispatchQueue");
+        assertThat(queue).isNotNull();
+        assertThat(queue).hasSize(1);
+        MessageDispatchTask task = (MessageDispatchTask) queue.peek();
+        assertThat(task.messageId()).isEqualTo("100");
+        assertThat(task.outboxId()).isEqualTo(10L);
+        assertThat(task.userIds()).containsExactly("u1", "u2");
     }
 }

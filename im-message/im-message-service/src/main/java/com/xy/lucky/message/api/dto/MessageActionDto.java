@@ -1,6 +1,8 @@
 package com.xy.lucky.message.api.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.xy.lucky.core.model.IMessageAction;
+import com.xy.lucky.message.api.json.MessageActionDtoDeserializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -13,6 +15,7 @@ import java.io.Serializable;
  */
 @Data
 @Schema(description = "消息操作请求")
+@JsonDeserialize(using = MessageActionDtoDeserializer.class)
 public class MessageActionDto implements Serializable {
 
     @NotNull(message = "action 不能为空")

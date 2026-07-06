@@ -24,11 +24,13 @@ public interface FriendshipRelationRepository {
 
     boolean createFriendship(ImFriendshipPo po);
 
-    ImFriendshipRequestPo findFriendshipRequestByPrimaryKey(Long id);
+    ImFriendshipRequestPo findFriendshipRequestByApplyId(Long applyId);
+
+    ImFriendshipRequestPo findPendingFriendRequest(Long fromId, Long toId);
 
     boolean createFriendshipRequest(ImFriendshipRequestPo po);
 
-    void modifyFriendshipRequestStatus(Long id, Short status);
+    boolean modifyFriendshipRequestStatus(Long id, Short status);
 
     List<ImGroupPo> listGroupsByUser(Long userId);
 

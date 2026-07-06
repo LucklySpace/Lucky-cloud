@@ -1,15 +1,10 @@
 package com.xy.lucky.business.repository.chat;
 
-import com.xy.lucky.domain.po.ImChatPo;
-import com.xy.lucky.domain.po.ImGroupPo;
-import com.xy.lucky.domain.po.ImMessagePo;
-import com.xy.lucky.domain.po.ImSessionPo;
-import com.xy.lucky.domain.po.ImSessionReadCursorPo;
-import com.xy.lucky.domain.po.ImUserDataPo;
+import com.xy.lucky.domain.po.*;
 import com.xy.lucky.rpc.api.database.chat.ImChatDubboService;
 import com.xy.lucky.rpc.api.database.group.ImGroupDubboService;
 import com.xy.lucky.rpc.api.database.message.ImGroupMessageDubboService;
-import com.xy.lucky.rpc.api.database.message.ImSingleMessageDubboService;
+import com.xy.lucky.rpc.api.database.message.ImPrivateMessageDubboService;
 import com.xy.lucky.rpc.api.database.session.ImSessionDubboService;
 import com.xy.lucky.rpc.api.database.session.ImSessionReadCursorDubboService;
 import com.xy.lucky.rpc.api.database.user.ImUserDataDubboService;
@@ -35,7 +30,7 @@ public class ChatSessionRepositoryImpl implements ChatSessionRepository {
     @DubboReference
     private ImGroupDubboService groupDubboService;
     @DubboReference
-    private ImSingleMessageDubboService singleMessageDubboService;
+    private ImPrivateMessageDubboService privateMessageDubboService;
     @DubboReference
     private ImGroupMessageDubboService groupMessageDubboService;
 
@@ -110,12 +105,13 @@ public class ChatSessionRepositoryImpl implements ChatSessionRepository {
     }
 
     @Override
-    public List<ImMessagePo> listSingleMessages(Long sessionId, Long fromSequenceExclusive, int limit) {
-        return singleMessageDubboService.queryList(sessionId, fromSequenceExclusive, limit);
+    public List<ImPrivateMessagePo> listPrivateMessages(Long sessionId, Long fromSequenceExclusive, int limit) {
+        return privateMessageDubboService.queryList(sessionId, fromSequenceExclusive, limit);
     }
 
     @Override
-    public List<ImMessagePo> listGroupMessages(Long sessionId, Long fromSequenceExclusive, int limit) {
-        return groupMessageDubboService.queryList(sessionId, fromSequenceExclusive, limit);
+    public List<ImGroupMessagePo> listGroupMessages(Long sessionId, Long fromSequenceExclusive, int limit) {
+        List<ImGroupMessagePo> list = groupMessageDubboService.queryList(sessionId, fromSequenceExclusive, limit);
+        return list == null ? List.of() : list;
     }
 }

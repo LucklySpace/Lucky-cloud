@@ -10,7 +10,15 @@ import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.concurrent.ConcurrentTaskExecutor;
 
-import java.util.concurrent.*;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.RejectedExecutionHandler;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -26,9 +34,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 @EnableAsync
 @EnableScheduling
 public class ThreadPoolConfig {
-
-    @Value("${thread-pool.cpu-core-size:0}")
-    private int cpuCoreSize;
 
     @Value("${thread-pool.io-max-size:200}")
     private int ioMaxSize;
@@ -60,39 +65,6 @@ public class ThreadPoolConfig {
     @Bean("asyncTaskExecutor")
     public TaskExecutor asyncTaskExecutor() {
         return new ConcurrentTaskExecutor(virtualThreadExecutor());
-    }
-
-    /**
-     * CPU 密集型任务线程池
-     * <p>
-     * 适用于：
-     * - 消息序列化/反序列化
-     * - 签名计算
-     * - 数据处理
-     */
-    @Bean("cpuTaskExecutor")
-    public ExecutorService cpuTaskExecutor() {
-        int coreSize = cpuCoreSize > 0 ? cpuCoreSize : Runtime.getRuntime().availableProcessors();
-        int maxSize = coreSize * 2;
-
-        AtomicInteger threadCounter = new AtomicInteger(0);
-        ThreadFactory threadFactory = r -> {
-            Thread t = new Thread(r, "im-cpu-" + threadCounter.incrementAndGet());
-            t.setDaemon(true);
-            t.setUncaughtExceptionHandler((thread, ex) ->
-                    log.error("CPU线程[{}]未捕获异常: {}", thread.getName(), ex.getMessage(), ex));
-            return t;
-        };
-
-        // 使用 CallerRunsPolicy 作为降级策略
-        return new ThreadPoolExecutor(
-                coreSize,
-                maxSize,
-                60L, TimeUnit.SECONDS,
-                new LinkedBlockingQueue<>(1000),
-                threadFactory,
-                new ThreadPoolExecutor.CallerRunsPolicy()
-        );
     }
 
     /**
@@ -146,16 +118,4 @@ public class ThreadPoolConfig {
         });
     }
 
-    /**
-     * 低优先级任务线程池（用于非关键任务）
-     */
-    @Bean("lowPriorityExecutor")
-    public ExecutorService lowPriorityExecutor() {
-        return Executors.newFixedThreadPool(4, r -> {
-            Thread t = new Thread(r, "im-low-priority");
-            t.setDaemon(true);
-            t.setPriority(Thread.MIN_PRIORITY);
-            return t;
-        });
-    }
 }

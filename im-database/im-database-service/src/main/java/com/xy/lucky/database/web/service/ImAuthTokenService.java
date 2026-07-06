@@ -32,7 +32,7 @@ public class ImAuthTokenService extends ServiceImpl<ImAuthTokenMapper, ImAuthTok
 
         Wrapper<ImAuthTokenPo> updateWrapper = Wrappers.<ImAuthTokenPo>lambdaUpdate()
                 .eq(ImAuthTokenPo::getRefreshTokenHash, refreshTokenHash)
-                .set(ImAuthTokenPo::getUsed, 1)
+                .set(ImAuthTokenPo::getIsUsed, 1)
                 .set(BasePo::getUpdateTime, System.currentTimeMillis());
         return super.update(updateWrapper);
     }

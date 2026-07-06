@@ -12,4 +12,9 @@ public interface ImOfflineMessageDubboService {
     Boolean createBatch(List<ImOfflineMessagePo> list);
 
     List<ImOfflineMessagePo> pullAndRemoveByUserId(Long userId, Integer limit, LocalDateTime nowTime);
+
+    List<ImOfflineMessagePo> claimByUserId(Long userId, Integer limit, LocalDateTime nowTime,
+                                           String lockToken, LocalDateTime lockedUntil);
+
+    Boolean ackByIds(Long userId, List<Long> ids, String lockToken);
 }

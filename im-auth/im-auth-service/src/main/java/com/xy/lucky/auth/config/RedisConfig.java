@@ -103,7 +103,8 @@ public class RedisConfig {
 
         objectMapper.activateDefaultTyping(
                 LaissezFaireSubTypeValidator.instance,
-                ObjectMapper.DefaultTyping.EVERYTHING
+                ObjectMapper.DefaultTyping.NON_FINAL,
+                com.fasterxml.jackson.annotation.JsonTypeInfo.As.PROPERTY
         );
 
         return new Jackson2JsonRedisSerializer<>(objectMapper, Object.class);

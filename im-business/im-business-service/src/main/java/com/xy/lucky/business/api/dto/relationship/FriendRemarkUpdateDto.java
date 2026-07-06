@@ -1,6 +1,6 @@
 package com.xy.lucky.business.api.dto.relationship;
 
-import com.xy.lucky.business.domain.dto.validation.ValidationGroups;
+import com.xy.lucky.business.api.validation.ValidationGroups;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;

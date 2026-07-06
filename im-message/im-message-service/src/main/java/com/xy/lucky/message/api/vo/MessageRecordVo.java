@@ -9,8 +9,7 @@ import java.io.Serializable;
 import java.time.LocalDateTime;
 
 /**
- * 单条消息 API 视图（与持久化 {@link com.xy.lucky.domain.po.ImMessagePo} 对齐的可公开字段，
- * 避免直接将 ORM 对象暴露给网关契约）。
+ * 单条消息 API 视图（与分表 PO 公开字段一致）。
  */
 @Data
 @Accessors(chain = true)
@@ -25,13 +24,13 @@ public class MessageRecordVo implements Serializable {
     private Long sessionId;
 
     @Schema(description = "发送方用户 ID")
-    private Long fromUserId;
+    private Long fromId;
 
     @Schema(description = "消息内容类型编码")
-    private Integer messageType;
+    private Integer messageContentType;
 
     @Schema(description = "消息体（结构由业务类型决定）")
-    private Object messageBody;
+    private Object message;
 
     @Schema(description = "服务端消息时间（UTC）")
     private LocalDateTime messageTime;
@@ -40,13 +39,13 @@ public class MessageRecordVo implements Serializable {
     private Long sequence;
 
     @Schema(description = "客户端消息临时 ID")
-    private String clientMessageId;
+    private String messageTempId;
 
     @Schema(description = "被回复的消息 ID")
     private Long replyToMessageId;
 
     @Schema(description = "扩展字段")
-    private Object ext;
+    private Object extra;
 
     @Schema(description = "创建时间")
     private LocalDateTime createTime;

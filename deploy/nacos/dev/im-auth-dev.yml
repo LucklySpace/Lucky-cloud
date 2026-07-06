@@ -1,0 +1,112 @@
+spring:
+  main:
+    allow-bean-definition-overriding: true
+  data:
+    redis:
+      host: 124.220.10.188
+      port: 6379
+      password: ${REDIS_PASSWORD}
+      database: 0      # 数据库索引（默认为0）
+      timeout: 1800000 # 连接超时时间（毫秒）
+      lettuce:
+        pool:
+          max-active: 20  # 连接池最大连接数
+          max-wait: -1    # 最大阻塞等待时间（负数表示无限制）
+          max-idle: 5     # 最大空闲连接数
+          min-idle: 0     # 最小空闲连接数
+
+
+lucky:
+  im:
+    response:
+      handler:
+        exclude-paths:
+          - /swagger-resources/**
+          - /v*/api-docs/**
+          - /webjars/**
+          - /doc.html
+          - /favicon.ico
+          - /swagger-ui/**
+          - /swagger-ui.html
+
+    security:
+      enabled: true
+      crypto:
+        enabled: false  # 临时禁用加密功能以排查问题
+        default-encrypt: AES
+        default-decrypt: AES
+        aes-key: g64fi7uihebib6d34njcbybfi565645v
+        exclude-paths:
+          - '/swagger-ui.html'
+          - '/doc.html'
+          - '/webjars/**'
+          - '/swagger-resources/**'
+          - '/v3/api-docs'
+          - '/v3/api-docs/**'
+          - '/swagger-ui/**'
+          - '/favicon.ico'
+          - '/.well-known/**'
+      sign:
+        secret: ${IM_AUTH_SIGN_SECRET:}
+      rsa:
+        secret: ${IM_AUTH_RSA_SECRET:}
+        data-id: im-rsa-keys.yml
+        refresh-enabled: true
+        check-interval: 1800000 # 单位：毫秒
+        key-ttl: 720  # 单位：小时
+        key-type: yaml
+      qrcode:
+        default-width: 300
+        default-height: 300
+        format: PNG
+        error-correction-level: L
+      oauth2:
+        authorization-code-ttl-seconds: 300
+        pkce-required: true
+        clients:
+          - client-id: mobile-app
+            redirect-uris:
+              - 'myapp://oauth/callback'
+            scopes:
+              - 'read'
+              - 'write'
+            require-pkce: true
+      auth:
+        expiration: 30                                                      #JWT过期时间 单位：min
+        refresh-expiration: 168                                             #refreshToken 过期时间 单位：hour
+        reuse-refresh-tokens: true
+        secret: ${IM_AUTH_JWT_SECRET:}
+        ignore:
+          - '/api/v1/auth/login'
+          - '/api/v1/auth/encrypt'
+          - '/api/v1/auth/publickey'
+          - '/api/v1/auth/qrcode'
+          - '/api/v1/auth/qrcode/status'
+          - '/api/v1/auth/refresh/token'
+          - '/api/v1/auth/sms'
+          - '/api/*/oauth2/token'
+          - '/doc.html'
+          - '/swagger-ui.html'
+          - '/webjars/**'
+          - '/swagger-resources/**'
+          - '/v2/**'
+          - '/v3/**'
+          - '/v3/api-docs/**'
+          - '/swagger-ui/**'
+          - '/favicon.ico'
+          - '/.well-known/**'
+
+    # 榛子云短信服务
+    sms:
+      apiUrl: https://sms_developer.zhenzikj.com
+      appId: 112181
+      appSecret: 86813b86-b431-46ea-bd55-fcf63c2990a3
+      code:
+        ttl: 5m
+        maxRetry: 3
+        rateLimit:
+          window: 1m
+          phoneLimit: 3
+          ipLimit: 20
+          deviceLimit: 10
+          blockDuration: 10m

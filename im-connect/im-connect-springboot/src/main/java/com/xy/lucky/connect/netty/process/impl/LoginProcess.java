@@ -105,7 +105,7 @@ public class LoginProcess implements WebsocketProcess {
         // 使用 Optional 简化获取与初始化逻辑
         IMRegisterUser registerUser = Optional.ofNullable(stringRedisTemplate.opsForValue().get(routeKey))
                 .map(json -> JacksonUtil.parseObject(json, IMRegisterUser.class))
-                .orElseGet(() -> new IMRegisterUser().setUserId(userId).setDrivers(new HashMap<>()));
+                .orElseGet(() -> new IMRegisterUser().setOwnerId(userId).setDrivers(new HashMap<>()));
 
         // 更新用户全局信息与当前设备驱动信息
         registerUser.setToken(token)

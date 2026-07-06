@@ -6,13 +6,13 @@ import com.xy.lucky.core.model.IMGroupAction;
 import com.xy.lucky.core.model.IMGroupMessage;
 import com.xy.lucky.core.model.IMSingleMessage;
 import com.xy.lucky.core.model.IMessage;
+import com.xy.lucky.message.api.vo.GroupMessageSendVo;
+import com.xy.lucky.message.api.vo.SingleMessageSendVo;
 import com.xy.lucky.message.service.MessageService;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 class MessageDubboServiceImplTest {
 
@@ -28,7 +28,7 @@ class MessageDubboServiceImplTest {
                 .messageBody(new IMessage.TextMessageBody().setText("hello"))
                 .build();
         IMSingleMessage response = IMSingleMessage.builder().messageId("m1").build();
-        when(messageService.sendSingleMessage(request)).thenReturn(response);
+        when(messageService.sendSingleMessage(request)).thenReturn(new SingleMessageSendVo(response));
 
         IMSingleMessage result = dubboService.sendSingleMessage(request);
 
@@ -48,7 +48,7 @@ class MessageDubboServiceImplTest {
                 .messageBody(new IMessage.TextMessageBody().setText("group"))
                 .build();
         IMGroupMessage response = IMGroupMessage.builder().messageId("g1").build();
-        when(messageService.sendGroupMessage(request)).thenReturn(response);
+        when(messageService.sendGroupMessage(request)).thenReturn(new GroupMessageSendVo(response));
 
         IMGroupMessage result = dubboService.sendGroupMessage(request);
 

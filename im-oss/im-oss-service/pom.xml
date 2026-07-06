@@ -28,6 +28,11 @@
             <artifactId>im-starter-logging</artifactId>
         </dependency>
 
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-leaf-rpc-api</artifactId>
+        </dependency>
+
         <!-- 通用工具-->
         <dependency>
             <groupId>com.xy.lucky</groupId>

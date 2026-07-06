@@ -24,7 +24,7 @@ import lombok.Data;
  */
 @Data
 @Component
-@ConfigurationProperties(prefix = "nacos")
+@ConfigurationProperties(prefix = "lucky.im.connect.nacos")
 public class NacosProperties {
 
     /**

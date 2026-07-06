@@ -84,7 +84,7 @@ public class QrScanAuthenticationProvider implements AuthenticationProvider {
      * @return 二维码记录
      */
     private QRCode loadQrCode(String qrCodeId) {
-        QRCode qrCode = redisCache.get(IMConstant.QRCODE_KEY_PREFIX + qrCodeId);
+        QRCode qrCode = redisCache.take(IMConstant.QRCODE_KEY_PREFIX + qrCodeId);
         if (qrCode == null) {
             log.warn("二维码无效或已过期: qrCodeId={}", qrCodeId);
             throw new AuthenticationFailException(ResultCode.QRCODE_IS_INVALID);

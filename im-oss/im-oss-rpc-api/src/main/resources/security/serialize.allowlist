@@ -1,0 +1,3 @@
+# OSS RPC 契约类型（Dubbo 3.3 序列化白名单，按包前缀匹配）
+com.xy.lucky.rpc.api.oss.vo
+com.xy.lucky.rpc.api.oss.dto

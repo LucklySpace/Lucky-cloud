@@ -1,11 +1,13 @@
 package com.xy.lucky.auth.config;
 
+import jakarta.annotation.PreDestroy;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.core.task.TaskExecutor;
 import org.springframework.scheduling.annotation.EnableAsync;
 
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
@@ -18,6 +20,8 @@ import java.util.concurrent.Executors;
 @EnableAsync
 public class ThreadPoolConfig {
 
+    private ExecutorService taskExecutor;
+
     /**
      * 基于虚拟线程的任务执行器
      *
@@ -29,8 +33,19 @@ public class ThreadPoolConfig {
     @Bean
     @Primary
     public TaskExecutor taskExecutor() {
-        return Executors.newThreadPerTaskExecutor(
+        this.taskExecutor = Executors.newThreadPerTaskExecutor(
                 Thread.ofVirtual().name("im-auth-vt-", 0).factory()
-        )::execute;
+        );
+        return this.taskExecutor::execute;
+    }
+
+    /**
+     * 应用关闭时优雅释放线程池资源。
+     */
+    @PreDestroy
+    public void shutdown() {
+        if (taskExecutor != null && !taskExecutor.isShutdown()) {
+            taskExecutor.shutdown();
+        }
     }
 }

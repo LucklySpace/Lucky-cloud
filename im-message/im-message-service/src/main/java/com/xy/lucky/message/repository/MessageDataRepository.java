@@ -1,27 +1,33 @@
 package com.xy.lucky.message.repository;
 
-import com.xy.lucky.domain.po.ImChatPo;
-import com.xy.lucky.domain.po.ImGroupMemberPo;
-import com.xy.lucky.domain.po.ImMessagePo;
-import com.xy.lucky.domain.po.ImSessionPo;
+import com.xy.lucky.domain.po.*;
 
 import java.util.List;
 
 /**
- * 消息域数据访问网关：会话、聊天视图、单/群消息表与群成员查询。
- *
- * <p>将 {@link com.xy.lucky.message.service.impl.MessageServiceImpl} 中的 Dubbo 调用收口，
- * 便于消息落库、序列号生成与下行分发链路的独立演进与测试。
+ * 消息域数据访问网关：会话、聊天视图、私聊/群聊消息表与群成员查询。
  */
 public interface MessageDataRepository {
 
-    boolean createSingleMessage(ImMessagePo po);
+    boolean createPrivateMessage(ImPrivateMessagePo po);
 
-    boolean createGroupMessage(ImMessagePo po);
+    boolean createGroupMessage(ImGroupMessagePo po);
 
-    List<ImMessagePo> listSingleMessages(Long sessionId, Long fromSequenceExclusive, int limit);
+    List<ImPrivateMessagePo> listPrivateMessages(Long sessionId, Long fromSequenceExclusive, int limit);
 
-    List<ImMessagePo> listGroupMessages(Long sessionId, Long fromSequenceExclusive, int limit);
+    List<ImGroupMessagePo> listGroupMessages(Long sessionId, Long fromSequenceExclusive, int limit);
+
+    ImPrivateMessagePo findPrivateMessage(Long messageId);
+
+    ImGroupMessagePo findGroupMessage(Long messageId);
+
+    boolean modifyPrivateMessage(ImPrivateMessagePo po);
+
+    boolean modifyGroupMessage(ImGroupMessagePo po);
+
+    Long maxSequenceForPrivateSession(Long sessionId);
+
+    Long maxSequenceForGroupSession(Long sessionId);
 
     ImSessionPo findSessionBySingleUsers(Long fromUserId, Long toUserId);
 
@@ -35,19 +41,7 @@ public interface MessageDataRepository {
 
     boolean createOrModifyChat(ImChatPo chatPo);
 
-    Long maxSequenceForGroupSession(Long sessionId);
-
-    Long maxSequenceForSingleSession(Long sessionId);
-
-    ImMessagePo findGroupMessage(Long messageId);
-
-    ImMessagePo findSingleMessage(Long messageId);
-
     ImSessionPo findSession(Long sessionId);
 
     ImGroupMemberPo findGroupMember(Long groupId, Long userId);
-
-    boolean modifyGroupMessage(ImMessagePo po);
-
-    boolean modifySingleMessage(ImMessagePo po);
 }

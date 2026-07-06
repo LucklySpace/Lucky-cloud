@@ -42,7 +42,9 @@ public class ClientInboundMessageHandler extends SimpleChannelInboundHandler<IMe
             IMessageType.GROUP_MESSAGE,
             IMessageType.VIDEO_MESSAGE,
             IMessageType.GROUP_OPERATION,
-            IMessageType.MESSAGE_OPERATION
+            IMessageType.MESSAGE_OPERATION,
+            // 业务 ACK：客户端确认已收到消息（由 message 模块消费并落状态）
+            IMessageType.ACK
     );
 
     @Autowired

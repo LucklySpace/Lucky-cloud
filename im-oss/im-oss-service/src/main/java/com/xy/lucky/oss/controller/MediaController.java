@@ -1,8 +1,7 @@
 package com.xy.lucky.oss.controller;
 
-import com.xy.lucky.oss.domain.vo.FileVo;
-import com.xy.lucky.oss.domain.vo.ImageVo;
 import com.xy.lucky.oss.service.OssFileMediaService;
+import com.xy.lucky.rpc.api.oss.vo.FileVo;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
@@ -20,7 +19,6 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping({"/api/media", "/api/{version}/media"})
 @Tag(name = "media", description = "媒体文件管理（S3）")
-@CrossOrigin(origins = "*", maxAge = 3600)
 @RequiredArgsConstructor
 public class MediaController {
 
@@ -32,7 +30,7 @@ public class MediaController {
             @Parameter(name = "identifier", description = "文件md5值", required = true, in = ParameterIn.QUERY),
             @Parameter(name = "file", description = "图片文件", required = true, in = ParameterIn.DEFAULT)
     })
-    public ImageVo uploadImage(@NotBlank(message = "请输入文件md5值") @RequestParam("identifier") String identifier, @RequestParam("file") MultipartFile file) {
+    public FileVo uploadImage(@NotBlank(message = "请输入文件md5值") @RequestParam("identifier") String identifier, @RequestParam("file") MultipartFile file) {
         return ossImageFileService.uploadImage(identifier, file);
     }
 
@@ -42,7 +40,7 @@ public class MediaController {
             @Parameter(name = "identifier", description = "文件md5值", required = true, in = ParameterIn.QUERY),
             @Parameter(name = "file", description = "头像文件", required = true, in = ParameterIn.DEFAULT)
     })
-    public ImageVo uploadAvatar(@NotBlank(message = "请输入文件md5值") @RequestParam("identifier") String identifier, @RequestParam("file") MultipartFile file) {
+    public FileVo uploadAvatar(@NotBlank(message = "请输入文件md5值") @RequestParam("identifier") String identifier, @RequestParam("file") MultipartFile file) {
         return ossImageFileService.uploadAvatar(identifier, file);
     }
 
@@ -51,7 +49,7 @@ public class MediaController {
     @Parameters({
             @Parameter(name = "file", description = "文件", required = true, in = ParameterIn.DEFAULT)
     })
-    public ImageVo getImagePresignedPutUrl(@NotBlank(message = "请输入文件md5值") @RequestParam("identifier") String identifier) {
+    public FileVo getImagePresignedPutUrl(@NotBlank(message = "请输入文件md5值") @RequestParam("identifier") String identifier) {
         return ossImageFileService.getImagePresignedPutUrl(identifier);
     }
 

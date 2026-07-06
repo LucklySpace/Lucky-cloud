@@ -1,8 +1,8 @@
 package com.xy.lucky.message.message.offline;
 
 import com.xy.lucky.domain.po.ImOfflineMessagePo;
-import com.xy.lucky.message.common.LeafIdGenerator;
-import com.xy.lucky.message.config.IdGeneratorConstant;
+import com.xy.lucky.message.config.MessageRpcClients;
+import com.xy.lucky.message.domain.mapper.OfflineMessageMapper;
 import com.xy.lucky.rpc.api.database.offline.ImOfflineMessageDubboService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +18,8 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
 
 /**
  * 基于数据库的离线消息存储实现。
@@ -31,31 +33,33 @@ public class DatabaseOfflineMessageService implements OfflineMessageService {
 
     private static final int MAX_PULL_LIMIT = 500;
     private static final Duration OFFLINE_TTL = Duration.ofDays(7);
+    private static final Duration CLAIM_TTL = Duration.ofMinutes(5);
 
     @DubboReference
     private ImOfflineMessageDubboService offlineMessageDubboService;
     private final RedisOfflineMessageService redisOfflineMessageService;
-    private final LeafIdGenerator leafIdGenerator;
+    private final OfflineMessageMapper offlineMessageMapper;
+    private final MessageRpcClients messageRpcClients;
 
     @Override
     public void store(String userId, OfflineMessageRecord record) {
-        if (!StringUtils.hasText(userId) || record == null || !StringUtils.hasText(record.messageId()) || !StringUtils.hasText(record.payload())) {
+        if (!StringUtils.hasText(userId) || record == null || record.messageId() == null || !StringUtils.hasText(record.payload())) {
             return;
         }
         Long targetUserId = parseLongId(userId);
-        Long messageId = parseLongId(record.messageId());
+        Long messageId = record.messageId();
         if (targetUserId == null || messageId == null) {
             log.warn("忽略非法离线消息入库请求: userId={}, messageId={}", userId, record.messageId());
             return;
         }
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        ImOfflineMessagePo po = new ImOfflineMessagePo()
-                .setId(leafIdGenerator.nextLong(IdGeneratorConstant.offline_message_id))
-                .setUserId(targetUserId)
-                .setMessageId(messageId)
-                .setPayload(record.payload())
-                .setCreatedTime(now)
-                .setExpireTime(now.plus(OFFLINE_TTL));
+        ImOfflineMessagePo po = offlineMessageMapper.toPo(
+                targetUserId,
+                messageId,
+                record,
+                now,
+                now.plus(OFFLINE_TTL)
+        ).setId(messageRpcClients.getBizIdService().nextOfflineMessageId());
         try {
             Boolean created = offlineMessageDubboService.create(po);
             if (!Boolean.TRUE.equals(created)) {
@@ -81,11 +85,15 @@ public class DatabaseOfflineMessageService implements OfflineMessageService {
         int pullLimit = Math.min(MAX_PULL_LIMIT, max);
         List<OfflineMessageRecord> result = new ArrayList<>(pullLimit);
         List<ImOfflineMessagePo> records;
+        String lockToken = UUID.randomUUID().toString();
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         try {
-            records = offlineMessageDubboService.pullAndRemoveByUserId(
+            records = offlineMessageDubboService.claimByUserId(
                     targetUserId,
                     pullLimit,
-                    LocalDateTime.now(ZoneOffset.UTC)
+                    now,
+                    lockToken,
+                    now.plus(CLAIM_TTL)
             );
         } catch (Exception e) {
             log.error("离线消息拉取失败: userId={}", userId, e);
@@ -94,10 +102,7 @@ public class DatabaseOfflineMessageService implements OfflineMessageService {
         if (!CollectionUtils.isEmpty(records)) {
             result.addAll(records.stream()
                     .filter(record -> record.getMessageId() != null && record.getPayload() != null)
-                    .map(record -> OfflineMessageRecord.builder()
-                            .messageId(String.valueOf(record.getMessageId()))
-                            .payload(String.valueOf(record.getPayload()))
-                            .build())
+                    .map(offlineMessageMapper::toRecord)
                     .toList());
         }
         int remain = pullLimit - result.size();
@@ -108,6 +113,36 @@ public class DatabaseOfflineMessageService implements OfflineMessageService {
             return Collections.emptyList();
         }
         return result;
+    }
+
+    @Override
+    public void ack(String userId, List<OfflineMessageRecord> records) {
+        if (!StringUtils.hasText(userId) || CollectionUtils.isEmpty(records)) {
+            return;
+        }
+        Long targetUserId = parseLongId(userId);
+        if (targetUserId == null) {
+            return;
+        }
+        List<OfflineMessageRecord> databaseRecords = records.stream()
+                .filter(record -> record != null && record.offlineId() != null && StringUtils.hasText(record.lockToken()))
+                .toList();
+        if (databaseRecords.isEmpty()) {
+            return;
+        }
+        String lockToken = databaseRecords.get(0).lockToken();
+        List<Long> ids = databaseRecords.stream()
+                .filter(record -> Objects.equals(record.lockToken(), lockToken))
+                .map(OfflineMessageRecord::offlineId)
+                .toList();
+        try {
+            Boolean acknowledged = offlineMessageDubboService.ackByIds(targetUserId, ids, lockToken);
+            if (!Boolean.TRUE.equals(acknowledged)) {
+                log.warn("离线消息确认失败: userId={}, ids={}", userId, ids);
+            }
+        } catch (Exception e) {
+            log.error("离线消息确认异常: userId={}, ids={}", userId, ids, e);
+        }
     }
 
     private Long parseLongId(String value) {

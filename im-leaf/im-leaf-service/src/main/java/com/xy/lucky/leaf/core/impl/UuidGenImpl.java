@@ -3,6 +3,7 @@ package com.xy.lucky.leaf.core.impl;
 import com.xy.lucky.core.model.IMetaId;
 import com.xy.lucky.leaf.core.IDGen;
 import com.xy.lucky.leaf.model.IdRingBuffer;
+import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -14,104 +15,77 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 基于 UUID 的 ID 生成器，实现了 RingBuffer 缓存池
- * <p>
- * 特性：
- * - 使用环形缓冲区预生成 UUID，按需补充，保证性能
- * - 异步填充缓冲区，避免阻塞主线程
- * - 支持动态配置缓冲区大小和填充阈值
+ * UUID 生成器，使用有界队列预生成 ID 以降低分配开销。
  */
 @Component("uuidIDGen")
 public class UuidGenImpl implements IDGen {
 
-    private final ExecutorService executorService = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "UUID-Generator");
-        t.setDaemon(true);
-        return t;
+    private final ExecutorService fillExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "uuid-id-fill");
+        thread.setDaemon(true);
+        return thread;
     });
     private final AtomicBoolean fillInProgress = new AtomicBoolean(false);
 
-    // 缓存区位数（2 的幂），默认 10 -> 大小 1024
     @Value("${uuid.buffer-size-bits:10}")
     private int bufferSizeBits;
 
-    // 缓存区阈值比例（低于该比例时触发补充），默认 0.2 -> 20%
     @Value("${uuid.padding-factor:0.2}")
     private double paddingFactor;
 
     private IdRingBuffer<String> ringBuffer;
     private int bufferSize;
 
-    /**
-     * Bean 初始化后，构造并预热缓存池
-     *
-     * @return 初始化是否成功
-     */
-    @Override
-    public boolean init() {
-        // 计算实际缓存大小
+    @PostConstruct
+    public void initialize() {
         this.bufferSize = 1 << bufferSizeBits;
         this.ringBuffer = new IdRingBuffer<>(bufferSize);
-        // 预填充全部 UUID
         fillBuffer();
-        return true;
     }
 
-    /**
-     * 异步获取一个 UUID
-     * 每次调用会从缓存中取出一个，并在剩余量不足阈值时补充
-     *
-     * @param key 不影响生成，仅用于日志或追踪
-     * @return Mono 包裹的 UUID 字符串
-     */
     @Override
     public Mono<IMetaId> get(String key) {
         return Mono.fromCallable(() -> getId(key));
     }
 
-    /**
-     * 同步获取一个 UUID
-     * 每次调用会从缓存中取出一个，并在剩余量不足阈值时补充
-     *
-     * @param key 不影响生成，仅用于日志或追踪
-     * @return ID对象
-     */
     @Override
     public IMetaId getId(String key) {
-        // 检测剩余量
-        if (ringBuffer.size() < bufferSize * paddingFactor) {
-            triggerAsyncFill();
-        }
-
-        String nextId = ringBuffer.take();
-
-        return IMetaId.builder().stringId(nextId).build();
-    }
-
-    private void triggerAsyncFill() {
-        // 避免高并发下重复提交 fill 任务，降低线程池排队开销
-        if (fillInProgress.compareAndSet(false, true)) {
-            executorService.submit(() -> {
-                try {
-                    fillBuffer();
-                } finally {
-                    fillInProgress.set(false);
-                }
-            });
-        }
-    }
-
-    /**
-     * 批量生成 UUID 并填充缓存池直到满
-     */
-    private void fillBuffer() {
-        while (!ringBuffer.isFull()) {
-            ringBuffer.put(UUID.randomUUID().toString());
-        }
+        ensureBufferCapacity();
+        return IMetaId.builder().stringId(ringBuffer.take()).build();
     }
 
     @PreDestroy
     public void shutdown() {
-        executorService.shutdownNow();
+        fillExecutor.shutdownNow();
+    }
+
+    private void ensureBufferCapacity() {
+        if (ringBuffer.isEmpty()) {
+            fillBuffer();
+            return;
+        }
+        if (ringBuffer.size() >= bufferSize * paddingFactor) {
+            return;
+        }
+        triggerAsyncFill();
+    }
+
+    private void triggerAsyncFill() {
+        if (!fillInProgress.compareAndSet(false, true)) {
+            return;
+        }
+        fillExecutor.submit(() -> {
+            try {
+                fillBuffer();
+            } finally {
+                fillInProgress.set(false);
+            }
+        });
+    }
+
+    private void fillBuffer() {
+        while (!ringBuffer.isFull()) {
+            ringBuffer.put(UUID.randomUUID().toString());
+        }
     }
 }

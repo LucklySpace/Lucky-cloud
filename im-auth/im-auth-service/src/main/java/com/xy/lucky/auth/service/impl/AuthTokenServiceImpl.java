@@ -9,7 +9,7 @@ import com.xy.lucky.core.utils.JwtUtil;
 import com.xy.lucky.domain.po.ImAuthTokenPo;
 import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.rpc.api.database.auth.ImAuthTokenDubboService;
-import com.xy.lucky.rpc.api.leaf.ImIdDubboService;
+import com.xy.lucky.rpc.api.leaf.ImBizIdDubboService;
 import com.xy.lucky.security.SecurityAuthProperties;
 import com.xy.lucky.security.exception.AuthenticationFailException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -28,7 +28,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
@@ -50,7 +49,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
 
 
     @DubboReference
-    private ImIdDubboService imIdDubboService;
+    private ImBizIdDubboService bizIdService;
 
     public AuthTokenServiceImpl(RedisCache redisCache,
                                 SecurityAuthProperties authProperties,
@@ -312,7 +311,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
             try {
                 LocalDateTime issuedAtTime = toUtcLocalDateTime(issuedAt);
                 ImAuthTokenPo tokenPo = new ImAuthTokenPo()
-                        .setTokenId(UUID.randomUUID().toString())
+                        .setTokenId(bizIdService.nextAuthTokenId())
                         .setUserId(userId)
                         .setDeviceId(deviceId)
                         .setClientIp(clientIp)
@@ -322,7 +321,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
                         .setIssuedAt(issuedAtTime)
                         .setAccessExpiresAt(toUtcLocalDateTime(issuedAt + TimeUnit.SECONDS.toMillis(accessExpiresIn)))
                         .setAbsoluteExpiresAt(toUtcLocalDateTime(issuedAt + TimeUnit.SECONDS.toMillis(refreshExpiresIn)))
-                        .setUsed(Boolean.FALSE);
+                        .setIsUsed(Boolean.FALSE);
                 authTokenDubboService.create(tokenPo);
             } catch (Exception e) {
                 log.warn("令牌记录失败：{}", e.getMessage());

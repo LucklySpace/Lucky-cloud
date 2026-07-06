@@ -1,8 +1,7 @@
 package com.xy.lucky.message.message.outbox;
 
 import com.xy.lucky.domain.po.ImOutboxPo;
-import com.xy.lucky.message.common.LeafIdGenerator;
-import com.xy.lucky.message.config.IdGeneratorConstant;
+import com.xy.lucky.message.config.MessageRpcClients;
 import com.xy.lucky.rpc.api.database.outbox.ImOutboxDubboService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,7 +27,7 @@ public class DubboOutboxRecordService implements OutboxRecordService {
     private ImOutboxDubboService outboxDubboService;
 
     private final OutboxStateMachine stateMachine;
-    private final LeafIdGenerator leafIdGenerator;
+    private final MessageRpcClients messageRpcClients;
 
     /**
      * 创建待发送 Outbox 记录。
@@ -42,7 +41,7 @@ public class DubboOutboxRecordService implements OutboxRecordService {
     @Override
     public Long createPending(String messageId, String payload, String exchange, String routingKey) {
         Long businessMessageId = parseRequiredLong(messageId, "messageId");
-        Long outboxId = leafIdGenerator.nextLong(IdGeneratorConstant.outbox_id);
+        Long outboxId = messageRpcClients.getBizIdService().nextOutboxId();
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         ImOutboxPo po = new ImOutboxPo()
                 .setId(outboxId)
@@ -51,7 +50,7 @@ public class DubboOutboxRecordService implements OutboxRecordService {
                 .setExchange(exchange)
                 .setRoutingKey(routingKey)
                 .setAttempts(0)
-                .setStatus(stateMachine.transit(null, OutboxEvent.CREATE).value())
+                .setOutboxStatus(stateMachine.transit(null, OutboxEvent.CREATE).value())
                 .setNextTryTime(now);
         if (!Boolean.TRUE.equals(outboxDubboService.create(po))) {
             throw new IllegalStateException("创建 Outbox 记录失败");
@@ -123,6 +122,13 @@ public class DubboOutboxRecordService implements OutboxRecordService {
         ));
     }
 
+    @Override
+    public List<ImOutboxPo> recoverPending(int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 1000));
+        List<ImOutboxPo> records = outboxDubboService.queryByStatus(OutboxStatus.PENDING.value(), safeLimit);
+        return records == null ? List.of() : records;
+    }
+
     /**
      * 读取当前记录并按状态机规则更新状态。
      *
@@ -144,11 +150,11 @@ public class DubboOutboxRecordService implements OutboxRecordService {
         if (original == null) {
             return;
         }
-        OutboxStatus current = OutboxStatus.from(original.getStatus());
+        OutboxStatus current = OutboxStatus.from(original.getOutboxStatus());
         OutboxStatus next = nextStateSupplier.apply(current);
         ImOutboxPo update = new ImOutboxPo()
                 .setId(outboxId)
-                .setStatus(next.value())
+                .setOutboxStatus(next.value())
                 .setAttempts(Math.max(0, attempts));
         if (nextTryAt != null) {
             update.setNextTryTime(LocalDateTime.ofInstant(Instant.ofEpochMilli(nextTryAt), ZoneOffset.UTC));

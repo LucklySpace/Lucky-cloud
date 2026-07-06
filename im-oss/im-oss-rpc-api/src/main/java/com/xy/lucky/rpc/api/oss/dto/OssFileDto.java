@@ -10,13 +10,17 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.io.Serializable;
+
 @Data
 @Builder
 @AllArgsConstructor
 @NoArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @Schema(description = "文件上传信息")
-public class OssFileDto {
+public class OssFileDto implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     @Schema(description = "分片上传的uploadId")
     private String uploadId;

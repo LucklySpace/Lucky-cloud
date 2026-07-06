@@ -38,7 +38,7 @@
         <slf4j.version>1.7.25</slf4j.version>
         <logback.version>1.4.12</logback.version>
         <hutool.version>5.8.25</hutool.version>
-        <jackson.version>2.15.2</jackson.version>
+        <jackson.version>2.19.4</jackson.version>
         <rabbitmq.version>5.20.0</rabbitmq.version>
         <jedis.version>4.4.0</jedis.version>
         <lombok.version>1.18.42</lombok.version>

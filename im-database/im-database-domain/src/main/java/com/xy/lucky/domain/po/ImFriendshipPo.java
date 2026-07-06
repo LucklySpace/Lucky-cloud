@@ -48,7 +48,7 @@ public class ImFriendshipPo extends BasePo {
      * 来源类型（1搜索添加/2手机号/3群聊/4名片/5二维码/6系统推荐）
      */
     @TableField(value = "source_type")
-    private Short sourceType;
+    private Short friendSourceType;
 
     /**
      * 来源ID（如群ID/名片ID/推荐ID等）

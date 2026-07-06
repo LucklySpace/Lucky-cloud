@@ -1,85 +1,29 @@
 package com.xy.lucky.business.service;
 
-import com.xy.lucky.business.domain.dto.FriendDto;
-import com.xy.lucky.business.domain.dto.FriendRequestDto;
-import com.xy.lucky.business.domain.vo.FriendVo;
-
-import java.util.List;
+import com.xy.lucky.business.api.dto.relationship.*;
+import com.xy.lucky.business.api.vo.common.BooleanResultVo;
+import com.xy.lucky.business.api.vo.relationship.*;
 
 /**
- * 关系服务。
- * 负责好友、群组联系人以及好友申请相关查询与处理。
+ * 关系链服务：入参 API DTO，出参 API VO。
  */
 public interface RelationshipService {
 
-    /**
-     * 查询联系人列表。
-     *
-     * @param userId   用户 ID
-     * @param sequence 增量游标
-     * @return 联系人列表
-     */
-    List<?> contacts(Long userId, Long sequence);
+    ContactsListVo contacts(Long userId, Long sequence);
 
-    /**
-     * 查询用户加入的群组列表。
-     *
-     * @param userId 用户 ID
-     * @return 群组列表
-     */
-    List<?> groups(Long userId);
+    GroupsListVo groups(Long userId);
 
-    /**
-     * 查询收到的好友申请列表。
-     *
-     * @param userId 用户 ID
-     * @return 申请列表
-     */
-    List<?> newFriends(Long userId);
+    NewFriendsListVo newFriends(Long userId);
 
-    /**
-     * 查询单个好友资料。
-     *
-     * @param friendDto 查询条件
-     * @return 好友资料
-     */
-    FriendVo getFriendInfo(FriendDto friendDto);
+    FriendProfileVo getFriendInfo(FriendDetailQueryDto request);
 
-    /**
-     * 按关键字搜索可添加的好友列表。
-     *
-     * @param friendDto 查询条件
-     * @return 好友候选列表
-     */
-    List<?> getFriendInfoList(FriendDto friendDto);
+    FriendSearchListVo getFriendInfoList(FriendSearchDto request);
 
-    /**
-     * 发起好友申请。
-     *
-     * @param friendRequestDto 申请参数
-     * @return 申请单号
-     */
-    String addFriend(FriendRequestDto friendRequestDto);
+    String addFriend(FriendAddDto request);
 
-    /**
-     * 审批好友申请。
-     *
-     * @param friendRequestDto 审批参数
-     */
-    void approveFriend(FriendRequestDto friendRequestDto);
+    void approveFriend(FriendApproveDto request);
 
-    /**
-     * 删除双向好友关系。
-     *
-     * @param friendDto 删除参数
-     */
-    void delFriend(FriendDto friendDto);
+    void delFriend(FriendDeleteDto request);
 
-    /**
-     * 更新好友备注。
-     *
-     * @param friendDto 更新参数
-     * @return 是否成功
-     */
-    Boolean updateFriendRemark(FriendDto friendDto);
+    BooleanResultVo updateFriendRemark(FriendRemarkUpdateDto request);
 }

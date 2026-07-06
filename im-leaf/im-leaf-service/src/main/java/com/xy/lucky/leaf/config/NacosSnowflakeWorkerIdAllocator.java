@@ -7,6 +7,9 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import org.redisson.api.RBucket;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -14,10 +17,14 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * 基于 Nacos 的 Snowflake 机器 ID 分配器。
@@ -40,6 +47,10 @@ public class NacosSnowflakeWorkerIdAllocator {
     private static final String NACOS_DATA_ID = "snowflake-worker-id-config";
     private static final String NACOS_GROUP = "DEFAULT_GROUP";
     private static final String USED_IDS_KEY = "snowflake.worker.used.ids";
+    private static final String ALLOCATE_LOCK_KEY = "lock:leaf:snowflake:worker-id";
+    private static final String WORKER_LEASE_KEY_PREFIX = "leaf:snowflake:worker:";
+    private static final long WORKER_LEASE_SECONDS = 90L;
+    private static final long WORKER_LEASE_RENEW_SECONDS = 30L;
 
     // 最大 workerId 值（10 位，支持 0-1023）
     private static final long MAX_WORKER_ID = 1023L;
@@ -51,9 +62,17 @@ public class NacosSnowflakeWorkerIdAllocator {
     private static final long RETRY_DELAY_MS = 200L;
     // Nacos 配置服务（Spring 自动注入）
     private final ConfigService configService;
-    // 分配到的 workerId（供 Snowflake 使用）
+    @Autowired(required = false)
+    private RedissonClient redissonClient;
+    private final String instanceId = UUID.randomUUID().toString();
+    private final ScheduledExecutorService leaseRenewExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread thread = new Thread(r, "leaf-worker-id-lease-renew");
+        thread.setDaemon(true);
+        return thread;
+    });
+    // 分配到的 workerId（供 Snowflake / UID 使用）
     @Getter
-    private long workerId = -1L; // 初始无效值
+    private volatile long workerId = -1L;
 
     @Autowired
     public NacosSnowflakeWorkerIdAllocator(NacosConfigManager nacosConfigManager) {
@@ -68,6 +87,27 @@ public class NacosSnowflakeWorkerIdAllocator {
      */
     @PostConstruct
     public void allocateWorkerId() throws NacosException {
+        RLock lock = redissonClient == null ? null : redissonClient.getLock(ALLOCATE_LOCK_KEY);
+        boolean locked = false;
+        try {
+            if (lock != null) {
+                locked = lock.tryLock(5, 30, java.util.concurrent.TimeUnit.SECONDS);
+                if (!locked) {
+                    throw new RuntimeException("Failed to acquire workerId allocation lock");
+                }
+            }
+            allocateWorkerIdLocked();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException("Interrupted while allocating workerId", e);
+        } finally {
+            if (locked && lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+        }
+    }
+
+    private void allocateWorkerIdLocked() throws NacosException {
         for (int attempt = 0; attempt < MAX_RETRIES; attempt++) {
 
 
@@ -75,12 +115,17 @@ public class NacosSnowflakeWorkerIdAllocator {
             String config = configService.getConfig(NACOS_DATA_ID, NACOS_GROUP, 5000L);
 
             // 解析已用 ID 列表
-            List<Long> usedIds = normalizeUsedIds(parseUsedIds(config));
+            List<Long> usedIds = filterActiveWorkerIds(normalizeUsedIds(parseUsedIds(config)));
 
             // 找到第一个可用 ID
             Long newId = findAvailableId(usedIds);
             if (newId == null) {
                 throw new RuntimeException("No available workerId (max 1024 machines supported)");
+            }
+            if (!acquireWorkerLease(newId)) {
+                log.warn("WorkerId lease conflict detected, workerId={}, retrying...", newId);
+                sleepQuietly(RETRY_DELAY_MS);
+                continue;
             }
 
             // 创建新列表并排序
@@ -95,6 +140,7 @@ public class NacosSnowflakeWorkerIdAllocator {
             // 发布更新
             boolean published = configService.publishConfig(NACOS_DATA_ID, NACOS_GROUP, newConfig);
             if (!published) {
+                releaseWorkerLease(newId);
                 log.warn("Publish config failed when allocating workerId (attempt {}/{}), retrying...",
                         attempt + 1, MAX_RETRIES);
                 sleepQuietly(RETRY_DELAY_MS);
@@ -106,10 +152,12 @@ public class NacosSnowflakeWorkerIdAllocator {
             List<Long> verifyUsedIds = parseUsedIds(verifyConfig);
             if (verifyUsedIds.contains(newId)) {
                 this.workerId = newId;
+                startLeaseRenewal();
                 log.info("Allocated workerId: {} (used IDs: {})", workerId, newUsedIdsStr);
                 return;
             }
 
+            releaseWorkerLease(newId);
             log.warn("Allocation conflict detected (attempt {}/{}), retrying...", attempt + 1, MAX_RETRIES);
             sleepQuietly(RETRY_DELAY_MS);
         }
@@ -126,7 +174,30 @@ public class NacosSnowflakeWorkerIdAllocator {
         if (workerId == -1L) {
             return; // 未分配，无需回收
         }
+        RLock lock = redissonClient == null ? null : redissonClient.getLock(ALLOCATE_LOCK_KEY);
+        boolean locked = false;
+        try {
+            if (lock != null) {
+                locked = lock.tryLock(5, 30, java.util.concurrent.TimeUnit.SECONDS);
+                if (!locked) {
+                    log.error("Failed to acquire workerId release lock, workerId={}", workerId);
+                    return;
+                }
+            }
+            releaseWorkerIdLocked();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.error("Interrupted while releasing workerId {}", workerId, e);
+        } finally {
+            if (locked && lock.isHeldByCurrentThread()) {
+                lock.unlock();
+            }
+            leaseRenewExecutor.shutdownNow();
+            releaseWorkerLease(workerId);
+        }
+    }
 
+    private void releaseWorkerIdLocked() {
         for (int attempt = 0; attempt < MAX_RETRIES; attempt++) {
             try {
                 // 读取当前配置
@@ -236,6 +307,86 @@ public class NacosSnowflakeWorkerIdAllocator {
             }
         }
         return null;
+    }
+
+    List<Long> filterActiveWorkerIds(List<Long> usedIds) {
+        if (redissonClient == null || usedIds == null || usedIds.isEmpty()) {
+            return usedIds == null ? new ArrayList<>() : usedIds;
+        }
+        return usedIds.stream()
+                .filter(this::hasActiveWorkerLease)
+                .collect(Collectors.toList());
+    }
+
+    private boolean acquireWorkerLease(long candidateWorkerId) {
+        if (redissonClient == null) {
+            return true;
+        }
+        try {
+            RBucket<String> bucket = redissonClient.getBucket(workerLeaseKey(candidateWorkerId));
+            return Boolean.TRUE.equals(bucket.trySet(instanceId, WORKER_LEASE_SECONDS, TimeUnit.SECONDS));
+        } catch (Exception e) {
+            log.warn("Acquire workerId lease failed, workerId={}", candidateWorkerId, e);
+            return false;
+        }
+    }
+
+    private boolean hasActiveWorkerLease(long candidateWorkerId) {
+        try {
+            RBucket<String> bucket = redissonClient.getBucket(workerLeaseKey(candidateWorkerId));
+            return Boolean.TRUE.equals(bucket.isExists());
+        } catch (Exception e) {
+            log.warn("Check workerId lease failed, workerId={}", candidateWorkerId, e);
+            return true;
+        }
+    }
+
+    private void startLeaseRenewal() {
+        if (redissonClient == null || workerId < 0) {
+            return;
+        }
+        leaseRenewExecutor.scheduleWithFixedDelay(
+                this::renewWorkerLease,
+                WORKER_LEASE_RENEW_SECONDS,
+                WORKER_LEASE_RENEW_SECONDS,
+                TimeUnit.SECONDS
+        );
+    }
+
+    private void renewWorkerLease() {
+        long currentWorkerId = workerId;
+        if (currentWorkerId < 0 || redissonClient == null) {
+            return;
+        }
+        try {
+            RBucket<String> bucket = redissonClient.getBucket(workerLeaseKey(currentWorkerId));
+            String owner = bucket.get();
+            if (instanceId.equals(owner)) {
+                bucket.set(instanceId, WORKER_LEASE_SECONDS, TimeUnit.SECONDS);
+            } else {
+                log.error("WorkerId lease ownership lost, workerId={}, owner={}", currentWorkerId, owner);
+            }
+        } catch (Exception e) {
+            log.warn("Renew workerId lease failed, workerId={}", currentWorkerId, e);
+        }
+    }
+
+    private void releaseWorkerLease(long releasedWorkerId) {
+        if (releasedWorkerId < 0 || redissonClient == null) {
+            return;
+        }
+        try {
+            RBucket<String> bucket = redissonClient.getBucket(workerLeaseKey(releasedWorkerId));
+            if (instanceId.equals(bucket.get())) {
+                bucket.delete();
+            }
+        } catch (Exception e) {
+            log.warn("Release workerId lease failed, workerId={}", releasedWorkerId, e);
+        }
+    }
+
+    private String workerLeaseKey(long id) {
+        return WORKER_LEASE_KEY_PREFIX + id;
     }
 
     /**

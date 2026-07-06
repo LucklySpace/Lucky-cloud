@@ -1,6 +1,8 @@
 package com.xy.lucky.message.api.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.xy.lucky.core.model.IMGroupMessage;
+import com.xy.lucky.message.api.json.GroupMessageSendDtoDeserializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -13,6 +15,7 @@ import java.io.Serializable;
  */
 @Data
 @Schema(description = "发送群聊消息请求")
+@JsonDeserialize(using = GroupMessageSendDtoDeserializer.class)
 public class GroupMessageSendDto implements Serializable {
 
     @NotNull(message = "message 不能为空")

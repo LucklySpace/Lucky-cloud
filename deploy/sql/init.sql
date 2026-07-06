@@ -22,7 +22,7 @@ CREATE TABLE "public"."im_auth_token" (
                                           "issued_at" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
                                           "access_expires_at" timestamp(3) NOT NULL,
                                           "absolute_expires_at" timestamp(3),
-                                          "used" bool NOT NULL DEFAULT false,
+                                          "is_used" bool NOT NULL DEFAULT false,
                                           "revoked_at" timestamp(3),
                                           "revoke_reason" varchar(255) COLLATE "pg_catalog"."default",
                                           "grant_type" varchar(50) COLLATE "pg_catalog"."default",
@@ -52,7 +52,7 @@ COMMENT ON COLUMN "public"."im_auth_token"."sequence_number" IS '业务含义：
 COMMENT ON COLUMN "public"."im_auth_token"."issued_at" IS '业务含义：签发时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
 COMMENT ON COLUMN "public"."im_auth_token"."access_expires_at" IS '业务含义：访问令牌过期时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_auth_token"."absolute_expires_at" IS '业务含义：绝对过期时间；取值范围：合法时间或 NULL；单位：毫秒；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_auth_token"."used" IS '业务含义：刷新令牌是否已使用；取值范围：false未使用/true已使用；单位：无；必填：是；默认值：false';
+COMMENT ON COLUMN "public"."im_auth_token"."is_used" IS '业务含义：刷新令牌是否已使用；取值范围：false未使用/true已使用；单位：无；必填：是；默认值：false';
 COMMENT ON COLUMN "public"."im_auth_token"."revoked_at" IS '业务含义：撤销时间；取值范围：合法时间；单位：毫秒；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_auth_token"."revoke_reason" IS '业务含义：撤销原因；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_auth_token"."grant_type" IS '业务含义：授权类型；取值范围：长度<=50；单位：无；必填：否；默认值：NULL';
@@ -80,13 +80,13 @@ COMMIT;
 DROP TABLE IF EXISTS "public"."im_chat";
 CREATE TABLE "public"."im_chat" (
                                     "chat_id" int8 NOT NULL,
-                                    "user_id" int8 NOT NULL,
+                                    "owner_id" int8 NOT NULL,
                                     "session_id" int8 NOT NULL,
                                     "is_mute" int2 NOT NULL DEFAULT 0,
                                     "is_top" int2 NOT NULL DEFAULT 0,
                                     "last_message_id" int8,
-                                    "last_sequence" int8 NOT NULL DEFAULT 0,
-                                    "read_sequence" int8 NOT NULL DEFAULT 0,
+                                    "sequence" int8 NOT NULL DEFAULT 0,
+                                    "read_seq" int8 NOT NULL DEFAULT 0,
                                     "unread_count" int8 NOT NULL DEFAULT 0,
                                     "last_chat_time" timestamp(3),
                                     "shard_key" int8 NOT NULL DEFAULT 0,
@@ -102,13 +102,13 @@ CREATE TABLE "public"."im_chat" (
 ;
 
 COMMENT ON COLUMN "public"."im_chat"."chat_id" IS '业务含义：会话视图ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_chat"."user_id" IS '业务含义：用户ID；取值范围：存在于 im_user；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_chat"."owner_id" IS '业务含义：用户ID；取值范围：存在于 im_user；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_chat"."session_id" IS '业务含义：会话ID；取值范围：存在于 im_session；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_chat"."is_mute" IS '业务含义：是否免打扰；取值范围：0否/1是；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_chat"."is_top" IS '业务含义：是否置顶；取值范围：0否/1是；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_chat"."last_message_id" IS '业务含义：最后消息ID；取值范围：>0 或 NULL；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_chat"."last_sequence" IS '业务含义：最后消息序列；取值范围：>=0；单位：条；必填：是；默认值：0';
-COMMENT ON COLUMN "public"."im_chat"."read_sequence" IS '业务含义：已读消息序列；取值范围：>=0；单位：条；必填：是；默认值：0';
+COMMENT ON COLUMN "public"."im_chat"."sequence" IS '业务含义：最后消息序列；取值范围：>=0；单位：条；必填：是；默认值：0';
+COMMENT ON COLUMN "public"."im_chat"."read_seq" IS '业务含义：已读消息序列；取值范围：>=0；单位：条；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_chat"."unread_count" IS '业务含义：未读消息数；取值范围：>=0；单位：条；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_chat"."last_chat_time" IS '业务含义：最近聊天时间；取值范围：合法时间；单位：毫秒；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_chat"."shard_key" IS '业务含义：分片键预留；取值范围：>=0；单位：无；必填：是；默认值：0';
@@ -237,7 +237,7 @@ CREATE TABLE "public"."im_friend_apply" (
                                             "verify_type" int2 NOT NULL DEFAULT 1,
                                             "verify_question" varchar(255) COLLATE "pg_catalog"."default",
                                             "verify_answer" varchar(255) COLLATE "pg_catalog"."default",
-                                            "status" int2 NOT NULL DEFAULT 0,
+                                            "apply_status" int2 NOT NULL DEFAULT 0,
                                             "handle_time" timestamp(3),
                                             "handle_id" int8,
                                             "handle_remark" varchar(255) COLLATE "pg_catalog"."default",
@@ -264,7 +264,7 @@ COMMENT ON COLUMN "public"."im_friend_apply"."apply_source_id" IS '业务含义�
 COMMENT ON COLUMN "public"."im_friend_apply"."verify_type" IS '业务含义：验证类型；取值范围：1需要验证/2无需验证/3回答问题；单位：无；必填：是；默认值：1';
 COMMENT ON COLUMN "public"."im_friend_apply"."verify_question" IS '业务含义：验证问题；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_friend_apply"."verify_answer" IS '业务含义：验证答案；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_friend_apply"."status" IS '业务含义：状态；取值范围：0待处理/1已同意/2已拒绝/3已过期/4已撤销；单位：无；必填：是；默认值：0';
+COMMENT ON COLUMN "public"."im_friend_apply"."apply_status" IS '业务含义：状态；取值范围：0待处理/1已同意/2已拒绝/3已过期/4已撤销；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_friend_apply"."handle_time" IS '业务含义：处理时间；取值范围：合法时间；单位：毫秒；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_friend_apply"."handle_id" IS '业务含义：处理人ID；取值范围：存在于 im_user 或 NULL；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_friend_apply"."handle_remark" IS '业务含义：处理备注；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
@@ -456,7 +456,7 @@ CREATE TABLE "public"."im_group_apply" (
                                            "group_id" int8 NOT NULL,
                                            "apply_user_id" int8 NOT NULL,
                                            "apply_reason" varchar(500) COLLATE "pg_catalog"."default",
-                                           "status" int2 NOT NULL DEFAULT 0,
+                                           "invite_status" int2 NOT NULL DEFAULT 0,
                                            "operator_id" int8,
                                            "handle_time" timestamp(3),
                                            "handle_remark" varchar(500) COLLATE "pg_catalog"."default",
@@ -478,7 +478,7 @@ COMMENT ON COLUMN "public"."im_group_apply"."apply_id" IS '业务含义：申请
 COMMENT ON COLUMN "public"."im_group_apply"."group_id" IS '业务含义：群ID；取值范围：存在于 im_group_base；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_group_apply"."apply_user_id" IS '业务含义：申请人ID；取值范围：存在于 im_user；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_group_apply"."apply_reason" IS '业务含义：申请理由；取值范围：长度<=500；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_group_apply"."status" IS '业务含义：状态；取值范围：0待处理/1已同意/2已拒绝/3已过期/4已撤销；单位：无；必填：是；默认值：0';
+COMMENT ON COLUMN "public"."im_group_apply"."invite_status" IS '业务含义：状态；取值范围：0待处理/1已同意/2已拒绝/3已过期/4已撤销；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_group_apply"."operator_id" IS '业务含义：处理人ID；取值范围：存在于 im_user 或 NULL；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_group_apply"."handle_time" IS '业务含义：处理时间；取值范围：合法时间；单位：毫秒；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_group_apply"."handle_remark" IS '业务含义：处理备注；取值范围：长度<=500；单位：无；必填：否；默认值：NULL';
@@ -573,7 +573,7 @@ CREATE TABLE "public"."im_group_ext" (
                                          "allow_at_all" int2 NOT NULL DEFAULT 0,
                                          "allow_recall" int2 NOT NULL DEFAULT 1,
                                          "recall_timeout_sec" int4 NOT NULL DEFAULT 120,
-                                         "mute_all" int2 NOT NULL DEFAULT 0,
+                                         "is_mute_all" int2 NOT NULL DEFAULT 0,
                                          "mute_all_until" timestamp(3),
                                          "max_statement" int4 NOT NULL DEFAULT 0,
                                          "allow_image_level" varchar(255) COLLATE "pg_catalog"."default",
@@ -601,7 +601,7 @@ COMMENT ON COLUMN "public"."im_group_ext"."search_type" IS '业务含义：搜�
 COMMENT ON COLUMN "public"."im_group_ext"."allow_at_all" IS '业务含义：是否允许@全体成员；取值范围：0否/1是；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_group_ext"."allow_recall" IS '业务含义：是否允许撤回消息；取值范围：0否/1是；单位：无；必填：是；默认值：1';
 COMMENT ON COLUMN "public"."im_group_ext"."recall_timeout_sec" IS '业务含义：撤回时间窗口；取值范围：>=0；单位：秒；必填：是；默认值：120';
-COMMENT ON COLUMN "public"."im_group_ext"."mute_all" IS '业务含义：是否全员禁言；取值范围：0否/1是；单位：无；必填：是；默认值：0';
+COMMENT ON COLUMN "public"."im_group_ext"."is_mute_all" IS '业务含义：是否全员禁言；取值范围：0否/1是；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_group_ext"."mute_all_until" IS '业务含义：全员禁言截止时间；取值范围：合法时间；单位：毫秒；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_group_ext"."max_statement" IS '业务含义：最大发言限制；取值范围：>=0；单位：条；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_group_ext"."allow_image_level" IS '业务含义：允许发图等级；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
@@ -689,10 +689,11 @@ CREATE TABLE "public"."im_group_member" (
                                             "member_profile" varchar(255) COLLATE "pg_catalog"."default",
                                             "logo_icon" varchar(255) COLLATE "pg_catalog"."default",
                                             "logo_color" varchar(32) COLLATE "pg_catalog"."default",
+                                                   "remark" varchar(255) COLLATE "pg_catalog"."default",
                                             "join_time" timestamp(3),
                                             "exit_time" timestamp(3),
-                                            "be_invite_user_id" int8,
-                                            "be_owner_time" timestamp(3),
+                                            "inviter_user_id" int8,
+                                            "became_owner_time" timestamp(3),
                                             "last_speak_time" timestamp(3),
                                             "msg_time_start" timestamp(3),
                                             "join_source" varchar(255) COLLATE "pg_catalog"."default",
@@ -724,10 +725,11 @@ COMMENT ON COLUMN "public"."im_group_member"."nickname_ingroup" IS '业务含义
 COMMENT ON COLUMN "public"."im_group_member"."member_profile" IS '业务含义：群成员头像URL；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_group_member"."logo_icon" IS '业务含义：群成员标识图标；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_group_member"."logo_color" IS '业务含义：群成员标识颜色；取值范围：长度<=32；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_group_member"."remark" IS '业务含义：群内备注；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_group_member"."join_time" IS '业务含义：入群时间；取值范围：合法时间；单位：毫秒；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_group_member"."exit_time" IS '业务含义：退群/移除时间；取值范围：合法时间；单位：毫秒；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_group_member"."be_invite_user_id" IS '业务含义：邀请人ID；取值范围：存在于 im_user 或 NULL；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_group_member"."be_owner_time" IS '业务含义：成为群主时间；取值范围：合法时间；单位：毫秒；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_group_member"."inviter_user_id" IS '业务含义：邀请人ID；取值范围：存在于 im_user 或 NULL；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_group_member"."became_owner_time" IS '业务含义：成为群主时间；取值范围：合法时间；单位：毫秒；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_group_member"."last_speak_time" IS '业务含义：最后发言时间；取值范围：合法时间；单位：毫秒；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_group_member"."msg_time_start" IS '业务含义：消息接收起始时间；取值范围：合法时间；单位：毫秒；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_group_member"."join_source" IS '业务含义：进群来源；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
@@ -863,7 +865,7 @@ DROP TABLE IF EXISTS "public"."im_group_notice";
 CREATE TABLE "public"."im_group_notice" (
                                             "id" int8 NOT NULL,
                                             "group_id" int8 NOT NULL,
-                                            "group_notice" text COLLATE "pg_catalog"."default",
+                                            "notice_content" text COLLATE "pg_catalog"."default",
                                             "is_top" int2 NOT NULL DEFAULT 0,
                                             "publisher_id" int8,
                                             "notice_version" int8 NOT NULL DEFAULT 0,
@@ -881,7 +883,7 @@ CREATE TABLE "public"."im_group_notice" (
 
 COMMENT ON COLUMN "public"."im_group_notice"."id" IS '业务含义：主键ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_group_notice"."group_id" IS '业务含义：群ID；取值范围：存在于 im_group_base；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_group_notice"."group_notice" IS '业务含义：群公告内容；取值范围：文本；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_group_notice"."notice_content" IS '业务含义：群公告内容；取值范围：文本；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_group_notice"."is_top" IS '业务含义：是否置顶；取值范围：0否/1是；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_group_notice"."publisher_id" IS '业务含义：发布人ID；取值范围：存在于 im_user 或 NULL；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_group_notice"."notice_version" IS '业务含义：公告版本号；取值范围：>=0；单位：无；必填：是；默认值：0';
@@ -898,60 +900,6 @@ COMMENT ON TABLE "public"."im_group_notice" IS '业务含义：群公告表；�
 
 -- ----------------------------
 -- Records of im_group_notice
--- ----------------------------
-BEGIN;
-COMMIT;
-
--- ----------------------------
--- Table structure for im_message
--- ----------------------------
-DROP TABLE IF EXISTS "public"."im_message";
-CREATE TABLE "public"."im_message" (
-                                       "message_id" int8 NOT NULL,
-                                       "session_id" int8 NOT NULL,
-                                       "from_user_id" int8 NOT NULL,
-                                       "message_type" int2 NOT NULL,
-                                       "message_body" jsonb NOT NULL,
-                                       "message_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-                                       "sequence" int8 NOT NULL,
-                                       "client_message_id" varchar(64) COLLATE "pg_catalog"."default",
-                                       "reply_to_message_id" int8,
-                                       "ext" jsonb,
-                                       "shard_key" int8 NOT NULL DEFAULT 0,
-                                       "creator" varchar(64) COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
-                                       "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-                                       "updater" varchar(64) COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
-                                       "update_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-                                       "deleted" bool NOT NULL DEFAULT false,
-                                       "deleted_time" timestamp(3),
-                                       "deleter" varchar(64) COLLATE "pg_catalog"."default",
-                                       "version" int4 NOT NULL DEFAULT 0
-)
-;
-
-COMMENT ON COLUMN "public"."im_message"."message_id" IS '业务含义：消息ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_message"."session_id" IS '业务含义：会话ID；取值范围：存在于 im_session；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_message"."from_user_id" IS '业务含义：发送者用户ID；取值范围：存在于 im_user；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_message"."message_type" IS '业务含义：消息内容类型；取值范围：smallint，具体值见字典；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_message"."message_body" IS '业务含义：消息内容（JSON，避免频繁变更表结构）；取值范围：jsonb；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_message"."message_time" IS '业务含义：发送时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
-COMMENT ON COLUMN "public"."im_message"."sequence" IS '业务含义：会话内递增序列（用于顺序与已读游标）；取值范围：>=0；单位：条；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_message"."client_message_id" IS '业务含义：客户端消息ID（用于客户端幂等去重）；取值范围：长度<=64；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_message"."reply_to_message_id" IS '业务含义：引用消息ID；取值范围：存在于 im_message 或 NULL；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_message"."ext" IS '业务含义：扩展字段（JSON）；取值范围：jsonb；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_message"."shard_key" IS '业务含义：分片键预留；取值范围：>=0；单位：无；必填：是；默认值：0';
-COMMENT ON COLUMN "public"."im_message"."creator" IS '业务含义：创建者；取值范围：长度<=64；单位：无；必填：是；默认值：空字符串';
-COMMENT ON COLUMN "public"."im_message"."create_time" IS '业务含义：创建时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
-COMMENT ON COLUMN "public"."im_message"."updater" IS '业务含义：更新者；取值范围：长度<=64；单位：无；必填：是；默认值：空字符串';
-COMMENT ON COLUMN "public"."im_message"."update_time" IS '业务含义：更新时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
-COMMENT ON COLUMN "public"."im_message"."deleted" IS '业务含义：是否删除（软删除）；取值范围：false未删除/true已删除；单位：无；必填：是；默认值：false';
-COMMENT ON COLUMN "public"."im_message"."deleted_time" IS '业务含义：删除时间；取值范围：合法时间；单位：毫秒；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_message"."deleter" IS '业务含义：删除人；取值范围：长度<=64；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_message"."version" IS '业务含义：版本号（乐观锁）；取值范围：>=0；单位：无；必填：是；默认值：0';
-COMMENT ON TABLE "public"."im_message" IS '业务含义：消息主表（单聊/群聊统一存储，按 session_id+sequence 顺序分页）；取值范围：每条消息一行；单位：无；必填：是；默认值：无';
-
--- ----------------------------
--- Records of im_message
 -- ----------------------------
 BEGIN;
 COMMIT;
@@ -982,7 +930,7 @@ CREATE TABLE "public"."im_message_delivery" (
 ;
 
 COMMENT ON COLUMN "public"."im_message_delivery"."id" IS '业务含义：主键ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_message_delivery"."message_id" IS '业务含义：消息ID；取值范围：存在于 im_message；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_message_delivery"."message_id" IS '业务含义：消息ID（雪花ID，对应私聊/群聊/系统消息分表）；取值范围：>0；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_message_delivery"."user_id" IS '业务含义：接收用户ID；取值范围：存在于 im_user；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_message_delivery"."broker_id" IS '业务含义：投递到的 im-connect 实例ID；取值范围：长度<=128；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_message_delivery"."status" IS '业务含义：投递状态；取值范围：0待投递/1已发送/2已送达/3失败；单位：无；必填：是；默认值：0';
@@ -1015,6 +963,11 @@ CREATE TABLE "public"."im_offline_message" (
                                                "user_id" int8 NOT NULL,
                                                "message_id" int8 NOT NULL,
                                                "payload" jsonb NOT NULL,
+                                               "delivery_status" int2 NOT NULL DEFAULT 0,
+                                               "lock_token" varchar(128) COLLATE "pg_catalog"."default",
+                                               "locked_until" timestamp(3),
+                                               "attempts" int4 NOT NULL DEFAULT 0,
+                                               "last_error" text COLLATE "pg_catalog"."default",
                                                "created_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
                                                "expire_time" timestamp(3) NOT NULL,
                                                "shard_key" int8 NOT NULL DEFAULT 0,
@@ -1031,8 +984,13 @@ CREATE TABLE "public"."im_offline_message" (
 
 COMMENT ON COLUMN "public"."im_offline_message"."id" IS '业务含义：主键ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_offline_message"."user_id" IS '业务含义：离线用户ID；取值范围：存在于 im_user；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_offline_message"."message_id" IS '业务含义：消息ID；取值范围：存在于 im_message；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_offline_message"."message_id" IS '业务含义：消息ID（雪花ID，对应私聊/群聊/系统消息分表）；取值范围：>0；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_offline_message"."payload" IS '业务含义：离线消息负载（JSON，可裁剪为路由+message_id）；取值范围：jsonb；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_offline_message"."delivery_status" IS '业务含义：离线消息投递状态；取值范围：0待投递/1投递中；单位：无；必填：是；默认值：0';
+COMMENT ON COLUMN "public"."im_offline_message"."lock_token" IS '业务含义：离线消息 claim 锁令牌；取值范围：长度<=128；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_offline_message"."locked_until" IS '业务含义：claim 锁过期时间；取值范围：合法时间；单位：毫秒；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_offline_message"."attempts" IS '业务含义：补发尝试次数；取值范围：>=0；单位：次；必填：是；默认值：0';
+COMMENT ON COLUMN "public"."im_offline_message"."last_error" IS '业务含义：最近一次补发错误；取值范围：文本或 NULL；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_offline_message"."created_time" IS '业务含义：入库时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
 COMMENT ON COLUMN "public"."im_offline_message"."expire_time" IS '业务含义：过期时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_offline_message"."shard_key" IS '业务含义：分片键预留；取值范围：>=0；单位：无；必填：是；默认值：0';
@@ -1063,7 +1021,7 @@ CREATE TABLE "public"."im_outbox" (
                                       "exchange" varchar(128) COLLATE "pg_catalog"."default" NOT NULL,
                                       "routing_key" varchar(128) COLLATE "pg_catalog"."default" NOT NULL,
                                       "attempts" int4 NOT NULL DEFAULT 0,
-                                      "status" int2 NOT NULL DEFAULT 0,
+                                      "outbox_status" int2 NOT NULL DEFAULT 0,
                                       "last_error" text COLLATE "pg_catalog"."default",
                                       "next_try_time" timestamp(3),
                                       "shard_key" int8 NOT NULL DEFAULT 0,
@@ -1079,12 +1037,12 @@ CREATE TABLE "public"."im_outbox" (
 ;
 
 COMMENT ON COLUMN "public"."im_outbox"."id" IS '业务含义：主键ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_outbox"."message_id" IS '业务含义：消息ID；取值范围：存在于 im_message；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_outbox"."message_id" IS '业务含义：消息ID（雪花ID，对应私聊/群聊/系统消息分表）；取值范围：>0；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_outbox"."payload" IS '业务含义：投递负载（JSON）；取值范围：jsonb；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_outbox"."exchange" IS '业务含义：目标交换机名称；取值范围：长度<=128；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_outbox"."routing_key" IS '业务含义：目标路由键/队列名；取值范围：长度<=128；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_outbox"."attempts" IS '业务含义：累积投递次数；取值范围：>=0；单位：次；必填：是；默认值：0';
-COMMENT ON COLUMN "public"."im_outbox"."status" IS '业务含义：投递状态；取值范围：0待投递/1已确认/2失败/3死信；单位：无；必填：是；默认值：0';
+COMMENT ON COLUMN "public"."im_outbox"."outbox_status" IS '业务含义：投递状态；取值范围：0待投递/1已确认/2失败/3死信；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_outbox"."last_error" IS '业务含义：错误信息；取值范围：文本或 NULL；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_outbox"."next_try_time" IS '业务含义：下一次重试时间；取值范围：合法时间或 NULL；单位：毫秒；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_outbox"."shard_key" IS '业务含义：分片键预留；取值范围：>=0；单位：无；必填：是；默认值：0';
@@ -1229,7 +1187,7 @@ COMMIT;
 DROP TABLE IF EXISTS "public"."im_session";
 CREATE TABLE "public"."im_session" (
                                        "session_id" int8 NOT NULL,
-                                       "session_type" int2 NOT NULL,
+                                       "chat_type" int2 NOT NULL,
                                        "user_a_id" int8,
                                        "user_b_id" int8,
                                        "group_id" int8,
@@ -1247,7 +1205,7 @@ CREATE TABLE "public"."im_session" (
 ;
 
 COMMENT ON COLUMN "public"."im_session"."session_id" IS '业务含义：会话ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_session"."session_type" IS '业务含义：会话类型；取值范围：1单聊/2群聊；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_session"."chat_type" IS '业务含义：会话类型；取值范围：1单聊/2群聊；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_session"."user_a_id" IS '业务含义：单聊用户A；取值范围：存在于 im_user 或 NULL；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_session"."user_b_id" IS '业务含义：单聊用户B；取值范围：存在于 im_user 或 NULL；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_session"."group_id" IS '业务含义：群聊群ID；取值范围：存在于 im_group_base 或 NULL；单位：无；必填：否；默认值：NULL';
@@ -1275,9 +1233,9 @@ COMMIT;
 DROP TABLE IF EXISTS "public"."im_session_read_cursor";
 CREATE TABLE "public"."im_session_read_cursor" (
                                                    "id" int8 NOT NULL,
-                                                   "user_id" int8 NOT NULL,
+                                                   "owner_id" int8 NOT NULL,
                                                    "session_id" int8 NOT NULL,
-                                                   "read_sequence" int8 NOT NULL DEFAULT 0,
+                                                   "read_seq" int8 NOT NULL DEFAULT 0,
                                                    "last_read_time" timestamp(3),
                                                    "shard_key" int8 NOT NULL DEFAULT 0,
                                                    "creator" varchar(64) COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
@@ -1292,9 +1250,9 @@ CREATE TABLE "public"."im_session_read_cursor" (
 ;
 
 COMMENT ON COLUMN "public"."im_session_read_cursor"."id" IS '业务含义：主键ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_session_read_cursor"."user_id" IS '业务含义：用户ID；取值范围：存在于 im_user；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_session_read_cursor"."owner_id" IS '业务含义：用户ID；取值范围：存在于 im_user；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_session_read_cursor"."session_id" IS '业务含义：会话ID；取值范围：存在于 im_session；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_session_read_cursor"."read_sequence" IS '业务含义：已读消息序列；取值范围：>=0；单位：条；必填：是；默认值：0';
+COMMENT ON COLUMN "public"."im_session_read_cursor"."read_seq" IS '业务含义：已读消息序列；取值范围：>=0；单位：条；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_session_read_cursor"."last_read_time" IS '业务含义：最后已读时间；取值范围：合法时间或 NULL；单位：毫秒；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_session_read_cursor"."shard_key" IS '业务含义：分片键预留；取值范围：>=0；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_session_read_cursor"."creator" IS '业务含义：创建者；取值范围：长度<=64；单位：无；必填：是；默认值：空字符串';
@@ -1324,7 +1282,7 @@ CREATE TABLE "public"."im_system_notice" (
                                              "content" text COLLATE "pg_catalog"."default" NOT NULL,
                                              "payload" jsonb,
                                              "priority" int2 NOT NULL DEFAULT 0,
-                                             "status" int2 NOT NULL DEFAULT 1,
+                                             "notice_status" int2 NOT NULL DEFAULT 1,
                                              "publish_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
                                              "expire_time" timestamp(3),
                                              "shard_key" int8 NOT NULL DEFAULT 0,
@@ -1345,7 +1303,7 @@ COMMENT ON COLUMN "public"."im_system_notice"."title" IS '业务含义：通知�
 COMMENT ON COLUMN "public"."im_system_notice"."content" IS '业务含义：通知内容；取值范围：文本；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_system_notice"."payload" IS '业务含义：附加负载（JSON）；取值范围：jsonb；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_system_notice"."priority" IS '业务含义：优先级；取值范围：0普通/1重要/2紧急；单位：无；必填：是；默认值：0';
-COMMENT ON COLUMN "public"."im_system_notice"."status" IS '业务含义：状态；取值范围：0下线/1上线；单位：无；必填：是；默认值：1';
+COMMENT ON COLUMN "public"."im_system_notice"."notice_status" IS '业务含义：状态；取值范围：0下线/1上线；单位：无；必填：是；默认值：1';
 COMMENT ON COLUMN "public"."im_system_notice"."publish_time" IS '业务含义：发布时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
 COMMENT ON COLUMN "public"."im_system_notice"."expire_time" IS '业务含义：过期时间；取值范围：合法时间或 NULL；单位：毫秒；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_system_notice"."shard_key" IS '业务含义：分片键预留；取值范围：>=0；单位：无；必填：是；默认值：0';
@@ -1410,13 +1368,171 @@ BEGIN;
 COMMIT;
 
 -- ----------------------------
+-- Table structure for im_private_message
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."im_private_message" CASCADE;
+CREATE TABLE "public"."im_private_message" (
+    "message_id" int8 NOT NULL,
+    "session_id" int8 NOT NULL,
+    "from_user_id" int8 NOT NULL,
+    "to_user_id" int8 NOT NULL,
+    "message_content_type" int2 NOT NULL,
+    "message" text NOT NULL,
+    "message_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "sequence" int8 NOT NULL,
+    "message_temp_id" varchar(64) COLLATE "pg_catalog"."default",
+    "reply_to_message_id" int8,
+    "extra" text,
+    "shard_key" int8 NOT NULL DEFAULT 0,
+    "creator" varchar(64) COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "updater" varchar(64) COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "update_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "deleted" bool NOT NULL DEFAULT false,
+    "deleted_time" timestamp(3),
+    "deleter" varchar(64) COLLATE "pg_catalog"."default",
+    "version" int4 NOT NULL DEFAULT 0
+);
+
+COMMENT ON COLUMN "public"."im_private_message"."message_id" IS '消息ID';
+COMMENT ON COLUMN "public"."im_private_message"."session_id" IS '会话ID';
+COMMENT ON COLUMN "public"."im_private_message"."from_user_id" IS '发送者用户ID';
+COMMENT ON COLUMN "public"."im_private_message"."to_user_id" IS '接收者用户ID';
+COMMENT ON COLUMN "public"."im_private_message"."message_content_type" IS '消息内容类型';
+COMMENT ON COLUMN "public"."im_private_message"."message" IS '消息内容';
+COMMENT ON COLUMN "public"."im_private_message"."message_time" IS '发送时间';
+COMMENT ON COLUMN "public"."im_private_message"."sequence" IS '会话内递增序列';
+COMMENT ON COLUMN "public"."im_private_message"."message_temp_id" IS '客户端临时消息ID';
+COMMENT ON COLUMN "public"."im_private_message"."reply_to_message_id" IS '引用消息ID';
+COMMENT ON COLUMN "public"."im_private_message"."extra" IS '扩展字段';
+COMMENT ON COLUMN "public"."im_private_message"."shard_key" IS '分片键预留';
+COMMENT ON COLUMN "public"."im_private_message"."creator" IS '创建者';
+COMMENT ON COLUMN "public"."im_private_message"."create_time" IS '创建时间';
+COMMENT ON COLUMN "public"."im_private_message"."updater" IS '更新者';
+COMMENT ON COLUMN "public"."im_private_message"."update_time" IS '更新时间';
+COMMENT ON COLUMN "public"."im_private_message"."deleted" IS '是否删除';
+COMMENT ON COLUMN "public"."im_private_message"."deleted_time" IS '删除时间';
+COMMENT ON COLUMN "public"."im_private_message"."deleter" IS '删除人';
+COMMENT ON COLUMN "public"."im_private_message"."version" IS '版本号';
+COMMENT ON TABLE "public"."im_private_message" IS '私聊消息表';
+
+-- ----------------------------
+-- Records of im_private_message
+-- ----------------------------
+BEGIN;
+COMMIT;
+
+-- ----------------------------
+-- Table structure for im_group_message
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."im_group_message" CASCADE;
+CREATE TABLE "public"."im_group_message" (
+    "message_id" int8 NOT NULL,
+    "session_id" int8 NOT NULL,
+    "from_user_id" int8 NOT NULL,
+    "group_id" int8 NOT NULL,
+    "message_content_type" int2 NOT NULL,
+    "message" text NOT NULL,
+    "message_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "sequence" int8 NOT NULL,
+    "message_temp_id" varchar(64) COLLATE "pg_catalog"."default",
+    "reply_to_message_id" int8,
+    "extra" text,
+    "shard_key" int8 NOT NULL DEFAULT 0,
+    "creator" varchar(64) COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "updater" varchar(64) COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "update_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "deleted" bool NOT NULL DEFAULT false,
+    "deleted_time" timestamp(3),
+    "deleter" varchar(64) COLLATE "pg_catalog"."default",
+    "version" int4 NOT NULL DEFAULT 0
+);
+
+COMMENT ON COLUMN "public"."im_group_message"."message_id" IS '消息ID';
+COMMENT ON COLUMN "public"."im_group_message"."session_id" IS '会话ID';
+COMMENT ON COLUMN "public"."im_group_message"."from_user_id" IS '发送者用户ID';
+COMMENT ON COLUMN "public"."im_group_message"."group_id" IS '群组ID';
+COMMENT ON COLUMN "public"."im_group_message"."message_content_type" IS '消息内容类型';
+COMMENT ON COLUMN "public"."im_group_message"."message" IS '消息内容';
+COMMENT ON COLUMN "public"."im_group_message"."message_time" IS '发送时间';
+COMMENT ON COLUMN "public"."im_group_message"."sequence" IS '会话内递增序列';
+COMMENT ON COLUMN "public"."im_group_message"."message_temp_id" IS '客户端临时消息ID';
+COMMENT ON COLUMN "public"."im_group_message"."reply_to_message_id" IS '引用消息ID';
+COMMENT ON COLUMN "public"."im_group_message"."extra" IS '扩展字段';
+COMMENT ON COLUMN "public"."im_group_message"."shard_key" IS '分片键预留';
+COMMENT ON COLUMN "public"."im_group_message"."creator" IS '创建者';
+COMMENT ON COLUMN "public"."im_group_message"."create_time" IS '创建时间';
+COMMENT ON COLUMN "public"."im_group_message"."updater" IS '更新者';
+COMMENT ON COLUMN "public"."im_group_message"."update_time" IS '更新时间';
+COMMENT ON COLUMN "public"."im_group_message"."deleted" IS '是否删除';
+COMMENT ON COLUMN "public"."im_group_message"."deleted_time" IS '删除时间';
+COMMENT ON COLUMN "public"."im_group_message"."deleter" IS '删除人';
+COMMENT ON COLUMN "public"."im_group_message"."version" IS '版本号';
+COMMENT ON TABLE "public"."im_group_message" IS '群聊消息表';
+
+-- ----------------------------
+-- Records of im_group_message
+-- ----------------------------
+BEGIN;
+COMMIT;
+
+-- ----------------------------
+-- Table structure for im_system_message
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."im_system_message" CASCADE;
+CREATE TABLE "public"."im_system_message" (
+    "message_id" int8 NOT NULL,
+    "to_user_id" int8 NOT NULL,
+    "message_content_type" int2 NOT NULL,
+    "message" text NOT NULL,
+    "message_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "message_temp_id" varchar(64) COLLATE "pg_catalog"."default",
+    "extra" text,
+    "shard_key" int8 NOT NULL DEFAULT 0,
+    "creator" varchar(64) COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "updater" varchar(64) COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "update_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "deleted" bool NOT NULL DEFAULT false,
+    "deleted_time" timestamp(3),
+    "deleter" varchar(64) COLLATE "pg_catalog"."default",
+    "version" int4 NOT NULL DEFAULT 0
+)
+;
+
+COMMENT ON COLUMN "public"."im_system_message"."message_id" IS '消息ID';
+COMMENT ON COLUMN "public"."im_system_message"."to_user_id" IS '接收用户ID';
+COMMENT ON COLUMN "public"."im_system_message"."message_content_type" IS '消息内容类型';
+COMMENT ON COLUMN "public"."im_system_message"."message" IS '消息内容';
+COMMENT ON COLUMN "public"."im_system_message"."message_time" IS '发送时间';
+COMMENT ON COLUMN "public"."im_system_message"."message_temp_id" IS '客户端临时消息ID';
+COMMENT ON COLUMN "public"."im_system_message"."extra" IS '扩展字段';
+COMMENT ON COLUMN "public"."im_system_message"."shard_key" IS '分片键预留';
+COMMENT ON COLUMN "public"."im_system_message"."creator" IS '创建者';
+COMMENT ON COLUMN "public"."im_system_message"."create_time" IS '创建时间';
+COMMENT ON COLUMN "public"."im_system_message"."updater" IS '更新者';
+COMMENT ON COLUMN "public"."im_system_message"."update_time" IS '更新时间';
+COMMENT ON COLUMN "public"."im_system_message"."deleted" IS '是否删除';
+COMMENT ON COLUMN "public"."im_system_message"."deleted_time" IS '删除时间';
+COMMENT ON COLUMN "public"."im_system_message"."deleter" IS '删除人';
+COMMENT ON COLUMN "public"."im_system_message"."version" IS '版本号';
+COMMENT ON TABLE "public"."im_system_message" IS '系统消息表';
+
+-- ----------------------------
+-- Records of im_system_message
+-- ----------------------------
+BEGIN;
+COMMIT;
+
+-- ----------------------------
 -- Table structure for im_user
 -- ----------------------------
 DROP TABLE IF EXISTS "public"."im_user";
 CREATE TABLE "public"."im_user" (
                                     "user_id" int8 NOT NULL,
                                     "user_name" varchar(64) COLLATE "pg_catalog"."default",
-                                    "password_hash" varchar(255) COLLATE "pg_catalog"."default",
+                                    "password" varchar(255) COLLATE "pg_catalog"."default",
                                     "mobile" varchar(32) COLLATE "pg_catalog"."default",
                                     "email" varchar(128) COLLATE "pg_catalog"."default",
                                     "user_status" int2 NOT NULL DEFAULT 1,
@@ -1430,12 +1546,11 @@ CREATE TABLE "public"."im_user" (
                                     "deleted_time" timestamp(3),
                                     "deleter" varchar(64) COLLATE "pg_catalog"."default",
                                     "version" int4 NOT NULL DEFAULT 0
-)
-;
+);
 
 COMMENT ON COLUMN "public"."im_user"."user_id" IS '业务含义：用户ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_user"."user_name" IS '业务含义：用户名/账号；取值范围：长度<=64；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_user"."password_hash" IS '业务含义：密码哈希；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_user"."password" IS '业务含义：密码哈希；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_user"."mobile" IS '业务含义：手机号；取值范围：长度<=32；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_user"."email" IS '业务含义：邮箱；取值范围：长度<=128；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_user"."user_status" IS '业务含义：用户状态；取值范围：0禁用/1正常；单位：无；必填：是；默认值：1';
@@ -1470,11 +1585,11 @@ CREATE TABLE "public"."im_user_data" (
                                          "location" varchar(50) COLLATE "pg_catalog"."default",
                                          "self_signature" varchar(255) COLLATE "pg_catalog"."default",
                                          "friend_allow_type" int2 NOT NULL DEFAULT 1,
-                                         "forbidden_flag" int2 NOT NULL DEFAULT 0,
+                                         "is_forbidden" int2 NOT NULL DEFAULT 0,
                                          "disable_add_friend" int2 NOT NULL DEFAULT 0,
-                                         "silent_flag" int2 NOT NULL DEFAULT 0,
+                                         "is_silent" int2 NOT NULL DEFAULT 0,
                                          "user_type" int2 NOT NULL DEFAULT 1,
-                                         "extra" jsonb,
+                                         "user_extra" jsonb,
                                          "shard_key" int8 NOT NULL DEFAULT 0,
                                          "creator" varchar(64) COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
                                          "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -1484,8 +1599,7 @@ CREATE TABLE "public"."im_user_data" (
                                          "deleted_time" timestamp(3),
                                          "deleter" varchar(64) COLLATE "pg_catalog"."default",
                                          "version" int4 NOT NULL DEFAULT 0
-)
-;
+);
 
 COMMENT ON COLUMN "public"."im_user_data"."user_id" IS '业务含义：用户ID；取值范围：存在于 im_user；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_user_data"."nickname" IS '业务含义：昵称；取值范围：长度<=100；单位：无；必填：否；默认值：NULL';
@@ -1495,11 +1609,11 @@ COMMENT ON COLUMN "public"."im_user_data"."birthday" IS '业务含义：生日�
 COMMENT ON COLUMN "public"."im_user_data"."location" IS '业务含义：地区/地址；取值范围：长度<=50；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_user_data"."self_signature" IS '业务含义：个性签名；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_user_data"."friend_allow_type" IS '业务含义：加好友验证类型；取值范围：1无需验证/2需要验证/3回答问题；单位：无；必填：是；默认值：1';
-COMMENT ON COLUMN "public"."im_user_data"."forbidden_flag" IS '业务含义：禁用标识；取值范围：0未禁用/1已禁用；单位：无；必填：是；默认值：0';
+COMMENT ON COLUMN "public"."im_user_data"."is_forbidden" IS '业务含义：禁用标识；取值范围：0未禁用/1已禁用；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_user_data"."disable_add_friend" IS '业务含义：管理员禁止被添加好友；取值范围：0未禁用/1已禁用；单位：无；必填：是；默认值：0';
-COMMENT ON COLUMN "public"."im_user_data"."silent_flag" IS '业务含义：禁言标识；取值范围：0未禁言/1已禁言；单位：无；必填：是；默认值：0';
+COMMENT ON COLUMN "public"."im_user_data"."is_silent" IS '业务含义：禁言标识；取值范围：0未禁言/1已禁言；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_user_data"."user_type" IS '业务含义：用户类型；取值范围：1普通用户/2客服/3机器人；单位：无；必填：是；默认值：1';
-COMMENT ON COLUMN "public"."im_user_data"."extra" IS '业务含义：扩展字段（JSON）；取值范围：jsonb；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_user_data"."user_extra" IS '扩展字段（JSON）';
 COMMENT ON COLUMN "public"."im_user_data"."shard_key" IS '业务含义：分片键预留；取值范围：>=0；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_user_data"."creator" IS '业务含义：创建者；取值范围：长度<=64；单位：无；必填：是；默认值：空字符串';
 COMMENT ON COLUMN "public"."im_user_data"."create_time" IS '业务含义：创建时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
@@ -1542,8 +1656,7 @@ CREATE TABLE "public"."im_user_device" (
                                            "deleted_time" timestamp(3),
                                            "deleter" varchar(64) COLLATE "pg_catalog"."default",
                                            "version" int4 NOT NULL DEFAULT 0
-)
-;
+);
 
 COMMENT ON COLUMN "public"."im_user_device"."device_id" IS '业务含义：设备ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_user_device"."user_id" IS '业务含义：用户ID；取值范围：存在于 im_user；单位：无；必填：是；默认值：无';
@@ -1628,12 +1741,12 @@ ALTER TABLE "public"."im_auth_token" ADD CONSTRAINT "pk_im_auth_token" PRIMARY K
 -- Indexes structure for table im_chat
 -- ----------------------------
 CREATE INDEX "idx_im_chat_user_last_chat_time" ON "public"."im_chat" USING btree (
-    "user_id" "pg_catalog"."int8_ops" ASC NULLS LAST,
+    "owner_id" "pg_catalog"."int8_ops" ASC NULLS LAST,
     "last_chat_time" "pg_catalog"."timestamp_ops" ASC NULLS LAST
     ) WHERE deleted = false;
 COMMENT ON INDEX "public"."idx_im_chat_user_last_chat_time" IS '业务含义：会话列表按用户最近时间索引；取值范围：user_id+last_chat_time；单位：无；必填：是；默认值：无';
 CREATE UNIQUE INDEX "uk_im_chat_user_session" ON "public"."im_chat" USING btree (
-    "user_id" "pg_catalog"."int8_ops" ASC NULLS LAST,
+    "owner_id" "pg_catalog"."int8_ops" ASC NULLS LAST,
     "session_id" "pg_catalog"."int8_ops" ASC NULLS LAST
     ) WHERE deleted = false;
 COMMENT ON INDEX "public"."uk_im_chat_user_session" IS '业务含义：用户-会话唯一索引（软删除可复用）；取值范围：user_id+session_id；单位：无；必填：是；默认值：无';
@@ -1685,7 +1798,7 @@ ALTER TABLE "public"."im_enum_dict_item" ADD CONSTRAINT "pk_im_enum_dict_item" P
 -- ----------------------------
 CREATE INDEX "idx_im_friend_apply_target_status" ON "public"."im_friend_apply" USING btree (
     "target_id" "pg_catalog"."int8_ops" ASC NULLS LAST,
-    "status" "pg_catalog"."int2_ops" ASC NULLS LAST
+    "apply_status" "pg_catalog"."int2_ops" ASC NULLS LAST
     ) WHERE deleted = false;
 COMMENT ON INDEX "public"."idx_im_friend_apply_target_status" IS '业务含义：被申请人+状态索引；取值范围：target_id+status；单位：无；必填：是；默认值：无';
 CREATE INDEX "idx_im_friend_apply_target_time" ON "public"."im_friend_apply" USING btree (
@@ -1820,7 +1933,7 @@ CREATE INDEX "idx_im_group_apply_create_time" ON "public"."im_group_apply" USING
 COMMENT ON INDEX "public"."idx_im_group_apply_create_time" IS '业务含义：申请按创建时间索引；取值范围：create_time；单位：无；必填：是；默认值：无';
 CREATE INDEX "idx_im_group_apply_group_status" ON "public"."im_group_apply" USING btree (
     "group_id" "pg_catalog"."int8_ops" ASC NULLS LAST,
-    "status" "pg_catalog"."int2_ops" ASC NULLS LAST
+    "invite_status" "pg_catalog"."int2_ops" ASC NULLS LAST
     ) WHERE deleted = false;
 COMMENT ON INDEX "public"."idx_im_group_apply_group_status" IS '业务含义：按群+状态查询申请索引；取值范围：group_id+status；单位：无；必填：是；默认值：无';
 
@@ -2016,36 +2129,47 @@ CREATE TRIGGER "trg_im_group_notice_set_update_time" BEFORE UPDATE ON "public"."
 ALTER TABLE "public"."im_group_notice" ADD CONSTRAINT "pk_im_group_notice" PRIMARY KEY ("id");
 
 -- ----------------------------
--- Indexes structure for table im_message
+-- Uniques structure for table im_private_message
 -- ----------------------------
-CREATE INDEX "idx_im_message_from_time" ON "public"."im_message" USING btree (
-    "from_user_id" "pg_catalog"."int8_ops" ASC NULLS LAST,
-    "message_time" "pg_catalog"."timestamp_ops" DESC NULLS FIRST
-    ) WHERE deleted = false;
-COMMENT ON INDEX "public"."idx_im_message_from_time" IS '业务含义：按发送者与时间索引；取值范围：from_user_id+message_time；单位：无；必填：是；默认值：无';
-CREATE INDEX "idx_im_message_session_seq_desc" ON "public"."im_message" USING btree (
-    "session_id" "pg_catalog"."int8_ops" ASC NULLS LAST,
-    "sequence" "pg_catalog"."int8_ops" DESC NULLS FIRST
-    ) WHERE deleted = false;
-COMMENT ON INDEX "public"."idx_im_message_session_seq_desc" IS '业务含义：会话消息分页索引（倒序）；取值范围：session_id+sequence；单位：无；必填：是；默认值：无';
+ALTER TABLE "public"."im_private_message" ADD CONSTRAINT "uk_im_private_message_session_seq" UNIQUE ("session_id", "sequence");
+COMMENT ON CONSTRAINT "uk_im_private_message_session_seq" ON "public"."im_private_message" IS '会话序列唯一约束';
 
 -- ----------------------------
--- Triggers structure for table im_message
+-- Primary Key structure for table im_private_message
 -- ----------------------------
-CREATE TRIGGER "trg_im_message_set_update_time" BEFORE UPDATE ON "public"."im_message"
-    FOR EACH ROW
-    EXECUTE PROCEDURE "public"."fn_im_set_update_time"();
+ALTER TABLE "public"."im_private_message" ADD CONSTRAINT "pk_im_private_message" PRIMARY KEY ("message_id");
 
 -- ----------------------------
--- Uniques structure for table im_message
+-- Indexes structure for table im_private_message
 -- ----------------------------
-ALTER TABLE "public"."im_message" ADD CONSTRAINT "uk_im_message_session_seq" UNIQUE ("session_id", "sequence");
-COMMENT ON CONSTRAINT "uk_im_message_session_seq" ON "public"."im_message" IS '业务含义：会话序列唯一约束；取值范围：同一会话内 sequence 唯一；单位：无；必填：是；默认值：无';
+CREATE INDEX "idx_im_private_message_session" ON "public"."im_private_message" USING btree (
+    "session_id" "pg_catalog"."int8_ops" ASC NULLS LAST
+    );
+COMMENT ON INDEX "public"."idx_im_private_message_session" IS '按会话查询私聊消息索引';
 
 -- ----------------------------
--- Primary Key structure for table im_message
+-- Uniques structure for table im_group_message
 -- ----------------------------
-ALTER TABLE "public"."im_message" ADD CONSTRAINT "pk_im_message" PRIMARY KEY ("message_id");
+ALTER TABLE "public"."im_group_message" ADD CONSTRAINT "uk_im_group_message_session_seq" UNIQUE ("session_id", "sequence");
+COMMENT ON CONSTRAINT "uk_im_group_message_session_seq" ON "public"."im_group_message" IS '会话序列唯一约束';
+
+-- ----------------------------
+-- Primary Key structure for table im_group_message
+-- ----------------------------
+ALTER TABLE "public"."im_group_message" ADD CONSTRAINT "pk_im_group_message" PRIMARY KEY ("message_id");
+
+-- ----------------------------
+-- Indexes structure for table im_group_message
+-- ----------------------------
+CREATE INDEX "idx_im_group_message_session" ON "public"."im_group_message" USING btree (
+    "session_id" "pg_catalog"."int8_ops" ASC NULLS LAST
+    );
+COMMENT ON INDEX "public"."idx_im_group_message_session" IS '按会话查询群聊消息索引';
+
+-- ----------------------------
+-- Primary Key structure for table im_system_message
+-- ----------------------------
+ALTER TABLE "public"."im_system_message" ADD CONSTRAINT "pk_im_system_message" PRIMARY KEY ("message_id");
 
 -- ----------------------------
 -- Indexes structure for table im_message_delivery
@@ -2093,6 +2217,13 @@ CREATE INDEX "idx_im_offline_message_user_created_time" ON "public"."im_offline_
     "created_time" "pg_catalog"."timestamp_ops" DESC NULLS FIRST
     ) WHERE deleted = false;
 COMMENT ON INDEX "public"."idx_im_offline_message_user_created_time" IS '业务含义：按用户拉取离线消息索引；取值范围：user_id+created_time；单位：无；必填：是；默认值：无';
+CREATE INDEX "idx_im_offline_message_claim" ON "public"."im_offline_message" USING btree (
+    "user_id" "pg_catalog"."int8_ops" ASC NULLS LAST,
+    "delivery_status" "pg_catalog"."int2_ops" ASC NULLS LAST,
+    "locked_until" "pg_catalog"."timestamp_ops" ASC NULLS LAST,
+    "created_time" "pg_catalog"."timestamp_ops" ASC NULLS LAST
+    ) WHERE deleted = false;
+COMMENT ON INDEX "public"."idx_im_offline_message_claim" IS '业务含义：按用户 claim 可补发离线消息索引；取值范围：user_id+delivery_status+locked_until+created_time；单位：无；必填：是；默认值：无';
 
 -- ----------------------------
 -- Triggers structure for table im_offline_message
@@ -2114,7 +2245,7 @@ CREATE INDEX "idx_im_outbox_message_id" ON "public"."im_outbox" USING btree (
     ) WHERE deleted = false;
 COMMENT ON INDEX "public"."idx_im_outbox_message_id" IS '业务含义：按消息查询 outbox 索引；取值范围：message_id；单位：无；必填：是；默认值：无';
 CREATE INDEX "idx_im_outbox_status_next_try" ON "public"."im_outbox" USING btree (
-    "status" "pg_catalog"."int2_ops" ASC NULLS LAST,
+    "outbox_status" "pg_catalog"."int2_ops" ASC NULLS LAST,
     "next_try_time" "pg_catalog"."timestamp_ops" ASC NULLS LAST
     ) WHERE deleted = false;
 COMMENT ON INDEX "public"."idx_im_outbox_status_next_try" IS '业务含义：按状态与重试时间索引（调度重试）；取值范围：status+next_try_time；单位：无；必填：是；默认值：无';
@@ -2216,7 +2347,7 @@ ALTER TABLE "public"."im_session" ADD CONSTRAINT "pk_im_session" PRIMARY KEY ("s
 -- Indexes structure for table im_session_read_cursor
 -- ----------------------------
 CREATE INDEX "idx_im_session_read_cursor_user" ON "public"."im_session_read_cursor" USING btree (
-    "user_id" "pg_catalog"."int8_ops" ASC NULLS LAST
+    "owner_id" "pg_catalog"."int8_ops" ASC NULLS LAST
     ) WHERE deleted = false;
 COMMENT ON INDEX "public"."idx_im_session_read_cursor_user" IS '业务含义：按用户查询已读游标索引；取值范围：user_id；单位：无；必填：是；默认值：无';
 
@@ -2230,7 +2361,7 @@ CREATE TRIGGER "trg_im_session_read_cursor_set_update_time" BEFORE UPDATE ON "pu
 -- ----------------------------
 -- Uniques structure for table im_session_read_cursor
 -- ----------------------------
-ALTER TABLE "public"."im_session_read_cursor" ADD CONSTRAINT "uk_im_session_read_cursor_user_session" UNIQUE ("user_id", "session_id");
+ALTER TABLE "public"."im_session_read_cursor" ADD CONSTRAINT "uk_im_session_read_cursor_user_session" UNIQUE ("owner_id", "session_id");
 
 -- ----------------------------
 -- Primary Key structure for table im_session_read_cursor
@@ -2241,7 +2372,7 @@ ALTER TABLE "public"."im_session_read_cursor" ADD CONSTRAINT "pk_im_session_read
 -- Indexes structure for table im_system_notice
 -- ----------------------------
 CREATE INDEX "idx_im_system_notice_status_time" ON "public"."im_system_notice" USING btree (
-    "status" "pg_catalog"."int2_ops" ASC NULLS LAST,
+    "notice_status" "pg_catalog"."int2_ops" ASC NULLS LAST,
     "publish_time" "pg_catalog"."timestamp_ops" DESC NULLS FIRST
     ) WHERE deleted = false;
 COMMENT ON INDEX "public"."idx_im_system_notice_status_time" IS '业务含义：通知按状态与发布时间索引；取值范围：status+publish_time；单位：无；必填：是；默认值：无';
@@ -2351,7 +2482,7 @@ ALTER TABLE "public"."im_auth_token" ADD CONSTRAINT "fk_im_auth_token_user" FORE
 -- Foreign Keys structure for table im_chat
 -- ----------------------------
 ALTER TABLE "public"."im_chat" ADD CONSTRAINT "fk_im_chat_session" FOREIGN KEY ("session_id") REFERENCES "public"."im_session" ("session_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
-ALTER TABLE "public"."im_chat" ADD CONSTRAINT "fk_im_chat_user" FOREIGN KEY ("user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+ALTER TABLE "public"."im_chat" ADD CONSTRAINT "fk_im_chat_user" FOREIGN KEY ("owner_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 
 -- ----------------------------
 -- Foreign Keys structure for table im_enum_dict_item
@@ -2415,7 +2546,7 @@ ALTER TABLE "public"."im_group_forbid" ADD CONSTRAINT "fk_im_group_forbid_operat
 -- Foreign Keys structure for table im_group_member
 -- ----------------------------
 ALTER TABLE "public"."im_group_member" ADD CONSTRAINT "fk_im_group_member_group" FOREIGN KEY ("group_id") REFERENCES "public"."im_group_base" ("group_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
-ALTER TABLE "public"."im_group_member" ADD CONSTRAINT "fk_im_group_member_inviter" FOREIGN KEY ("be_invite_user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+ALTER TABLE "public"."im_group_member" ADD CONSTRAINT "fk_im_group_member_inviter" FOREIGN KEY ("inviter_user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 ALTER TABLE "public"."im_group_member" ADD CONSTRAINT "fk_im_group_member_user" FOREIGN KEY ("user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 
 -- ----------------------------
@@ -2438,28 +2569,28 @@ ALTER TABLE "public"."im_group_notice" ADD CONSTRAINT "fk_im_group_notice_group"
 ALTER TABLE "public"."im_group_notice" ADD CONSTRAINT "fk_im_group_notice_publisher" FOREIGN KEY ("publisher_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 
 -- ----------------------------
--- Foreign Keys structure for table im_message
--- ----------------------------
-ALTER TABLE "public"."im_message" ADD CONSTRAINT "fk_im_message_from_user" FOREIGN KEY ("from_user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
-ALTER TABLE "public"."im_message" ADD CONSTRAINT "fk_im_message_reply_to" FOREIGN KEY ("reply_to_message_id") REFERENCES "public"."im_message" ("message_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
-ALTER TABLE "public"."im_message" ADD CONSTRAINT "fk_im_message_session" FOREIGN KEY ("session_id") REFERENCES "public"."im_session" ("session_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
-
--- ----------------------------
 -- Foreign Keys structure for table im_message_delivery
 -- ----------------------------
-ALTER TABLE "public"."im_message_delivery" ADD CONSTRAINT "fk_im_message_delivery_message" FOREIGN KEY ("message_id") REFERENCES "public"."im_message" ("message_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 ALTER TABLE "public"."im_message_delivery" ADD CONSTRAINT "fk_im_message_delivery_user" FOREIGN KEY ("user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 
 -- ----------------------------
 -- Foreign Keys structure for table im_offline_message
 -- ----------------------------
-ALTER TABLE "public"."im_offline_message" ADD CONSTRAINT "fk_im_offline_message_message" FOREIGN KEY ("message_id") REFERENCES "public"."im_message" ("message_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 ALTER TABLE "public"."im_offline_message" ADD CONSTRAINT "fk_im_offline_message_user" FOREIGN KEY ("user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 
 -- ----------------------------
--- Foreign Keys structure for table im_outbox
+-- Foreign Keys structure for table im_private_message
 -- ----------------------------
-ALTER TABLE "public"."im_outbox" ADD CONSTRAINT "fk_im_outbox_message" FOREIGN KEY ("message_id") REFERENCES "public"."im_message" ("message_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+ALTER TABLE "public"."im_private_message" ADD CONSTRAINT "fk_im_private_message_from_user" FOREIGN KEY ("from_user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+ALTER TABLE "public"."im_private_message" ADD CONSTRAINT "fk_im_private_message_to_user" FOREIGN KEY ("to_user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+ALTER TABLE "public"."im_private_message" ADD CONSTRAINT "fk_im_private_message_session" FOREIGN KEY ("session_id") REFERENCES "public"."im_session" ("session_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table im_group_message
+-- ----------------------------
+ALTER TABLE "public"."im_group_message" ADD CONSTRAINT "fk_im_group_message_from_user" FOREIGN KEY ("from_user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+ALTER TABLE "public"."im_group_message" ADD CONSTRAINT "fk_im_group_message_group" FOREIGN KEY ("group_id") REFERENCES "public"."im_group_base" ("group_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+ALTER TABLE "public"."im_group_message" ADD CONSTRAINT "fk_im_group_message_session" FOREIGN KEY ("session_id") REFERENCES "public"."im_session" ("session_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 
 -- ----------------------------
 -- Foreign Keys structure for table im_sensitive_word
@@ -2478,7 +2609,7 @@ ALTER TABLE "public"."im_session" ADD CONSTRAINT "fk_im_session_user_b" FOREIGN 
 -- Foreign Keys structure for table im_session_read_cursor
 -- ----------------------------
 ALTER TABLE "public"."im_session_read_cursor" ADD CONSTRAINT "fk_im_session_read_cursor_session" FOREIGN KEY ("session_id") REFERENCES "public"."im_session" ("session_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
-ALTER TABLE "public"."im_session_read_cursor" ADD CONSTRAINT "fk_im_session_read_cursor_user" FOREIGN KEY ("user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+ALTER TABLE "public"."im_session_read_cursor" ADD CONSTRAINT "fk_im_session_read_cursor_user" FOREIGN KEY ("owner_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 
 -- ----------------------------
 -- Foreign Keys structure for table im_system_notice_user

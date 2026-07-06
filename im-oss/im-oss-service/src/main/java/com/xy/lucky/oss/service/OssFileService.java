@@ -2,9 +2,9 @@ package com.xy.lucky.oss.service;
 
 
 import com.xy.lucky.oss.domain.po.OssFilePo;
-import com.xy.lucky.oss.domain.vo.FileChunkVo;
-import com.xy.lucky.oss.domain.vo.FileUploadProgressVo;
-import com.xy.lucky.oss.domain.vo.FileVo;
+import com.xy.lucky.rpc.api.oss.vo.FileChunkVo;
+import com.xy.lucky.rpc.api.oss.vo.FileUploadProgressVo;
+import com.xy.lucky.rpc.api.oss.vo.FileVo;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.multipart.MultipartFile;
 

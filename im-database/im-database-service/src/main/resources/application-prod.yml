@@ -27,28 +27,8 @@ spring:
     multipart:
       max-file-size: 10MB
   datasource:
-    driver-class-name: org.postgresql.Driver
-    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5432/im-core}
-    username: ${DB_USERNAME:postgres}
-    password: ${DB_PASSWORD:}
-    hikari:
-      pool-name: IM-Database-HikariCP
-      maximum-pool-size: 100
-      minimum-idle: 20
-      connection-timeout: 10000
-      idle-timeout: 300000
-      max-lifetime: 1500000
-      leak-detection-threshold: 0
-      auto-commit: true
-      data-source-properties:
-        cachePrepStmts: true
-        prepStmtCacheSize: 512
-        prepStmtCacheSqlLimit: 4096
-        reWriteBatchedInserts: true
-
-  #    引入sharding配置
-  #    driver-class-name: org.apache.shardingsphere.driver.ShardingSphereDriver
-  #    url: jdbc:shardingsphere:classpath:sharding-jdbc-dev.yml
+    driver-class-name: org.apache.shardingsphere.driver.ShardingSphereDriver
+    url: jdbc:shardingsphere:classpath:sharding-config.yaml
 
   data:
     redis:

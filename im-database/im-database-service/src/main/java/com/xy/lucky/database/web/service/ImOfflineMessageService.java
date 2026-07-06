@@ -22,6 +22,8 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
 
     private static final int DEFAULT_PULL_LIMIT = 100;
     private static final int MAX_PULL_LIMIT = 500;
+    private static final short STATUS_PENDING = 0;
+    private static final short STATUS_IN_FLIGHT = 1;
 
     @Value("${offline.message.cleanup.enabled:true}")
     private boolean cleanupEnabled;
@@ -47,6 +49,28 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
     @Override
     @Transactional(rollbackFor = Exception.class)
     public List<ImOfflineMessagePo> pullAndRemoveByUserId(Long userId, Integer limit, LocalDateTime nowTime) {
+        List<ImOfflineMessagePo> records = claimByUserId(
+                userId,
+                limit,
+                nowTime,
+                "legacy-pull-" + System.nanoTime(),
+                nowTime == null ? DateTimeUtils.getUtcLocalDateTime().plusMinutes(5) : nowTime.plusMinutes(5)
+        );
+        if (CollectionUtils.isEmpty(records)) {
+            return Collections.emptyList();
+        }
+        List<Long> ids = records.stream()
+                .map(ImOfflineMessagePo::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        ackByIds(userId, ids, records.get(0).getLockToken());
+        return records;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public List<ImOfflineMessagePo> claimByUserId(Long userId, Integer limit, LocalDateTime nowTime,
+                                                  String lockToken, LocalDateTime lockedUntil) {
         if (userId == null) {
             return Collections.emptyList();
         }
@@ -57,6 +81,11 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
                 Wrappers.<ImOfflineMessagePo>lambdaQuery()
                         .eq(ImOfflineMessagePo::getUserId, userId)
                         .and(w -> w.isNull(ImOfflineMessagePo::getExpireTime).or().gt(ImOfflineMessagePo::getExpireTime, now))
+                        .and(w -> w.isNull(ImOfflineMessagePo::getDeliveryStatus)
+                                .or()
+                                .eq(ImOfflineMessagePo::getDeliveryStatus, STATUS_PENDING)
+                                .or(nested -> nested.eq(ImOfflineMessagePo::getDeliveryStatus, STATUS_IN_FLIGHT)
+                                        .le(ImOfflineMessagePo::getLockedUntil, now)))
                         .orderByAsc(ImOfflineMessagePo::getCreatedTime)
                         .last("for update skip locked limit " + queryLimit)
         );
@@ -70,12 +99,39 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
         if (CollectionUtils.isEmpty(ids)) {
             return Collections.emptyList();
         }
-        super.remove(
-                Wrappers.<ImOfflineMessagePo>lambdaQuery()
+        LocalDateTime lockExpireAt = lockedUntil == null ? now.plusMinutes(5) : lockedUntil;
+        String token = lockToken == null ? "" : lockToken;
+        boolean claimed = super.update(
+                Wrappers.<ImOfflineMessagePo>lambdaUpdate()
+                        .set(ImOfflineMessagePo::getDeliveryStatus, STATUS_IN_FLIGHT)
+                        .set(ImOfflineMessagePo::getLockToken, token)
+                        .set(ImOfflineMessagePo::getLockedUntil, lockExpireAt)
+                        .setSql("attempts = coalesce(attempts, 0) + 1")
                         .eq(ImOfflineMessagePo::getUserId, userId)
                         .in(ImOfflineMessagePo::getId, ids)
         );
+        if (!claimed) {
+            return Collections.emptyList();
+        }
+        records.forEach(record -> record
+                .setDeliveryStatus(STATUS_IN_FLIGHT)
+                .setLockToken(token)
+                .setLockedUntil(lockExpireAt));
         return records;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Boolean ackByIds(Long userId, List<Long> ids, String lockToken) {
+        if (userId == null || CollectionUtils.isEmpty(ids) || lockToken == null) {
+            return false;
+        }
+        return super.remove(
+                Wrappers.<ImOfflineMessagePo>lambdaQuery()
+                        .eq(ImOfflineMessagePo::getUserId, userId)
+                        .eq(ImOfflineMessagePo::getLockToken, lockToken)
+                        .in(ImOfflineMessagePo::getId, ids)
+        );
     }
 
     private int normalizeLimit(Integer limit) {

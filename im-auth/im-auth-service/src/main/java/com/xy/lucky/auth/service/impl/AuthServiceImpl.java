@@ -1,11 +1,20 @@
 package com.xy.lucky.auth.service.impl;
 
-import com.xy.lucky.auth.api.dto.*;
-import com.xy.lucky.auth.api.vo.*;
+import com.xy.lucky.auth.api.dto.ChangePasswordDto;
+import com.xy.lucky.auth.api.dto.LoginDto;
+import com.xy.lucky.auth.api.dto.QrCodeScanDto;
+import com.xy.lucky.auth.api.vo.AuthRefreshTokenVo;
+import com.xy.lucky.auth.api.vo.ConnectEndpointVo;
+import com.xy.lucky.auth.api.vo.LoginVo;
+import com.xy.lucky.auth.api.vo.QRCodeVo;
+import com.xy.lucky.auth.api.vo.UserVo;
 import com.xy.lucky.auth.domain.dto.AuthTokenPair;
+import com.xy.lucky.auth.domain.mapper.AuthTokenMapper;
+import com.xy.lucky.auth.domain.mapper.ConnectEndpointMapper;
+import com.xy.lucky.auth.domain.mapper.QRCodeMapper;
+import com.xy.lucky.auth.domain.mapper.UserDataAuthMapper;
 import com.xy.lucky.auth.domain.model.QRCode;
-import com.alibaba.nacos.common.utils.JacksonUtils;
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.xy.lucky.auth.repository.AuthAccountRepository;
 import com.xy.lucky.auth.security.config.RSAKeyProperties;
 import com.xy.lucky.auth.security.domain.AuthRequestContext;
 import com.xy.lucky.auth.security.helper.AuthUserCacheHelper;
@@ -13,8 +22,11 @@ import com.xy.lucky.auth.security.helper.CryptoHelper;
 import com.xy.lucky.auth.security.token.MobileAuthenticationToken;
 import com.xy.lucky.auth.security.token.QrScanAuthenticationToken;
 import com.xy.lucky.auth.security.token.UserAuthenticationToken;
-import com.xy.lucky.auth.repository.AuthAccountRepository;
-import com.xy.lucky.auth.service.*;
+import com.xy.lucky.auth.service.AuthService;
+import com.xy.lucky.auth.service.AuthTokenService;
+import com.xy.lucky.auth.service.RateLimitService;
+import com.xy.lucky.auth.service.SmsService;
+import com.xy.lucky.auth.service.TokenVersionService;
 import com.xy.lucky.auth.utils.QRCodeUtil;
 import com.xy.lucky.auth.utils.RedisCache;
 import com.xy.lucky.auth.utils.RequestContextUtil;
@@ -29,9 +41,9 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.digest.DigestUtils;
-import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.discovery.DiscoveryClient;
@@ -76,6 +88,7 @@ import java.util.stream.Collectors;
  * </ul>
  */
 @Slf4j
+@RequiredArgsConstructor
 @Service
 public class AuthServiceImpl implements AuthService {
 
@@ -87,43 +100,34 @@ public class AuthServiceImpl implements AuthService {
     private static final int LOGIN_RATE_LIMIT_MAX = 10;
     private static final long LOGIN_RATE_LIMIT_WINDOW_SEC = TimeUnit.MINUTES.toSeconds(5);
 
-    @Resource
-    private AuthAccountRepository authAccountRepository;
+    private final AuthAccountRepository authAccountRepository;
 
-    @Resource
-    private RedisCache redisCache;
-    @Resource
-    private AuthenticationManager authenticationManager;
-    @Resource
-    private AuthTokenService authTokenService;
+    private final RedisCache redisCache;
+    private final AuthenticationManager authenticationManager;
+    private final AuthTokenService authTokenService;
     /**
      * 异步刷新连接端点时的互斥标志，防止并发重复刷新
      */
-    private final AtomicBoolean endpointRefreshing = new AtomicBoolean(false);
-    @Resource
-    private RateLimitService rateLimitService;
-    @Resource
-    private TokenVersionService tokenVersionService;
-    @Resource
-    private DiscoveryClient discoveryClient;
-    @Resource
-    private SmsService smsService;
-    @Resource
-    private CryptoHelper cryptoHelper;
-    @Resource
-    private PasswordEncoder passwordEncoder;
-    @Resource
-    private TaskExecutor taskExecutor;
-    @Resource
-    private AuthUserCacheHelper authUserCacheHelper;
+    private AtomicBoolean endpointRefreshing = new AtomicBoolean(false);
+    private final RateLimitService rateLimitService;
+    private final TokenVersionService tokenVersionService;
+    private final DiscoveryClient discoveryClient;
+    private final SmsService smsService;
+    private final CryptoHelper cryptoHelper;
+    private final PasswordEncoder passwordEncoder;
+    private final TaskExecutor taskExecutor;
+    private final AuthUserCacheHelper authUserCacheHelper;
+    private final UserDataAuthMapper userDataAuthMapper;
+    private final AuthTokenMapper authTokenMapper;
+    private final ConnectEndpointMapper connectEndpointMapper;
+    private final QRCodeMapper qrCodeMapper;
 
     @Autowired(required = false)
     private MeterRegistry meterRegistry;
 
     @org.springframework.beans.factory.annotation.Value("${auth.connect-endpoint-cache-seconds:10}")
     private long connectEndpointCacheSeconds;
-    @Resource
-    private RSAKeyProperties rsaKeyProperties;
+    private final RSAKeyProperties rsaKeyProperties;
     /**
      * 连接端点本地缓存（volatile 保证可见性，record 保证不可变）
      */
@@ -319,13 +323,7 @@ public class AuthServiceImpl implements AuthService {
     private LoginVo buildLoginResult(Authentication auth, String deviceId, String clientIp, Long tokenVersionHint) {
         String userId = auth.getPrincipal().toString();
         AuthTokenPair pair = authTokenService.issueTokens(userId, deviceId, clientIp, tokenVersionHint);
-        return LoginVo.builder()
-                .userId(userId)
-                .accessToken(pair.getAccessToken())
-                .refreshToken(pair.getRefreshToken())
-                .accessExpiration(pair.getAccessExpiresIn())
-                .refreshExpiration(pair.getRefreshExpiresIn())
-                .build();
+        return authTokenMapper.toLoginVo(userId != null ? Long.valueOf(userId) : null, pair);
     }
 
     // ==================== 连接端点 ====================
@@ -391,32 +389,7 @@ public class AuthServiceImpl implements AuthService {
     }
 
     private ConnectEndpointVo toEndpointMetadata(ServiceInstance instance) {
-        Map<String, String> meta = instance.getMetadata();
-        return ConnectEndpointVo.builder()
-                .region(meta.get(NacosMetadataConstants.REGION))
-                .priority(parsePriority(meta.get(NacosMetadataConstants.PRIORITY)))
-                .wsPath(meta.get(NacosMetadataConstants.WS_PATH))
-                .endpoint(instance.getHost() + ":" + instance.getPort())
-                .protocols(parseProtocols(meta.get(NacosMetadataConstants.PROTOCOLS)))
-                .createdAt(System.currentTimeMillis() / 1000L)
-                .build();
-    }
-
-    private int parsePriority(String priority) {
-        try {
-            return Integer.parseInt(priority);
-        } catch (Exception e) {
-            return 0;
-        }
-    }
-
-    private List<String> parseProtocols(String protocols) {
-        try {
-            List<String> parsed = JacksonUtils.toObj(protocols, new TypeReference<>() {});
-            return parsed == null ? Collections.emptyList() : parsed;
-        } catch (Exception e) {
-            return Collections.emptyList();
-        }
+        return connectEndpointMapper.toConnectEndpointVo(instance);
     }
 
     /**
@@ -426,14 +399,10 @@ public class AuthServiceImpl implements AuthService {
      * @return 用户视图对象，不存在时返回空对象
      */
     @Override
-    public UserVo info(String userId) {
+    public UserVo info(Long userId) {
         log.debug("查询用户信息: userId={}", userId);
-        return Optional.ofNullable(authAccountRepository.findUserDataById(Long.valueOf(userId)))
-                .map(data -> {
-                    UserVo vo = new UserVo();
-                    BeanUtils.copyProperties(data, vo);
-                    return vo;
-                })
+        return Optional.ofNullable(authAccountRepository.findUserDataById(userId))
+                .map(userDataAuthMapper::toUserVo)
                 .orElseGet(UserVo::new);
     }
 
@@ -446,7 +415,7 @@ public class AuthServiceImpl implements AuthService {
      * @return true 表示在线
      */
     @Override
-    public Boolean isOnline(String userId) {
+    public Boolean isOnline(Long userId) {
         boolean online = redisCache.hasKey(IMConstant.USER_CACHE_PREFIX + userId);
         log.debug("在线状态检查: userId={}, online={}", userId, online);
         return online;
@@ -474,13 +443,7 @@ public class AuthServiceImpl implements AuthService {
         AuthTokenPair pair = authTokenService.refreshTokens(refreshToken, clientIp, deviceId);
         log.info("令牌刷新成功");
 
-        return AuthRefreshTokenVo.builder()
-                .userId(pair.getUserId())
-                .accessToken(pair.getAccessToken())
-                .refreshToken(pair.getRefreshToken())
-                .accessExpiration(pair.getAccessExpiresIn())
-                .refreshExpiration(pair.getRefreshExpiresIn())
-                .build();
+        return authTokenMapper.toRefreshVo(pair);
     }
 
     // ==================== 令牌管理 ====================
@@ -532,17 +495,20 @@ public class AuthServiceImpl implements AuthService {
      */
     @Override
     public Boolean changePassword(ChangePasswordDto request, HttpServletRequest httpServletRequest) {
-        String userId = Optional.ofNullable(request.getUserId()).map(String::trim).orElse("");
-        if (!StringUtils.hasText(userId)) {
+        Long userId = request.getUserId();
+        if (userId == null) {
             throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
         }
 
         String requesterUserId = resolveUserIdFromToken(httpServletRequest);
-        if (StringUtils.hasText(requesterUserId) && !userId.equals(requesterUserId)) {
+        if (!StringUtils.hasText(requesterUserId)) {
+            throw new AuthenticationFailException(ResultCode.TOKEN_IS_INVALID);
+        }
+        if (!userId.equals(Long.valueOf(requesterUserId))) {
             throw new AuthenticationFailException(ResultCode.NO_PERMISSION);
         }
 
-        ImUserPo user = Optional.ofNullable(authAccountRepository.findAccountById(Long.valueOf(userId)))
+        ImUserPo user = Optional.ofNullable(authAccountRepository.findAccountById(userId))
                 .orElseThrow(() -> new AuthenticationFailException(ResultCode.ACCOUNT_NOT_FOUND));
 
         String oldPassword = cryptoHelper.decrypt(request.getOldPassword());
@@ -561,8 +527,9 @@ public class AuthServiceImpl implements AuthService {
         }
 
         // 清理缓存、踢出所有会话
-        authUserCacheHelper.evictByUserId(userId);
-        tokenVersionService.incrementVersion(userId);
+        String userIdStr = String.valueOf(userId);
+        authUserCacheHelper.evictByUserId(userIdStr);
+        tokenVersionService.incrementVersion(userIdStr);
 
         // 撤销当前请求携带的 Token
         String accessToken = authTokenService.resolveAccessToken(httpServletRequest).orElse(null);
@@ -606,13 +573,17 @@ public class AuthServiceImpl implements AuthService {
                 .status(IMConstant.QRCODE_PENDING)
                 .createdAt(System.currentTimeMillis())
                 .build();
-        redisCache.set(redisKey, qr, 3, TimeUnit.MINUTES);
+        if (!redisCache.setIfAbsent(redisKey, qr, 3, TimeUnit.MINUTES)) {
+            log.warn("二维码重复生成被拒绝: qrCodeId={}", qrCodeId);
+            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+        }
 
-        return new QRCodeVo()
-                .setCode(qrCodeId)
-                .setStatus(IMConstant.QRCODE_PENDING)
-                .setImageBase64(imageBase64)
-                .setExpireAt(System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(3));
+        return qrCodeMapper.toGeneratedVo(
+                qrCodeId,
+                IMConstant.QRCODE_PENDING,
+                imageBase64,
+                System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(3)
+        );
     }
 
     // ==================== 二维码 ====================
@@ -629,14 +600,18 @@ public class AuthServiceImpl implements AuthService {
     @Override
     public QRCodeVo scanQRCode(QrCodeScanDto request) {
         String qrCodeId = request.getQrCode();
-        String userId = request.getUserId();
+        String userId = request.getUserId() != null ? String.valueOf(request.getUserId()) : null;
         log.info("二维码扫码授权: qrCodeId={}, userId={}", qrCodeId, userId);
 
         String redisKey = IMConstant.QRCODE_KEY_PREFIX + qrCodeId;
         QRCode qr = redisCache.get(redisKey);
         if (qr == null) {
             log.warn("二维码不存在或已过期: qrCodeId={}", qrCodeId);
-            return new QRCodeVo().setCode(qrCodeId).setStatus(IMConstant.QRCODE_EXPIRED);
+            return qrCodeMapper.toStatusVo(qrCodeId, IMConstant.QRCODE_EXPIRED);
+        }
+        if (!IMConstant.QRCODE_PENDING.equals(qr.getStatus())) {
+            log.warn("二维码状态不允许扫码授权: qrCodeId={}, status={}", qrCodeId, qr.getStatus());
+            return qrCodeMapper.toStatusVo(qrCodeId, qr.getStatus());
         }
 
         qr.setStatus(IMConstant.QRCODE_AUTHORIZED)
@@ -645,10 +620,11 @@ public class AuthServiceImpl implements AuthService {
         redisCache.set(redisKey, qr, 30, TimeUnit.SECONDS);
 
         log.info("二维码授权成功: qrCodeId={}, userId={}", qrCodeId, userId);
-        return new QRCodeVo()
-                .setCode(qrCodeId)
-                .setStatus(IMConstant.QRCODE_AUTHORIZED)
-                .setExpireAt(System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(30));
+        return qrCodeMapper.toAuthorizedScanVo(
+                qrCodeId,
+                IMConstant.QRCODE_AUTHORIZED,
+                System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(30)
+        );
     }
 
     /**
@@ -665,23 +641,27 @@ public class AuthServiceImpl implements AuthService {
         String redisKey = IMConstant.QRCODE_KEY_PREFIX + qrCodeId;
         QRCode qr = redisCache.get(redisKey);
         if (qr == null) {
-            return new QRCodeVo().setCode(qrCodeId).setStatus(IMConstant.QRCODE_EXPIRED);
+            return qrCodeMapper.toStatusVo(qrCodeId, IMConstant.QRCODE_EXPIRED);
         }
 
         if (IMConstant.QRCODE_AUTHORIZED.equals(qr.getStatus())) {
+            if (StringUtils.hasText(qr.getPassword())) {
+                return qrCodeMapper.toStatusVo(qrCodeId, IMConstant.QRCODE_AUTHORIZED);
+            }
             String tempPwd = String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000));
             qr.setPassword(tempPwd).setLoggedInAt(System.currentTimeMillis());
             redisCache.set(redisKey, qr, 20, TimeUnit.SECONDS);
             log.info("二维码临时密码已签发: qrCodeId={}", qrCodeId);
 
-            return new QRCodeVo()
-                    .setCode(qrCodeId)
-                    .setStatus(IMConstant.QRCODE_AUTHORIZED)
-                    .setExpireAt(System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(20))
-                    .setExtra(Map.of("password", tempPwd));
+            return qrCodeMapper.toAuthorizedStatusVo(
+                    qrCodeId,
+                    IMConstant.QRCODE_AUTHORIZED,
+                    System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(20),
+                    Map.of("password", tempPwd)
+            );
         }
 
-        return new QRCodeVo().setCode(qrCodeId).setStatus(qr.getStatus());
+        return qrCodeMapper.toStatusVo(qrCodeId, qr.getStatus());
     }
 
     /**

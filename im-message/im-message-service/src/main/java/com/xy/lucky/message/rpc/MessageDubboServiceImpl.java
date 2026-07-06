@@ -1,9 +1,9 @@
 package com.xy.lucky.message.rpc;
 
-import com.xy.lucky.message.service.MessageService;
 import com.xy.lucky.core.model.IMGroupAction;
 import com.xy.lucky.core.model.IMGroupMessage;
 import com.xy.lucky.core.model.IMSingleMessage;
+import com.xy.lucky.message.service.MessageService;
 import com.xy.lucky.rpc.api.message.MessageDubboService;
 import lombok.RequiredArgsConstructor;
 import org.apache.dubbo.config.annotation.DubboService;
@@ -25,7 +25,7 @@ public class MessageDubboServiceImpl implements MessageDubboService {
      */
     @Override
     public IMSingleMessage sendSingleMessage(IMSingleMessage dto) {
-        return messageService.sendSingleMessage(dto);
+        return messageService.sendSingleMessage(dto).getMessage();
     }
 
     /**
@@ -36,7 +36,7 @@ public class MessageDubboServiceImpl implements MessageDubboService {
      */
     @Override
     public IMGroupMessage sendGroupMessage(IMGroupMessage dto) {
-        return messageService.sendGroupMessage(dto);
+        return messageService.sendGroupMessage(dto).getMessage();
     }
 
     /**

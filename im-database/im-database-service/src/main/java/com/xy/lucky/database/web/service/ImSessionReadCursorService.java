@@ -23,14 +23,14 @@ public class ImSessionReadCursorService extends ServiceImpl<ImSessionReadCursorM
     @Override
     public ImSessionReadCursorPo queryOneByUserAndSession(Long userId, Long sessionId) {
         return super.getOne(Wrappers.<ImSessionReadCursorPo>lambdaQuery()
-                .eq(ImSessionReadCursorPo::getUserId, userId)
+                .eq(ImSessionReadCursorPo::getOwnerId, userId)
                 .eq(ImSessionReadCursorPo::getSessionId, sessionId));
     }
 
     @Override
     public List<ImSessionReadCursorPo> queryListByUserId(Long userId) {
         return super.list(Wrappers.<ImSessionReadCursorPo>lambdaQuery()
-                .eq(ImSessionReadCursorPo::getUserId, userId));
+                .eq(ImSessionReadCursorPo::getOwnerId, userId));
     }
 
     @Override
@@ -40,7 +40,7 @@ public class ImSessionReadCursorService extends ServiceImpl<ImSessionReadCursorM
 
     @Override
     public Boolean createOrModify(ImSessionReadCursorPo cursorPo) {
-        ImSessionReadCursorPo existing = queryOneByUserAndSession(cursorPo.getUserId(), cursorPo.getSessionId());
+        ImSessionReadCursorPo existing = queryOneByUserAndSession(cursorPo.getOwnerId(), cursorPo.getSessionId());
         if (existing == null) {
             return super.save(cursorPo);
         }

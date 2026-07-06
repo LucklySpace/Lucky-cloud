@@ -1,0 +1,530 @@
+# ================================================================
+# ShardingSphere 5.5.2 — 本地开发（全部指向 localhost）
+# ================================================================
+# 加载：jdbc:shardingsphere:classpath:sharding-config-local.yaml
+#
+# 与生产环境保持相同的分片规则，仅数据源指向本地
+
+dataSources:
+  sh_write:
+    dataSourceClassName: com.zaxxer.hikari.HikariDataSource
+    driverClassName: org.postgresql.Driver
+    jdbcUrl: jdbc:postgresql://localhost:5432/im_sh_write
+    username: lucky
+    password: lucky
+  sh_read_local:
+    dataSourceClassName: com.zaxxer.hikari.HikariDataSource
+    driverClassName: org.postgresql.Driver
+    jdbcUrl: jdbc:postgresql://localhost:5432/im_sh_read_local
+    username: lucky
+    password: lucky
+  sh_read_remote:
+    dataSourceClassName: com.zaxxer.hikari.HikariDataSource
+    driverClassName: org.postgresql.Driver
+    jdbcUrl: jdbc:postgresql://localhost:5432/im_sh_read_remote
+    username: lucky
+    password: lucky
+  bj_write:
+    dataSourceClassName: com.zaxxer.hikari.HikariDataSource
+    driverClassName: org.postgresql.Driver
+    jdbcUrl: jdbc:postgresql://localhost:5432/im_bj_write
+    username: lucky
+    password: lucky
+  bj_read_local:
+    dataSourceClassName: com.zaxxer.hikari.HikariDataSource
+    driverClassName: org.postgresql.Driver
+    jdbcUrl: jdbc:postgresql://localhost:5432/im_bj_read_local
+    username: lucky
+    password: lucky
+  bj_read_remote:
+    dataSourceClassName: com.zaxxer.hikari.HikariDataSource
+    driverClassName: org.postgresql.Driver
+    jdbcUrl: jdbc:postgresql://localhost:5432/im_bj_read_remote
+    username: lucky
+    password: lucky
+
+rules:
+  # ==================== 读写分离 ====================
+  - !READWRITE_SPLITTING
+    dataSourceGroups:
+      sh_rw:
+        writeDataSourceName: sh_write
+        readDataSourceNames: [ sh_read_local, sh_read_remote ]
+        loadBalancerName: sh_lb
+      bj_rw:
+        writeDataSourceName: bj_write
+        readDataSourceNames: [ bj_read_local, bj_read_remote ]
+        loadBalancerName: bj_lb
+    loadBalancers:
+      sh_lb:
+        type: WEIGHT
+        props:
+          sh_read_local: 8
+          sh_read_remote: 2
+      bj_lb:
+        type: WEIGHT
+        props:
+          bj_read_local: 8
+          bj_read_remote: 2
+
+  # ==================== 分片规则 ====================
+  - !SHARDING
+    tables:
+
+      # ────────────────────────────────────────────────
+      # 用户维度 · 核心表（user_id, 1024 分表）
+      # ────────────────────────────────────────────────
+      im_user:
+        actualDataNodes: sh_rw.im_user_$->{0..3}, bj_rw.im_user_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: user_id
+            shardingAlgorithmName: db_by_user_id
+        tableStrategy:
+          standard:
+            shardingColumn: user_id
+            shardingAlgorithmName: tbl_im_user
+
+      im_user_data:
+        actualDataNodes: sh_rw.im_user_data_$->{0..3}, bj_rw.im_user_data_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: user_id
+            shardingAlgorithmName: db_by_user_id
+        tableStrategy:
+          standard:
+            shardingColumn: user_id
+            shardingAlgorithmName: tbl_im_user_data
+
+      im_user_device:
+        actualDataNodes: sh_rw.im_user_device_$->{0..3}, bj_rw.im_user_device_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: user_id
+            shardingAlgorithmName: db_by_user_id
+        tableStrategy:
+          standard:
+            shardingColumn: user_id
+            shardingAlgorithmName: tbl_im_user_device
+
+      # ────────────────────────────────────────────────
+      # 用户维度 · 辅助表（user_id, 256 分表）
+      # ────────────────────────────────────────────────
+      im_auth_token:
+        actualDataNodes: sh_rw.im_auth_token_$->{0..3}, bj_rw.im_auth_token_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: user_id
+            shardingAlgorithmName: db_by_user_id
+        tableStrategy:
+          standard:
+            shardingColumn: user_id
+            shardingAlgorithmName: tbl_im_auth_token
+
+      im_friend_relation:
+        actualDataNodes: sh_rw.im_friend_relation_$->{0..3}, bj_rw.im_friend_relation_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: user_id
+            shardingAlgorithmName: db_by_user_id
+        tableStrategy:
+          standard:
+            shardingColumn: user_id
+            shardingAlgorithmName: tbl_im_friend_relation
+
+      im_friend_relation_ext:
+        actualDataNodes: sh_rw.im_friend_relation_ext_$->{0..3}, bj_rw.im_friend_relation_ext_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: user_id
+            shardingAlgorithmName: db_by_user_id
+        tableStrategy:
+          standard:
+            shardingColumn: user_id
+            shardingAlgorithmName: tbl_im_friend_relation_ext
+
+      im_friend_apply:
+        actualDataNodes: sh_rw.im_friend_apply_$->{0..3}, bj_rw.im_friend_apply_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: user_id
+            shardingAlgorithmName: db_by_user_id
+        tableStrategy:
+          standard:
+            shardingColumn: user_id
+            shardingAlgorithmName: tbl_im_friend_apply
+
+      im_friend_blacklist:
+        actualDataNodes: sh_rw.im_friend_blacklist_$->{0..3}, bj_rw.im_friend_blacklist_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: user_id
+            shardingAlgorithmName: db_by_user_id
+        tableStrategy:
+          standard:
+            shardingColumn: user_id
+            shardingAlgorithmName: tbl_im_friend_blacklist
+
+      im_offline_message:
+        actualDataNodes: sh_rw.im_offline_message_$->{0..3}, bj_rw.im_offline_message_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: user_id
+            shardingAlgorithmName: db_by_user_id
+        tableStrategy:
+          standard:
+            shardingColumn: user_id
+            shardingAlgorithmName: tbl_im_offline_message
+
+      im_session_read_cursor:
+        actualDataNodes: sh_rw.im_session_read_cursor_$->{0..3}, bj_rw.im_session_read_cursor_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: user_id
+            shardingAlgorithmName: db_by_user_id
+        tableStrategy:
+          standard:
+            shardingColumn: user_id
+            shardingAlgorithmName: tbl_im_session_read_cursor
+
+      im_message_delivery:
+        actualDataNodes: sh_rw.im_message_delivery_$->{0..3}, bj_rw.im_message_delivery_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: user_id
+            shardingAlgorithmName: db_by_user_id
+        tableStrategy:
+          standard:
+            shardingColumn: user_id
+            shardingAlgorithmName: tbl_im_message_delivery
+
+      im_system_notice_user:
+        actualDataNodes: sh_rw.im_system_notice_user_$->{0..3}, bj_rw.im_system_notice_user_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: user_id
+            shardingAlgorithmName: db_by_user_id
+        tableStrategy:
+          standard:
+            shardingColumn: user_id
+            shardingAlgorithmName: tbl_im_system_notice_user
+
+      # ────────────────────────────────────────────────
+      # 用户维度 · owner_id / to_user_id 路由（256 分表）
+      # ────────────────────────────────────────────────
+      im_chat:
+        actualDataNodes: sh_rw.im_chat_$->{0..3}, bj_rw.im_chat_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: owner_id
+            shardingAlgorithmName: db_by_owner_id
+        tableStrategy:
+          standard:
+            shardingColumn: owner_id
+            shardingAlgorithmName: tbl_im_chat
+
+      im_system_message:
+        actualDataNodes: sh_rw.im_system_message_$->{0..3}, bj_rw.im_system_message_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: to_user_id
+            shardingAlgorithmName: db_by_to_user_id
+        tableStrategy:
+          standard:
+            shardingColumn: to_user_id
+            shardingAlgorithmName: tbl_im_system_message
+
+      # ────────────────────────────────────────────────
+      # 群组维度 · 核心表（group_id, 1024 分表）
+      # ────────────────────────────────────────────────
+      im_group_base:
+        actualDataNodes: sh_rw.im_group_base_$->{0..3}, bj_rw.im_group_base_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: group_id
+            shardingAlgorithmName: db_by_group_id
+        tableStrategy:
+          standard:
+            shardingColumn: group_id
+            shardingAlgorithmName: tbl_im_group_base
+
+      im_group_member:
+        actualDataNodes: sh_rw.im_group_member_$->{0..3}, bj_rw.im_group_member_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: group_id
+            shardingAlgorithmName: db_by_group_id
+        tableStrategy:
+          standard:
+            shardingColumn: group_id
+            shardingAlgorithmName: tbl_im_group_member
+
+      # ────────────────────────────────────────────────
+      # 群组维度 · 辅助表（group_id, 256 分表）
+      # ────────────────────────────────────────────────
+      im_group_ext:
+        actualDataNodes: sh_rw.im_group_ext_$->{0..3}, bj_rw.im_group_ext_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: group_id
+            shardingAlgorithmName: db_by_group_id
+        tableStrategy:
+          standard:
+            shardingColumn: group_id
+            shardingAlgorithmName: tbl_im_group_ext
+
+      im_group_notice:
+        actualDataNodes: sh_rw.im_group_notice_$->{0..3}, bj_rw.im_group_notice_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: group_id
+            shardingAlgorithmName: db_by_group_id
+        tableStrategy:
+          standard:
+            shardingColumn: group_id
+            shardingAlgorithmName: tbl_im_group_notice
+
+      im_group_forbid:
+        actualDataNodes: sh_rw.im_group_forbid_$->{0..3}, bj_rw.im_group_forbid_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: group_id
+            shardingAlgorithmName: db_by_group_id
+        tableStrategy:
+          standard:
+            shardingColumn: group_id
+            shardingAlgorithmName: tbl_im_group_forbid
+
+      im_group_member_policy:
+        actualDataNodes: sh_rw.im_group_member_policy_$->{0..3}, bj_rw.im_group_member_policy_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: group_id
+            shardingAlgorithmName: db_by_group_id
+        tableStrategy:
+          standard:
+            shardingColumn: group_id
+            shardingAlgorithmName: tbl_im_group_member_policy
+
+      im_group_member_log:
+        actualDataNodes: sh_rw.im_group_member_log_$->{0..3}, bj_rw.im_group_member_log_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: group_id
+            shardingAlgorithmName: db_by_group_id
+        tableStrategy:
+          standard:
+            shardingColumn: group_id
+            shardingAlgorithmName: tbl_im_group_member_log
+
+      im_group_apply:
+        actualDataNodes: sh_rw.im_group_apply_$->{0..3}, bj_rw.im_group_apply_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: group_id
+            shardingAlgorithmName: db_by_group_id
+        tableStrategy:
+          standard:
+            shardingColumn: group_id
+            shardingAlgorithmName: tbl_im_group_apply
+
+      # ────────────────────────────────────────────────
+      # 会话维度（session_id, 256 分表）
+      # ────────────────────────────────────────────────
+      im_session:
+        actualDataNodes: sh_rw.im_session_$->{0..3}, bj_rw.im_session_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: session_id
+            shardingAlgorithmName: db_by_session_id
+        tableStrategy:
+          standard:
+            shardingColumn: session_id
+            shardingAlgorithmName: tbl_im_session
+
+      im_private_message:
+        actualDataNodes: sh_rw.im_private_message_$->{0..3}, bj_rw.im_private_message_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: session_id
+            shardingAlgorithmName: db_by_session_id
+        tableStrategy:
+          standard:
+            shardingColumn: session_id
+            shardingAlgorithmName: tbl_im_private_message
+
+      im_group_message:
+        actualDataNodes: sh_rw.im_group_message_$->{0..3}, bj_rw.im_group_message_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: session_id
+            shardingAlgorithmName: db_by_session_id
+        tableStrategy:
+          standard:
+            shardingColumn: session_id
+            shardingAlgorithmName: tbl_im_group_message
+
+    # ────────────────────────────────────────────────
+    # 绑定表
+    # ────────────────────────────────────────────────
+    bindingTables:
+      - "im_user, im_user_data, im_user_device"
+      - "im_group_base, im_group_member"
+      - "im_session, im_private_message, im_group_message"
+
+    # ────────────────────────────────────────────────
+    # 分片算法
+    # ────────────────────────────────────────────────
+    shardingAlgorithms:
+
+      # ===== 分库算法 =====
+      db_by_user_id:
+        type: COMPLEX_INLINE
+        props:
+          sharding-columns: user_id
+          algorithm-expression: "user_id % 2048 < 1024 ? 'sh_rw' : 'bj_rw'"
+      db_by_owner_id:
+        type: COMPLEX_INLINE
+        props:
+          sharding-columns: owner_id
+          algorithm-expression: "owner_id % 2048 < 1024 ? 'sh_rw' : 'bj_rw'"
+      db_by_to_user_id:
+        type: COMPLEX_INLINE
+        props:
+          sharding-columns: to_user_id
+          algorithm-expression: "to_user_id % 2048 < 1024 ? 'sh_rw' : 'bj_rw'"
+      db_by_group_id:
+        type: COMPLEX_INLINE
+        props:
+          sharding-columns: group_id
+          algorithm-expression: "group_id % 2048 < 1024 ? 'sh_rw' : 'bj_rw'"
+      db_by_session_id:
+        type: COMPLEX_INLINE
+        props:
+          sharding-columns: session_id
+          algorithm-expression: "session_id % 2048 < 1024 ? 'sh_rw' : 'bj_rw'"
+
+      # ===== 用户维度 · 1024 分表 =====
+      tbl_im_user:
+        type: INLINE
+        props:
+          algorithm-expression: im_user_${user_id % 4}
+      tbl_im_user_data:
+        type: INLINE
+        props:
+          algorithm-expression: im_user_data_${user_id % 4}
+      tbl_im_user_device:
+        type: INLINE
+        props:
+          algorithm-expression: im_user_device_${user_id % 4}
+
+      # ===== 用户维度 · 256 分表 =====
+      tbl_im_auth_token:
+        type: INLINE
+        props:
+          algorithm-expression: im_auth_token_${user_id % 4}
+      tbl_im_friend_relation:
+        type: INLINE
+        props:
+          algorithm-expression: im_friend_relation_${user_id % 4}
+      tbl_im_friend_relation_ext:
+        type: INLINE
+        props:
+          algorithm-expression: im_friend_relation_ext_${user_id % 4}
+      tbl_im_friend_apply:
+        type: INLINE
+        props:
+          algorithm-expression: im_friend_apply_${user_id % 4}
+      tbl_im_friend_blacklist:
+        type: INLINE
+        props:
+          algorithm-expression: im_friend_blacklist_${user_id % 4}
+      tbl_im_offline_message:
+        type: INLINE
+        props:
+          algorithm-expression: im_offline_message_${user_id % 4}
+      tbl_im_session_read_cursor:
+        type: INLINE
+        props:
+          algorithm-expression: im_session_read_cursor_${user_id % 4}
+      tbl_im_message_delivery:
+        type: INLINE
+        props:
+          algorithm-expression: im_message_delivery_${user_id % 4}
+      tbl_im_system_notice_user:
+        type: INLINE
+        props:
+          algorithm-expression: im_system_notice_user_${user_id % 4}
+      tbl_im_chat:
+        type: INLINE
+        props:
+          algorithm-expression: im_chat_${owner_id % 4}
+      tbl_im_system_message:
+        type: INLINE
+        props:
+          algorithm-expression: im_system_message_${to_user_id % 4}
+
+      # ===== 群组维度 · 1024 分表 =====
+      tbl_im_group_base:
+        type: INLINE
+        props:
+          algorithm-expression: im_group_base_${group_id % 4}
+      tbl_im_group_member:
+        type: INLINE
+        props:
+          algorithm-expression: im_group_member_${group_id % 4}
+
+      # ===== 群组维度 · 256 分表 =====
+      tbl_im_group_ext:
+        type: INLINE
+        props:
+          algorithm-expression: im_group_ext_${group_id % 4}
+      tbl_im_group_notice:
+        type: INLINE
+        props:
+          algorithm-expression: im_group_notice_${group_id % 4}
+      tbl_im_group_forbid:
+        type: INLINE
+        props:
+          algorithm-expression: im_group_forbid_${group_id % 4}
+      tbl_im_group_member_policy:
+        type: INLINE
+        props:
+          algorithm-expression: im_group_member_policy_${group_id % 4}
+      tbl_im_group_member_log:
+        type: INLINE
+        props:
+          algorithm-expression: im_group_member_log_${group_id % 4}
+      tbl_im_group_apply:
+        type: INLINE
+        props:
+          algorithm-expression: im_group_apply_${group_id % 4}
+
+      # ===== 会话维度 · 256 分表 =====
+      tbl_im_session:
+        type: INLINE
+        props:
+          algorithm-expression: im_session_${session_id % 4}
+      tbl_im_private_message:
+        type: INLINE
+        props:
+          algorithm-expression: im_private_message_${session_id % 4}
+      tbl_im_group_message:
+        type: INLINE
+        props:
+          algorithm-expression: im_group_message_${session_id % 4}
+
+  # ==================== 广播表 ====================
+  - !BROADCAST
+    tables:
+      - im_enum_dict
+      - im_enum_dict_item
+      - im_sensitive_word
+      - im_sensitive_word_type
+
+  # ==================== 单表默认数据源 ====================
+  - !SINGLE
+    defaultDataSource: sh_rw
+
+props:
+  sql-show: false

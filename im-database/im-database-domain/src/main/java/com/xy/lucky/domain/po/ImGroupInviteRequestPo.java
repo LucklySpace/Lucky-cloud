@@ -53,8 +53,8 @@ public class ImGroupInviteRequestPo extends BasePo {
     /**
      * 状态（0待处理/1已同意/2已拒绝/3已过期/4已撤销）
      */
-    @TableField(value = "status")
-    private Short status;
+    @TableField(value = "invite_status")
+    private Short inviteStatus;
 
     /**
      * 处理人ID

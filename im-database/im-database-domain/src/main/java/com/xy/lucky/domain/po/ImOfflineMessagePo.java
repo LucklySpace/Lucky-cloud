@@ -34,6 +34,21 @@ public class ImOfflineMessagePo extends BasePo {
     @TableField(value = "payload", typeHandler = JacksonTypeHandler.class)
     private Object payload;
 
+    @TableField("delivery_status")
+    private Short deliveryStatus;
+
+    @TableField("lock_token")
+    private String lockToken;
+
+    @TableField("locked_until")
+    private LocalDateTime lockedUntil;
+
+    @TableField("attempts")
+    private Integer attempts;
+
+    @TableField("last_error")
+    private String lastError;
+
     @TableField("created_time")
     private LocalDateTime createdTime;
 

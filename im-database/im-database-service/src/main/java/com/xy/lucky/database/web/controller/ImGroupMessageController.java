@@ -2,7 +2,7 @@ package com.xy.lucky.database.web.controller;
 
 import com.xy.lucky.database.web.security.SecurityInner;
 import com.xy.lucky.database.web.service.ImGroupMessageService;
-import com.xy.lucky.domain.po.ImMessagePo;
+import com.xy.lucky.domain.po.ImGroupMessagePo;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -42,10 +42,10 @@ public class ImGroupMessageController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "成功",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = ImMessagePo.class))),
+                            schema = @Schema(implementation = ImGroupMessagePo.class))),
             @ApiResponse(responseCode = "404", description = "未找到")
     })
-    public Mono<ImMessagePo> getGroupMessageById(@RequestParam("messageId") @NotNull @Positive Long messageId) {
+    public Mono<ImGroupMessagePo> getGroupMessageById(@RequestParam("messageId") @NotNull @Positive Long messageId) {
         return Mono.fromCallable(() -> imGroupMessageService.queryOne(messageId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -62,9 +62,9 @@ public class ImGroupMessageController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "成功",
                     content = @Content(mediaType = "application/json",
-                            schema = @Schema(implementation = ImMessagePo.class)))
+                            schema = @Schema(implementation = ImGroupMessagePo.class)))
     })
-    public Mono<List<ImMessagePo>> listGroupMessages(@RequestParam("sessionId") @NotNull @Positive Long sessionId,
+    public Mono<List<ImGroupMessagePo>> listGroupMessages(@RequestParam("sessionId") @NotNull @Positive Long sessionId,
                                                      @RequestParam(value = "minSequence", required = false) @PositiveOrZero Long minSequence,
                                                      @RequestParam(value = "limit", required = false) @Positive @Max(1000) Integer limit) {
         return Mono.fromCallable(() -> imGroupMessageService.queryList(sessionId, minSequence, limit)).subscribeOn(Schedulers.boundedElastic());
@@ -80,7 +80,7 @@ public class ImGroupMessageController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
-    public Mono<Boolean> createGroupMessage(@RequestBody @Valid ImMessagePo messagePo) {
+    public Mono<Boolean> createGroupMessage(@RequestBody @Valid ImGroupMessagePo messagePo) {
         return Mono.fromCallable(() -> imGroupMessageService.create(messagePo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -94,7 +94,7 @@ public class ImGroupMessageController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
-    public Mono<Boolean> createGroupMessageBatch(@RequestBody @NotEmpty List<@Valid ImMessagePo> messagePoList) {
+    public Mono<Boolean> createGroupMessageBatch(@RequestBody @NotEmpty List<@Valid ImGroupMessagePo> messagePoList) {
         return Mono.fromCallable(() -> imGroupMessageService.createBatch(messagePoList)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -108,7 +108,7 @@ public class ImGroupMessageController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "更新成功")
     })
-    public Mono<Boolean> updateGroupMessage(@RequestBody @Valid ImMessagePo messagePo) {
+    public Mono<Boolean> updateGroupMessage(@RequestBody @Valid ImGroupMessagePo messagePo) {
         return Mono.fromCallable(() -> imGroupMessageService.modify(messagePo)).subscribeOn(Schedulers.boundedElastic());
     }
 

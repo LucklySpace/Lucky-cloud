@@ -4,9 +4,6 @@ import com.xy.lucky.oss.client.OssProperties;
 import com.xy.lucky.oss.domain.OssFileUploadProgress;
 import com.xy.lucky.oss.domain.mapper.FileVoMapper;
 import com.xy.lucky.oss.domain.po.OssFilePo;
-import com.xy.lucky.oss.domain.vo.FileChunkVo;
-import com.xy.lucky.oss.domain.vo.FileUploadProgressVo;
-import com.xy.lucky.oss.domain.vo.FileVo;
 import com.xy.lucky.oss.enums.BoolEnum;
 import com.xy.lucky.oss.exception.FileException;
 import com.xy.lucky.oss.repository.OssFileRepository;
@@ -15,7 +12,9 @@ import com.xy.lucky.oss.util.FileTypeDetector;
 import com.xy.lucky.oss.util.MD5Utils;
 import com.xy.lucky.oss.util.OssUtils;
 import com.xy.lucky.oss.util.RedisUtils;
-import com.xy.lucky.utils.id.IdUtils;
+import com.xy.lucky.rpc.api.oss.vo.FileChunkVo;
+import com.xy.lucky.rpc.api.oss.vo.FileUploadProgressVo;
+import com.xy.lucky.rpc.api.oss.vo.FileVo;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -102,7 +101,11 @@ public class OssFileServiceS3Impl implements OssFileService {
         reqOssFilePo.setIsFinish(BoolEnum.NO);
         reqOssFilePo.setCreateTime(LocalDateTime.now());
         saveOssFileToRedis(reqOssFilePo);
-        tryPersist(reqOssFilePo);
+        if (!tryPersist(reqOssFilePo)) {
+            redisUtils.del(identifier);
+            ossUtils.abortMultipartUpload(reqOssFilePo);
+            throw new FileException("上传任务元数据保存失败");
+        }
         return result;
     }
 
@@ -116,7 +119,11 @@ public class OssFileServiceS3Impl implements OssFileService {
         String path = ossUtils.mergeOssFileUpload(ossFilePo);
         ossFilePo.setIsFinish(BoolEnum.YES);
         saveOssFileToRedis(ossFilePo);
-        tryPersist(ossFilePo);
+        if (!tryPersist(ossFilePo)) {
+            redisUtils.del(identifier);
+            ossUtils.deleteObjectQuietly(ossFilePo.getBucketName(), ossFilePo.getObjectKey());
+            throw new FileException("文件元数据保存失败");
+        }
         FileVo vo = fileVoMapper.toVo(ossFilePo);
         vo.setPath(path);
         return vo;
@@ -147,7 +154,7 @@ public class OssFileServiceS3Impl implements OssFileService {
 
         String suffix = detectedFileType.extension();
         String bucketName = ossUtils.getOrCreateBucketByCode(detectedFileType.bucketCode());
-        String fileName = IdUtils.randomUUID() + "." + suffix;
+        String fileName = ossUtils.nextObjectNameToken() + "." + suffix;
         String objectName = ossUtils.getObjectName(ossUtils.generatePath(), fileName);
 
         try {
@@ -167,7 +174,11 @@ public class OssFileServiceS3Impl implements OssFileService {
                     .build();
 
             saveOssFileToRedis(ossFilePo);
-            tryPersist(ossFilePo);
+            if (!tryPersist(ossFilePo)) {
+                redisUtils.del(identifier);
+                ossUtils.deleteObjectQuietly(bucketName, objectName);
+                throw new FileException("文件元数据保存失败");
+            }
             return fileVoMapper.toVo(ossFilePo);
         } catch (Exception e) {
             throw new FileException("文件上传失败");
@@ -188,14 +199,14 @@ public class OssFileServiceS3Impl implements OssFileService {
 
     @Override
     public FileVo getFileMd5(MultipartFile file) {
-        return FileVo.builder().key(MD5Utils.getMD5(file)).build();
+        return FileVo.builder().identifier(MD5Utils.getMD5(file)).build();
     }
 
     @Override
     public FileVo getPresignedPutUrl(String identifier) {
         OssFilePo file = getRequiredFileByIdentifier(identifier);
         return FileVo.builder()
-                .key(identifier)
+                .identifier(identifier)
                 .path(ossUtils.getPresignedUrl(file.getBucketName(), file.getObjectKey(), ossProperties.getPresignedUrlExpiry()))
                 .build();
     }
@@ -269,14 +280,16 @@ public class OssFileServiceS3Impl implements OssFileService {
         }
     }
 
-    private void tryPersist(OssFilePo ossFilePo) {
+    private boolean tryPersist(OssFilePo ossFilePo) {
         try {
             ossFileRepository.findByIdentifier(ossFilePo.getIdentifier())
                     .map(OssFilePo::getId)
                     .ifPresent(ossFilePo::setId);
             ossFileRepository.save(ossFilePo);
+            return true;
         } catch (Exception ex) {
             log.warn("保存文件记录失败 - identifier:{}, error:{}", ossFilePo.getIdentifier(), ex.getMessage());
+            return false;
         }
     }
 

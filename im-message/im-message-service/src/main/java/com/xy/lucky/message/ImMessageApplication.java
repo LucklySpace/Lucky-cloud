@@ -14,7 +14,11 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 @EnableAsync
 @EnableDubbo(scanBasePackages = "com.xy.lucky.message")
-@ComponentScan("com.xy.lucky")
+@ComponentScan(basePackages = {
+        "com.xy.lucky.message",
+        "com.xy.lucky.general",
+        "com.xy.lucky.mq"
+})
 @EnableTransactionManagement
 @SpringBootApplication(exclude = {ManagementWebSecurityAutoConfiguration.class, DataSourceAutoConfiguration.class, SecurityAutoConfiguration.class})
 @ImportRuntimeHints(ServerRuntimeHintsConfig.class)

@@ -9,31 +9,31 @@ import com.xy.lucky.core.model.IMSingleMessage;
 import com.xy.lucky.core.model.IMVideoMessage;
 import com.xy.lucky.core.model.IMessage;
 import com.xy.lucky.core.model.IMessageAction;
-import com.xy.lucky.domain.po.ImChatPo;
-import com.xy.lucky.domain.po.ImGroupMemberPo;
-import com.xy.lucky.domain.po.ImMessagePo;
-import com.xy.lucky.domain.po.ImSessionPo;
-import com.xy.lucky.message.common.LeafIdGenerator;
-import com.xy.lucky.message.config.IdGeneratorConstant;
-import com.xy.lucky.message.domain.dto.ChatDto;
-import com.xy.lucky.message.domain.mapper.MessageBeanMapper;
+import com.xy.lucky.domain.po.*;
+import com.xy.lucky.domain.support.ImChatViewSupport;
+import com.xy.lucky.domain.support.SessionMessageHead;
+import com.xy.lucky.message.api.dto.MessageHistoryQueryDto;
+import com.xy.lucky.message.api.vo.GroupMessageSendVo;
+import com.xy.lucky.message.api.vo.MessageHistoryListVo;
+import com.xy.lucky.message.api.vo.SingleMessageSendVo;
+import com.xy.lucky.message.config.MessageRpcClients;
+import com.xy.lucky.message.domain.mapper.MessageMapper;
+import com.xy.lucky.message.domain.mapper.MessageMappingConverters;
+import com.xy.lucky.message.domain.mapper.OfflineMessageMapper;
 import com.xy.lucky.message.exception.GroupException;
 import com.xy.lucky.message.exception.MessageException;
 import com.xy.lucky.message.message.MessageLifecycleOrchestrator;
+import com.xy.lucky.message.redis.SessionSequenceRedis;
 import com.xy.lucky.message.repository.MessageDataRepository;
 import com.xy.lucky.message.service.MessageService;
 import com.xy.lucky.message.service.MuteService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -42,7 +42,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.locks.LockSupport;
 
 /**
  * 消息服务实现。
@@ -56,22 +55,21 @@ public class MessageServiceImpl implements MessageService {
     private static final short SESSION_TYPE_SINGLE = 1;
     private static final short SESSION_TYPE_GROUP = 2;
     private static final short SESSION_STATUS_NORMAL = 1;
-    private static final short CHAT_SWITCH_OFF = 0;
     private static final short GROUP_ROLE_OWNER = 1;
     private static final short GROUP_ROLE_ADMIN = 2;
     private static final String SESSION_SEQUENCE_KEY_PREFIX = "im:message:session:sequence:";
-    private static final String SESSION_SEQUENCE_INIT_LOCK_KEY_PREFIX = "im:message:session:sequence:init:";
-    private static final Duration SESSION_SEQUENCE_INIT_LOCK_TTL = Duration.ofSeconds(5);
 
     private final MessageLifecycleOrchestrator messageLifecycleOrchestrator;
-    private final MessageBeanMapper messageBeanMapper;
+    private final MessageMapper messageMapper;
     private final MuteService muteService;
-    private final RedisTemplate<String, Object> redisTemplate;
-    private final LeafIdGenerator leafIdGenerator;
+    private final MessageRpcClients messageRpcClients;
     private final MessageDataRepository messageDataRepository;
+    private final MessageMappingConverters messageMappingConverters;
+    private final OfflineMessageMapper offlineMessageMapper;
+    private final SessionSequenceRedis sessionSequenceRedis;
 
     @Override
-    public IMSingleMessage sendSingleMessage(IMSingleMessage singleMessageDto) {
+    public SingleMessageSendVo sendSingleMessage(IMSingleMessage singleMessageDto) {
         validateSingleMessage(singleMessageDto);
         if (muteService.isMutedInPrivate(singleMessageDto.getFromId(), singleMessageDto.getToId())) {
             throw new MessageException("当前会话已被禁言");
@@ -82,26 +80,34 @@ public class MessageServiceImpl implements MessageService {
         ImSessionPo session = resolveOrCreateSingleSession(fromUserId, toUserId);
 
         prepareMessage(singleMessageDto);
-        ImMessagePo messagePo = messageBeanMapper.toImSingleMessagePo(singleMessageDto);
+        ImPrivateMessagePo existingMessage = messageDataRepository.findPrivateMessage(
+                parseRequiredLong(singleMessageDto.getMessageId(), "messageId"));
+        if (existingMessage != null) {
+            singleMessageDto.setSequence(existingMessage.getSequence());
+            log.info("忽略重复单聊消息发送: messageId={}, sessionId={}",
+                    singleMessageDto.getMessageId(), existingMessage.getSessionId());
+            return new SingleMessageSendVo(singleMessageDto);
+        }
+        ImPrivateMessagePo messagePo = messageMapper.toImPrivateMessagePo(singleMessageDto);
         messagePo.setMessageId(parseRequiredLong(singleMessageDto.getMessageId(), "messageId"));
         messagePo.setSessionId(session.getSessionId());
         messagePo.setSequence(nextSequence(session.getSessionId(), false));
-        if (!messageDataRepository.createSingleMessage(messagePo)) {
+        if (!messageDataRepository.createPrivateMessage(messagePo)) {
             throw new MessageException("单聊消息保存失败");
         }
 
         singleMessageDto.setSequence(messagePo.getSequence());
-        updateSingleChatViews(session.getSessionId(), messagePo, fromUserId, toUserId);
+        updateSingleChatViews(session.getSessionId(), SessionMessageHead.fromPrivate(messagePo), fromUserId, toUserId);
 
         List<String> targetUserIds = distinctUsers(List.of(singleMessageDto.getFromId(), singleMessageDto.getToId()));
         messageLifecycleOrchestrator.dispatch(singleMessageDto.getMessageType(), singleMessageDto, targetUserIds, singleMessageDto.getMessageId());
         log.info("单聊消息发送成功: sessionId={}, messageId={}, fromId={}, toId={}",
                 session.getSessionId(), singleMessageDto.getMessageId(), singleMessageDto.getFromId(), singleMessageDto.getToId());
-        return singleMessageDto;
+        return new SingleMessageSendVo(singleMessageDto);
     }
 
     @Override
-    public IMGroupMessage sendGroupMessage(IMGroupMessage groupMessageDto) {
+    public GroupMessageSendVo sendGroupMessage(IMGroupMessage groupMessageDto) {
         validateGroupMessage(groupMessageDto);
         if (muteService.isMutedInGroup(groupMessageDto.getGroupId(), groupMessageDto.getFromId())) {
             throw new GroupException("当前群聊已被禁言");
@@ -116,7 +122,15 @@ public class MessageServiceImpl implements MessageService {
         }
 
         prepareMessage(groupMessageDto);
-        ImMessagePo messagePo = messageBeanMapper.toImGroupMessagePo(groupMessageDto);
+        ImGroupMessagePo existingMessage = messageDataRepository.findGroupMessage(
+                parseRequiredLong(groupMessageDto.getMessageId(), "messageId"));
+        if (existingMessage != null) {
+            groupMessageDto.setSequence(existingMessage.getSequence());
+            log.info("忽略重复群聊消息发送: messageId={}, sessionId={}",
+                    groupMessageDto.getMessageId(), existingMessage.getSessionId());
+            return new GroupMessageSendVo(groupMessageDto);
+        }
+        ImGroupMessagePo messagePo = messageMapper.toImGroupPo(groupMessageDto);
         messagePo.setMessageId(parseRequiredLong(groupMessageDto.getMessageId(), "messageId"));
         messagePo.setSessionId(session.getSessionId());
         messagePo.setSequence(nextSequence(session.getSessionId(), true));
@@ -127,12 +141,12 @@ public class MessageServiceImpl implements MessageService {
         groupMessageDto.setSequence(messagePo.getSequence());
         List<String> targetUserIds = memberIds.stream().map(String::valueOf).distinct().toList();
         groupMessageDto.setToList(targetUserIds);
-        updateGroupChatViews(session.getSessionId(), messagePo, fromUserId, memberIds);
+        updateGroupChatViews(session.getSessionId(), SessionMessageHead.fromGroup(messagePo), fromUserId, memberIds);
 
         messageLifecycleOrchestrator.dispatch(groupMessageDto.getMessageType(), groupMessageDto, targetUserIds, groupMessageDto.getMessageId());
         log.info("群聊消息发送成功: sessionId={}, groupId={}, messageId={}, memberCount={}",
                 session.getSessionId(), groupId, groupMessageDto.getMessageId(), targetUserIds.size());
-        return groupMessageDto;
+        return new GroupMessageSendVo(groupMessageDto);
     }
 
     @Override
@@ -145,7 +159,7 @@ public class MessageServiceImpl implements MessageService {
         }
         String messageId = StringUtils.hasText(videoMessageDto.getMessageId())
                 ? videoMessageDto.getMessageId()
-                : leafIdGenerator.nextString(IdGeneratorConstant.video_message_id);
+                : messageRpcClients.getBizIdService().nextVideoMessageId();
         videoMessageDto.setMessageId(messageId);
         messageLifecycleOrchestrator.dispatch(IMessageType.VIDEO_MESSAGE.getCode(), videoMessageDto,
                 distinctUsers(List.of(videoMessageDto.getFromId(), videoMessageDto.getToId())), messageId);
@@ -165,16 +179,25 @@ public class MessageServiceImpl implements MessageService {
         }
 
         prepareMessage(groupActionDto);
-        ImMessagePo messagePo = new ImMessagePo()
+        ImGroupMessagePo existingMessage = messageDataRepository.findGroupMessage(
+                parseRequiredLong(groupActionDto.getMessageId(), "messageId"));
+        if (existingMessage != null) {
+            groupActionDto.setSequence(existingMessage.getSequence());
+            log.info("忽略重复群操作消息发送: messageId={}, sessionId={}",
+                    groupActionDto.getMessageId(), existingMessage.getSessionId());
+            return;
+        }
+        ImGroupMessagePo messagePo = new ImGroupMessagePo()
                 .setMessageId(parseRequiredLong(groupActionDto.getMessageId(), "messageId"))
                 .setSessionId(session.getSessionId())
-                .setFromUserId(fromUserId)
-                .setMessageType(toShort(groupActionDto.getMessageContentType()))
-                .setMessageBody(messageBeanMapper.messageBodyToObject(groupActionDto.getMessageBody()))
-                .setMessageTime(messageBeanMapper.epochMilliToLocalDateTime(groupActionDto.getMessageTime()))
+                .setFromId(fromUserId)
+                .setGroupId(groupId)
+                .setMessageContentType(groupActionDto.getMessageContentType())
+                .setMessage(messageMapper.messageBodyToObject(groupActionDto.getMessageBody()))
+                .setMessageTime(messageMapper.epochMilliToLocalDateTime(groupActionDto.getMessageTime()))
                 .setSequence(nextSequence(session.getSessionId(), true))
-                .setClientMessageId(groupActionDto.getMessageTempId())
-                .setExt(messageBeanMapper.mapToObject(groupActionDto.getExtra()));
+                .setMessageTempId(groupActionDto.getMessageTempId())
+                .setExtra(messageMapper.mapToObject(groupActionDto.getExtra()));
         if (!messageDataRepository.createGroupMessage(messagePo)) {
             throw new GroupException("群操作消息保存失败");
         }
@@ -182,7 +205,7 @@ public class MessageServiceImpl implements MessageService {
         groupActionDto.setSequence(messagePo.getSequence());
         List<String> targetUserIds = resolveGroupActionTargets(groupActionDto, memberIds);
         groupActionDto.setToList(targetUserIds);
-        updateGroupChatViews(session.getSessionId(), messagePo, fromUserId, targetUserIds.stream()
+        updateGroupChatViews(session.getSessionId(), SessionMessageHead.fromGroup(messagePo), fromUserId, targetUserIds.stream()
                 .map(userId -> parseRequiredLong(userId, "toList userId"))
                 .toList());
 
@@ -206,9 +229,9 @@ public class MessageServiceImpl implements MessageService {
 
     private void handleRecallAction(IMessageAction dto) {
         IMessage.RecallMessageBody recallBody = extractRecallBody(dto);
-        ImMessagePo originalMessage = loadTargetMessage(dto, recallBody.getMessageId());
+        SessionMessageHead originalMessage = loadTargetMessage(dto, recallBody.getMessageId());
         if (isRecalled(originalMessage)) {
-            log.info("消息已处于撤回状态，忽略重复撤回: targetMessageId={}", originalMessage.getMessageId());
+            log.info("消息已处于撤回状态，忽略重复撤回: targetMessageId={}", originalMessage.messageId());
             return;
         }
         ensureRecallPermission(dto, originalMessage);
@@ -218,7 +241,7 @@ public class MessageServiceImpl implements MessageService {
 
     private void handleEditAction(IMessageAction dto) {
         IMessage.EditMessageBody editBody = extractEditBody(dto);
-        ImMessagePo originalMessage = loadTargetMessage(dto, editBody.getMessageId());
+        SessionMessageHead originalMessage = loadTargetMessage(dto, editBody.getMessageId());
         if (isRecalled(originalMessage)) {
             throw new MessageException("已撤回消息不支持编辑");
         }
@@ -248,23 +271,25 @@ public class MessageServiceImpl implements MessageService {
     }
 
     @Override
-    public List<ImMessagePo> singleList(ChatDto chatDto) {
-        validateChatQuery(chatDto);
-        return Optional.ofNullable(messageDataRepository.listSingleMessages(
-                        chatDto.getSessionId(),
-                        Optional.ofNullable(chatDto.getMinSequence()).orElse(0L),
-                        normalizeLimit(chatDto.getLimit())))
+    public MessageHistoryListVo singleList(MessageHistoryQueryDto query) {
+        validateChatQuery(query);
+        List<ImPrivateMessagePo> messages = Optional.ofNullable(messageDataRepository.listPrivateMessages(
+                        query.getSessionId(),
+                        Optional.ofNullable(query.getMinSequence()).orElse(0L),
+                        normalizeLimit(query.getLimit())))
                 .orElseGet(List::of);
+        return new MessageHistoryListVo(messageMapper.toPrivateMessageRecordList(messages));
     }
 
     @Override
-    public List<ImMessagePo> groupList(ChatDto chatDto) {
-        validateChatQuery(chatDto);
-        return Optional.ofNullable(messageDataRepository.listGroupMessages(
-                        chatDto.getSessionId(),
-                        Optional.ofNullable(chatDto.getMinSequence()).orElse(0L),
-                        normalizeLimit(chatDto.getLimit())))
+    public MessageHistoryListVo groupList(MessageHistoryQueryDto query) {
+        validateChatQuery(query);
+        List<ImGroupMessagePo> messages = Optional.ofNullable(messageDataRepository.listGroupMessages(
+                        query.getSessionId(),
+                        Optional.ofNullable(query.getMinSequence()).orElse(0L),
+                        normalizeLimit(query.getLimit())))
                 .orElseGet(List::of);
+        return new MessageHistoryListVo(messageMapper.toGroupMessageRecordList(messages));
     }
 
     private void validateSingleMessage(IMSingleMessage dto) {
@@ -309,8 +334,8 @@ public class MessageServiceImpl implements MessageService {
         }
     }
 
-    private void validateChatQuery(ChatDto chatDto) {
-        if (chatDto == null || chatDto.getSessionId() == null) {
+    private void validateChatQuery(MessageHistoryQueryDto query) {
+        if (query == null || query.getSessionId() == null) {
             throw new MessageException("会话ID不能为空");
         }
     }
@@ -338,10 +363,10 @@ public class MessageServiceImpl implements MessageService {
         if (session != null) {
             return session;
         }
-        Long sessionId = leafIdGenerator.nextLong(IdGeneratorConstant.session_id);
+        Long sessionId = messageRpcClients.getBizIdService().nextSessionId();
         ImSessionPo created = new ImSessionPo()
                 .setSessionId(sessionId)
-                .setSessionType(SESSION_TYPE_SINGLE)
+                .setChatType(SESSION_TYPE_SINGLE)
                 .setUserAId(Math.min(fromUserId, toUserId))
                 .setUserBId(Math.max(fromUserId, toUserId))
                 .setSessionStatus(SESSION_STATUS_NORMAL);
@@ -356,10 +381,10 @@ public class MessageServiceImpl implements MessageService {
         if (session != null) {
             return session;
         }
-        Long sessionId = leafIdGenerator.nextLong(IdGeneratorConstant.session_id);
+        Long sessionId = messageRpcClients.getBizIdService().nextSessionId();
         ImSessionPo created = new ImSessionPo()
                 .setSessionId(sessionId)
-                .setSessionType(SESSION_TYPE_GROUP)
+                .setChatType(SESSION_TYPE_GROUP)
                 .setGroupId(groupId)
                 .setSessionStatus(SESSION_STATUS_NORMAL);
         if (!messageDataRepository.createSession(created)) {
@@ -380,44 +405,32 @@ public class MessageServiceImpl implements MessageService {
                 .toList();
     }
 
-    private void updateSingleChatViews(Long sessionId, ImMessagePo messagePo, Long fromUserId, Long toUserId) {
-        updateChatView(sessionId, fromUserId, messagePo, true);
-        updateChatView(sessionId, toUserId, messagePo, false);
+    private void updateSingleChatViews(Long sessionId, SessionMessageHead messageHead, Long fromUserId, Long toUserId) {
+        updateChatView(sessionId, fromUserId, messageHead, true);
+        updateChatView(sessionId, toUserId, messageHead, false);
     }
 
-    private void updateGroupChatViews(Long sessionId, ImMessagePo messagePo, Long fromUserId, Collection<Long> memberIds) {
+    private void updateGroupChatViews(Long sessionId, SessionMessageHead messageHead, Long fromUserId, Collection<Long> memberIds) {
         for (Long memberId : memberIds) {
-            updateChatView(sessionId, memberId, messagePo, Objects.equals(memberId, fromUserId));
+            updateChatView(sessionId, memberId, messageHead, Objects.equals(memberId, fromUserId));
         }
     }
 
     /**
      * 统一回写用户会话视图，保证 `im-business` 查询会话列表时能读到最新摘要与未读数。
      */
-    private void updateChatView(Long sessionId, Long userId, ImMessagePo messagePo, boolean senderView) {
-        if (sessionId == null || userId == null || messagePo == null) {
+    private void updateChatView(Long sessionId, Long userId, SessionMessageHead messageHead, boolean senderView) {
+        ImChatPo existing = messageDataRepository.findChat(userId, sessionId);
+        ImChatPo chatPo = ImChatViewSupport.buildUpdatedView(
+                existing,
+                sessionId,
+                userId,
+                messageHead,
+                senderView,
+                () -> messageRpcClients.getBizIdService().nextChatId());
+        if (chatPo == null) {
             return;
         }
-        ImChatPo existing = messageDataRepository.findChat(userId, sessionId);
-        long currentReadSequence = existing == null ? 0L : Optional.ofNullable(existing.getReadSequence()).orElse(0L);
-        long readSequence = senderView ? Optional.ofNullable(messagePo.getSequence()).orElse(0L) : currentReadSequence;
-        long lastSequence = Optional.ofNullable(messagePo.getSequence()).orElse(0L);
-        long unreadCount = Math.max(0L, lastSequence - readSequence);
-        LocalDateTime lastChatTime = Optional.ofNullable(messagePo.getMessageTime())
-                .orElse(LocalDateTime.now(ZoneOffset.UTC));
-
-        ImChatPo chatPo = new ImChatPo()
-                .setChatId(existing == null ? leafIdGenerator.nextLong(IdGeneratorConstant.chat_id) : existing.getChatId())
-                .setUserId(userId)
-                .setSessionId(sessionId)
-                .setIsMute(existing == null ? CHAT_SWITCH_OFF : existing.getIsMute())
-                .setIsTop(existing == null ? CHAT_SWITCH_OFF : existing.getIsTop())
-                .setLastMessageId(messagePo.getMessageId())
-                .setLastSequence(lastSequence)
-                .setReadSequence(readSequence)
-                .setUnreadCount(unreadCount)
-                .setLastChatTime(lastChatTime);
-
         if (!messageDataRepository.createOrModifyChat(chatPo)) {
             throw new MessageException("更新会话视图失败");
         }
@@ -454,65 +467,41 @@ public class MessageServiceImpl implements MessageService {
 
     private Long nextSequence(Long sessionId, boolean groupSession) {
         String key = SESSION_SEQUENCE_KEY_PREFIX + sessionId;
-        ensureSequenceInitialized(sessionId, key, groupSession);
-        ValueOperations<String, Object> valueOperations = redisTemplate.opsForValue();
-        Long next = valueOperations.increment(key);
-        if (next == null || next <= 0) {
+        long result = sessionSequenceRedis.increment(key, null);
+        if (result == -1L) {
+            Long baseline = loadPersistedMaxSequence(sessionId, groupSession);
+            result = sessionSequenceRedis.increment(key, baseline);
+        }
+        if (result <= 0) {
             throw new MessageException("生成消息序列失败");
         }
-        return next;
-    }
-
-    private void ensureSequenceInitialized(Long sessionId, String key, boolean groupSession) {
-        if (Boolean.TRUE.equals(redisTemplate.hasKey(key))) {
-            return;
-        }
-        String lockKey = SESSION_SEQUENCE_INIT_LOCK_KEY_PREFIX + sessionId;
-        ValueOperations<String, Object> valueOperations = redisTemplate.opsForValue();
-        for (int attempt = 0; attempt < 5; attempt++) {
-            if (Boolean.TRUE.equals(redisTemplate.hasKey(key))) {
-                return;
-            }
-            Boolean locked = valueOperations.setIfAbsent(lockKey, "1", SESSION_SEQUENCE_INIT_LOCK_TTL);
-            if (Boolean.TRUE.equals(locked)) {
-                try {
-                    if (!Boolean.TRUE.equals(redisTemplate.hasKey(key))) {
-                        valueOperations.set(key, loadPersistedMaxSequence(sessionId, groupSession));
-                    }
-                    return;
-                } finally {
-                    redisTemplate.delete(lockKey);
-                }
-            }
-            LockSupport.parkNanos(Duration.ofMillis(10).toNanos());
-        }
-        valueOperations.setIfAbsent(key, loadPersistedMaxSequence(sessionId, groupSession));
+        return result;
     }
 
     private Long loadPersistedMaxSequence(Long sessionId, boolean groupSession) {
         Long maxSequence = groupSession
                 ? messageDataRepository.maxSequenceForGroupSession(sessionId)
-                : messageDataRepository.maxSequenceForSingleSession(sessionId);
+                : messageDataRepository.maxSequenceForPrivateSession(sessionId);
         return Optional.ofNullable(maxSequence).orElse(0L);
     }
 
     private String nextMessageId(IMessage message) {
         if (message instanceof IMGroupAction) {
-            return leafIdGenerator.nextString(IdGeneratorConstant.group_action_id);
+            return messageRpcClients.getBizIdService().nextGroupActionMessageId();
         }
         if (message instanceof IMGroupMessage) {
-            return leafIdGenerator.nextString(IdGeneratorConstant.group_message_id);
+            return messageRpcClients.getBizIdService().nextGroupMessageId();
         }
         if (message instanceof IMSingleMessage) {
-            return leafIdGenerator.nextString(IdGeneratorConstant.private_message_id);
+            return messageRpcClients.getBizIdService().nextPrivateMessageId();
         }
         if (message instanceof IMVideoMessage) {
-            return leafIdGenerator.nextString(IdGeneratorConstant.video_message_id);
+            return messageRpcClients.getBizIdService().nextVideoMessageId();
         }
         if (message instanceof IMessageAction) {
-            return leafIdGenerator.nextString(IdGeneratorConstant.message_action_id);
+            return messageRpcClients.getBizIdService().nextMessageActionId();
         }
-        return leafIdGenerator.nextString(IdGeneratorConstant.private_message_id);
+        return messageRpcClients.getBizIdService().nextPrivateMessageId();
     }
 
     private List<String> distinctUsers(Collection<String> userIds) {
@@ -535,43 +524,43 @@ public class MessageServiceImpl implements MessageService {
         throw new MessageException("消息操作体必须为编辑消息体");
     }
 
-    private ImMessagePo loadTargetMessage(IMessageAction action, String targetMessageIdValue) {
+    private SessionMessageHead loadTargetMessage(IMessageAction action, String targetMessageIdValue) {
         Long targetMessageId = parseRequiredLong(targetMessageIdValue, "targetMessageId");
         if (StringUtils.hasText(action.getGroupId())) {
             Long groupId = parseRequiredLong(action.getGroupId(), "groupId");
-            ImMessagePo messagePo = Optional.ofNullable(messageDataRepository.findGroupMessage(targetMessageId))
+            ImGroupMessagePo messagePo = Optional.ofNullable(messageDataRepository.findGroupMessage(targetMessageId))
                     .orElseThrow(() -> new MessageException("待撤回消息不存在"));
             ImSessionPo session = Optional.ofNullable(messageDataRepository.findSession(messagePo.getSessionId()))
                     .orElseThrow(() -> new MessageException("消息所属会话不存在"));
-            if (!Objects.equals(session.getGroupId(), groupId) || !Objects.equals(session.getSessionType(), SESSION_TYPE_GROUP)) {
+            if (!Objects.equals(session.getGroupId(), groupId) || !Objects.equals(session.getChatType(), SESSION_TYPE_GROUP)) {
                 throw new MessageException("待撤回消息不属于当前群聊");
             }
-            return messagePo;
+            return SessionMessageHead.fromGroup(messagePo);
         }
 
         Long fromUserId = parseRequiredLong(action.getFromId(), "fromId");
         Long toUserId = parseRequiredLong(action.getToId(), "toId");
-        ImMessagePo messagePo = Optional.ofNullable(messageDataRepository.findSingleMessage(targetMessageId))
+        ImPrivateMessagePo privatePo = Optional.ofNullable(messageDataRepository.findPrivateMessage(targetMessageId))
                 .orElseThrow(() -> new MessageException("待撤回消息不存在"));
-        ImSessionPo session = Optional.ofNullable(messageDataRepository.findSession(messagePo.getSessionId()))
+        ImSessionPo session = Optional.ofNullable(messageDataRepository.findSession(privatePo.getSessionId()))
                 .orElseThrow(() -> new MessageException("消息所属会话不存在"));
-        boolean sessionMatched = Objects.equals(session.getSessionType(), SESSION_TYPE_SINGLE)
+        boolean sessionMatched = Objects.equals(session.getChatType(), SESSION_TYPE_SINGLE)
                 && ((Objects.equals(session.getUserAId(), Math.min(fromUserId, toUserId))
                 && Objects.equals(session.getUserBId(), Math.max(fromUserId, toUserId))));
         if (!sessionMatched) {
             throw new MessageException("待撤回消息不属于当前单聊会话");
         }
-        return messagePo;
+        return SessionMessageHead.fromPrivate(privatePo);
     }
 
-    private void ensureRecallPermission(IMessageAction action, ImMessagePo originalMessage) {
+    private void ensureRecallPermission(IMessageAction action, SessionMessageHead originalMessage) {
         Long operatorId = parseRequiredLong(action.getFromId(), "fromId");
         if (!StringUtils.hasText(action.getGroupId())) {
             ensureMessageOwner(operatorId, originalMessage, "仅支持撤回本人发送的消息");
             return;
         }
         Long groupId = parseRequiredLong(action.getGroupId(), "groupId");
-        if (Objects.equals(originalMessage.getFromUserId(), operatorId)) {
+        if (Objects.equals(originalMessage.fromId(), operatorId)) {
             return;
         }
         ImGroupMemberPo operator = messageDataRepository.findGroupMember(groupId, operatorId);
@@ -580,7 +569,7 @@ public class MessageServiceImpl implements MessageService {
         }
     }
 
-    private void ensureEditPermission(IMessageAction action, IMessage.EditMessageBody editBody, ImMessagePo originalMessage) {
+    private void ensureEditPermission(IMessageAction action, IMessage.EditMessageBody editBody, SessionMessageHead originalMessage) {
         Long operatorId = parseRequiredLong(action.getFromId(), "fromId");
         Long editorId = StringUtils.hasText(editBody.getEditorId())
                 ? parseRequiredLong(editBody.getEditorId(), "editorId")
@@ -591,8 +580,8 @@ public class MessageServiceImpl implements MessageService {
         ensureMessageOwner(operatorId, originalMessage, "仅支持编辑本人发送的消息");
     }
 
-    private void ensureMessageOwner(Long operatorId, ImMessagePo originalMessage, String errorMessage) {
-        if (!Objects.equals(originalMessage.getFromUserId(), operatorId)) {
+    private void ensureMessageOwner(Long operatorId, SessionMessageHead originalMessage, String errorMessage) {
+        if (!Objects.equals(originalMessage.fromId(), operatorId)) {
             throw new MessageException(errorMessage);
         }
     }
@@ -605,7 +594,7 @@ public class MessageServiceImpl implements MessageService {
         return Objects.equals(groupRole, GROUP_ROLE_OWNER) || Objects.equals(groupRole, GROUP_ROLE_ADMIN);
     }
 
-    private void persistRecallState(IMessageAction action, IMessage.RecallMessageBody recallBody, ImMessagePo originalMessage) {
+    private void persistRecallState(IMessageAction action, IMessage.RecallMessageBody recallBody, SessionMessageHead originalMessage) {
         IMessage.RecallMessageBody persistedBody = new IMessage.RecallMessageBody()
                 .setMessageId(recallBody.getMessageId())
                 .setOperatorId(StringUtils.hasText(recallBody.getOperatorId()) ? recallBody.getOperatorId() : action.getFromId())
@@ -617,51 +606,69 @@ public class MessageServiceImpl implements MessageService {
                 .setChatType(Optional.ofNullable(recallBody.getChatType())
                         .orElse(StringUtils.hasText(action.getGroupId()) ? SESSION_TYPE_GROUP + 0 : SESSION_TYPE_SINGLE + 0));
 
-        ImMessagePo updated = new ImMessagePo()
-                .setMessageId(originalMessage.getMessageId())
-                .setMessageType(toShort(IMessageContentType.RECALL_MESSAGE.getCode()))
-                .setMessageBody(messageBeanMapper.messageBodyToObject(persistedBody))
-                .setExt(buildRecallExt(originalMessage, action, persistedBody));
+        Map<String, Object> ext = buildRecallExt(originalMessage, action, persistedBody);
 
-        boolean modified = StringUtils.hasText(action.getGroupId())
-                ? messageDataRepository.modifyGroupMessage(updated)
-                : messageDataRepository.modifySingleMessage(updated);
+        boolean modified;
+        if (StringUtils.hasText(action.getGroupId())) {
+            ImGroupMessagePo updated = new ImGroupMessagePo()
+                    .setMessageId(originalMessage.messageId())
+                    .setMessageContentType(IMessageContentType.RECALL_MESSAGE.getCode())
+                    .setMessage(messageMapper.messageBodyToObject(persistedBody))
+                    .setExtra(ext);
+            modified = messageDataRepository.modifyGroupMessage(updated);
+        } else {
+            ImPrivateMessagePo updated = new ImPrivateMessagePo()
+                    .setMessageId(originalMessage.messageId())
+                    .setMessageContentType(IMessageContentType.RECALL_MESSAGE.getCode())
+                    .setMessage(messageMapper.messageBodyToObject(persistedBody))
+                    .setExtra(ext);
+            modified = messageDataRepository.modifyPrivateMessage(updated);
+        }
         if (!modified) {
             throw new MessageException("撤回消息状态更新失败");
         }
     }
 
-    private void persistEditState(IMessageAction action, IMessage.EditMessageBody editBody, ImMessagePo originalMessage) {
+    private void persistEditState(IMessageAction action, IMessage.EditMessageBody editBody, SessionMessageHead originalMessage) {
         Integer newMessageContentType = Optional.ofNullable(editBody.getNewMessageContentType())
                 .orElseThrow(() -> new MessageException("新的消息内容类型不能为空"));
         Map<String, Object> newMessageBody = Optional.ofNullable(editBody.getNewMessageBody())
                 .filter(body -> !body.isEmpty())
                 .orElseThrow(() -> new MessageException("新的消息体不能为空"));
 
-        ImMessagePo updated = new ImMessagePo()
-                .setMessageId(originalMessage.getMessageId())
-                .setMessageType(toShort(newMessageContentType))
-                .setMessageBody(messageBeanMapper.mapToObject(newMessageBody))
-                .setExt(buildEditExt(originalMessage, action, editBody));
+        Map<String, Object> ext = buildEditExt(originalMessage, action, editBody);
 
-        boolean modified = StringUtils.hasText(action.getGroupId())
-                ? messageDataRepository.modifyGroupMessage(updated)
-                : messageDataRepository.modifySingleMessage(updated);
+        boolean modified;
+        if (StringUtils.hasText(action.getGroupId())) {
+            ImGroupMessagePo updated = new ImGroupMessagePo()
+                    .setMessageId(originalMessage.messageId())
+                    .setMessageContentType(newMessageContentType)
+                    .setMessage(messageMapper.mapToObject(newMessageBody))
+                    .setExtra(ext);
+            modified = messageDataRepository.modifyGroupMessage(updated);
+        } else {
+            ImPrivateMessagePo updated = new ImPrivateMessagePo()
+                    .setMessageId(originalMessage.messageId())
+                    .setMessageContentType(newMessageContentType)
+                    .setMessage(messageMapper.mapToObject(newMessageBody))
+                    .setExtra(ext);
+            modified = messageDataRepository.modifyPrivateMessage(updated);
+        }
         if (!modified) {
             throw new MessageException("编辑消息状态更新失败");
         }
     }
 
-    private Map<String, Object> buildRecallExt(ImMessagePo originalMessage, IMessageAction action, IMessage.RecallMessageBody recallBody) {
+    private Map<String, Object> buildRecallExt(SessionMessageHead originalMessage, IMessageAction action, IMessage.RecallMessageBody recallBody) {
         Map<String, Object> ext = new LinkedHashMap<>();
         ext.put("recalled", true);
         ext.put("recallActionMessageId", action.getMessageId());
         ext.put("recallOperatorId", recallBody.getOperatorId());
         ext.put("recallTime", recallBody.getRecallTime());
-        ext.put("originalMessageType", originalMessage.getMessageType());
-        ext.put("originalMessageBody", originalMessage.getMessageBody());
-        if (originalMessage.getExt() != null) {
-            ext.put("originalExt", originalMessage.getExt());
+        ext.put("originalMessageType", originalMessage.messageContentType());
+        ext.put("originalMessageBody", originalMessage.message());
+        if (originalMessage.extra() != null) {
+            ext.put("originalExt", originalMessage.extra());
         }
         if (StringUtils.hasText(recallBody.getReason())) {
             ext.put("recallReason", recallBody.getReason());
@@ -669,16 +676,16 @@ public class MessageServiceImpl implements MessageService {
         return ext;
     }
 
-    private Map<String, Object> buildEditExt(ImMessagePo originalMessage, IMessageAction action, IMessage.EditMessageBody editBody) {
+    private Map<String, Object> buildEditExt(SessionMessageHead originalMessage, IMessageAction action, IMessage.EditMessageBody editBody) {
         Map<String, Object> ext = new LinkedHashMap<>();
         ext.put("edited", true);
         ext.put("editActionMessageId", action.getMessageId());
         ext.put("editorId", StringUtils.hasText(editBody.getEditorId()) ? editBody.getEditorId() : action.getFromId());
         ext.put("editTime", Optional.ofNullable(editBody.getEditTime()).orElse(action.getMessageTime()));
-        ext.put("originalMessageType", originalMessage.getMessageType());
-        ext.put("originalMessageBody", originalMessage.getMessageBody());
-        if (originalMessage.getExt() != null) {
-            ext.put("originalExt", originalMessage.getExt());
+        ext.put("originalMessageType", originalMessage.messageContentType());
+        ext.put("originalMessageBody", originalMessage.message());
+        if (originalMessage.extra() != null) {
+            ext.put("originalExt", originalMessage.extra());
         }
         if (StringUtils.hasText(editBody.getOldPreview())) {
             ext.put("oldPreview", editBody.getOldPreview());
@@ -686,8 +693,8 @@ public class MessageServiceImpl implements MessageService {
         return ext;
     }
 
-    private boolean isRecalled(ImMessagePo messagePo) {
-        return messagePo != null && Objects.equals(messagePo.getMessageType(), toShort(IMessageContentType.RECALL_MESSAGE.getCode()));
+    private boolean isRecalled(SessionMessageHead messageHead) {
+        return messageHead != null && Objects.equals(messageHead.messageContentType(), IMessageContentType.RECALL_MESSAGE.getCode());
     }
 
     private Short toShort(Integer value) {
@@ -704,4 +711,5 @@ public class MessageServiceImpl implements MessageService {
             throw new MessageException(fieldName + " 必须为 Long 类型数值");
         }
     }
+
 }

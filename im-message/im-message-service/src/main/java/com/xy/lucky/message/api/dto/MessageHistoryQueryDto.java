@@ -1,6 +1,6 @@
 package com.xy.lucky.message.api.dto;
 
-import com.xy.lucky.message.domain.dto.validation.ValidationGroups;
+import com.xy.lucky.message.api.validation.ValidationGroups;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
@@ -11,7 +11,7 @@ import lombok.experimental.Accessors;
 import java.io.Serializable;
 
 /**
- * 消息历史拉取查询（与 {@link com.xy.lucky.message.domain.dto.ChatDto} 字段对齐）。
+ * 消息历史增量拉取查询。
  */
 @Data
 @Accessors(chain = true)

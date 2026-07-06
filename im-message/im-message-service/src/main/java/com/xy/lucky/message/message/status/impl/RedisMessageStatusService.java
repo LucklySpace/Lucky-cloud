@@ -24,7 +24,6 @@ public class RedisMessageStatusService implements MessageStatusService {
 
     private static final String STATUS_KEY_PREFIX = "im:message:status:";
     private static final Duration STATUS_TTL = Duration.ofDays(7);
-    private static final String ACKED = "ACKED";
 
     private final RedisTemplate<String, Object> redisTemplate;
 
@@ -76,7 +75,8 @@ public class RedisMessageStatusService implements MessageStatusService {
             return;
         }
         String key = buildKey(messageId);
-        redisTemplate.opsForHash().put(key, userId, ACKED);
+        // 与 PENDING / DELIVERED / FAILED 保持同一类型（Integer code），避免 Hash value 类型漂移
+        redisTemplate.opsForHash().put(key, userId, MessageStatus.ACKED.code);
         redisTemplate.expire(key, STATUS_TTL);
     }
 

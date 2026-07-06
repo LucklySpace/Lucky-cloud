@@ -17,7 +17,7 @@ public class GroupMemberItemVo implements Serializable {
     private String name;
     private String avatar;
     private Integer gender;
-    private String birthDay;
+    private String birthday;
     private String location;
     private String selfSignature;
     private Integer mute;

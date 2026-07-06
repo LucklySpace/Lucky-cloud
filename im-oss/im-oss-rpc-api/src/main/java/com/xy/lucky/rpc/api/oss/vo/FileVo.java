@@ -8,6 +8,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
 
+import java.io.Serializable;
+
 @Data
 @Accessors(chain = true)
 @Builder
@@ -15,7 +17,9 @@ import lombok.experimental.Accessors;
 @AllArgsConstructor
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @Schema(description = "文件")
-public class FileVo {
+public class FileVo implements Serializable {
+
+    private static final long serialVersionUID = 1L;
 
     @Schema(description = "文件md5")
     private String identifier;

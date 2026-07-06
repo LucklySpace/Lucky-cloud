@@ -17,7 +17,7 @@ spring: #springboot的配置
     driver-class-name: org.postgresql.Driver
     url: jdbc:postgresql://127.0.0.1:5432/im-core
     username: postgres # 数据库账号
-    password: 123456 # 数据库密码
+    password: ${IM_OSS_DB_PASSWORD:}
   data:
     redis:
       host: localhost
@@ -43,8 +43,8 @@ lucky:
           name: minio
           endpoint: http://192.168.31.166:9000
           region: us-east-1
-          access-key: admin
-          secret-key: admin123
+          access-key: ${IM_OSS_ACCESS_KEY:}
+          secret-key: ${IM_OSS_SECRET_KEY:}
           path-style-access: true
       defaultProvider: default
       bucketProviderByCode:

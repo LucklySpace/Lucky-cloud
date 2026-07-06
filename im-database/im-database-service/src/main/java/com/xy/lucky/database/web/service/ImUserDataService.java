@@ -28,7 +28,7 @@ public class ImUserDataService extends ServiceImpl<ImUserDataMapper, ImUserDataP
     public List<ImUserDataPo> queryByKeyword(String keyword) {
         var wrapper = Wrappers.<ImUserDataPo>lambdaQuery()
                 .select(ImUserDataPo::getUserId, ImUserDataPo::getNickname, ImUserDataPo::getAvatar, ImUserDataPo::getGender,
-                        ImUserDataPo::getBirthday, ImUserDataPo::getLocation, ImUserDataPo::getExtra);
+                        ImUserDataPo::getBirthday, ImUserDataPo::getLocation, ImUserDataPo::getUserExtra);
         try {
             Long userId = Long.parseLong(keyword);
             wrapper.eq(ImUserDataPo::getUserId, userId);

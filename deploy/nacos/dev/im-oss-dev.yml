@@ -1,0 +1,78 @@
+spring:
+  datasource:
+    #    不使用动态数据源 引入sharding配置
+    #    driver-class-name: org.apache.shardingsphere.driver.ShardingSphereDriver
+    #    url: jdbc:shardingsphere:classpath:sharding.yaml
+    driver-class-name: org.postgresql.Driver
+    url: jdbc:postgresql://124.220.10.188:5432/im-core
+    username: postgres # 数据库账号
+    password: ${POSTGRES_PASSWORD}
+  data:
+    redis:
+      host: 124.220.10.188
+      port: 6379
+      password: ${REDIS_PASSWORD}
+      # username:
+
+lucky:
+  im:
+    oss:
+      bucketName: box-im
+      providers:
+        default:
+          name: minio
+          endpoint: http://115.190.113.64:9000
+          region: us-east-1
+          access-key: ${IM_OSS_ACCESS_KEY:}
+          secret-key: ${IM_OSS_SECRET_KEY:}
+          path-style-access: true
+      defaultProvider: default
+      bucketProviderByCode:
+        image: default
+        video: default
+        avatar: default
+        other: default
+      create-watermark: true
+      create-thumbnail: true
+
+    upload:
+      whitelist:
+        file:
+          - application/pdf
+          - text/plain
+          - text/csv
+          - application/json
+          - application/xml
+          - application/zip
+          - application/x-7z-compressed
+          - application/x-rar-compressed
+          - image/jpeg
+          - image/png
+          - image/webp
+          - image/gif
+          - audio/mpeg
+          - audio/wav
+          - audio/x-wav
+          - audio/mp4
+          - video/mp4
+          - video/webm
+        image:
+          - image/jpeg
+          - image/png
+          - image/webp
+          - image/gif
+          - image/bmp
+        avatar:
+          - image/jpeg
+          - image/png
+          - image/webp
+        audio:
+          - audio/mpeg
+          - audio/wav
+          - audio/x-wav
+          - audio/mp4
+          - audio/ogg
+
+    watermark:
+      word: Lucky
+      font: Arial

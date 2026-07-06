@@ -21,8 +21,8 @@ public class ImSessionPo extends BasePo {
     @TableId(value = "session_id")
     private Long sessionId;
 
-    @TableField(value = "session_type")
-    private Short sessionType;
+    @TableField(value = "chat_type")
+    private Short chatType;
 
     @TableField(value = "user_a_id")
     private Long userAId;
@@ -36,4 +36,3 @@ public class ImSessionPo extends BasePo {
     @TableField(value = "session_status")
     private Short sessionStatus;
 }
-

@@ -18,7 +18,7 @@ import lombok.Data;
  */
 @Data
 @Component
-@ConfigurationProperties(prefix = "redis")
+@ConfigurationProperties(prefix = "lucky.im.connect.redis")
 public class RedisProperties {
 
     /**

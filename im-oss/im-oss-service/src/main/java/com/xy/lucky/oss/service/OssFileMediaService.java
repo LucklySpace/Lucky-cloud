@@ -1,8 +1,7 @@
 package com.xy.lucky.oss.service;
 
 
-import com.xy.lucky.oss.domain.vo.FileVo;
-import com.xy.lucky.oss.domain.vo.ImageVo;
+import com.xy.lucky.rpc.api.oss.vo.FileVo;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
@@ -17,7 +16,7 @@ public interface OssFileMediaService {
      * @param file       图片文件
      * @return 上传结果
      */
-    ImageVo uploadImage(String identifier, MultipartFile file);
+    FileVo uploadImage(String identifier, MultipartFile file);
 
     /**
      * 头像上传
@@ -26,7 +25,7 @@ public interface OssFileMediaService {
      * @param file       头像文件
      * @return 上传结果
      */
-    ImageVo uploadAvatar(String identifier, MultipartFile file);
+    FileVo uploadAvatar(String identifier, MultipartFile file);
 
     /**
      * 获取上传文件地址
@@ -34,7 +33,7 @@ public interface OssFileMediaService {
      * @param identifier 文件md5
      * @return 上传地址
      */
-    ImageVo getImagePresignedPutUrl(String identifier);
+    FileVo getImagePresignedPutUrl(String identifier);
 
     /**
      * 音频上传

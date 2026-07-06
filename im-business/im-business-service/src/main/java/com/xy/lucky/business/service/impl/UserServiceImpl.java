@@ -1,9 +1,12 @@
 package com.xy.lucky.business.service.impl;
 
+import com.xy.lucky.business.api.dto.user.UserCreateDto;
+import com.xy.lucky.business.api.dto.user.UserListDto;
+import com.xy.lucky.business.api.dto.user.UserUpdateDto;
+import com.xy.lucky.business.api.vo.user.UserProfileListVo;
+import com.xy.lucky.business.api.vo.user.UserProfileVo;
 import com.xy.lucky.business.common.LockExecutor;
-import com.xy.lucky.business.domain.dto.UserDto;
-import com.xy.lucky.business.domain.mapper.UserDataBeanMapper;
-import com.xy.lucky.business.domain.vo.UserVo;
+import com.xy.lucky.business.domain.mapper.UserMapper;
 import com.xy.lucky.business.exception.MessageException;
 import com.xy.lucky.business.repository.user.UserProfileRepository;
 import com.xy.lucky.business.service.UserService;
@@ -16,108 +19,62 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
-/**
- * 用户服务实现
- *
- * @author xy
- */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
 
-    /**
-     * 分布式锁前缀
-     */
     private static final String LOCK_PREFIX = "lock:user:";
     private final LockExecutor lockExecutor;
     private final UserProfileRepository userProfileRepository;
+    private final UserMapper userMapper;
 
-    private final UserDataBeanMapper userDataBeanMapper;
-
-    /**
-     * 查询用户列表
-     *
-     * @param dto 查询条件（包含用户ID）
-     * @return 用户列表
-     */
     @Override
-    public List<UserVo> list(UserDto dto) {
-        if (dto == null || dto.getUserId() == null) {
-            return Collections.emptyList();
+    public UserProfileListVo list(UserListDto request) {
+        if (request == null || request.getUserId() == null) {
+            return userMapper.toListVo(Collections.emptyList());
         }
-
-        return Optional.ofNullable(userProfileRepository.findByUserId(dto.getUserId()))
-                .map(po -> List.of(userDataBeanMapper.toUserVo(po)))
+        List<UserProfileVo> profiles = Optional.ofNullable(userProfileRepository.findByUserId(request.getUserId()))
+                .map(po -> List.of(userMapper.toUserProfileVo(po)))
                 .orElse(Collections.emptyList());
+        return userMapper.toListVo(profiles);
     }
 
-    /**
-     * 查询单个用户
-     *
-     * @param userId 用户ID（已在 Controller 层校验）
-     * @return 用户信息
-     */
     @Override
-    public UserVo one(Long userId) {
-        return lockExecutor.execute(LOCK_PREFIX + "one:" + userId, () -> {
-            return Optional.ofNullable(userProfileRepository.findByUserId(userId))
-                    .map(userDataBeanMapper::toUserVo)
-                    .orElseGet(UserVo::new);
-        });
+    public UserProfileVo one(Long userId) {
+        return Optional.ofNullable(userProfileRepository.findByUserId(userId))
+                .map(userMapper::toUserProfileVo)
+                .orElseThrow(() -> new MessageException("用户不存在"));
     }
 
-    /**
-     * 创建用户
-     *
-     * @param dto 用户信息（已在 Controller 层校验）
-     * @return 创建后的用户信息
-     */
     @Override
-    public UserVo create(UserDto dto) {
-        ImUserDataPo po = userDataBeanMapper.toImUserDataPo(dto);
-
+    public UserProfileVo create(UserCreateDto request) {
+        ImUserDataPo po = userMapper.toImUserDataPo(request);
         if (!userProfileRepository.create(po)) {
             throw new MessageException("创建用户失败");
         }
-
-        log.info("创建用户成功: userId={}", dto.getUserId());
-        return userDataBeanMapper.toUserVo(po);
+        log.info("创建用户成功: userId={}", request.getUserId());
+        return userMapper.toUserProfileVo(po);
     }
 
-    /**
-     * 更新用户信息
-     *
-     * @param dto 用户信息（已在 Controller 层校验）
-     * @return 是否成功
-     */
     @Override
-    public Boolean update(UserDto dto) {
-        return lockExecutor.execute(LOCK_PREFIX + "update:" + dto.getUserId(), () -> {
-            ImUserDataPo po = userDataBeanMapper.toImUserDataPo(dto);
-
+    public Boolean update(UserUpdateDto request) {
+        return lockExecutor.execute(LOCK_PREFIX + "update:" + request.getUserId(), () -> {
+            ImUserDataPo po = userMapper.toImUserDataPo(request);
             if (!userProfileRepository.modify(po)) {
                 throw new MessageException("更新用户失败");
             }
-
-            log.info("更新用户成功: userId={}", dto.getUserId());
-                return true;
+            log.info("更新用户成功: userId={}", request.getUserId());
+            return true;
         });
     }
 
-    /**
-     * 删除用户
-     *
-     * @param userId 用户ID（已在 Controller 层校验）
-     * @return 是否成功
-     */
     @Override
     public Boolean delete(Long userId) {
         return lockExecutor.execute(LOCK_PREFIX + "delete:" + userId, () -> {
             if (!userProfileRepository.removeByUserId(userId)) {
                 throw new MessageException("删除用户失败");
             }
-
             log.info("删除用户成功: userId={}", userId);
             return true;
         });

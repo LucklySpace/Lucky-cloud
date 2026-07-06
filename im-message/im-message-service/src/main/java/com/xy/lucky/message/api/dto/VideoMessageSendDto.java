@@ -1,6 +1,8 @@
 package com.xy.lucky.message.api.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.xy.lucky.core.model.IMVideoMessage;
+import com.xy.lucky.message.api.json.VideoMessageSendDtoDeserializer;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -13,6 +15,7 @@ import java.io.Serializable;
  */
 @Data
 @Schema(description = "发送视频消息请求")
+@JsonDeserialize(using = VideoMessageSendDtoDeserializer.class)
 public class VideoMessageSendDto implements Serializable {
 
     @NotNull(message = "message 不能为空")

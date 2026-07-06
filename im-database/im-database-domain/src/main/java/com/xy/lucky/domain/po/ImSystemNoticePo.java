@@ -39,8 +39,8 @@ public class ImSystemNoticePo extends BasePo {
     @TableField(value = "priority")
     private Short priority;
 
-    @TableField(value = "status")
-    private Short status;
+    @TableField(value = "notice_status")
+    private Short noticeStatus;
 
     @TableField(value = "publish_time")
     private LocalDateTime publishTime;

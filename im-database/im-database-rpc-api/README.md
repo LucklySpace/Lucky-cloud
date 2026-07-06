@@ -55,7 +55,7 @@ im-database-rpc-api/
 │   │   └── ImGroupMemberDubboService.java
 │   ├── message/                   # 消息服务
 │   │   ├── ImGroupMessageDubboService.java
-│   │   └── ImSingleMessageDubboService.java
+│   │   └── ImPrivateMessageDubboService.java
 │   ├── outbox/                    # 出站服务
 │   │   └── IMOutboxDubboService.java
 │   └── user/                      # 用户服务
@@ -171,7 +171,7 @@ im-database-rpc-api/
 
 ### 6. 消息服务
 
-#### 6.1 单聊消息服务 (ImSingleMessageDubboService)
+#### 6.1 单聊消息服务 (ImPrivateMessageDubboService)
 
 管理单聊消息的存储与查询。
 
@@ -266,7 +266,7 @@ public class ChatService {
     private ImUserDubboService imUserDubboService;
 
     @DubboReference
-    private ImSingleMessageDubboService imSingleMessageDubboService;
+    private ImPrivateMessageDubboService imPrivateMessageDubboService;
 
     public void sendMessage(String fromId, String toId, Object messageBody) {
         // 查询用户信息
@@ -274,7 +274,7 @@ public class ChatService {
         ImUserPo toUser = imUserDubboService.queryOne(toId);
 
         // 构建消息
-        ImSingleMessagePo message = new ImSingleMessagePo();
+        ImPrivateMessagePo message = new ImPrivateMessagePo();
         message.setFromId(fromId);
         message.setToId(toId);
         message.setMessageBody(messageBody);
@@ -282,7 +282,7 @@ public class ChatService {
         message.setMessageContentType(1);
 
         // 发送消息
-        imSingleMessageDubboService.creat(message);
+        imPrivateMessageDubboService.creat(message);
     }
 }
 ```
@@ -318,7 +318,7 @@ dubbo:
 ```java
 // 示例：增量同步单聊消息
 Long lastSequence = getLastSyncSequence();
-List<ImSingleMessagePo> messages = imSingleMessageDubboService.queryList(userId, lastSequence);
+List<ImPrivateMessagePo> messages = imPrivateMessageDubboService.queryList(userId, lastSequence);
 ```
 
 ### 消息序列号
@@ -371,7 +371,7 @@ ImGroupMemberPo (群成员)
     ↑
 ImGroupInviteRequestPo (群邀请请求)
 
-ImSingleMessagePo (单聊消息)
+ImPrivateMessagePo (单聊消息)
 
 ImGroupMessagePo (群聊消息)
     ↓
@@ -412,7 +412,7 @@ imUserDubboService.creat(user3);
 Long lastSequence = localStorage.getLastSequence();
 
 // 增量拉取
-List<ImSingleMessagePo> messages = messageService.queryList(userId, lastSequence);
+List<ImPrivateMessagePo> messages = messageService.queryList(userId, lastSequence);
 
 // 更新本地 sequence
 if (!messages.isEmpty()) {
@@ -426,10 +426,10 @@ if (!messages.isEmpty()) {
 
 ```java
 @DubboReference(async = true)
-private ImSingleMessageDubboService messageService;
+private ImPrivateMessageDubboService messageService;
 
 public void sendNotification(String userId, String content) {
-    ImSingleMessagePo message = buildMessage(userId, content);
+    ImPrivateMessagePo message = buildMessage(userId, content);
     CompletableFuture<Boolean> future = messageService.creat(message);
     future.thenAccept(success -> {
         if (!success) {

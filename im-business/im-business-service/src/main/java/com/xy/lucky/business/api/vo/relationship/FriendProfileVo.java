@@ -38,13 +38,13 @@ public class FriendProfileVo implements Serializable {
     private String location;
 
     @Schema(description = "拉黑状态")
-    private Integer black;
+    private Integer isBlacklisted;
 
     @Schema(description = "是否好友：1 是，2 否")
     private Integer flag;
 
     @Schema(description = "生日")
-    private String birthDay;
+    private String birthday;
 
     @Schema(description = "个性签名")
     private String selfSignature;

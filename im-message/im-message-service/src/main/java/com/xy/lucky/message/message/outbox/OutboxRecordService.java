@@ -1,5 +1,9 @@
 package com.xy.lucky.message.message.outbox;
 
+import com.xy.lucky.domain.po.ImOutboxPo;
+
+import java.util.List;
+
 /**
  * Outbox 记录服务，负责消息投递状态在数据库中的流转。
  */
@@ -49,4 +53,6 @@ public interface OutboxRecordService {
      * @param messageId 业务消息 ID
      */
     boolean markDeliveredByMessageId(String messageId);
+
+    List<ImOutboxPo> recoverPending(int limit);
 }

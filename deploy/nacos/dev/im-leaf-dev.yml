@@ -1,0 +1,33 @@
+spring:
+  jackson:
+    time-zone: UTC
+  banner:
+    location: classpath:banner.txt
+  threads:
+    virtual:
+      enabled: true  # 开启虚拟线程
+  servlet:
+    multipart:
+      max-file-size: 10MB
+
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: jdbc:postgresql://124.220.10.188:5432/im-core
+    username: postgres # 数据库账号
+    password: ${POSTGRES_PASSWORD}
+  jpa:
+    hibernate:
+      #     更新或者创建数据表结构
+      ddl-auto: update
+    show-sql: true
+
+  data:
+    redis:
+      host: 124.220.10.188
+      port: 6379
+      password: ${REDIS_PASSWORD}
+      timeout: 2000
+      lettuce:
+        pool:
+          max-active: 100
+          max-wait: -1ms

@@ -48,7 +48,7 @@ lucky:
           bossThreadSize: 4
           workThreadSize: 16
           tcp:
-            enable: true
+            enable: false
             port:
               - 9000
               - 9001
@@ -73,7 +73,6 @@ lucky:
         database: 0
         maxTotal: 8
         maxIdle: 8
-        minIdle: 0
 
       # ===========================================
       # 认证配置

@@ -158,7 +158,7 @@ public class IMeetChatServerHandler extends SimpleChannelInboundHandler<Message>
         // 基本字段
         message.setType(type != null ? type : "unknown");
         message.setRoomId(roomId);
-        message.setUserId(userId);
+        message.setOwnerId(userId);
 
         // 安全复制 users（返回副本或空集合）
         Set<User> safeUsers = safeUsersOf(room);

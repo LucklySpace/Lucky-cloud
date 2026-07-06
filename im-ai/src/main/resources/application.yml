@@ -27,6 +27,8 @@ spring:
         group: @nacos.discovery.group@
       config: # 配置中心
         enabled: true
+        import-check:
+          enabled: false
         server-addr: @nacos.config.server-addr@
         namespace: @nacos.config.namespace@
         group: @nacos.config.group@

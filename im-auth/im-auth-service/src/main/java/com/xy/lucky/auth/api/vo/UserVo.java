@@ -19,7 +19,7 @@ import lombok.experimental.Accessors;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class UserVo {
 
-    private String userId;
+    private Long userId;
 
     private String name;
 

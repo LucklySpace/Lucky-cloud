@@ -30,20 +30,6 @@ spring:
               filters:
                 - StripPrefix=1
 
-            - id: im-database # 数据库服务
-              uri: lb://im-database
-              predicates:
-                - Path=/database/**
-              filters:
-                - StripPrefix=1
-
-            - id: im-leaf # 分布式ID服务
-              uri: lb://im-leaf
-              predicates:
-                - Path=/gen/**
-              filters:
-                - StripPrefix=1
-
             - id: im-platform # 平台服务
               uri: lb://im-platform
               predicates:

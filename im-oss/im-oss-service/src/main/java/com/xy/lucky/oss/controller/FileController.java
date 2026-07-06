@@ -1,10 +1,10 @@
 package com.xy.lucky.oss.controller;
 
 import com.xy.lucky.oss.domain.po.OssFilePo;
-import com.xy.lucky.oss.domain.vo.FileChunkVo;
-import com.xy.lucky.oss.domain.vo.FileUploadProgressVo;
-import com.xy.lucky.oss.domain.vo.FileVo;
 import com.xy.lucky.oss.service.OssFileService;
+import com.xy.lucky.rpc.api.oss.vo.FileChunkVo;
+import com.xy.lucky.rpc.api.oss.vo.FileUploadProgressVo;
+import com.xy.lucky.rpc.api.oss.vo.FileVo;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
@@ -23,7 +23,6 @@ import org.springframework.web.multipart.MultipartFile;
 @RestController
 @RequestMapping({"/api/file", "/api/{version}/file"})
 @Tag(name = "file", description = "文件管理（S3）")
-@CrossOrigin(origins = "*", maxAge = 3600)
 public class FileController {
 
     @Resource
@@ -47,7 +46,7 @@ public class FileController {
         return ossFileService.initMultiPartUpload(ossFilePo);
     }
 
-    @GetMapping("/multipart/merge")
+    @PostMapping("/multipart/merge")
     @Operation(summary = "完成上传", tags = {"file"})
     @Parameters({
             @Parameter(name = "identifier", description = "文件md5值", required = true, in = ParameterIn.QUERY)

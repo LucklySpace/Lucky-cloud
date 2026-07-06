@@ -1,15 +1,11 @@
 package com.xy.lucky.business.service.impl;
 
-import com.xy.lucky.business.common.LeafIdGenerator;
+import com.xy.lucky.business.api.dto.group.*;
+import com.xy.lucky.business.api.vo.common.BooleanResultVo;
+import com.xy.lucky.business.api.vo.group.*;
 import com.xy.lucky.business.common.LockExecutor;
-import com.xy.lucky.business.config.IdGeneratorConstant;
-import com.xy.lucky.business.domain.dto.GroupDto;
-import com.xy.lucky.business.domain.dto.GroupInviteDto;
-import com.xy.lucky.business.domain.dto.GroupMemberDto;
-import com.xy.lucky.business.domain.mapper.GroupInviteBeanMapper;
-import com.xy.lucky.business.domain.mapper.GroupMemberBeanMapper;
-import com.xy.lucky.business.domain.vo.GroupMemberVo;
-import com.xy.lucky.business.domain.vo.GroupVo;
+import com.xy.lucky.business.config.BusinessRpcClients;
+import com.xy.lucky.business.domain.mapper.GroupMapper;
 import com.xy.lucky.business.exception.GroupException;
 import com.xy.lucky.business.repository.group.GroupDomainRepository;
 import com.xy.lucky.business.service.GroupService;
@@ -21,7 +17,12 @@ import com.xy.lucky.core.model.IMGroupAction;
 import com.xy.lucky.core.model.IMGroupMessage;
 import com.xy.lucky.core.model.IMSingleMessage;
 import com.xy.lucky.core.model.IMessage;
-import com.xy.lucky.domain.po.*;
+import com.xy.lucky.domain.po.ImGroupExtPo;
+import com.xy.lucky.domain.po.ImGroupInviteRequestPo;
+import com.xy.lucky.domain.po.ImGroupMemberPo;
+import com.xy.lucky.domain.po.ImGroupNoticePo;
+import com.xy.lucky.domain.po.ImGroupPo;
+import com.xy.lucky.domain.po.ImUserDataPo;
 import com.xy.lucky.rpc.api.oss.vo.FileVo;
 import com.xy.lucky.utils.id.IdUtils;
 import com.xy.lucky.utils.image.GroupHeadImageUtils;
@@ -37,7 +38,17 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -63,9 +74,9 @@ public class GroupServiceImpl implements GroupService {
 
     /** 群头像生成工具 */
     private final GroupHeadImageUtils groupHeadImageUtils = new GroupHeadImageUtils();
-    private final LeafIdGenerator leafIdGenerator;
 
     private final GroupDomainRepository groupDomainRepository;
+    private final BusinessRpcClients businessRpcClients;
 
     private final LockExecutor lockExecutor;
 
@@ -73,9 +84,7 @@ public class GroupServiceImpl implements GroupService {
 
     private final GroupViewAssembler groupViewAssembler;
 
-    private final GroupMemberBeanMapper groupMemberBeanMapper;
-
-    private final GroupInviteBeanMapper groupInviteBeanMapper;
+    private final GroupMapper groupMapper;
 
     /**
      * 获取群成员列表
@@ -84,26 +93,28 @@ public class GroupServiceImpl implements GroupService {
      * @return 成员映射表 (userId -> memberVo)
      */
     @Override
-    public Map<?, ?> getGroupMembers(GroupDto dto) {
+    public GroupMembersMapVo getGroupMembers(GroupDto dto) {
+        validateGroupMembership(dto.getGroupId(), dto.getUserId());
         List<ImGroupMemberPo> members = groupDomainRepository.listGroupMembers(dto.getGroupId());
         if (CollectionUtils.isEmpty(members)) {
-            return Collections.emptyMap();
+            return GroupMembersMapVo.empty();
         }
 
-        // 批量获取用户信息
         List<Long> memberIds = members.stream().map(ImGroupMemberPo::getUserId).filter(Objects::nonNull).toList();
         Map<Long, ImUserDataPo> userMap = getUserMap(memberIds);
 
-        // 构建返回结果
-        Map<Long, GroupMemberVo> result = new HashMap<>(members.size());
+        Map<Long, GroupMemberItemVo> result = new HashMap<>(members.size());
         for (ImGroupMemberPo member : members) {
-            ImUserDataPo user = userMap.get(member.getUserId());
-            if (user != null) {
-                GroupMemberVo vo = buildGroupMemberVo(member, user);
-                result.put(user.getUserId(), vo);
+            if (member.getUserId() == null) {
+                continue;
             }
+            ImUserDataPo user = userMap.get(member.getUserId());
+            GroupMemberItemVo vo = user != null
+                    ? buildGroupMemberVo(member, user)
+                    : buildGroupMemberVoWithoutProfile(member);
+            result.put(member.getUserId(), vo);
         }
-        return result;
+        return groupMapper.toMembersMapVo(result);
     }
 
     /**
@@ -134,24 +145,86 @@ public class GroupServiceImpl implements GroupService {
     }
 
     /**
-     * 邀请/创建群组
-     *
-     * @param dto 邀请信息（已在 Controller 层校验）
-     * @return 群组 ID
+     * 创建群聊
      */
     @Override
-    public String inviteGroup(GroupInviteDto dto) {
-        // 创建群聊
-        if (IMessageContentType.CREATE_GROUP.getCode().equals(dto.getType())) {
-            return createGroup(dto);
+    public GroupTextResultVo createGroup(GroupCreateDto dto) {
+        if (CollectionUtils.isEmpty(dto.getMemberIds())) {
+            throw new GroupException("至少需要一个被邀请人");
+        }
+        List<Long> inviteMemberIds = dto.getMemberIds().stream()
+                .filter(Objects::nonNull)
+                .filter(id -> !Objects.equals(id, dto.getUserId()))
+                .collect(Collectors.collectingAndThen(Collectors.toCollection(LinkedHashSet::new), ArrayList::new));
+        if (CollectionUtils.isEmpty(inviteMemberIds)) {
+            throw new GroupException("至少需要一个被邀请人");
         }
 
-        // 邀请入群
-        if (IMessageContentType.INVITE_TO_GROUP.getCode().equals(dto.getType())) {
-            return inviteToGroup(dto);
-        }
+        Long groupId = businessRpcClients.getBizIdService().nextGroupId();
+        String groupName = "默认群聊" + IdUtils.randomUUID().substring(0, 8);
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
 
-        throw new GroupException("无效邀请类型");
+        try {
+            ImGroupPo group = new ImGroupPo()
+                    .setGroupId(groupId)
+                    .setOwnerId(dto.getUserId())
+                    .setGroupType((short) Optional.ofNullable(dto.getGroupType()).orElse(IMGroupType.PRIVATE.getCode()).intValue())
+                    .setGroupName(StringUtils.hasText(dto.getGroupName()) ? dto.getGroupName() : groupName)
+                    .setGroupStatus((short) 1)
+                    .setMemberCount(inviteMemberIds.size() + 1);
+            if (!Boolean.TRUE.equals(groupDomainRepository.createGroup(group))) {
+                throw new GroupException("群信息创建失败");
+            }
+            if (!Boolean.TRUE.equals(groupDomainRepository.createGroupExt(defaultGroupExt(groupId)
+                    .setJoinType(GroupViewAssembler.toSchemaJoinType(ImGroupJoinStatus.APPROVE.getCode()))))) {
+                throw new GroupException("群扩展配置创建失败");
+            }
+
+            List<ImGroupMemberPo> members = new ArrayList<>();
+            members.add(buildMemberPo(groupId, dto.getUserId(), IMemberStatus.GROUP_OWNER, now));
+            inviteMemberIds.forEach(id -> members.add(buildMemberPo(groupId, id, IMemberStatus.NORMAL, now)));
+
+            if (!Boolean.TRUE.equals(groupDomainRepository.createGroupMembersBatch(members))) {
+                throw new GroupException("群成员创建失败");
+            }
+            refreshGroupMemberCount(groupId);
+
+            generateGroupAvatar(groupId);
+            groupDomainRepository.sendGroupMessage(buildSystemMessage(groupId, "已加入群聊,请尽情聊天吧"));
+
+            log.info("创建群聊成功: groupId={}, ownerId={}", groupId, dto.getUserId());
+            return groupMapper.toTextResult(String.valueOf(groupId));
+        } catch (RuntimeException ex) {
+            compensateFailedGroupCreate(groupId, ex);
+            throw ex;
+        }
+    }
+
+    private void compensateFailedGroupCreate(Long groupId, RuntimeException cause) {
+        log.warn("创建群聊失败，开始补偿清理: groupId={}, reason={}", groupId, cause.getMessage());
+        try {
+            groupDomainRepository.removeGroupMembersByGroup(groupId);
+        } catch (Exception e) {
+            log.warn("补偿删除群成员失败: groupId={}", groupId, e);
+        }
+        try {
+            groupDomainRepository.removeGroupExt(groupId);
+        } catch (Exception e) {
+            log.warn("补偿删除群扩展失败: groupId={}", groupId, e);
+        }
+        try {
+            groupDomainRepository.removeGroup(groupId);
+        } catch (Exception e) {
+            log.warn("补偿删除群失败: groupId={}", groupId, e);
+        }
+    }
+
+    /**
+     * 邀请用户加入已有群聊
+     */
+    @Override
+    public GroupTextResultVo inviteMembersToGroup(GroupInviteMembersDto dto) {
+        return groupMapper.toTextResult(inviteToGroup(dto));
     }
 
     /**
@@ -161,17 +234,16 @@ public class GroupServiceImpl implements GroupService {
      * @return 处理结果
      */
     @Override
-    public String approveGroupInvite(GroupInviteDto dto) {
+    public GroupTextResultVo approveGroupInvite(GroupInviteDto dto) {
         if (dto.getRequestId() != null) {
-            return handleInviteRequestApproval(dto);
+            return groupMapper.toTextResult(handleInviteRequestApproval(dto));
         }
 
-        // 待处理/已拒绝状态直接返回
         if (IMApproveStatus.PENDING.getCode().equals(dto.getApproveStatus())) {
-            return "待处理群聊邀请";
+            return groupMapper.toTextResult("待处理群聊邀请");
         }
         if (IMApproveStatus.REJECTED.getCode().equals(dto.getApproveStatus())) {
-            return "已拒绝群聊邀请";
+            return groupMapper.toTextResult("已拒绝群聊邀请");
         }
 
         // 检查群是否存在及是否允许加入
@@ -180,20 +252,54 @@ public class GroupServiceImpl implements GroupService {
             throw new GroupException("群不存在");
         }
         ImGroupExtPo groupExt = loadGroupExt(dto.getGroupId());
-        int joinMode = toBusinessJoinType(groupExt.getJoinType());
+        int joinMode = GroupViewAssembler.toBusinessJoinType(groupExt.getJoinType());
 
         if (ImGroupJoinStatus.BAN.getCode().equals(joinMode)) {
-            return "群不允许加入";
+            return groupMapper.toTextResult("群不允许加入");
         }
 
-        // 需要审批
         if (ImGroupJoinStatus.APPROVE.getCode().equals(joinMode)) {
             sendJoinApprovalRequest(dto.getGroupId(), dto.getInviterId(), dto.getUserId(), group);
-            return "已发送入群验证请求，等待审核";
+            return groupMapper.toTextResult("已发送入群验证请求，等待审核");
         }
 
-        // 直接加入
-        return processDirectJoin(dto.getGroupId(), dto.getUserId(), dto.getInviterId());
+        return groupMapper.toTextResult(processDirectJoin(dto.getGroupId(), dto.getUserId(), dto.getInviterId()));
+    }
+
+    /**
+     * 查询群入群/邀请申请列表。
+     */
+    @Override
+    public GroupInviteRequestListVo listGroupInviteRequests(GroupInviteListQueryDto dto) {
+        validateAdminPermission(dto.getGroupId(), dto.getUserId());
+        Short status = dto.getInviteStatus() != null
+                ? dto.getInviteStatus().shortValue()
+                : IMApproveStatus.PENDING.getCode().shortValue();
+        List<ImGroupInviteRequestPo> requests =
+                groupDomainRepository.listInviteRequests(dto.getGroupId(), status);
+        if (CollectionUtils.isEmpty(requests)) {
+            return GroupInviteRequestListVo.empty();
+        }
+
+        requests.sort(Comparator.comparing(
+                ImGroupInviteRequestPo::getCreateTime,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+
+        List<Long> userIds = requests.stream()
+                .map(ImGroupInviteRequestPo::getApplyUserId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, ImUserDataPo> userMap = Optional.ofNullable(groupDomainRepository.listUsersByIds(userIds))
+                .orElseGet(Collections::emptyList)
+                .stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toMap(ImUserDataPo::getUserId, Function.identity(), (a, b) -> a));
+
+        List<GroupInviteRequestItemVo> items = requests.stream()
+                .map(req -> groupMapper.toInviteItem(req, userMap.get(req.getApplyUserId())))
+                .toList();
+        return groupMapper.toInviteListVo(items);
     }
 
     /**
@@ -203,10 +309,11 @@ public class GroupServiceImpl implements GroupService {
      * @return 群信息
      */
     @Override
-    public GroupVo groupInfo(GroupDto dto) {
+    public GroupDetailVo groupInfo(GroupDto dto) {
+        validateGroupMembership(dto.getGroupId(), dto.getUserId());
         ImGroupPo group = Optional.ofNullable(groupDomainRepository.queryGroup(dto.getGroupId()))
                 .orElseThrow(() -> new GroupException("群组不存在"));
-        return groupViewAssembler.toGroupVo(group);
+        return groupViewAssembler.toGroupDetailVo(group);
     }
 
     /**
@@ -216,7 +323,7 @@ public class GroupServiceImpl implements GroupService {
      * @return 是否成功
      */
     @Override
-    public Boolean updateGroupInfo(GroupDto dto) {
+    public BooleanResultVo updateGroupInfo(GroupDto dto) {
         Optional.ofNullable(groupDomainRepository.queryGroup(dto.getGroupId()))
                 .orElseThrow(() -> new GroupException("群组不存在"));
         validateAdminPermission(dto.getGroupId(), dto.getUserId());
@@ -240,7 +347,7 @@ public class GroupServiceImpl implements GroupService {
         }
 
         log.info("更新群信息成功: groupId={}", dto.getGroupId());
-        return true;
+        return groupMapper.toBooleanResult(true);
     }
 
     /**
@@ -250,13 +357,13 @@ public class GroupServiceImpl implements GroupService {
      * @return 是否成功
      */
     @Override
-    public Boolean updateGroupMember(GroupMemberDto dto) {
+    public BooleanResultVo updateGroupMember(GroupMemberDto dto) {
         ImGroupMemberPo member = Optional.ofNullable(groupDomainRepository.findGroupMember(dto.getGroupId(), dto.getUserId()))
                 .orElseThrow(() -> new GroupException("用户不在群聊中"));
 
         ImGroupMemberPo update = new ImGroupMemberPo().setId(member.getId());
         if (StringUtils.hasText(dto.getAlias())) {
-            update.setNicknameIngroup(dto.getAlias());
+            update.setGroupNickname(dto.getAlias());
         }
 
         if (!groupDomainRepository.modifyGroupMember(update)) {
@@ -264,64 +371,16 @@ public class GroupServiceImpl implements GroupService {
         }
 
         log.info("更新群成员信息成功: groupId={}, userId={}", dto.getGroupId(), dto.getUserId());
-        return true;
+        return groupMapper.toBooleanResult(true);
     }
 
     // ==================== 私有方法 ====================
 
     /**
-     * 创建群聊
+     * 邀请入群（已有群）
      */
-    private String createGroup(GroupInviteDto dto) {
-        if (CollectionUtils.isEmpty(dto.getMemberIds())) {
-            throw new GroupException("至少需要一个被邀请人");
-        }
-
-        Long groupId = leafIdGenerator.nextLong(IdGeneratorConstant.group_id);
-        String groupName = "默认群聊" + IdUtils.randomUUID().substring(0, 8);
-        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-
-        ImGroupPo group = new ImGroupPo()
-                .setGroupId(groupId)
-                .setOwnerId(dto.getUserId())
-                .setGroupType((short) Optional.ofNullable(dto.getGroupType()).orElse(IMGroupType.PRIVATE.getCode()).intValue())
-                .setGroupName(StringUtils.hasText(dto.getGroupName()) ? dto.getGroupName() : groupName)
-                .setGroupStatus((short) 1)
-                .setMemberCount(dto.getMemberIds().size() + 1);
-        if (!Boolean.TRUE.equals(groupDomainRepository.createGroup(group))) {
-            throw new GroupException("群信息创建失败");
-        }
-        if (!Boolean.TRUE.equals(groupDomainRepository.createGroupExt(defaultGroupExt(groupId)
-                .setJoinType(toSchemaJoinType(dto.getType()))))) {
-            throw new GroupException("群扩展配置创建失败");
-        }
-
-        // 创建成员列表（包含群主）
-        List<ImGroupMemberPo> members = new ArrayList<>();
-        members.add(buildMemberPo(groupId, dto.getUserId(), IMemberStatus.GROUP_OWNER, now));
-        dto.getMemberIds().forEach(id -> members.add(buildMemberPo(groupId, id, IMemberStatus.NORMAL, now)));
-
-        // 批量插入成员
-        if (!Boolean.TRUE.equals(groupDomainRepository.createGroupMembersBatch(members))) {
-            throw new GroupException("群成员创建失败");
-        }
-        refreshGroupMemberCount(groupId);
-
-        // 异步生成群头像
-        generateGroupAvatar(groupId);
-
-        // 发送欢迎消息
-        groupDomainRepository.sendGroupMessage(buildSystemMessage(groupId, "已加入群聊,请尽情聊天吧"));
-
-        log.info("创建群聊成功: groupId={}, ownerId={}", groupId, dto.getUserId());
-        return String.valueOf(groupId);
-    }
-
-    /**
-     * 邀请入群
-     */
-    private String inviteToGroup(GroupInviteDto dto) {
-        Long groupId = dto.getGroupId() != null ? dto.getGroupId() : leafIdGenerator.nextLong(IdGeneratorConstant.group_id);
+    private String inviteToGroup(GroupInviteMembersDto dto) {
+        Long groupId = dto.getGroupId();
 
         String lockKey = LOCK_PREFIX + "invite:" + groupId + ":" + dto.getUserId();
         return lockExecutor.execute(lockKey, () -> {
@@ -338,8 +397,16 @@ public class GroupServiceImpl implements GroupService {
 
             // 过滤已在群中的用户
             List<Long> inviteeIds = Optional.ofNullable(dto.getMemberIds()).orElse(Collections.emptyList());
+            Set<Long> pendingApplicantIds = groupDomainRepository
+                    .listInviteRequests(groupId, IMApproveStatus.PENDING.getCode().shortValue())
+                    .stream()
+                    .map(ImGroupInviteRequestPo::getApplyUserId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+
             List<Long> newInvitees = inviteeIds.stream()
                     .filter(id -> !existingIds.contains(id))
+                    .filter(id -> !pendingApplicantIds.contains(id))
                     .distinct()
                     .toList();
 
@@ -409,7 +476,7 @@ public class GroupServiceImpl implements GroupService {
     /**
      * 生成群头像
      */
-    public void generateGroupAvatar(Long groupId) {
+    private void generateGroupAvatar(Long groupId) {
         try {
             List<String> avatars = groupDomainRepository.listGroupMembers(groupId).stream()
                     .map(ImGroupMemberPo::getUserId)
@@ -434,7 +501,7 @@ public class GroupServiceImpl implements GroupService {
                         .ifPresent(path -> groupDomainRepository.modifyGroup(new ImGroupPo().setGroupId(groupId).setGroupAvatar(path)));
             }
         } catch (Exception e) {
-            log.error("生成群头像失败: groupId={}", groupId, e);
+            log.warn("头像生成失败", e);
         }
     }
 
@@ -457,19 +524,28 @@ public class GroupServiceImpl implements GroupService {
     /**
      * 构建群成员 VO
      */
-    private GroupMemberVo buildGroupMemberVo(ImGroupMemberPo member, ImUserDataPo user) {
-        GroupMemberVo vo = groupMemberBeanMapper.toGroupMemberVo(member);
-        vo.setName(user.getNickname());
-        vo.setAvatar(user.getAvatar());
-        vo.setGender(user.getGender() == null ? null : user.getGender().intValue());
-        vo.setLocation(user.getLocation());
-        vo.setSelfSignature(user.getSelfSignature());
-        vo.setBirthDay(user.getBirthday() == null ? null : user.getBirthday().toString());
-        vo.setRole(toBusinessRole(member.getGroupRole()));
-        vo.setMute(Boolean.TRUE.equals(isMuted(member)) ? IMStatus.NO.getCode() : IMStatus.YES.getCode());
-        vo.setAlias(member.getNicknameIngroup());
-        vo.setJoinType(member.getJoinSource());
-        return vo;
+    private GroupMemberItemVo buildGroupMemberVo(ImGroupMemberPo member, ImUserDataPo user) {
+        Integer mute = Boolean.TRUE.equals(isMuted(member)) ? IMStatus.NO.getCode() : IMStatus.YES.getCode();
+        return groupMapper.toMemberItem(member, user, mute);
+    }
+
+    /**
+     * 用户资料缺失时仍返回群成员，避免客户端显示「未知用户」。
+     */
+    private GroupMemberItemVo buildGroupMemberVoWithoutProfile(ImGroupMemberPo member) {
+        Integer mute = Boolean.TRUE.equals(isMuted(member)) ? IMStatus.NO.getCode() : IMStatus.YES.getCode();
+        String alias = member.getGroupNickname();
+        String displayName = (alias != null && !alias.isBlank())
+                ? alias
+                : "用户" + member.getUserId();
+        return new GroupMemberItemVo()
+                .setUserId(member.getUserId())
+                .setName(displayName)
+                .setAvatar("")
+                .setMute(mute)
+                .setAlias(alias)
+                .setRole(toBusinessRole(member.getGroupRole()))
+                .setJoinType(member.getJoinSource());
     }
 
     /**
@@ -477,7 +553,7 @@ public class GroupServiceImpl implements GroupService {
      */
     private ImGroupMemberPo buildMemberPo(Long groupId, Long memberId, IMemberStatus role, LocalDateTime joinTime) {
         return ImGroupMemberPo.builder()
-                .id(leafIdGenerator.nextLong(IdGeneratorConstant.group_member_id))
+                .id(businessRpcClients.getBizIdService().nextGroupMemberId())
                 .groupId(groupId)
                 .userId(memberId)
                 .groupRole(toSchemaGroupRole(role))
@@ -487,7 +563,7 @@ public class GroupServiceImpl implements GroupService {
                 .isAllowMute(SWITCH_ON)
                 .isAllowImage(SWITCH_ON)
                 .isAllowVoice(SWITCH_ON)
-                .memberSort(leafIdGenerator.nextLong(IdGeneratorConstant.group_member_sort_id))
+                .memberSort(businessRpcClients.getBizIdService().nextGroupMemberSortId())
                 .build();
     }
 
@@ -497,14 +573,16 @@ public class GroupServiceImpl implements GroupService {
     private String handleInviteRequestApproval(GroupInviteDto dto) {
         ImGroupInviteRequestPo request = Optional.ofNullable(groupDomainRepository.findInviteRequest(dto.getRequestId()))
                 .orElseThrow(() -> new GroupException("群申请不存在"));
-        if (request.getStatus() != null && !IMApproveStatus.PENDING.getCode().equals(request.getStatus().intValue())) {
+        if (request.getInviteStatus() != null && !IMApproveStatus.PENDING.getCode().equals(request.getInviteStatus().intValue())) {
             return "群申请已处理";
         }
+        validateInviteRequestNotExpired(request);
+        validateInviteApprovalPermission(request, dto);
 
         if (IMApproveStatus.REJECTED.getCode().equals(dto.getApproveStatus())) {
             ImGroupInviteRequestPo rejectUpdate = new ImGroupInviteRequestPo()
                     .setId(request.getId())
-                    .setStatus(dto.getApproveStatus().shortValue())
+                    .setInviteStatus(dto.getApproveStatus().shortValue())
                     .setOperatorId(dto.getUserId())
                     .setHandleTime(LocalDateTime.now(ZoneOffset.UTC));
             if (!Boolean.TRUE.equals(groupDomainRepository.modifyInviteRequest(rejectUpdate))) {
@@ -513,10 +591,13 @@ public class GroupServiceImpl implements GroupService {
             return "已拒绝群聊邀请";
         }
 
-        String result = processDirectJoin(request.getGroupId(), request.getApplyUserId(), dto.getUserId());
+        String result = processDirectJoin(
+                request.getGroupId(),
+                request.getApplyUserId(),
+                resolveInviterForJoin(request, dto));
         ImGroupInviteRequestPo approveUpdate = new ImGroupInviteRequestPo()
                 .setId(request.getId())
-                .setStatus(dto.getApproveStatus().shortValue())
+                .setInviteStatus(dto.getApproveStatus().shortValue())
                 .setOperatorId(dto.getUserId())
                 .setHandleTime(LocalDateTime.now(ZoneOffset.UTC));
         if (!Boolean.TRUE.equals(groupDomainRepository.modifyInviteRequest(approveUpdate))) {
@@ -530,9 +611,9 @@ public class GroupServiceImpl implements GroupService {
      */
     private ImGroupInviteRequestPo buildInviteRequest(Long groupId, Long inviteeId,
                                                       Long verifierId, String message, LocalDateTime expireTime) {
-        return groupInviteBeanMapper.toPendingInviteRequestInternal(groupId, inviteeId, message, verifierId, expireTime)
-                .setId(leafIdGenerator.nextLong(IdGeneratorConstant.group_invite_id))
-                .setApplyId(leafIdGenerator.nextLong(IdGeneratorConstant.group_invite_id));
+        return groupMapper.toPendingInviteRequest(groupId, inviteeId, message, verifierId, expireTime)
+                .setId(businessRpcClients.getBizIdService().nextGroupInviteId())
+                .setApplyId(businessRpcClients.getBizIdService().nextGroupInviteId());
     }
 
     /**
@@ -553,11 +634,15 @@ public class GroupServiceImpl implements GroupService {
     /**
      * 批量发送邀请消息
      */
-    public void sendBatchInviteMessages(Long inviterId, List<ImGroupInviteRequestPo> requests, ImGroupPo group) {
+    private void sendBatchInviteMessages(Long inviterId, List<ImGroupInviteRequestPo> requests, ImGroupPo group) {
         ImUserDataPo inviterInfo = groupDomainRepository.findUser(inviterId);
         for (ImGroupInviteRequestPo request : requests) {
+            if (request.getApplyUserId() == null
+                    || Objects.equals(inviterId, request.getApplyUserId())) {
+                continue;
+            }
             IMSingleMessage msg = IMSingleMessage.builder()
-                    .messageTempId(leafIdGenerator.nextString(IdGeneratorConstant.private_message_id))
+                    .messageTempId(businessRpcClients.getBizIdService().nextPrivateMessageId())
                     .fromId(String.valueOf(inviterId))
                     .toId(String.valueOf(request.getApplyUserId()))
                     .messageContentType(IMessageContentType.INVITE_TO_GROUP.getCode())
@@ -573,14 +658,14 @@ public class GroupServiceImpl implements GroupService {
                             .setInviterName(inviterInfo != null ? inviterInfo.getNickname() : String.valueOf(inviterId))
                             .setApproveStatus(IMApproveStatus.PENDING.getCode()))
                     .build();
-            groupDomainRepository.sendSingleMessage(msg);
+            dispatchSingleMessage(msg);
         }
     }
 
     /**
      * 发送入群通知
      */
-    public void sendJoinNotification(Long groupId, Long inviterId, Long userId) {
+    private void sendJoinNotification(Long groupId, Long inviterId, Long userId) {
         ImUserDataPo invitee = groupDomainRepository.findUser(userId);
         ImUserDataPo inviter = groupDomainRepository.findUser(inviterId);
         String message = "\"" + (inviter != null ? inviter.getNickname() : inviterId) + "\" 邀请 \"" +
@@ -619,9 +704,12 @@ public class GroupServiceImpl implements GroupService {
             throw new GroupException("入群审批请求创建失败");
         }
         for (Long adminId : adminIds) {
+            if (Objects.equals(adminId, inviteeId)) {
+                continue;
+            }
             IMSingleMessage msg = IMSingleMessage.builder()
-                    .messageTempId(leafIdGenerator.nextString(IdGeneratorConstant.private_message_id))
-                    .fromId(String.valueOf(inviterId))
+                    .messageTempId(businessRpcClients.getBizIdService().nextPrivateMessageId())
+                    .fromId(String.valueOf(inviteeId))
                     .toId(String.valueOf(adminId))
                     .messageContentType(IMessageContentType.JOIN_APPROVE_GROUP.getCode())
                     .messageTime(DateTimeUtils.getCurrentUTCTimestamp())
@@ -635,8 +723,24 @@ public class GroupServiceImpl implements GroupService {
                             .setInviterName(inviterInfo != null ? inviterInfo.getNickname() : String.valueOf(inviterId))
                             .setApproveStatus(IMApproveStatus.PENDING.getCode()))
                     .build();
-            groupDomainRepository.sendSingleMessage(msg);
+            dispatchSingleMessage(msg);
         }
+    }
+
+    /**
+     * 下发单聊消息，跳过收发人为同一人的异常路由。
+     */
+    private void dispatchSingleMessage(IMSingleMessage msg) {
+        if (!StringUtils.hasText(msg.getFromId()) || !StringUtils.hasText(msg.getToId())) {
+            log.warn("跳过无效单聊消息: fromId={}, toId={}", msg.getFromId(), msg.getToId());
+            return;
+        }
+        if (msg.getFromId().equals(msg.getToId())) {
+            log.warn("跳过发给自己的单聊消息: userId={}, contentType={}",
+                    msg.getFromId(), msg.getMessageContentType());
+            return;
+        }
+        groupDomainRepository.sendSingleMessage(msg);
     }
 
     // ==================== 群管理操作实现 ====================
@@ -770,7 +874,7 @@ public class GroupServiceImpl implements GroupService {
             ImGroupMemberPo oldOwnerUpdate = new ImGroupMemberPo()
                     .setId(currentOwner.getId())
                     .setGroupRole(GROUP_ROLE_MEMBER)
-                    .setBeOwnerTime(null);
+                    .setBecameOwnerTime(null);
             if (!groupDomainRepository.modifyGroupMember(oldOwnerUpdate)) {
                 throw new GroupException("更新原群主角色失败");
             }
@@ -779,13 +883,13 @@ public class GroupServiceImpl implements GroupService {
             ImGroupMemberPo newOwnerUpdate = new ImGroupMemberPo()
                     .setId(newOwner.getId())
                     .setGroupRole(GROUP_ROLE_OWNER)
-                    .setBeOwnerTime(LocalDateTime.now(ZoneOffset.UTC));
+                    .setBecameOwnerTime(LocalDateTime.now(ZoneOffset.UTC));
             if (!groupDomainRepository.modifyGroupMember(newOwnerUpdate)) {
                 // 回滚原群主角色
                 groupDomainRepository.modifyGroupMember(new ImGroupMemberPo()
                         .setId(currentOwner.getId())
                         .setGroupRole(GROUP_ROLE_OWNER)
-                        .setBeOwnerTime(LocalDateTime.now(ZoneOffset.UTC)));
+                        .setBecameOwnerTime(LocalDateTime.now(ZoneOffset.UTC)));
                 throw new GroupException("设置新群主失败");
             }
 
@@ -826,7 +930,7 @@ public class GroupServiceImpl implements GroupService {
             }
 
             ImGroupExtPo update = loadGroupExt(dto.getGroupId())
-                    .setJoinType(toSchemaJoinType(dto.getApplyJoinType()));
+                    .setJoinType(GroupViewAssembler.toSchemaJoinType(dto.getApplyJoinType()));
             if (!Boolean.TRUE.equals(groupDomainRepository.createOrModifyGroupExt(update))) {
                 throw new GroupException("设置加入方式失败");
             }
@@ -923,7 +1027,7 @@ public class GroupServiceImpl implements GroupService {
 
             boolean isMuteAll = IMStatus.NO.getCode().equals(dto.getMuteAll());
             ImGroupExtPo update = loadGroupExt(dto.getGroupId())
-                    .setMuteAll(isMuteAll ? SWITCH_ON : SWITCH_OFF)
+                    .setIsMuteAll(isMuteAll ? SWITCH_ON : SWITCH_OFF)
                     .setMuteAllUntil(null);
             if (!Boolean.TRUE.equals(groupDomainRepository.createOrModifyGroupExt(update))) {
                 throw new GroupException("设置全员禁言失败");
@@ -1026,15 +1130,50 @@ public class GroupServiceImpl implements GroupService {
     }
 
     /**
-     * 发送系统通知消息（纯文本形式，兼容旧逻辑）
+     * 校验用户为群成员（查询群资料、成员列表等只读操作）。
      */
-    private void sendSystemNotification(Long groupId, Long operatorId, Long targetId, String action) {
-        ImUserDataPo operator = groupDomainRepository.findUser(operatorId);
-        ImUserDataPo target = groupDomainRepository.findUser(targetId);
-        String operatorName = operator != null ? operator.getNickname() : String.valueOf(operatorId);
-        String targetName = target != null ? target.getNickname() : String.valueOf(targetId);
-        String message = "\"" + operatorName + "\" 将 \"" + targetName + "\" " + action;
-        groupDomainRepository.sendGroupMessage(buildSystemMessage(groupId, message));
+    private void validateGroupMembership(Long groupId, Long userId) {
+        if (groupId == null || userId == null) {
+            throw new GroupException("群组或用户参数无效");
+        }
+        ImGroupMemberPo member = groupDomainRepository.findGroupMember(groupId, userId);
+        if (member == null || !isNormalMember(member)) {
+            throw new GroupException("用户不在群聊中");
+        }
+    }
+
+    /**
+     * 校验群申请审批权限：被邀请人可处理自己的邀请；群主/管理员可处理入群申请。
+     */
+    private void validateInviteApprovalPermission(ImGroupInviteRequestPo request, GroupInviteDto dto) {
+        if (Objects.equals(request.getApplyUserId(), dto.getUserId())) {
+            return;
+        }
+        validateAdminPermission(request.getGroupId(), dto.getUserId());
+    }
+
+    /**
+     * 校验群申请未过期。
+     */
+    private void validateInviteRequestNotExpired(ImGroupInviteRequestPo request) {
+        if (request.getExpireTime() != null
+                && LocalDateTime.now(ZoneOffset.UTC).isAfter(request.getExpireTime())) {
+            throw new GroupException("群邀请或申请已过期");
+        }
+    }
+
+    /**
+     * 解析入群通知中的邀请人：优先使用客户端传入；被邀请人接受时用邀请人；管理员审批入群申请时用申请人。
+     */
+    private Long resolveInviterForJoin(ImGroupInviteRequestPo request, GroupInviteDto dto) {
+        if (dto.getInviterId() != null) {
+            return dto.getInviterId();
+        }
+        if (Objects.equals(request.getApplyUserId(), dto.getUserId())) {
+            ImGroupPo group = groupDomainRepository.queryGroup(request.getGroupId());
+            return group != null && group.getOwnerId() != null ? group.getOwnerId() : dto.getUserId();
+        }
+        return request.getApplyUserId();
     }
 
     /**
@@ -1135,7 +1274,7 @@ public class GroupServiceImpl implements GroupService {
                 .setAllowAtAll(SWITCH_OFF)
                 .setAllowRecall(SWITCH_ON)
                 .setRecallTimeoutSec(120)
-                .setMuteAll(SWITCH_OFF)
+                .setIsMuteAll(SWITCH_OFF)
                 .setMuteAllUntil(null)
                 .setMaxStatement(0);
     }
@@ -1146,34 +1285,6 @@ public class GroupServiceImpl implements GroupService {
     private ImGroupExtPo loadGroupExt(Long groupId) {
         return Optional.ofNullable(groupDomainRepository.queryGroupExt(groupId))
                 .orElseGet(() -> defaultGroupExt(groupId));
-    }
-
-    /**
-     * 业务层入群方式转为 schema 编码。
-     */
-    private Short toSchemaJoinType(Integer businessJoinType) {
-        if (businessJoinType == null) {
-            return (short) 1;
-        }
-        return switch (businessJoinType) {
-            case 1 -> (short) 2;
-            case 0 -> (short) 3;
-            default -> (short) 1;
-        };
-    }
-
-    /**
-     * schema 入群方式转为业务层编码。
-     */
-    private Integer toBusinessJoinType(Short schemaJoinType) {
-        if (schemaJoinType == null) {
-            return ImGroupJoinStatus.FREE.getCode();
-        }
-        return switch (schemaJoinType) {
-            case 2 -> ImGroupJoinStatus.APPROVE.getCode();
-            case 3 -> ImGroupJoinStatus.BAN.getCode();
-            default -> ImGroupJoinStatus.FREE.getCode();
-        };
     }
 
     /**
@@ -1264,16 +1375,16 @@ public class GroupServiceImpl implements GroupService {
         boolean success;
         if (topNotice == null) {
             success = Boolean.TRUE.equals(groupDomainRepository.createGroupNotice(new ImGroupNoticePo()
-                    .setId(leafIdGenerator.nextLong(IdGeneratorConstant.group_notice_id))
+                    .setId(businessRpcClients.getBizIdService().nextGroupNoticeId())
                     .setGroupId(groupId)
-                    .setGroupNotice(noticeContent)
+                    .setNoticeContent(noticeContent)
                     .setIsTop(SWITCH_ON)
                     .setPublisherId(publisherId)
                     .setNoticeVersion(nextNoticeVersion)));
         } else {
             success = Boolean.TRUE.equals(groupDomainRepository.modifyGroupNotice(new ImGroupNoticePo()
                     .setId(topNotice.getId())
-                    .setGroupNotice(noticeContent)
+                    .setNoticeContent(noticeContent)
                     .setIsTop(SWITCH_ON)
                     .setPublisherId(publisherId)
                     .setNoticeVersion(nextNoticeVersion)));

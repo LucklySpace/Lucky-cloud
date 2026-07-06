@@ -36,8 +36,8 @@ public class ImGroupNoticePo extends BasePo {
     /**
      * 公告内容。
      */
-    @TableField("group_notice")
-    private String groupNotice;
+    @TableField("notice_content")
+    private String noticeContent;
 
     /**
      * 是否置顶。

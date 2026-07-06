@@ -10,8 +10,12 @@ import com.xy.lucky.rpc.api.database.group.ImGroupDubboService;
 import com.xy.lucky.rpc.api.database.user.ImUserDataDubboService;
 import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.stereotype.Repository;
+import org.springframework.util.CollectionUtils;
 
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * {@link FriendshipRelationRepository} 默认实现。
@@ -54,8 +58,27 @@ public class FriendshipRelationRepositoryImpl implements FriendshipRelationRepos
     }
 
     @Override
-    public ImFriendshipRequestPo findFriendshipRequestByPrimaryKey(Long id) {
-        return friendshipRequestDubboService.queryOne(id);
+    public ImFriendshipRequestPo findFriendshipRequestByApplyId(Long applyId) {
+        return friendshipRequestDubboService.queryOne(applyId);
+    }
+
+    @Override
+    public ImFriendshipRequestPo findPendingFriendRequest(Long fromId, Long toId) {
+        if (fromId == null || toId == null) {
+            return null;
+        }
+        List<ImFriendshipRequestPo> requests = friendshipRequestDubboService.queryList(toId, null);
+        if (CollectionUtils.isEmpty(requests)) {
+            return null;
+        }
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        return requests.stream()
+                .filter(Objects::nonNull)
+                .filter(req -> Objects.equals(req.getUserId(), fromId))
+                .filter(req -> req.getApplyStatus() != null && req.getApplyStatus() == 0)
+                .filter(req -> req.getExpireTime() == null || req.getExpireTime().isAfter(now))
+                .findFirst()
+                .orElse(null);
     }
 
     @Override
@@ -64,8 +87,8 @@ public class FriendshipRelationRepositoryImpl implements FriendshipRelationRepos
     }
 
     @Override
-    public void modifyFriendshipRequestStatus(Long id, Short status) {
-        friendshipRequestDubboService.modifyStatus(id, status);
+    public boolean modifyFriendshipRequestStatus(Long id, Short status) {
+        return Boolean.TRUE.equals(friendshipRequestDubboService.modifyStatus(id, status));
     }
 
     @Override

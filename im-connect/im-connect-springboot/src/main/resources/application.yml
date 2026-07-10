@@ -35,3 +35,15 @@ spring:
         group: @nacos.config.group@
         file-extension: @nacos.config.file-extension@
         preference: @nacos.config.preference@
+
+lucky:
+  im:
+    message:
+      upstream:
+        # 按会话键把上行投递到分区队列 IM-MESSAGE.{p}，使会话内顺序能传导到 im-message 消费端。
+        # 放在 base（而非仅 dev/prod）：local/test profile 无本地 profile 文件，
+        # 否则会落到「connect 不分区 + im-message 亲和开启」的静默降级组合。
+        # 需与 im-message 侧 lucky.im.message.partition.affinity-enabled 同向。
+        partition-enabled: true
+        # 必须与 im-message 侧 lucky.im.message.upstream.partition-count 一致，否则消息被 Broker 丢弃
+        partition-count: 64

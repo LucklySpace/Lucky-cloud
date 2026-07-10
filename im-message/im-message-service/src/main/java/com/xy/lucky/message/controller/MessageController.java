@@ -1,17 +1,14 @@
 package com.xy.lucky.message.controller;
 
+import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.general.response.domain.Result;
-import com.xy.lucky.message.api.dto.MessageActionDto;
-import com.xy.lucky.message.api.dto.MessageAckDto;
-import com.xy.lucky.message.api.dto.MessageReplayDto;
-import com.xy.lucky.message.api.dto.MessageHistoryQueryDto;
-import com.xy.lucky.message.api.dto.SingleMessageSendDto;
-import com.xy.lucky.message.api.dto.GroupMessageSendDto;
-import com.xy.lucky.message.api.dto.VideoMessageSendDto;
+import com.xy.lucky.general.response.domain.ResultCode;
+import com.xy.lucky.message.api.dto.*;
 import com.xy.lucky.message.api.validation.ValidationGroups;
 import com.xy.lucky.message.api.vo.GroupMessageSendVo;
 import com.xy.lucky.message.api.vo.MessageHistoryListVo;
 import com.xy.lucky.message.api.vo.SingleMessageSendVo;
+import com.xy.lucky.message.exception.MessageException;
 import com.xy.lucky.message.service.MessageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -25,11 +22,9 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
 /**
  * 消息 HTTP 入口：入参为 API DTO，出参由 {@link MessageService} 组装为 API VO。
@@ -91,25 +86,23 @@ public class MessageController {
     }
 
     @PostMapping("/ack")
-    @Operation(summary = "消息确认", description = "客户端确认消息送达")
+    @Operation(summary = "消息确认", description = "客户端确认消息送达；确认人取自网关鉴权，不接受请求体传入")
     @Parameters({
             @Parameter(name = "body", description = "确认请求", required = true, in = ParameterIn.DEFAULT)
     })
-    public Result<Void> acknowledge(@Valid @RequestBody MessageAckDto request) {
+    public Result<Void> acknowledge(@Valid @RequestBody MessageAckDto request,
+                                    @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
         messageService.acknowledge(
                 request.getMessageId() != null ? String.valueOf(request.getMessageId()) : null,
-                request.getUserId() != null ? String.valueOf(request.getUserId()) : null);
+                requireAuthenticatedUserId(userId));
         return Result.success();
     }
 
     @PostMapping("/offline/replay")
-    @Operation(summary = "离线补发", description = "触发用户离线消息补发")
-    @Parameters({
-            @Parameter(name = "body", description = "重放请求", required = true, in = ParameterIn.DEFAULT)
-    })
-    public Result<Void> replayOfflineMessages(@Valid @RequestBody MessageReplayDto request) {
-        messageService.replayOfflineMessages(
-                request.getUserId() != null ? String.valueOf(request.getUserId()) : null);
+    @Operation(summary = "离线补发", description = "触发当前登录用户的离线消息补发；用户取自网关鉴权，无需请求体")
+    public Result<Void> replayOfflineMessages(
+            @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
+        messageService.replayOfflineMessages(requireAuthenticatedUserId(userId));
         return Result.success();
     }
 
@@ -131,5 +124,20 @@ public class MessageController {
     public MessageHistoryListVo groupList(
             @RequestBody @Validated(ValidationGroups.Query.class) MessageHistoryQueryDto request) {
         return messageService.groupList(request);
+    }
+
+    /**
+     * 取网关注入的可信用户 ID。
+     *
+     * <p>这两个接口都按用户维度改动离线消息状态（补发会 claim 并占用租约，ACK 会删除记录）。
+     * 若身份取自请求体，任何持有合法令牌的调用方都能操作他人的离线队列。
+     * 网关 {@code GatewayAuthFilter} 以 {@code headers.set} 写入该头，覆盖客户端伪造值，故可信任；
+     * 头缺失意味着流量绕过了网关，此时宁可拒绝，也不退回请求体取值。</p>
+     */
+    private String requireAuthenticatedUserId(String userId) {
+        if (!StringUtils.hasText(userId)) {
+            throw new MessageException(ResultCode.AUTH_AUTHENTICATION_FAILED, "缺少可信用户身份，请求须经网关鉴权");
+        }
+        return userId;
     }
 }

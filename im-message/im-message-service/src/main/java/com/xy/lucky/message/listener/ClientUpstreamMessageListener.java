@@ -1,13 +1,7 @@
 package com.xy.lucky.message.listener;
 
 import com.xy.lucky.core.enums.IMessageType;
-import com.xy.lucky.core.model.IMessage;
-import com.xy.lucky.core.model.IMessageWrap;
-import com.xy.lucky.core.model.IMSingleMessage;
-import com.xy.lucky.core.model.IMGroupMessage;
-import com.xy.lucky.core.model.IMVideoMessage;
-import com.xy.lucky.core.model.IMGroupAction;
-import com.xy.lucky.core.model.IMessageAction;
+import com.xy.lucky.core.model.*;
 import com.xy.lucky.message.config.MessageRabbitConstants;
 import com.xy.lucky.message.domain.dto.SendFailureNotice;
 import com.xy.lucky.message.message.MessageLifecycleOrchestrator;
@@ -21,11 +15,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-import java.util.EnumMap;
-import java.util.EnumSet;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiConsumer;
 
 /**
@@ -54,11 +45,42 @@ public class ClientUpstreamMessageListener {
     @Value("${lucky.im.message.rabbit.upstream.queue:" + MessageRabbitConstants.UPSTREAM_QUEUE + "}")
     private String upstreamQueueName;
 
+    /**
+     * 保序降级告警的最小打印间隔，避免每条消息刷屏。
+     */
+    private static final long DEGRADED_WARN_INTERVAL_MS = 60_000L;
+    private final AtomicLong lastDegradedWarnAt = new AtomicLong(0L);
+    @Value("${lucky.im.message.partition.affinity-enabled:false}")
+    private boolean partitionAffinityEnabled;
+
     // 消费 upstreamQueueNames 指定的队列（亲和关时=老单队列+N分区队列竞争消费；亲和开时=仅老单队列，
     // 分区队列改由 UpstreamPartitionCoordinator 按归属独占消费）。
     @RabbitListener(queues = "#{upstreamQueueNames}")
     public void onUpstreamMessage(String body) {
+        warnIfOrderingDegraded();
         handle(body);
+    }
+
+    /**
+     * 探测「上行保序静默失效」：亲和开启时本监听器<b>只订阅老单队列</b>
+     * （见 {@code RabbitTopologyConfig.upstreamQueueNames}），因此这里收到任何消息，
+     * 都意味着 connect 侧没有按会话键投递到分区队列——分区队列空转，会话内顺序传导不到消费端。
+     *
+     * <p>两侧配置分处不同进程且可被 Nacos 远程覆盖，无法在启动期互校，故以运行时探测兜底。</p>
+     */
+    private void warnIfOrderingDegraded() {
+        if (!partitionAffinityEnabled) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        long last = lastDegradedWarnAt.get();
+        if (now - last < DEGRADED_WARN_INTERVAL_MS || !lastDegradedWarnAt.compareAndSet(last, now)) {
+            return;
+        }
+        log.warn("上行保序已降级：本实例开启了分区亲和(lucky.im.message.partition.affinity-enabled=true)，"
+                        + "却从非分区队列 {} 收到上行消息，说明 connect 侧未开启 lucky.im.message.upstream.partition-enabled。"
+                        + "此时会话内顺序不再保证，请对齐两侧配置（含 Nacos 远程配置）",
+                upstreamQueueName);
     }
 
     /**

@@ -13,6 +13,13 @@ public final class IMConstant {
      */
     public static final String AUTH_TOKEN_HEADER = "Authorization";
 
+    /**
+     * 网关鉴权后注入的可信用户 ID 请求头。
+     * <p>{@code GatewayAuthFilter} 用 {@code headers.set(...)} 写入，会覆盖客户端伪造的同名头，
+     * 因此下游服务可直接信任；取值须与网关的 {@code lucky.gateway.auth.user-header} 保持一致。</p>
+     */
+    public static final String USER_ID_HEADER = "X-User-Id";
+
     // ------------------------------------------------------------------------
     // Token 相关
     // ------------------------------------------------------------------------

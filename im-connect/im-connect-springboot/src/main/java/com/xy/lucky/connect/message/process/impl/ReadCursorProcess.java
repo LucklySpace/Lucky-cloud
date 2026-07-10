@@ -3,6 +3,7 @@ package com.xy.lucky.connect.message.process.impl;
 import com.xy.lucky.connect.channel.UserChannelMap;
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.message.process.MessageProcess;
+import com.xy.lucky.connect.utils.MessageUtils;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.channel.Channel;
@@ -39,8 +40,8 @@ public class ReadCursorProcess implements MessageProcess<Object> {
                 continue;
             }
             for (Channel channel : channels) {
-                if (channel != null && channel.isActive()) {
-                    channel.writeAndFlush(messageWrap);
+                if (!MessageUtils.pushIfWritable(channel, messageWrap)) {
+                    log.warn("用户 {} 通道不可写或已失效，跳过 [READ_CURSOR_UPDATED] 实时推送", userId);
                 }
             }
         }

@@ -3,6 +3,7 @@ package com.xy.lucky.connect.message.process.impl;
 import com.xy.lucky.connect.channel.UserChannelMap;
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.message.process.MessageProcess;
+import com.xy.lucky.connect.utils.MessageUtils;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.channel.Channel;
@@ -45,10 +46,8 @@ public class MessageActionProcess implements MessageProcess<Object> {
                 }
 
                 for (Channel channel : channels) {
-                    if (channel != null && channel.isActive()) {
-                        channel.writeAndFlush(messageWrap);
-                    } else {
-                        log.warn("用户 {} 的通道已失效，无法推送消息", userId);
+                    if (!MessageUtils.pushIfWritable(channel, messageWrap)) {
+                        log.warn("用户 {} 通道不可写或已失效，跳过 [{}] 实时推送(将由客户端补齐)", userId, typeName);
                     }
                 }
             }

@@ -6,12 +6,11 @@ import com.xy.lucky.connect.utils.ProtoJsonUtils;
 import com.xy.lucky.core.model.IMessageWrap;
 
 /**
- * 下行消息编码的<b>单一实现</b>：出站编码器（Json/Protobuf）与广播路径共用。
+ * TCP 下行消息编码实现。
  *
- * <p>广播（群消息扇出）需要「编码一次、多通道复用同一份字节」——若仍靠 pipeline 的
- * {@code MessageToMessageEncoder} 逐通道编码，同一条消息会被重复编码 M×D 次。故把编码抽到此处，
- * 由 {@code MessageUtils} 预编码成 ByteBuf 后逐通道写 {@code retainedDuplicate()}。
- * 输出为<b>不含长度前缀</b>的裸消息体，长度帧由 pipeline 的 {@code LengthFieldPrepender} 追加。
+ * <p>输出为<b>不含长度前缀</b>的裸消息体，长度帧由 TCP pipeline 的
+ * {@code LengthFieldPrepender} 追加。WebSocket 下行必须写 {@code IMessageWrap}，
+ * 由 WebSocket 出站处理器封装为 {@code TextWebSocketFrame}/{@code BinaryWebSocketFrame}。
  */
 public final class MessageCodec {
 

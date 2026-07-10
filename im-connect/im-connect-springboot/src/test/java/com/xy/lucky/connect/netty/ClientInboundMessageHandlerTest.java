@@ -1,5 +1,8 @@
 package com.xy.lucky.connect.netty;
 
+import com.xy.lucky.connect.message.inbound.ClientUpstreamMessageProcessor;
+import com.xy.lucky.connect.message.inbound.InboundDispatcherProperties;
+import com.xy.lucky.connect.message.inbound.InboundMessageDispatcher;
 import com.xy.lucky.connect.mq.RabbitMQService;
 import com.xy.lucky.connect.netty.service.HeartbeatTimeoutWheel;
 import com.xy.lucky.core.constants.IMConstant;
@@ -33,6 +36,22 @@ class ClientInboundMessageHandlerTest {
         return ch;
     }
 
+    /** stub 一个发布确认结果。 */
+    private RabbitMQService rabbitReturning(boolean confirmed) {
+        RabbitMQService rabbit = mock(RabbitMQService.class);
+        when(rabbit.sendToBrokerConfirmed(anyString(), anyString(), any()))
+                .thenReturn(CompletableFuture.completedFuture(confirmed));
+        return rabbit;
+    }
+
+    private EmbeddedChannel channelWith(InboundMessageDispatcher dispatcher, ClientUpstreamMessageProcessor processor) {
+        HeartbeatTimeoutWheel wheel = mock(HeartbeatTimeoutWheel.class);
+        ClientInboundMessageHandler handler = new ClientInboundMessageHandler(wheel, processor, dispatcher);
+        EmbeddedChannel ch = new EmbeddedChannel(handler);
+        ch.attr(USER_ID_ATTR).set("u1");
+        return ch;
+    }
+
     private IMessageWrap<Object> upstream() {
         return IMessageWrap.builder()
                 .code(IMessageType.SINGLE_MESSAGE.getCode())
@@ -43,11 +62,7 @@ class ClientInboundMessageHandlerTest {
 
     @Test
     void brokerConfirmed_repliesAck() {
-        RabbitMQService rabbit = mock(RabbitMQService.class);
-        when(rabbit.sendToBrokerConfirmed(anyString(), anyString(), any()))
-                .thenReturn(CompletableFuture.completedFuture(true));
-
-        EmbeddedChannel ch = channelWith(rabbit);
+        EmbeddedChannel ch = channelWith(rabbitReturning(true));
         ch.writeInbound(upstream());
 
         IMessageWrap<?> reply = ch.readOutbound();
@@ -58,11 +73,24 @@ class ClientInboundMessageHandlerTest {
 
     @Test
     void brokerNotConfirmed_repliesSendFailed() {
-        RabbitMQService rabbit = mock(RabbitMQService.class);
-        when(rabbit.sendToBrokerConfirmed(anyString(), anyString(), any()))
-                .thenReturn(CompletableFuture.completedFuture(false));
+        EmbeddedChannel ch = channelWith(rabbitReturning(false));
+        ch.writeInbound(upstream());
 
-        EmbeddedChannel ch = channelWith(rabbit);
+        IMessageWrap<?> reply = ch.readOutbound();
+        assertThat(reply).isNotNull();
+        assertThat(reply.getCode()).isEqualTo(IMessageType.SEND_FAILED.getCode());
+        assertThat(reply.getRequestId()).isEqualTo("req-1");
+    }
+
+    @Test
+    void dispatcherRejected_repliesSendFailedWithoutTouchingMq() {
+        RabbitMQService rabbit = mock(RabbitMQService.class);
+        ClientUpstreamMessageProcessor processor = new ClientUpstreamMessageProcessor(rabbit);
+        InboundDispatcherProperties properties = new InboundDispatcherProperties();
+        properties.setEnabled(true);
+        InboundMessageDispatcher dispatcher = new InboundMessageDispatcher(properties, processor);
+
+        EmbeddedChannel ch = channelWith(dispatcher, processor);
         ch.writeInbound(upstream());
 
         IMessageWrap<?> reply = ch.readOutbound();

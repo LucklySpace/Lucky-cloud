@@ -6,12 +6,20 @@ import com.xy.lucky.message.domain.dto.SendFailureNotice;
 import com.xy.lucky.message.message.MessageLifecycleOrchestrator;
 import com.xy.lucky.message.service.MessageService;
 import com.xy.lucky.utils.json.JacksonUtils;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.Map;
 
@@ -50,7 +58,7 @@ class ClientUpstreamMessageListenerTest {
                 .data(Map.of("messageId", "9001"))
                 .build();
 
-        assertThatThrownBy(() -> listener.onUpstreamMessage(JacksonUtils.toJSONString(wrap)))
+        assertThatThrownBy(() -> listener.handle(JacksonUtils.toJSONString(wrap)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("ack write failed");
 
@@ -75,8 +83,75 @@ class ClientUpstreamMessageListenerTest {
                 .data(Map.of("messageId", "9002"))
                 .build();
 
-        listener.onUpstreamMessage(JacksonUtils.toJSONString(wrap));
+        listener.handle(JacksonUtils.toJSONString(wrap));
 
         verifyNoInteractions(messageService, messageLifecycleOrchestrator);
+    }
+
+    /**
+     * 亲和开启时本监听器只订阅老单队列，收到消息即说明 connect 侧未分区投递 → 保序静默失效，必须告警。
+     */
+    @Nested
+    class OrderingDegradedDetection {
+
+        private ListAppender<ILoggingEvent> appender;
+        private Logger logger;
+
+        @BeforeEach
+        void attachAppender() {
+            logger = (Logger) LoggerFactory.getLogger(ClientUpstreamMessageListener.class);
+            appender = new ListAppender<>();
+            appender.start();
+            logger.addAppender(appender);
+        }
+
+        @AfterEach
+        void detachAppender() {
+            logger.detachAppender(appender);
+        }
+
+        private String ping() {
+            return JacksonUtils.toJSONString(IMessageWrap.builder()
+                    .code(IMessageType.ACK.getCode())
+                    .requestId("req-degraded")
+                    .build());
+        }
+
+        private long warnCount() {
+            return appender.list.stream()
+                    .filter(e -> e.getLevel() == Level.WARN)
+                    .filter(e -> e.getFormattedMessage().contains("上行保序已降级"))
+                    .count();
+        }
+
+        @Test
+        void shouldWarnWhenAffinityEnabledButUpstreamNotPartitioned() {
+            ReflectionTestUtils.setField(listener, "partitionAffinityEnabled", true);
+
+            listener.onUpstreamMessage(ping());
+
+            assertThat(warnCount()).isEqualTo(1);
+        }
+
+        @Test
+        void shouldNotWarnWhenAffinityDisabled() {
+            ReflectionTestUtils.setField(listener, "partitionAffinityEnabled", false);
+
+            listener.onUpstreamMessage(ping());
+
+            assertThat(warnCount()).isZero();
+        }
+
+        // 告警按 60s 限流，否则每条上行都打一行，日志会被刷爆
+        @Test
+        void shouldThrottleRepeatedWarnings() {
+            ReflectionTestUtils.setField(listener, "partitionAffinityEnabled", true);
+
+            listener.onUpstreamMessage(ping());
+            listener.onUpstreamMessage(ping());
+            listener.onUpstreamMessage(ping());
+
+            assertThat(warnCount()).isEqualTo(1);
+        }
     }
 }

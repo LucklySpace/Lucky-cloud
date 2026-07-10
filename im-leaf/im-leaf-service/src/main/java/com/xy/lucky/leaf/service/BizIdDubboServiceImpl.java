@@ -105,6 +105,28 @@ public class BizIdDubboServiceImpl implements ImBizIdDubboService {
         return nextSnowflakeLong(BizIdKeys.OFFLINE_MESSAGE);
     }
 
+    /**
+     * 批量发号：雪花在本进程内存生成，循环成本可忽略；对调用方而言 N 次 RPC 压成 1 次。
+     */
+    @Override
+    public java.util.List<Long> nextOfflineMessageIds(int count) {
+        if (count <= 0) {
+            return java.util.List.of();
+        }
+        IDGen generator = registry.require(IdStrategyType.SNOWFLAKE);
+        java.util.List<Long> ids = new java.util.ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            IMetaId metaId = generator.getId(BizIdKeys.OFFLINE_MESSAGE);
+            Long id = metaId == null ? null : metaId.getLongId();
+            if (id == null || id <= 0) {
+                throw new GlobalException(ResultCode.LEAF_ID_GENERATE_FAILED,
+                        "批量生成雪花 ID 失败, key=" + BizIdKeys.OFFLINE_MESSAGE);
+            }
+            ids.add(id);
+        }
+        return ids;
+    }
+
     @Override
     public Long nextOutboxId() {
         return nextSnowflakeLong(BizIdKeys.OUTBOX);

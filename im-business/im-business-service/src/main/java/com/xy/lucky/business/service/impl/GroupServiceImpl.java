@@ -939,7 +939,7 @@ public class GroupServiceImpl implements GroupService {
 
             // 发送群操作消息
             sendGroupOperationWithTarget(dto.getGroupId(), IMessageContentType.KICK_FROM_GROUP,
-                    dto.getUserId(), dto.getTargetUserId(), "被移出群聊");
+                    dto.getUserId(), dto.getTargetUserId(), "移出群聊");
             // 剩余成员由可靠 1005 KICK_FROM_GROUP 就地更新；被移出者本人无法收群扇出，单独定向通知（单轨）
             notifyGroupMemberRemoved(dto.getGroupId(), dto.getUserId(), dto.getTargetUserId());
 
@@ -986,7 +986,7 @@ public class GroupServiceImpl implements GroupService {
             // 发送群操作消息
             boolean isPromote = IMemberStatus.ADMIN.getCode().equals(newRole);
             IMessageContentType actionType = isPromote ? IMessageContentType.PROMOTE_TO_ADMIN : IMessageContentType.DEMOTE_FROM_ADMIN;
-            String action = isPromote ? "被设为管理员" : "被取消管理员";
+            String action = isPromote ? "设为管理员" : "取消管理员";
             Map<String, Object> extra = Map.of("newRole", newRole, "oldRole", oldRole);
             sendGroupOperationWithTarget(dto.getGroupId(), actionType,
                     dto.getUserId(), dto.getTargetUserId(), action, extra);
@@ -1059,7 +1059,7 @@ public class GroupServiceImpl implements GroupService {
                     "newOwner", dto.getTargetUserId()
             );
             sendGroupOperationWithTarget(dto.getGroupId(), IMessageContentType.TRANSFER_GROUP_OWNER,
-                    dto.getUserId(), dto.getTargetUserId(), "成为新群主", extra);
+                    dto.getUserId(), dto.getTargetUserId(), "设为新群主", extra);
             // 成员由可靠 1005 TRANSFER_GROUP_OWNER 就地更新新老群主角色，无需再发 903 广播（单轨）
 
             log.info("移交群主成功: groupId={}, oldOwner={}, newOwner={}",
@@ -1153,7 +1153,7 @@ public class GroupServiceImpl implements GroupService {
 
             // 发送群操作消息
             IMessageContentType actionType = isMute ? IMessageContentType.MUTE_MEMBER : IMessageContentType.UNMUTE_MEMBER;
-            String action = isMute ? "被禁言" : "被解除禁言";
+            String action = isMute ? "禁言" : "解除禁言";
             Map<String, Object> extra = new HashMap<>();
             extra.put("mute", dto.getMute());
             if (dto.getMuteDuration() != null) {
@@ -1405,7 +1405,10 @@ public class GroupServiceImpl implements GroupService {
         ImUserDataPo targetInfo = groupDomainRepository.findUser(targetId);
         String operatorName = operatorInfo != null ? operatorInfo.getNickname() : String.valueOf(operatorId);
         String targetName = targetInfo != null ? targetInfo.getNickname() : String.valueOf(targetId);
-        String description = "\"" + operatorName + "\" 将 \"" + targetName + "\" " + action;
+        // 自操作（如退群，operator==target）省略「将 "Y"」，避免「"张三" 将 "张三" 退出群聊」；action 用主动式。
+        String description = java.util.Objects.equals(operatorId, targetId)
+                ? "\"" + operatorName + "\" " + action
+                : "\"" + operatorName + "\" 将 \"" + targetName + "\" " + action;
 
         sendGroupOperationMessage(groupId, operationType, operatorId, targetId, description, extra);
     }

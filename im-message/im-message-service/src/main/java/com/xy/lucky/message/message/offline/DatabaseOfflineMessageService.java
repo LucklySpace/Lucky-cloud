@@ -72,6 +72,67 @@ public class DatabaseOfflineMessageService implements OfflineMessageService {
         }
     }
 
+    /**
+     * 批量入库：一次批量发号 + 一次 createBatch，把逐条路径的 2N 次 RPC 压成 2 次。
+     * 任一环节失败则整批回退 Redis 兜底，语义与逐条实现一致（不丢消息）。
+     */
+    @Override
+    public void storeBatch(List<PendingOfflineMessage> items) {
+        if (CollectionUtils.isEmpty(items)) {
+            return;
+        }
+        // 过滤非法项，保留 (收件人, 记录, 解析后的 userId)
+        List<PendingOfflineMessage> valid = new ArrayList<>(items.size());
+        List<Long> targetUserIds = new ArrayList<>(items.size());
+        for (PendingOfflineMessage item : items) {
+            OfflineMessageRecord record = item == null ? null : item.record();
+            if (item == null || !StringUtils.hasText(item.userId()) || record == null
+                    || record.messageId() == null || !StringUtils.hasText(record.payload())) {
+                continue;
+            }
+            Long targetUserId = parseLongId(item.userId());
+            if (targetUserId == null) {
+                log.warn("忽略非法离线消息入库请求: userId={}, messageId={}", item.userId(), record.messageId());
+                continue;
+            }
+            valid.add(item);
+            targetUserIds.add(targetUserId);
+        }
+        if (valid.isEmpty()) {
+            return;
+        }
+
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        LocalDateTime expireTime = now.plus(OFFLINE_TTL);
+        try {
+            List<Long> offlineIds = messageRpcClients.getBizIdService().nextOfflineMessageIds(valid.size());
+            if (offlineIds == null || offlineIds.size() < valid.size()) {
+                throw new IllegalStateException("批量发号数量不足: expected=" + valid.size()
+                        + ", actual=" + (offlineIds == null ? 0 : offlineIds.size()));
+            }
+            List<ImOfflineMessagePo> pos = new ArrayList<>(valid.size());
+            for (int i = 0; i < valid.size(); i++) {
+                OfflineMessageRecord record = valid.get(i).record();
+                pos.add(offlineMessageMapper
+                        .toPo(targetUserIds.get(i), record.messageId(), record, now, expireTime)
+                        .setId(offlineIds.get(i)));
+            }
+            if (!Boolean.TRUE.equals(offlineMessageDubboService.createBatch(pos))) {
+                log.warn("离线消息批量入库返回失败，回退 Redis: size={}", pos.size());
+                fallbackToRedis(valid);
+            }
+        } catch (Exception e) {
+            log.error("离线消息批量入库失败，回退 Redis: size={}", valid.size(), e);
+            fallbackToRedis(valid);
+        }
+    }
+
+    private void fallbackToRedis(List<PendingOfflineMessage> items) {
+        for (PendingOfflineMessage item : items) {
+            redisOfflineMessageService.store(item.userId(), item.record());
+        }
+    }
+
     @Override
     public List<OfflineMessageRecord> pull(String userId, int max) {
         if (!StringUtils.hasText(userId) || max <= 0) {

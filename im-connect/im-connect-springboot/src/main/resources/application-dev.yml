@@ -48,6 +48,12 @@ lucky:
         heartBeatTime: 30000
         # 是否允许多设备登录
         multiDeviceEnabled: true
+        # 高并发建连 accept 队列；最大在线压测建议 >= 8192
+        soBacklog: 8192
+        # 空闲长连接以小包为主，保持较小接收缓冲，降低每连接内存占用
+        receiveBufferBytes: 16384
+        # WebSocket HTTP 握手聚合上限
+        httpAggregatorMaxContentLength: 131072
         # Boss 线程池大小
         bossThreadSize: 4
         # Worker 线程池大小
@@ -55,6 +61,7 @@ lucky:
         # TCP 配置
         tcp:
           enable: false
+          maxFrameLength: 10485760
           port:
             - 9000
             - 9001
@@ -63,7 +70,15 @@ lucky:
         websocket:
           enable: true
           path: /im
+          maxFramePayloadLength: 655360
           port:
             - 19000
             - 19001
             - 19002
+    message:
+      upstream:
+        # 按会话键把上行投递到分区队列 IM-MESSAGE.{p}，使会话内顺序能传导到 im-message 消费端。
+        # 需 im-message 侧同时开启 lucky.im.message.partition.affinity-enabled，否则分区队列被并发竞争消费仍不保序。
+        partition-enabled: true
+        # 必须与 im-message 侧 lucky.im.message.upstream.partition-count 一致，否则消息被 Broker 丢弃
+        partition-count: 64

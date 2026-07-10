@@ -58,6 +58,12 @@ spring:
     virtualHost: /
     publisher-returns: true #设置publisher-returns消息成功则会向发布者发送成功，失败时不会将消息丢弃，而是返回给发布者，发布者根据需求处理
     publisher-confirm-type: correlated #开启发布确认模式，具体有三个值，具体的可以去百度
+    listener:
+      simple:
+        concurrency: ${IM_MESSAGE_RABBIT_CONCURRENCY:8}
+        max-concurrency: ${IM_MESSAGE_RABBIT_MAX_CONCURRENCY:32}
+        prefetch: ${IM_MESSAGE_RABBIT_PREFETCH:200}
+        default-requeue-rejected: false
 
 # TODO: log settings
 logging:
@@ -86,16 +92,24 @@ management:
 lucky:
   im:
     message:
+      upstream:
+        # 必须与 connect 侧 lucky.im.message.upstream.partition-count 一致，否则消息被 Broker 丢弃
+        partition-count: 64
+      partition:
+        affinity-enabled: true        # 分区队列按 HRW 归属独占消费，端到端保序的前提
+        consumer-concurrency: 1       # 保序优先；扩吞吐靠 partition-count / 实例数横向扩
+        prefetch: 200
       dispatch:
         # 高 TPS 调优（按机器/broker 能力微调）
         worker-size: 16              # 发布并行度；建议 ≈ CPU 核数，过高会压 broker 连接
-        queue-capacity: 50000        # 内存分发缓冲，扛突发洪峰
+        queue-capacity: 100000       # 内存分发缓冲，扛突发洪峰；按 worker-size 分片
+        offer-timeout-ms: 10         # 队列瞬时满时短暂吸收尖峰，避免直接放大为 DB 重试写
         outbox-batch:
           enabled: true
           batch-size: 512            # 更大攒批，进一步摊薄每消息 DB 往返
           flush-interval-ms: 20
           max-wait-ms: 3000
-          queue-capacity: 50000
+          queue-capacity: 100000
         outbox-recovery-limit: 1000
         outbox-recovery-interval-ms: 30000
         outbox-recovery-stale-ms: 60000

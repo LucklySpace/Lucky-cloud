@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 过载保护：单节点最大连接数护栏（放在管线首位）。
@@ -28,6 +29,8 @@ public class ConnectionLimitHandler extends ChannelInboundHandlerAdapter {
 
     private final AtomicInteger current = new AtomicInteger();
 
+    private final AtomicLong rejected = new AtomicLong();
+
     @Override
     public void channelActive(ChannelHandlerContext ctx) {
         int now = current.incrementAndGet();
@@ -36,7 +39,11 @@ public class ConnectionLimitHandler extends ChannelInboundHandlerAdapter {
 
         int max = nettyProperties.getMaxConnections();
         if (max > 0 && now > max) {
-            log.warn("连接数达上限({})，拒绝新连接: current={}, remote={}", max, now, ctx.channel().remoteAddress());
+            long rejectNo = rejected.incrementAndGet();
+            if (rejectNo <= 10 || rejectNo % 1000 == 0) {
+                log.warn("连接数达上限({})，拒绝新连接: current={}, rejected={}, remote={}",
+                        max, now, rejectNo, ctx.channel().remoteAddress());
+            }
             ctx.close();
             return;
         }

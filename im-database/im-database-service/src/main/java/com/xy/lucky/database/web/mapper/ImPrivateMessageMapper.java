@@ -18,4 +18,6 @@ public interface ImPrivateMessageMapper extends BaseMapper<ImPrivateMessagePo> {
                                             @Param("limit") Integer limit);
 
     Long selectMaxSequenceBySession(@Param("sessionId") Long sessionId);
+
+    int insertIgnoreDuplicateMessageId(ImPrivateMessagePo messagePo);
 }

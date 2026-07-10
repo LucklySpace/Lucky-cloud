@@ -7,8 +7,10 @@ import com.xy.lucky.core.model.IMessageWrap;
 import com.xy.lucky.message.message.dispatch.LightweightTimeWheel;
 import com.xy.lucky.message.message.dispatch.MessageDispatchTask;
 import com.xy.lucky.message.message.monitor.MessageMetricsRecorder;
+import com.fasterxml.jackson.databind.util.RawValue;
 import com.xy.lucky.message.message.offline.OfflineMessageRecord;
 import com.xy.lucky.message.message.offline.OfflineMessageService;
+import com.xy.lucky.message.message.offline.PendingOfflineMessage;
 import com.xy.lucky.message.message.outbox.OutboxRecordService;
 import com.xy.lucky.message.message.status.MessageStatusService;
 import com.xy.lucky.message.utils.RedisUtil;
@@ -17,15 +19,11 @@ import com.xy.lucky.utils.json.JacksonUtils;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.amqp.core.ReturnedMessage;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.core.Cursor;
-import org.springframework.data.redis.core.RedisCallback;
-import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
@@ -37,13 +35,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 默认消息生命周期编排器。
@@ -63,14 +61,12 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     private final OfflineMessageService offlineMessageService;
     private final OutboxRecordService outboxRecordService;
     private final MessageMetricsRecorder messageMetricsRecorder;
-    private final RedisTemplate<String, Object> redisTemplate;
     private final ExecutorService messagePushExecutor;
     private final ScheduledExecutorService scheduledExecutor;
 
     private volatile List<BlockingQueue<MessageDispatchTask>> dispatchQueues = List.of();
-    private final Map<String, MessageDispatchTask> pendingTaskMap = new ConcurrentHashMap<>();
-    private final java.util.concurrent.atomic.AtomicLong notificationSeq = new java.util.concurrent.atomic.AtomicLong();
-    private final Map<String, Long> pendingTaskStartMap = new ConcurrentHashMap<>();
+    private final AtomicLong notificationSeq = new AtomicLong();
+    private final AtomicLong correlationSeq = new AtomicLong();
 
     @Value("${lucky.im.message.dispatch.max-retry:3}")
     private int maxRetry;
@@ -84,22 +80,18 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     @Value("${lucky.im.message.dispatch.queue-capacity:10000}")
     private int queueCapacity;
 
+    @Value("${lucky.im.message.dispatch.offer-timeout-ms:5}")
+    private long offerTimeoutMs;
+
     @Value("${lucky.im.message.dispatch.retry-wheel.tick-ms:100}")
     private long retryWheelTickMs;
 
     @Value("${lucky.im.message.dispatch.retry-wheel.slots:512}")
     private int retryWheelSlots;
 
+    /** 等待 Broker 确认的上限。超时即视为投递结果未知，按失败重试。 */
     @Value("${lucky.im.message.dispatch.confirm-timeout-ms:5000}")
     private long confirmTimeoutMs;
-
-    @Value("${lucky.im.message.dispatch.confirm-timeout-check-interval-ms:1000}")
-    private long confirmTimeoutCheckIntervalMs;
-
-    @Value("${lucky.im.message.dispatch.connection-count-refresh-interval-seconds:60}")
-    private long connectionCountRefreshIntervalSeconds;
-    @Value("${lucky.im.message.dispatch.connection-count-scan-enabled:false}")
-    private boolean connectionCountScanEnabled;
 
     @Value("${lucky.im.message.dispatch.outbox-recovery-enabled:true}")
     private boolean outboxRecoveryEnabled;
@@ -128,7 +120,6 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
             OfflineMessageService offlineMessageService,
             OutboxRecordService outboxRecordService,
             MessageMetricsRecorder messageMetricsRecorder,
-            RedisTemplate<String, Object> redisTemplate,
             @Qualifier("messagePushExecutor") ExecutorService messagePushExecutor,
             @Qualifier("scheduledExecutor") ScheduledExecutorService scheduledExecutor) {
         this.redisUtil = redisUtil;
@@ -137,7 +128,6 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         this.offlineMessageService = offlineMessageService;
         this.outboxRecordService = outboxRecordService;
         this.messageMetricsRecorder = messageMetricsRecorder;
-        this.redisTemplate = redisTemplate;
         this.messagePushExecutor = messagePushExecutor;
         this.scheduledExecutor = scheduledExecutor;
     }
@@ -150,21 +140,10 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         int size = Math.max(1, workerSize);
         int capacity = Math.max(1000, queueCapacity);
         dispatchQueues = createDispatchQueues(size, capacity);
-        rabbitTemplate = rabbitTemplateFactory.createRabbitTemplate(this::handleConfirm, this::handleReturn);
+        rabbitTemplate = rabbitTemplateFactory.createRabbitTemplate(this::logUnexpectedConfirm, this::logReturn);
         messageMetricsRecorder.bindDispatchBacklogSupplier(this::dispatchBacklog);
         retryTimeWheel = new LightweightTimeWheel(retryWheelTickMs, retryWheelSlots, scheduledExecutor, messagePushExecutor);
         retryTimeWheel.start();
-        if (connectionCountScanEnabled && connectionCountRefreshIntervalSeconds > 0) {
-            long refreshSeconds = Math.max(10L, connectionCountRefreshIntervalSeconds);
-            scheduledExecutor.scheduleWithFixedDelay(this::refreshConnectionCount, 0, refreshSeconds, TimeUnit.SECONDS);
-        } else {
-            log.info("在线连接数 SCAN 统计已禁用: enabled={}, intervalSeconds={}",
-                    connectionCountScanEnabled, connectionCountRefreshIntervalSeconds);
-        }
-        scheduledExecutor.scheduleWithFixedDelay(this::checkPendingTimeoutTasks,
-                Math.max(500L, confirmTimeoutCheckIntervalMs),
-                Math.max(500L, confirmTimeoutCheckIntervalMs),
-                TimeUnit.MILLISECONDS);
         for (int i = 0; i < size; i++) {
             final int workerIndex = i;
             messagePushExecutor.execute(() -> dispatchLoop(workerIndex));
@@ -211,9 +190,29 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         for (Map.Entry<String, List<String>> entry : plan.onlineBrokerUsers.entrySet()) {
             enqueueOnlineDispatch(messageType, payload, messageId, sessionId, entry.getKey(), entry.getValue());
         }
-        for (String offlineUserId : plan.offlineUsers) {
-            storeOfflineMessage(offlineUserId, messageId, messageType, buildPayload(messageType, payload, List.of(offlineUserId)));
+        storeOfflineBatch(plan.offlineUsers, messageId, messageType, payload);
+    }
+
+    /**
+     * 离线扇出批量化：逐条路径对每个离线用户各做 1 次全量序列化 + 1 次发号 RPC + 1 次写库 RPC（3N）。
+     * 这里把 data 只序列化一次（RawValue 原样嵌入信封），并交由 storeBatch 做「一次发号 + 一次 createBatch」。
+     * 注意 ids 仍须逐用户——补投时 broker 依 payload.ids 定位 channel，不能共用。
+     */
+    private void storeOfflineBatch(List<String> offlineUsers, String messageId, Integer messageType, Object payload) {
+        if (CollectionUtils.isEmpty(offlineUsers)) {
+            return;
         }
+        Long numericMessageId = messageId != null ? Long.valueOf(messageId) : null;
+        RawValue rawData = new RawValue(JacksonUtils.toJSONString(payload));
+        List<PendingOfflineMessage> items = new ArrayList<>(offlineUsers.size());
+        for (String userId : offlineUsers) {
+            items.add(new PendingOfflineMessage(userId, OfflineMessageRecord.builder()
+                    .messageId(numericMessageId)
+                    .messageType(messageType)
+                    .payload(buildPayload(messageType, rawData, List.of(userId)))
+                    .build()));
+        }
+        offlineMessageService.storeBatch(items);
     }
 
     /**
@@ -285,7 +284,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         offlineMessageService.acknowledgeDelivered(userId, messageId);
         // 群消息有多个 broker 的 outbox 记录，不能在单个用户 ACK 时
         // 通过 markDeliveredByMessageId 批量标记所有 broker 的 outbox 为 delivered。
-        // outbox 的投递追踪由 handleConfirm → markSent 按单个 outboxId 粒度管理，
+        // outbox 的投递追踪由 onConfirm → markSent 按单个 outboxId 粒度管理，
         // 此处仅更新用户维度的消息状态即可。
     }
 
@@ -328,55 +327,58 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         }
     }
 
+    /**
+     * 投递一条任务并按其<b>自身</b>的确认结果推进 outbox 状态机。
+     *
+     * <p>{@code CorrelationData.getFuture()} 就是这条消息的确认 future，{@code orTimeout} 即
+     * 「confirm 迟迟不回来就当失败」。不需要再维护 correlationId→task 的关联表和定期扫描线程。</p>
+     */
     private void send(MessageDispatchTask task) {
-        pendingTaskMap.put(task.correlationId(), task);
-        pendingTaskStartMap.put(task.correlationId(), System.currentTimeMillis());
+        CorrelationData correlationData = new CorrelationData(task.correlationId());
         try {
-            rabbitTemplate.convertAndSend(IMConstant.MQ_EXCHANGE_NAME, task.brokerId(), task.payload(),
-                    new CorrelationData(task.correlationId()));
+            rabbitTemplate.convertAndSend(IMConstant.MQ_EXCHANGE_NAME, task.brokerId(), task.payload(), correlationData);
         } catch (Exception e) {
-            pendingTaskMap.remove(task.correlationId());
-            pendingTaskStartMap.remove(task.correlationId());
+            // 连接不可用等同步异常：不进入确认等待，直接重试
             scheduleRetry(task, e.getMessage());
+            return;
         }
+        correlationData.getFuture()
+                .orTimeout(Math.max(1000L, confirmTimeoutMs), TimeUnit.MILLISECONDS)
+                .whenComplete((confirm, ex) -> onConfirm(task, correlationData, confirm, ex));
     }
 
-    private void handleConfirm(CorrelationData correlationData, boolean ack, String cause) {
-        String correlationId = correlationData == null ? null : correlationData.getId();
-        if (!StringUtils.hasText(correlationId)) {
+    /** 确认结果驱动 outbox 状态机；仅 ack 且未被 return 才算投递成功。 */
+    void onConfirm(MessageDispatchTask task, CorrelationData correlationData,
+                   CorrelationData.Confirm confirm, Throwable ex) {
+        if (ex != null) {
+            scheduleRetry(task, "broker confirm timeout: " + ex);
             return;
         }
-        MessageDispatchTask task = pendingTaskMap.remove(correlationId);
-        pendingTaskStartMap.remove(correlationId);
-        if (task == null) {
+        // mandatory=true 时无匹配队列：Broker 先 return 再 ack，只看 ack 会把丢弃的消息误判为投递成功
+        ReturnedMessage returned = correlationData.getReturned();
+        if (returned != null) {
+            scheduleRetry(task, returned.getReplyText());
             return;
         }
-        if (ack) {
+        if (confirm != null && confirm.isAck()) {
             outboxRecordService.markSent(task.outboxId(), shardKeyOf(task), task.attempt() + 1);
             messageStatusService.markDelivered(task.messageId(), task.userIds());
             messageMetricsRecorder.onDispatchSuccess(java.time.Duration.ofMillis(System.currentTimeMillis() - task.firstEnqueueAt()));
             return;
         }
-        scheduleRetry(task, cause);
+        scheduleRetry(task, confirm == null ? "no confirm" : confirm.getReason());
     }
 
-    private void handleReturn(ReturnedMessage returnedMessage) {
-        if (returnedMessage == null || returnedMessage.getMessage() == null) {
-            return;
+    /** 每条消息的确认已由自身 future 处理，这里只记录关联不上的异常 nack。 */
+    private void logUnexpectedConfirm(CorrelationData correlationData, boolean ack, String cause) {
+        if (!ack) {
+            log.warn("Broker 未确认消息: correlationData={}, cause={}", correlationData, cause);
         }
-        String correlationId = Optional.ofNullable(returnedMessage.getMessage().getMessageProperties())
-                .map(properties -> properties.getCorrelationId())
-                .map(Object::toString)
-                .orElse(null);
-        if (!StringUtils.hasText(correlationId)) {
-            return;
-        }
-        MessageDispatchTask task = pendingTaskMap.remove(correlationId);
-        pendingTaskStartMap.remove(correlationId);
-        if (task == null) {
-            return;
-        }
-        scheduleRetry(task, returnedMessage.getReplyText());
+    }
+
+    private void logReturn(ReturnedMessage returnedMessage) {
+        log.warn("消息无法路由到任何队列: exchange={}, routingKey={}, replyText={}",
+                returnedMessage.getExchange(), returnedMessage.getRoutingKey(), returnedMessage.getReplyText());
     }
 
     private void scheduleRetry(MessageDispatchTask task, String reason) {
@@ -414,7 +416,14 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
 
     private void offerDispatch(MessageDispatchTask task) {
         BlockingQueue<MessageDispatchTask> queue = queueForTask(task);
-        boolean offered = queue.offer(task);
+        boolean offered;
+        try {
+            long timeout = Math.max(0L, offerTimeoutMs);
+            offered = timeout == 0L ? queue.offer(task) : queue.offer(task, timeout, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            offered = false;
+        }
         if (!offered) {
             scheduleRetry(task, QUEUE_FULL_REASON);
         }
@@ -424,10 +433,17 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
      * 归一化目标用户集合：过滤空值并去重，保证后续路由与状态更新输入稳定。
      */
     private List<String> normalizeTargetUsers(Collection<String> targetUserIds) {
-        return targetUserIds.stream()
-                .filter(StringUtils::hasText)
-                .distinct()
-                .toList();
+        if (targetUserIds.size() == 1) {
+            String only = targetUserIds.iterator().next();
+            return StringUtils.hasText(only) ? List.of(only) : List.of();
+        }
+        Map<String, Boolean> seen = new java.util.LinkedHashMap<>(Math.max(16, targetUserIds.size() * 2));
+        for (String userId : targetUserIds) {
+            if (StringUtils.hasText(userId)) {
+                seen.putIfAbsent(userId, Boolean.TRUE);
+            }
+        }
+        return seen.isEmpty() ? List.of() : new ArrayList<>(seen.keySet());
     }
 
     /**
@@ -460,17 +476,17 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                 IMConstant.MQ_EXCHANGE_NAME,
                 brokerId
         );
-        MessageDispatchTask task = MessageDispatchTask.builder()
-                .correlationId(buildCorrelationId(messageId, brokerId))
-                .messageId(messageId)
-                .sessionId(sessionId)
-                .outboxId(outboxId)
-                .brokerId(brokerId)
-                .userIds(userIds)
-                .payload(payload)
-                .attempt(attempt)
-                .firstEnqueueAt(firstEnqueueAt)
-                .build();
+        MessageDispatchTask task = new MessageDispatchTask(
+                buildCorrelationId(messageId, brokerId),
+                messageId,
+                sessionId,
+                outboxId,
+                brokerId,
+                userIds,
+                payload,
+                attempt,
+                firstEnqueueAt
+        );
         offerDispatch(task);
         messageMetricsRecorder.onDispatchCreated();
     }
@@ -480,7 +496,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         int perQueueCapacity = Math.max(1, (int) Math.ceil((double) totalCapacity / queueCount));
         List<BlockingQueue<MessageDispatchTask>> queues = new ArrayList<>(queueCount);
         for (int i = 0; i < queueCount; i++) {
-            queues.add(new LinkedBlockingQueue<>(perQueueCapacity));
+            queues.add(new ArrayBlockingQueue<>(perQueueCapacity));
         }
         return List.copyOf(queues);
     }
@@ -524,7 +540,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     private void recoverPendingOutbox() {
         try {
             // 只补投 nextTryTime 已“陈旧”的记录：避免与在途投递 / 正在内存重试的记录竞争造成重复投递。
-            // correlationId 每次发送都带随机 UUID（唯一），无法据此判在途，故以 nextTryTime 时效为准。
+            // correlationId 每次发送都带本地单调序列（唯一），无法据此判在途，故以 nextTryTime 时效为准。
             // 过滤/排序下沉到 DB（命中 (status, next_try_time) 复合索引），大表下高效且公平（老记录先补）。
             long now = System.currentTimeMillis();
             long dueBefore = now - Math.max(1000L, outboxRecoveryStaleMs);
@@ -540,17 +556,18 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                 }
                 String payload = payloadToString(record.getPayload());
                 List<String> userIds = extractUserIds(payload);
-                MessageDispatchTask task = MessageDispatchTask.builder()
-                        .correlationId(buildCorrelationId(String.valueOf(record.getMessageId()), record.getRoutingKey()))
-                        .messageId(String.valueOf(record.getMessageId()))
-                        .sessionId(record.getShardKey() == null ? null : String.valueOf(record.getShardKey()))
-                        .outboxId(record.getId())
-                        .brokerId(record.getRoutingKey())
-                        .userIds(userIds)
-                        .payload(payload)
-                        .attempt(Math.max(0, Optional.ofNullable(record.getAttempts()).orElse(0)))
-                        .firstEnqueueAt(now)
-                        .build();
+                String messageId = String.valueOf(record.getMessageId());
+                MessageDispatchTask task = new MessageDispatchTask(
+                        buildCorrelationId(messageId, record.getRoutingKey()),
+                        messageId,
+                        record.getShardKey() == null ? null : String.valueOf(record.getShardKey()),
+                        record.getId(),
+                        record.getRoutingKey(),
+                        userIds,
+                        payload,
+                        Math.max(0, Optional.ofNullable(record.getAttempts()).orElse(0)),
+                        now
+                );
                 offerDispatch(task);
                 recovered++;
             }
@@ -616,7 +633,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     }
 
     private String buildCorrelationId(String messageId, String brokerId) {
-        return messageId + ":" + brokerId + ":" + UUID.randomUUID();
+        return messageId + ":" + brokerId + ":" + correlationSeq.incrementAndGet();
     }
 
     /**
@@ -639,67 +656,19 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         }
     }
 
-    private void refreshConnectionCount() {
-        int count = countOnlineConnectionsByScan();
-        messageMetricsRecorder.setOnlineConnectionCount(count);
-    }
-
-    private int countOnlineConnectionsByScan() {
-        String pattern = IMConstant.USER_CACHE_PREFIX + "*";
-        Integer count = redisTemplate.execute((RedisCallback<Integer>) connection -> {
-            int total = 0;
-            ScanOptions options = ScanOptions.scanOptions()
-                    .match(pattern)
-                    .count(1000)
-                    .build();
-            try (Cursor<byte[]> cursor = connection.keyCommands().scan(options)) {
-                while (cursor.hasNext()) {
-                    cursor.next();
-                    total++;
-                }
-            } catch (Exception e) {
-                log.warn("统计在线连接数失败", e);
-            }
-            return total;
-        });
-        return count == null ? 0 : Math.max(0, count);
-    }
-
-    private void checkPendingTimeoutTasks() {
-        if (pendingTaskStartMap.isEmpty()) {
-            return;
-        }
-        long now = System.currentTimeMillis();
-        long timeoutMs = Math.max(1000L, confirmTimeoutMs);
-        List<String> timeoutCorrelationIds = new ArrayList<>();
-        for (Map.Entry<String, Long> entry : pendingTaskStartMap.entrySet()) {
-            Long start = entry.getValue();
-            if (start == null || now - start < timeoutMs) {
-                continue;
-            }
-            String correlationId = entry.getKey();
-            if (!StringUtils.hasText(correlationId)) {
-                continue;
-            }
-            timeoutCorrelationIds.add(correlationId);
-        }
-        if (timeoutCorrelationIds.isEmpty()) {
-            return;
-        }
-        // ConcurrentHashMap 的迭代器不支持 remove，这里采用二段式收集+删除，避免调度线程异常退出。
-        for (String correlationId : timeoutCorrelationIds) {
-            MessageDispatchTask task = pendingTaskMap.remove(correlationId);
-            pendingTaskStartMap.remove(correlationId);
-            if (task != null) {
-                scheduleRetry(task, "broker confirm timeout");
-            }
-        }
-    }
-
     private RoutingPlan resolveRoutingPlan(List<String> userIds) {
-        List<String> keys = userIds.stream()
-                .map(userId -> IMConstant.USER_CACHE_PREFIX + userId)
-                .toList();
+        if (userIds.size() == 1) {
+            String userId = userIds.getFirst();
+            IMRegisterUser registerUser = getOnlineUser(userId);
+            if (registerUser == null || !StringUtils.hasText(registerUser.getBrokerId())) {
+                return new RoutingPlan(Map.of(), List.of(userId));
+            }
+            return new RoutingPlan(Map.of(registerUser.getBrokerId(), List.of(userId)), List.of());
+        }
+        List<String> keys = new ArrayList<>(userIds.size());
+        for (String userId : userIds) {
+            keys.add(IMConstant.USER_CACHE_PREFIX + userId);
+        }
         List<Object> onlineRecords = redisUtil.batchGet(keys);
         Map<String, List<String>> onlineBrokerUsers = new HashMap<>();
         List<String> offlineUsers = new ArrayList<>();

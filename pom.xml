@@ -140,9 +140,6 @@
         <shardingsphere.version>5.5.2</shardingsphere.version>
         <dubbo.version>3.3.6</dubbo.version>
 
-        <!-- Disruptor 队列-->
-        <disruptor.version>3.4.4</disruptor.version>
-
         <!-- im-security 安全相关版本-->
         <jjwt.version>0.9.1</jjwt.version>
         <java.jwt.version>3.10.1</java.jwt.version>
@@ -1010,7 +1007,7 @@
 
                 <!-- Sentinel 配置 -->
                 <sentinel.dashboard.url>http://localhost:20000</sentinel.dashboard.url>
-
+                
                 <!-- 应用 Profile -->
                 <app.profiles.active>local</app.profiles.active>
             </properties>

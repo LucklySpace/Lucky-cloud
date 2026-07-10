@@ -11,10 +11,10 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -64,7 +64,7 @@ public class OutboxBatchInserter {
             log.info("Outbox 批量写入未启用，走单条插入");
             return;
         }
-        queue = new LinkedBlockingQueue<>(Math.max(1000, queueCapacity));
+        queue = new ArrayBlockingQueue<>(Math.max(1000, queueCapacity));
         running = true;
         flusher = new Thread(this::flushLoop, "outbox-batch-flusher");
         flusher.setDaemon(true);

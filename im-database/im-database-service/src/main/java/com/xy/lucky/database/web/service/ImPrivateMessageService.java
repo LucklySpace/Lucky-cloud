@@ -37,6 +37,11 @@ public class ImPrivateMessageService extends ServiceImpl<ImPrivateMessageMapper,
     }
 
     @Override
+    public Boolean createIgnoreDuplicateMessageId(ImPrivateMessagePo messagePo) {
+        return imPrivateMessageMapper.insertIgnoreDuplicateMessageId(messagePo) > 0;
+    }
+
+    @Override
     public Boolean createBatch(List<ImPrivateMessagePo> messagePoList) {
         return super.saveBatch(messagePoList);
     }

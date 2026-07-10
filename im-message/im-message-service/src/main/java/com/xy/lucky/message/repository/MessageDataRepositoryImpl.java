@@ -34,6 +34,11 @@ public class MessageDataRepositoryImpl implements MessageDataRepository {
     }
 
     @Override
+    public boolean createPrivateMessageIgnoreDuplicateMessageId(ImPrivateMessagePo po) {
+        return Boolean.TRUE.equals(privateMessageDubboService.createIgnoreDuplicateMessageId(po));
+    }
+
+    @Override
     public boolean createGroupMessage(ImGroupMessagePo po) {
         return Boolean.TRUE.equals(groupMessageDubboService.create(po));
     }

@@ -11,6 +11,8 @@ public interface MessageDataRepository {
 
     boolean createPrivateMessage(ImPrivateMessagePo po);
 
+    boolean createPrivateMessageIgnoreDuplicateMessageId(ImPrivateMessagePo po);
+
     boolean createGroupMessage(ImGroupMessagePo po);
 
     List<ImPrivateMessagePo> listPrivateMessages(Long sessionId, Long fromSequenceExclusive, int limit);

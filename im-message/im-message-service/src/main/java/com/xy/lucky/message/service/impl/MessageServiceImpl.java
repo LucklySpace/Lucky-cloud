@@ -30,6 +30,7 @@ import com.xy.lucky.message.service.MessageService;
 import com.xy.lucky.message.service.MuteService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
@@ -44,6 +45,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
  * 消息服务实现。
@@ -67,6 +70,7 @@ public class MessageServiceImpl implements MessageService {
     private static final int CONTENT_TYPE_RECALL = 453;
     /** 编辑消息内容类型常量，替代魔法数字 451 */
     private static final int CONTENT_TYPE_EDIT = 451;
+    private static final long DEFAULT_SESSION_CACHE_TTL_MS = Duration.ofMinutes(10).toMillis();
 
     private final MessageLifecycleOrchestrator messageLifecycleOrchestrator;
     private final MessageMapper messageMapper;
@@ -76,6 +80,13 @@ public class MessageServiceImpl implements MessageService {
     private final MessageMappingConverters messageMappingConverters;
     private final OfflineMessageMapper offlineMessageMapper;
     private final SessionSequenceAllocator sessionSequenceAllocator;
+    private final ConcurrentMap<SingleSessionKey, CachedSession> singleSessionCache = new ConcurrentHashMap<>();
+
+    @Value("${lucky.im.message.session-cache.single-ttl-ms:600000}")
+    private long singleSessionCacheTtlMs;
+
+    @Value("${lucky.im.message.session-cache.single-max-size:100000}")
+    private int singleSessionCacheMaxSize;
 
     @Override
     public SingleMessageSendVo sendSingleMessage(IMSingleMessage singleMessageDto) {
@@ -89,19 +100,18 @@ public class MessageServiceImpl implements MessageService {
         ImSessionPo session = resolveOrCreateSingleSession(fromUserId, toUserId);
 
         prepareMessage(singleMessageDto);
-        ImPrivateMessagePo existingMessage = messageDataRepository.findPrivateMessage(
-                parseRequiredLong(singleMessageDto.getMessageId(), "messageId"));
-        if (existingMessage != null) {
-            singleMessageDto.setSequence(existingMessage.getSequence());
-            log.info("忽略重复单聊消息发送: messageId={}, sessionId={}",
-                    singleMessageDto.getMessageId(), existingMessage.getSessionId());
-            return new SingleMessageSendVo(singleMessageDto);
-        }
         ImPrivateMessagePo messagePo = messageMapper.toImPrivateMessagePo(singleMessageDto);
         messagePo.setMessageId(parseRequiredLong(singleMessageDto.getMessageId(), "messageId"));
         messagePo.setSessionId(session.getSessionId());
         messagePo.setSequence(nextSequence(session.getSessionId(), false));
-        if (!messageDataRepository.createPrivateMessage(messagePo)) {
+        if (!messageDataRepository.createPrivateMessageIgnoreDuplicateMessageId(messagePo)) {
+            ImPrivateMessagePo existingMessage = messageDataRepository.findPrivateMessage(messagePo.getMessageId());
+            if (existingMessage != null) {
+                singleMessageDto.setSequence(existingMessage.getSequence());
+                log.info("忽略重复单聊消息发送: messageId={}, sessionId={}",
+                        singleMessageDto.getMessageId(), existingMessage.getSessionId());
+                return new SingleMessageSendVo(singleMessageDto);
+            }
             throw new MessageException(ResultCode.MSG_OPERATION_FAILED, "单聊消息保存失败");
         }
 
@@ -110,7 +120,7 @@ public class MessageServiceImpl implements MessageService {
 
         List<String> targetUserIds = distinctUsers(List.of(singleMessageDto.getFromId(), singleMessageDto.getToId()));
         messageLifecycleOrchestrator.dispatch(singleMessageDto.getMessageType(), singleMessageDto, targetUserIds, singleMessageDto.getMessageId(), String.valueOf(session.getSessionId()));
-        log.info("单聊消息发送成功: sessionId={}, messageId={}, fromId={}, toId={}",
+        log.debug("单聊消息发送成功: sessionId={}, messageId={}, fromId={}, toId={}",
                 session.getSessionId(), singleMessageDto.getMessageId(), singleMessageDto.getFromId(), singleMessageDto.getToId());
         return new SingleMessageSendVo(singleMessageDto);
     }
@@ -153,7 +163,7 @@ public class MessageServiceImpl implements MessageService {
         updateGroupChatViews(session.getSessionId(), SessionMessageHead.fromGroup(messagePo), fromUserId, memberIds);
 
         messageLifecycleOrchestrator.dispatch(groupMessageDto.getMessageType(), groupMessageDto, targetUserIds, groupMessageDto.getMessageId(), String.valueOf(session.getSessionId()));
-        log.info("群聊消息发送成功: sessionId={}, groupId={}, messageId={}, memberCount={}",
+        log.debug("群聊消息发送成功: sessionId={}, groupId={}, messageId={}, memberCount={}",
                 session.getSessionId(), groupId, groupMessageDto.getMessageId(), targetUserIds.size());
         return new GroupMessageSendVo(groupMessageDto);
     }
@@ -173,7 +183,7 @@ public class MessageServiceImpl implements MessageService {
         // 视频信令无会话 → sessionId 传 null，outbox 层按 messageId 兜底分片
         messageLifecycleOrchestrator.dispatch(IMessageType.VIDEO_MESSAGE.getCode(), videoMessageDto,
                 distinctUsers(List.of(videoMessageDto.getFromId(), videoMessageDto.getToId())), messageId, null);
-        log.info("视频消息已下发: messageId={}, fromId={}, toId={}", messageId, videoMessageDto.getFromId(), videoMessageDto.getToId());
+        log.debug("视频消息已下发: messageId={}, fromId={}, toId={}", messageId, videoMessageDto.getFromId(), videoMessageDto.getToId());
     }
 
     @Override
@@ -230,7 +240,7 @@ public class MessageServiceImpl implements MessageService {
                 .toList());
 
         messageLifecycleOrchestrator.dispatch(IMessageType.GROUP_OPERATION.getCode(), groupActionDto, targetUserIds, groupActionDto.getMessageId(), String.valueOf(session.getSessionId()));
-        log.info("群操作消息发送成功: sessionId={}, groupId={}, messageId={}, targetCount={}",
+        log.debug("群操作消息发送成功: sessionId={}, groupId={}, messageId={}, targetCount={}",
                 session.getSessionId(), groupId, groupActionDto.getMessageId(), targetUserIds.size());
     }
 
@@ -279,7 +289,7 @@ public class MessageServiceImpl implements MessageService {
         }
         // 消息操作(撤回/编辑)自带独立 messageId，outbox 按其 messageId 兜底分片即可（无需与原会话共置）
         messageLifecycleOrchestrator.dispatch(IMessageType.MESSAGE_OPERATION.getCode(), dto, targetUserIds, dto.getMessageId(), null);
-        log.info("消息{}成功: actionMessageId={}, targetMessageId={}, targetCount={}",
+        log.debug("消息{}成功: actionMessageId={}, targetMessageId={}, targetCount={}",
                 actionName, dto.getMessageId(), targetMessageId, targetUserIds.size());
     }
 
@@ -431,8 +441,14 @@ public class MessageServiceImpl implements MessageService {
     }
 
     private ImSessionPo resolveOrCreateSingleSession(Long fromUserId, Long toUserId) {
+        SingleSessionKey key = SingleSessionKey.of(fromUserId, toUserId);
+        ImSessionPo cached = getCachedSingleSession(key);
+        if (cached != null) {
+            return cached;
+        }
         ImSessionPo session = messageDataRepository.findSessionBySingleUsers(fromUserId, toUserId);
         if (session != null) {
+            cacheSingleSession(key, session);
             return session;
         }
         Long sessionId = messageRpcClients.getBizIdService().nextSessionId();
@@ -443,9 +459,39 @@ public class MessageServiceImpl implements MessageService {
                 .setUserBId(Math.max(fromUserId, toUserId))
                 .setSessionStatus(SESSION_STATUS_NORMAL);
         if (!messageDataRepository.createSession(created)) {
-            throw new MessageException(ResultCode.MSG_CHAT_OPERATION_FAILED, "创建单聊会话失败");
+            ImSessionPo raced = messageDataRepository.findSessionBySingleUsers(fromUserId, toUserId);
+            if (raced == null) {
+                throw new MessageException(ResultCode.MSG_CHAT_OPERATION_FAILED, "创建单聊会话失败");
+            }
+            cacheSingleSession(key, raced);
+            return raced;
         }
+        cacheSingleSession(key, created);
         return created;
+    }
+
+    private ImSessionPo getCachedSingleSession(SingleSessionKey key) {
+        CachedSession cached = singleSessionCache.get(key);
+        if (cached == null) {
+            return null;
+        }
+        long ttlMs = singleSessionCacheTtlMs > 0 ? singleSessionCacheTtlMs : DEFAULT_SESSION_CACHE_TTL_MS;
+        if (System.currentTimeMillis() - cached.cachedAtMs > ttlMs) {
+            singleSessionCache.remove(key, cached);
+            return null;
+        }
+        return cached.session;
+    }
+
+    private void cacheSingleSession(SingleSessionKey key, ImSessionPo session) {
+        if (session == null || singleSessionCacheMaxSize == 0) {
+            return;
+        }
+        int maxSize = singleSessionCacheMaxSize > 0 ? singleSessionCacheMaxSize : 100000;
+        if (singleSessionCache.size() >= maxSize) {
+            singleSessionCache.clear();
+        }
+        singleSessionCache.put(key, new CachedSession(session, System.currentTimeMillis()));
     }
 
     private ImSessionPo resolveOrCreateGroupSession(Long groupId) {
@@ -509,6 +555,16 @@ public class MessageServiceImpl implements MessageService {
         if (!messageDataRepository.incrementChatViewIfExists(head, senderView)) {
             throw new MessageException(ResultCode.MSG_CHAT_OPERATION_FAILED, "更新会话视图失败");
         }
+    }
+
+    private record SingleSessionKey(Long userAId, Long userBId) {
+
+        private static SingleSessionKey of(Long fromUserId, Long toUserId) {
+            return new SingleSessionKey(Math.min(fromUserId, toUserId), Math.max(fromUserId, toUserId));
+        }
+    }
+
+    private record CachedSession(ImSessionPo session, long cachedAtMs) {
     }
 
     private List<String> resolveActionTargets(IMessageAction action) {

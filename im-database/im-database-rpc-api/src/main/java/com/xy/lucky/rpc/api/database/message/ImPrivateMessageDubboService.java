@@ -41,6 +41,14 @@ public interface ImPrivateMessageDubboService {
     Boolean create(ImPrivateMessagePo messagePo);
 
     /**
+     * 按 message_id 幂等插入消息。
+     *
+     * @param messagePo 消息
+     * @return true=新插入；false=message_id 已存在。其他唯一约束冲突应继续抛出，避免吞掉序号冲突。
+     */
+    Boolean createIgnoreDuplicateMessageId(ImPrivateMessagePo messagePo);
+
+    /**
      * 批量插入消息
      *
      * @param messagePoList 消息列表

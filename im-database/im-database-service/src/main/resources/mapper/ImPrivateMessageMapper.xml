@@ -4,6 +4,50 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.xy.lucky.database.web.mapper.ImPrivateMessageMapper">
 
+    <insert id="insertIgnoreDuplicateMessageId">
+        INSERT INTO im_private_message (
+            message_id,
+            session_id,
+            from_user_id,
+            to_user_id,
+            message_content_type,
+            message,
+            message_time,
+            sequence,
+            message_temp_id,
+            reply_to_message_id,
+            extra,
+            shard_key,
+            creator,
+            create_time,
+            updater,
+            update_time,
+            deleted,
+            version
+        )
+        VALUES (
+            #{messageId},
+            #{sessionId},
+            #{fromId},
+            #{toId},
+            #{messageContentType},
+            #{message,typeHandler=com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler},
+            #{messageTime},
+            #{sequence},
+            #{messageTempId},
+            #{replyToMessageId},
+            #{extra,typeHandler=com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler},
+            COALESCE(#{shardKey}, 0),
+            COALESCE(#{creator}, ''),
+            COALESCE(#{createTime}, CURRENT_TIMESTAMP(3)),
+            COALESCE(#{updater}, ''),
+            COALESCE(#{updateTime}, CURRENT_TIMESTAMP(3)),
+            COALESCE(#{deleted}, false),
+            COALESCE(#{version}, 0)
+        )
+        ON CONFLICT (message_id) DO NOTHING
+    </insert>
+
     <select id="selectBySession" resultType="com.xy.lucky.domain.po.ImPrivateMessagePo">
         SELECT message_id,
                session_id,

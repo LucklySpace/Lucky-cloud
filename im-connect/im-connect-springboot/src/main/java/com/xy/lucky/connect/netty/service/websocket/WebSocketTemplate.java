@@ -101,6 +101,13 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
             log.warn("未配置任何 WebSocket 端口，启动终止");
             return;
         }
+        String protocolType = nettyProperties.getProtocol();
+        boolean protocolKnown = PROTOCOL_MAP.containsKey(protocolType);
+        ChannelOutboundHandler protocolHandler =
+                PROTOCOL_MAP.getOrDefault(protocolType, PROTOCOL_MAP.get("proto"));
+        if (!protocolKnown) {
+            log.warn("未知 WebSocket 协议类型: {}, 使用默认 proto", protocolType);
+        }
 
         // 初始化 Netty
         bootstrap = new ServerBootstrap();
@@ -113,13 +120,13 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
                 // 设置服务端NIO通信类型
                 .channel(NettyEventLoopFactory.serverSocketChannelClass())
                 // 设置 TCP 参数，SO_BACKLOG 表示队列大小，用于处理临时的高并发连接请求，合理设置能避免拒绝服务
-                .option(ChannelOption.SO_BACKLOG, 1024)
+                .option(ChannelOption.SO_BACKLOG, nettyProperties.getSoBacklog())
                 // 是否允许重用 Socket 地址，避免某些情况下的端口占用问题
                 .option(ChannelOption.SO_REUSEADDR, true)
                 // 对象池分配器：作用于每个连接(child)，而非监听 socket
                 .childOption(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
                 // 每连接接收缓冲区大小（childOption 才作用于已建立的连接）
-                .childOption(ChannelOption.SO_RCVBUF, 16 * 1024)
+                .childOption(ChannelOption.SO_RCVBUF, nettyProperties.getReceiveBufferBytes())
                 // 是否开启 TCP 底层心跳机制 保持长连接状态，避免连接频繁断开重连
                 .childOption(ChannelOption.SO_KEEPALIVE, true)
                 // TCP 默认开启 Nagle 算法，该算法的作用是尽可能发送大数据块，减少网络传输。TCP_NODELAY 参数控制是否启用 Nagle 算法；禁用 Nagle 算法，减少延迟，提高实时性
@@ -141,11 +148,10 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
                                 new ReadTimeoutHandler(nettyProperties.getHandshakeTimeoutSeconds()));
 
                         String wsPath = nettyProperties.getWebsocket().getPath();
-                        String protocolType = nettyProperties.getProtocol();
-
                         // HTTP 编解码及聚合
                         pipeline.addLast("http-codec", new HttpServerCodec());
-                        pipeline.addLast("aggregator", new HttpObjectAggregator(1024 * 128));
+                        pipeline.addLast("aggregator",
+                                new HttpObjectAggregator(nettyProperties.getHttpAggregatorMaxContentLength()));
                         pipeline.addLast("chunked", new ChunkedWriteHandler());
 
                         // 权限/鉴权（自定义 handler）
@@ -153,19 +159,10 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
 
                         // WebSocket 协议处理
                         pipeline.addLast("ws-protocol", new WebSocketServerProtocolHandler(wsPath, protocolType, true,
-                                65536 * 10));
-
-                        ChannelOutboundHandler handler =
-                                PROTOCOL_MAP.getOrDefault(protocolType, PROTOCOL_MAP.get("proto"));
+                                wsConfig.getMaxFramePayloadLength()));
 
                         // 协议编解码器
-                        pipeline.addLast("protocol", handler);
-
-                        log.info("序列化协议：{}", protocolType);
-
-                        if (!PROTOCOL_MAP.containsKey(protocolType)) {
-                            log.warn("未知协议类型: {}, 使用默认 proto", protocolType);
-                        }
+                        pipeline.addLast("protocol", protocolHandler);
                     }
                 });
 
@@ -173,7 +170,13 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
         try {
             bindPorts();
             ready.set(true);
-            log.info("WebSocket 服务器启动完毕 端口: {}", channelFutures.keySet());
+            log.info("WebSocket 服务器启动完毕: ports={}, protocol={}, backlog={}, rcvbuf={}, aggregator={}, frameMax={}",
+                    channelFutures.keySet(),
+                    protocolKnown ? protocolType : "proto",
+                    nettyProperties.getSoBacklog(),
+                    nettyProperties.getReceiveBufferBytes(),
+                    nettyProperties.getHttpAggregatorMaxContentLength(),
+                    wsConfig.getMaxFramePayloadLength());
         } catch (Exception ex) {
             log.error("WebSocket 服务器启动失败", ex);
             shutdown();

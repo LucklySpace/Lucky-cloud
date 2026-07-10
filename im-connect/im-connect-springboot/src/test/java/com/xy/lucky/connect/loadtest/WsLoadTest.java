@@ -30,6 +30,8 @@ class WsLoadTest {
         c.path = System.getProperty("lt.path", c.path);
         c.deviceType = System.getProperty("lt.deviceType", c.deviceType);
         c.userPrefix = System.getProperty("lt.userPrefix", c.userPrefix);
+        c.userBase = Long.getLong("lt.userBase", c.userBase);
+        c.userPoolSize = Integer.getInteger("lt.userPoolSize", c.userPoolSize);
         c.connections = Integer.getInteger("lt.connections", c.connections);
         c.rampSeconds = Integer.getInteger("lt.rampSeconds", c.rampSeconds);
         c.holdSeconds = Integer.getInteger("lt.holdSeconds", c.holdSeconds);

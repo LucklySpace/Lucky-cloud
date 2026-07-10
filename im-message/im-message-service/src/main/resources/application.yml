@@ -38,6 +38,8 @@ spring:
   rabbitmq:
     listener:
       simple:
+        concurrency: ${IM_MESSAGE_RABBIT_CONCURRENCY:4}
+        max-concurrency: ${IM_MESSAGE_RABBIT_MAX_CONCURRENCY:16}
         prefetch: ${IM_MESSAGE_RABBIT_PREFETCH:100}
         default-requeue-rejected: false
         retry:
@@ -46,6 +48,11 @@ spring:
           initial-interval: ${IM_MESSAGE_RABBIT_RETRY_INITIAL_INTERVAL:200ms}
           multiplier: ${IM_MESSAGE_RABBIT_RETRY_MULTIPLIER:2.0}
           max-interval: ${IM_MESSAGE_RABBIT_RETRY_MAX_INTERVAL:2s}
+
+thread-pool:
+  io-max-size: 200
+  message-push-queue-capacity: 20000
+  scheduled-size: 4
 
 dubbo: # dubbo
   scan:
@@ -109,11 +116,22 @@ seata:
 lucky:
   im:
     message:
+      upstream:
+        # 上行分区数：必须与 connect 侧 lucky.im.message.upstream.partition-count 逐字一致，
+        # 否则 connect 会发往未绑定的 IM-MESSAGE.{p}，消息被 Broker 丢弃。取 256 的因子（与表分片同轴）。
+        partition-count: 64
+      partition:
+        # 开启后分区队列由 UpstreamPartitionCoordinator 按 HRW 归属独占消费（每分区恰好一个实例），
+        # 配合 consumer-concurrency=1 才能把 connect 侧的会话内顺序传导到消费端。
+        affinity-enabled: true
+        consumer-concurrency: 1        # 单分区单消费者，保证同一上行分区内顺序
+        prefetch: 64
       dispatch:
         max-retry: 3
         retry-delay-ms: 1000
         worker-size: 4                 # 分发/发布分片 worker 数；同一 session 固定落同一 worker，跨 session 并行
         queue-capacity: 10000          # 全局分发缓冲容量，启动时按 worker-size 切分为多个有界队列
+        offer-timeout-ms: 5            # 分发队列满时短暂等待吸收尖峰；超时后走重试/补投
         confirm-timeout-ms: 5000
         confirm-timeout-check-interval-ms: 1000
         retry-wheel:

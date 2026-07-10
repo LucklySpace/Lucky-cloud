@@ -38,6 +38,12 @@ public class ThreadPoolConfig {
     @Value("${thread-pool.io-max-size:200}")
     private int ioMaxSize;
 
+    @Value("${thread-pool.message-push-queue-capacity:20000}")
+    private int messagePushQueueCapacity;
+
+    @Value("${thread-pool.scheduled-size:4}")
+    private int scheduledSize;
+
     /**
      * 主虚拟线程池（@Primary，用于 @Async 默认和 I/O 密集型任务）
      * <p>
@@ -98,7 +104,7 @@ public class ThreadPoolConfig {
                 coreSize,
                 maxSize,
                 30L, TimeUnit.SECONDS,
-                new LinkedBlockingQueue<>(5000),
+                new LinkedBlockingQueue<>(Math.max(1000, messagePushQueueCapacity)),
                 threadFactory,
                 rejectedHandler
         );
@@ -109,7 +115,7 @@ public class ThreadPoolConfig {
      */
     @Bean("scheduledExecutor")
     public ScheduledExecutorService scheduledExecutor() {
-        return Executors.newScheduledThreadPool(4, r -> {
+        return Executors.newScheduledThreadPool(Math.max(2, scheduledSize), r -> {
             Thread t = new Thread(r, "im-scheduled");
             t.setDaemon(true);
             return t;

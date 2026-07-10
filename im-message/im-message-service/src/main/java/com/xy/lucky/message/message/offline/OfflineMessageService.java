@@ -16,6 +16,22 @@ public interface OfflineMessageService {
     void store(String userId, OfflineMessageRecord record);
 
     /**
+     * 批量存储离线消息（群消息扇出到 N 个离线用户时使用）。
+     * <p>逐条 {@link #store} 会产生 N 次发号 RPC + N 次写库 RPC；数据库实现应批量发号 + 批量入库。
+     * 默认退化为逐条调用，保证非数据库实现（如 Redis 兜底）无需改动。
+     *
+     * @param items 待存储的 (用户, 记录) 列表
+     */
+    default void storeBatch(List<PendingOfflineMessage> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        for (PendingOfflineMessage item : items) {
+            store(item.userId(), item.record());
+        }
+    }
+
+    /**
      * 拉取离线消息。数据库实现会先 claim，待成功落入 outbox 后再 ack 删除。
      *
      * @param userId 用户 ID

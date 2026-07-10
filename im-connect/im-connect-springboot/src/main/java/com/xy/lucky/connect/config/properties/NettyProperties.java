@@ -87,6 +87,21 @@ public class NettyProperties {
     private int maxConnections = 0;
 
     /**
+     * 服务端 accept 队列长度。最大在线/突发建连时，过小会导致握手排队和连接失败。
+     */
+    private int soBacklog = 8192;
+
+    /**
+     * 每连接接收缓冲区大小。IM 长连接多数为空闲/小包，默认保持 16KB，避免空闲连接直接内存膨胀。
+     */
+    private int receiveBufferBytes = 16 * 1024;
+
+    /**
+     * WebSocket HTTP 握手阶段聚合上限。
+     */
+    private int httpAggregatorMaxContentLength = 128 * 1024;
+
+    /**
      * TCP 配置
      */
     @NestedConfigurationProperty
@@ -112,6 +127,11 @@ public class NettyProperties {
          * TCP 监听端口列表
          */
         private List<Integer> port;
+
+        /**
+         * TCP 帧最大长度。
+         */
+        private int maxFrameLength = 10 * 1024 * 1024;
     }
 
     /**
@@ -133,5 +153,10 @@ public class NettyProperties {
          * WebSocket 监听端口列表
          */
         private List<Integer> port;
+
+        /**
+         * WebSocket 单帧最大载荷。
+         */
+        private int maxFramePayloadLength = 640 * 1024;
     }
 }

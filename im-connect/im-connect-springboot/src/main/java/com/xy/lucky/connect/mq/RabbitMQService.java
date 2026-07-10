@@ -2,16 +2,16 @@ package com.xy.lucky.connect.mq;
 
 import com.rabbitmq.client.Channel;
 import com.xy.lucky.connect.config.LogConstant;
-import com.xy.lucky.connect.domain.MessageEvent;
+import com.xy.lucky.connect.message.MessageHandler;
 import com.xy.lucky.core.utils.StringUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.core.Message;
+import org.springframework.amqp.core.ReturnedMessage;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
@@ -33,7 +33,7 @@ import java.util.concurrent.TimeUnit;
 public class RabbitMQService {
 
     private final RabbitTemplate rabbitTemplate;
-    private final ApplicationEventPublisher eventPublisher;
+    private final MessageHandler messageHandler;
 
     /**
      * 使用机器码作为队列名称，保持与 core 模块一致
@@ -118,6 +118,14 @@ public class RabbitMQService {
                         log.warn("发布确认超时/异常: routingKey={}, corrId={}, err={}", routingKey, corrId, ex.toString());
                         return false;
                     }
+                    // mandatory=true 时无匹配队列：Broker 先 return 再 ack，只看 ack 会把丢弃的消息误判为投递成功。
+                    // Spring AMQP 保证 returned 在 future 完成前写入 CorrelationData，故此处可安全读取。
+                    ReturnedMessage returned = correlationData.getReturned();
+                    if (returned != null) {
+                        log.error("消息无法路由到任何队列(已被丢弃): exchange={}, routingKey={}, corrId={}, replyText={}",
+                                returned.getExchange(), returned.getRoutingKey(), corrId, returned.getReplyText());
+                        return false;
+                    }
                     boolean ack = confirm != null && confirm.isAck();
                     if (!ack) {
                         log.warn("Broker 未确认(nack)消息: routingKey={}, corrId={}, reason={}",
@@ -151,7 +159,7 @@ public class RabbitMQService {
     public void handleMessage(String message, Message amqpMessage, Channel channel) {
         log.debug("收到 RabbitMQ 消息: queue={}, message={}", queueName, message);
         try {
-            eventPublisher.publishEvent(new MessageEvent(message));
+            messageHandler.handleMessage(message);
             Long tag = amqpMessage.getMessageProperties().getDeliveryTag();
             if (tag != null) {
                 channel.basicAck(tag, false);

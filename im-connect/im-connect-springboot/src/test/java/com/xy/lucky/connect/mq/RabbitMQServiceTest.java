@@ -3,11 +3,14 @@ package com.xy.lucky.connect.mq;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.amqp.AmqpException;
+import org.springframework.amqp.core.Message;
+import org.springframework.amqp.core.ReturnedMessage;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.context.ApplicationEventPublisher;
+import com.xy.lucky.connect.message.MessageHandler;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -31,8 +34,8 @@ class RabbitMQServiceTest {
     @BeforeEach
     void setUp() {
         rabbitTemplate = mock(RabbitTemplate.class);
-        ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
-        service = new RabbitMQService(rabbitTemplate, publisher);
+        MessageHandler messageHandler = mock(MessageHandler.class);
+        service = new RabbitMQService(rabbitTemplate, messageHandler);
         ReflectionTestUtils.setField(service, "exchangeName", "IM-SERVER");
         ReflectionTestUtils.setField(service, "confirmTimeoutMs", 2000L);
     }
@@ -57,6 +60,26 @@ class RabbitMQServiceTest {
     void brokerNack_completesFalse() throws Exception {
         stubConfirm(false, "queue full");
         CompletableFuture<Boolean> result = service.sendToBrokerConfirmed("IM-MESSAGE", "payload", "corr-2");
+        assertThat(result.get(1, TimeUnit.SECONDS)).isFalse();
+    }
+
+    /**
+     * 无匹配队列（如上行分区数两侧不一致）时 Broker 先 return 再 ack。
+     * 若只看 ack 会回执客户端“已接收”，而消息已被丢弃——必须判定为失败。
+     */
+    @Test
+    void unroutableMessage_completesFalseDespiteAck() throws Exception {
+        doAnswer(invocation -> {
+            CorrelationData cd = invocation.getArgument(3, CorrelationData.class);
+            cd.setReturned(new ReturnedMessage(
+                    new Message("payload".getBytes(StandardCharsets.UTF_8)),
+                    312, "NO_ROUTE", "IM-SERVER", "IM-MESSAGE.99"));
+            cd.getFuture().complete(new CorrelationData.Confirm(true, null));
+            return null;
+        }).when(rabbitTemplate).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
+
+        CompletableFuture<Boolean> result = service.sendToBrokerConfirmed("IM-MESSAGE.99", "payload", "corr-unroutable");
+
         assertThat(result.get(1, TimeUnit.SECONDS)).isFalse();
     }
 

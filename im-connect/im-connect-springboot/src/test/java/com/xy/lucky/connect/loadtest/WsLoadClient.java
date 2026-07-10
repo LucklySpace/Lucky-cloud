@@ -50,6 +50,8 @@ public final class WsLoadClient {
         public String path = "/im";
         public String deviceType = "web";
         public String userPrefix = "lt-";
+        public long userBase = 0;          // >0 时使用数字用户池: userBase + (i % userPoolSize)
+        public int userPoolSize = 0;
         public int connections = 1_000;
         public int rampSeconds = 10;
         public int holdSeconds = 30;
@@ -87,7 +89,7 @@ public final class WsLoadClient {
                     : TimeUnit.SECONDS.toNanos(c.rampSeconds) / Math.max(1, c.connections);
 
             for (int i = 0; i < c.connections; i++) {
-                final String userId = c.userPrefix + i;
+                final String userId = userId(c, i);
                 final String token = JwtUtil.createToken(userId, 1L, 2, ChronoUnit.HOURS);
                 final int port = c.port + (c.ports > 1 ? (i % c.ports) : 0);
                 URI uri = URI.create("ws://" + c.host + ":" + port + c.path
@@ -96,12 +98,13 @@ public final class WsLoadClient {
                 WebSocketClientHandshaker handshaker = WebSocketClientHandshakerFactory.newHandshaker(
                         uri, WebSocketVersion.V13, "json", true, new DefaultHttpHeaders(), 1 << 20);
 
+                final int userNo = i;
                 b.handler(new ChannelInitializer<SocketChannel>() {
                     @Override
                     protected void initChannel(SocketChannel ch) {
                         ch.pipeline().addLast(new HttpClientCodec());
                         ch.pipeline().addLast(new HttpObjectAggregator(1 << 20));
-                        ch.pipeline().addLast(new WsConnectionHandler(handshaker, c, userId));
+                        ch.pipeline().addLast(new WsConnectionHandler(handshaker, c, userId, userNo));
                     }
                 });
 
@@ -181,13 +184,15 @@ public final class WsLoadClient {
         private final WebSocketClientHandshaker handshaker;
         private final Config cfg;
         private final String userId;
+        private final int userNo;
         private final java.util.concurrent.ConcurrentHashMap<String, Long> pending = new java.util.concurrent.ConcurrentHashMap<>();
         private io.netty.channel.ChannelPromise handshakeFuture;
 
-        WsConnectionHandler(WebSocketClientHandshaker handshaker, Config cfg, String userId) {
+        WsConnectionHandler(WebSocketClientHandshaker handshaker, Config cfg, String userId, int userNo) {
             this.handshaker = handshaker;
             this.cfg = cfg;
             this.userId = userId;
+            this.userNo = userNo;
         }
 
         @Override
@@ -229,9 +234,19 @@ public final class WsLoadClient {
             ch.eventLoop().scheduleAtFixedRate(() -> {
                 if (!ch.isActive()) return;
                 String reqId = userId + "-" + System.nanoTime();
+                String toId = userId(cfg, userNo + 1);
+                long now = System.currentTimeMillis();
                 String payload = "{\"code\":1000,\"requestId\":\"" + reqId + "\","
                         + "\"deviceType\":\"" + cfg.deviceType + "\","
-                        + "\"data\":{\"content\":\"lt\"},\"ids\":[\"" + userId + "\"]}";
+                        + "\"data\":{"
+                        + "\"toId\":\"" + toId + "\","
+                        + "\"messageType\":1000,"
+                        + "\"messageTempId\":\"" + reqId + "\","
+                        + "\"messageContentType\":1,"
+                        + "\"messageTime\":" + now + ","
+                        + "\"messageBody\":{\"text\":\"lt\"}"
+                        + "},"
+                        + "\"ids\":[\"" + userId + "\",\"" + toId + "\"]}";
                 pending.put(reqId, System.nanoTime());
                 ch.writeAndFlush(new io.netty.handler.codec.http.websocketx.TextWebSocketFrame(payload));
                 msgSent.incrementAndGet();
@@ -265,5 +280,12 @@ public final class WsLoadClient {
             }
             ctx.close();
         }
+    }
+
+    private static String userId(Config c, int i) {
+        if (c.userBase > 0 && c.userPoolSize > 0) {
+            return String.valueOf(c.userBase + Math.floorMod(i, c.userPoolSize));
+        }
+        return c.userPrefix + i;
     }
 }

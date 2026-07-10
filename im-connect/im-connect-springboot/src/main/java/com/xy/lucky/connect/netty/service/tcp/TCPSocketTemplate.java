@@ -117,11 +117,11 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
                 // 设置服务端 NIO 通信类型
                 .channel(NettyEventLoopFactory.serverSocketChannelClass())
                 // TCP 参数配置
-                .option(ChannelOption.SO_BACKLOG, 1024)
+                .option(ChannelOption.SO_BACKLOG, nettyProperties.getSoBacklog())
                 .option(ChannelOption.SO_REUSEADDR, true)
                 // 子 Channel 配置（作用于已建立的连接）
                 .childOption(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
-                .childOption(ChannelOption.SO_RCVBUF, 16 * 1024)
+                .childOption(ChannelOption.SO_RCVBUF, nettyProperties.getReceiveBufferBytes())
                 .childOption(ChannelOption.SO_KEEPALIVE, true)
                 .childOption(ChannelOption.TCP_NODELAY, true)
                 // 出站写缓冲高/低水位：超过高水位 channel 变不可写，推送侧据此背压，防止慢消费者堆积 OOM
@@ -143,7 +143,7 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
 
                         // 帧解码器：处理 TCP 粘包/拆包
                         pipeline.addLast("frameDecoder", new LengthFieldBasedFrameDecoder(
-                                10 * 1024 * 1024, 0, 4, 0, 4));
+                                nettyProperties.getTcp().getMaxFrameLength(), 0, 4, 0, 4));
 
                         // 帧编码器：在发送数据前添加 4 字节长度
                         pipeline.addLast("frameEncoder", new LengthFieldPrepender(4));
@@ -165,7 +165,12 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
         try {
             bindPorts();
             ready.set(true);
-            log.info("TCP 服务器启动完毕 端口: {}", channelFutures.keySet());
+            log.info("TCP 服务器启动完毕: ports={}, protocol={}, backlog={}, rcvbuf={}, frameMax={}",
+                    channelFutures.keySet(),
+                    nettyProperties.getProtocol(),
+                    nettyProperties.getSoBacklog(),
+                    nettyProperties.getReceiveBufferBytes(),
+                    nettyProperties.getTcp().getMaxFrameLength());
         } catch (Exception ex) {
             log.error("TCP 服务器启动失败", ex);
             shutdown();

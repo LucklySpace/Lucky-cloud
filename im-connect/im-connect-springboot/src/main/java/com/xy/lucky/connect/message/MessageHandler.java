@@ -1,7 +1,6 @@
 package com.xy.lucky.connect.message;
 
 import com.xy.lucky.connect.config.LogConstant;
-import com.xy.lucky.connect.domain.MessageEvent;
 import com.xy.lucky.connect.message.process.impl.*;
 import com.xy.lucky.connect.utils.JacksonUtil;
 import com.xy.lucky.core.enums.IMessageType;
@@ -9,7 +8,6 @@ import com.xy.lucky.core.model.IMessageWrap;
 import com.xy.lucky.core.utils.StringUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import java.util.Objects;
@@ -37,9 +35,8 @@ public class MessageHandler {
 
     private final BusinessNotificationProcess businessNotificationProcess;
 
-    @EventListener(MessageEvent.class)
-    public void handleMessage(MessageEvent messageEvent) {
-        String body = messageEvent.getBody();
+    /** 下行消息处理入口，由 {@code RabbitMQService} 的监听器直接调用。 */
+    public void handleMessage(String body) {
         if (StringUtils.isBlank(body) || body.trim().isEmpty()) {
             log.warn("收到空消息体，忽略处理");
             return;
@@ -75,6 +72,11 @@ public class MessageHandler {
             log.debug("消息分发完成，type={}, requestId={}", msgType, messageWrap.getRequestId());
         } catch (Exception e) {
             log.error("处理消息时出错，type={}, requestId={}, err={}", msgType, messageWrap.getRequestId(), e.getMessage(), e);
+            // 不能吞：RabbitMQService 仅在本方法抛异常时 basicNack，否则一律 basicAck。
+            // 吞掉会让「手动 ACK + nack」形同虚设——推送失败的消息被静默确认并丢失。
+            // 注：上面的畸形消息（反序列化为 null / 未知类型）属不可重试的毒消息，仍走 return → ACK 丢弃。
+            throw new IllegalStateException(
+                    "下行消息处理失败: type=" + msgType + ", requestId=" + messageWrap.getRequestId(), e);
         }
     }
 

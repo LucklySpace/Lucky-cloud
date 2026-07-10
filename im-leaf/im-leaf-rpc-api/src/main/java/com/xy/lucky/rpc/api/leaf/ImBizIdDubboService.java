@@ -41,6 +41,15 @@ public interface ImBizIdDubboService {
 
     Long nextOfflineMessageId();
 
+    /**
+     * 批量申请离线消息 ID。
+     * <p>群消息扇出到 N 个离线用户时，逐个 {@link #nextOfflineMessageId()} 会产生 N 次 Dubbo 往返；
+     * 而雪花 ID 在服务端是内存生成，故一次调用批量返回，把 N 次 RPC 压成 1 次。
+     *
+     * @param count 需要的 ID 个数（{@code <=0} 返回空列表）
+     */
+    java.util.List<Long> nextOfflineMessageIds(int count);
+
     Long nextOutboxId();
 
     Long nextAuthTokenId();

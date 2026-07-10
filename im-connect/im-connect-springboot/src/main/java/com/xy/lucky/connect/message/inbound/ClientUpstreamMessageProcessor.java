@@ -1,0 +1,162 @@
+package com.xy.lucky.connect.message.inbound;
+
+import com.xy.lucky.connect.config.LogConstant;
+import com.xy.lucky.connect.mq.RabbitMQService;
+import com.xy.lucky.connect.utils.JacksonUtil;
+import com.xy.lucky.core.enums.IMessageType;
+import com.xy.lucky.core.model.IMessageWrap;
+import com.xy.lucky.core.shard.ConversationKeyResolver;
+import com.xy.lucky.core.shard.SessionPartitionResolver;
+import com.xy.lucky.core.utils.StringUtils;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandlerContext;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * 客户端上行业务消息投递处理器。
+ * <p>该类封装 MQ payload、路由键计算、publisher confirm 和客户端回执，
+ * 使 Netty handler 与分片调度层保持轻量、可测试。</p>
+ */
+@Slf4j(topic = LogConstant.Message)
+@Component
+@RequiredArgsConstructor
+public class ClientUpstreamMessageProcessor {
+
+    private final RabbitMQService rabbitMQService;
+
+    @Value("${brokerId:}")
+    private String brokerId;
+
+    @Value("${lucky.im.connect.netty.client-upstream-routing-key:${lucky.im.connect.netty.config.clientUpstreamRoutingKey:}}")
+    private String clientUpstreamRoutingKey;
+
+    @Value("${lucky.im.connect.rabbitmq.routing-key-prefix:IM-}")
+    private String routingKeyPrefix;
+
+    /**
+     * 默认 true，与 im-message 侧 {@code lucky.im.message.partition.affinity-enabled} 的 base 配置对齐。
+     * 两侧默认值必须同向：若此处默认 false 而消费端亲和默认开启，上行不进分区队列，
+     * 分区队列空转、消息从老单队列被竞争消费，会话内保序会静默失效。
+     */
+    @Value("${lucky.im.message.upstream.partition-enabled:true}")
+    private boolean upstreamPartitionEnabled;
+
+    /** 必须与 im-message 侧 {@code lucky.im.message.upstream.partition-count} 一致，否则消息路由不到队列。 */
+    @Value("${lucky.im.message.upstream.partition-count:64}")
+    private int upstreamPartitionCount;
+
+    public void process(ChannelHandlerContext ctx, IMessageWrap<Object> message, String userId, IMessageType messageType) {
+        String payload = JacksonUtil.toPlainJSONString(message);
+        if (!StringUtils.hasText(payload)) {
+            log.warn("客户端上行消息序列化为空: type={}, userId={}", messageType, userId);
+            reject(ctx, message, messageType, "消息发送失败，请重试");
+            return;
+        }
+
+        String routingKey = resolveRoutingKey(message, userId);
+        Channel channel = ctx.channel();
+        rabbitMQService.sendToBrokerConfirmed(routingKey, payload, message.getRequestId())
+                .whenComplete((confirmed, ex) -> {
+                    if (ex == null && Boolean.TRUE.equals(confirmed)) {
+                        sendAck(channel, message, userId, messageType);
+                        log.debug("客户端消息已确认投递到 MQ: type={}, userId={}, routingKey={}, requestId={}",
+                                messageType, userId, routingKey, message.getRequestId());
+                    } else {
+                        sendSendFailed(channel, message, messageType, "消息发送失败，请重试");
+                        log.warn("客户端消息投递失败(未确认): type={}, userId={}, routingKey={}, requestId={}, err={}",
+                                messageType, userId, routingKey, message.getRequestId(), ex == null ? "" : ex.toString());
+                    }
+                });
+    }
+
+    public void reject(ChannelHandlerContext ctx, IMessageWrap<Object> message, IMessageType messageType, String reason) {
+        sendSendFailed(ctx.channel(), message, messageType, reason);
+    }
+
+    public int resolveShard(IMessageWrap<Object> message, String userId, int shardCount) {
+        int n = Math.max(1, shardCount);
+        Object data = message == null ? null : message.getData();
+        if (data instanceof Map<?, ?> m) {
+            String groupId = asString(m.get("groupId"));
+            if (StringUtils.hasText(groupId)) {
+                return ConversationKeyResolver.groupPartition(groupId, n);
+            }
+            String fromId = asString(m.get("fromId"));
+            String toId = asString(m.get("toId"));
+            if (StringUtils.hasText(fromId) && StringUtils.hasText(toId)) {
+                return ConversationKeyResolver.singlePartition(fromId, toId, n);
+            }
+        }
+        return SessionPartitionResolver.partitionOf(userId, n);
+    }
+
+    private void sendAck(Channel channel, IMessageWrap<Object> origin, String userId, IMessageType messageType) {
+        Map<String, Object> ackData = new HashMap<>(4);
+        ackData.put("status", "accepted");
+        ackData.put("originCode", origin.getCode());
+        ackData.put("originType", messageType.name());
+        ackData.put("requestId", origin.getRequestId());
+
+        IMessageWrap<Object> ack = IMessageWrap.builder()
+                .code(IMessageType.ACK_RESP.getCode())
+                .requestId(origin.getRequestId())
+                .timestamp(System.currentTimeMillis())
+                .deviceType(origin.getDeviceType())
+                .data(ackData)
+                .message("消息已接收")
+                .build();
+
+        Map<String, String> metadata = new HashMap<>(4);
+        metadata.put("fromId", "server");
+        metadata.put("toId", userId);
+        if (StringUtils.hasText(brokerId)) {
+            metadata.put("brokerId", brokerId);
+        }
+        ack.setMetadata(metadata);
+        writeIfActive(channel, ack);
+    }
+
+    private void sendSendFailed(Channel channel, IMessageWrap<Object> origin, IMessageType messageType, String reason) {
+        Map<String, Object> data = new HashMap<>(4);
+        data.put("status", "failed");
+        data.put("originCode", origin.getCode());
+        data.put("originType", messageType.name());
+        data.put("requestId", origin.getRequestId());
+
+        IMessageWrap<Object> failed = IMessageWrap.builder()
+                .code(IMessageType.SEND_FAILED.getCode())
+                .requestId(origin.getRequestId())
+                .timestamp(System.currentTimeMillis())
+                .deviceType(origin.getDeviceType())
+                .data(data)
+                .message(reason)
+                .build();
+        writeIfActive(channel, failed);
+    }
+
+    private void writeIfActive(Channel channel, IMessageWrap<Object> msg) {
+        if (channel != null && channel.isActive()) {
+            channel.writeAndFlush(msg);
+        }
+    }
+
+    private String resolveRoutingKey(IMessageWrap<Object> message, String userId) {
+        String base = StringUtils.hasText(clientUpstreamRoutingKey)
+                ? clientUpstreamRoutingKey
+                : (StringUtils.hasText(routingKeyPrefix) ? routingKeyPrefix : "IM-") + "MESSAGE";
+        if (!upstreamPartitionEnabled) {
+            return base;
+        }
+        return SessionPartitionResolver.partitionedName(base, resolveShard(message, userId, upstreamPartitionCount));
+    }
+
+    private static String asString(Object o) {
+        return o == null ? null : String.valueOf(o);
+    }
+}

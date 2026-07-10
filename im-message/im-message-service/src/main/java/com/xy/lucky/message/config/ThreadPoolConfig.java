@@ -86,15 +86,13 @@ public class ThreadPoolConfig {
             return t;
         };
 
-        // 自定义拒绝策略：记录日志并尝试执行
-        RejectedExecutionHandler rejectedHandler = (r, executor) -> {
-            log.warn("消息推送任务被拒绝，队列已满: queueSize={}, activeCount={}",
-                    executor.getQueue().size(), executor.getActiveCount());
-            // 尝试用调用者线程执行
-            if (!executor.isShutdown()) {
-                r.run();
-            }
-        };
+        // 拒绝策略：仅记录并丢弃，绝不用调用者线程内联执行。
+        // 该池的提交方常是 RabbitMQ 确认线程 / 重试时间轮线程，内联 r.run() 会阻塞确认回调与
+        // 重试推进，放大过载。被丢弃的分发任务对应的 outbox 记录仍为 pending，
+        // 由编排器的 recoverPendingOutbox 定时补投兜底，不丢消息。
+        RejectedExecutionHandler rejectedHandler = (r, executor) -> log.warn(
+                "消息推送任务被拒绝并丢弃(将由 outbox 恢复补投): queueSize={}, activeCount={}, poolSize={}",
+                executor.getQueue().size(), executor.getActiveCount(), executor.getPoolSize());
 
         return new ThreadPoolExecutor(
                 coreSize,

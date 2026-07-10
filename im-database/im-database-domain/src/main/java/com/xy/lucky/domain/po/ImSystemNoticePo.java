@@ -3,8 +3,8 @@ package com.xy.lucky.domain.po;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import com.xy.lucky.domain.BasePo;
+import com.xy.lucky.domain.typehandler.PgJsonTypeHandler;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -18,7 +18,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Schema(description = "系统通知")
-@TableName(value = "im_system_notice")
+@TableName(value = "im_system_notice", autoResultMap = true)
 public class ImSystemNoticePo extends BasePo {
 
     @TableId(value = "notice_id")
@@ -33,7 +33,7 @@ public class ImSystemNoticePo extends BasePo {
     @TableField(value = "content")
     private String content;
 
-    @TableField(value = "payload", typeHandler = JacksonTypeHandler.class)
+    @TableField(value = "payload", typeHandler = PgJsonTypeHandler.class)
     private Object payload;
 
     @TableField(value = "priority")
@@ -48,4 +48,3 @@ public class ImSystemNoticePo extends BasePo {
     @TableField(value = "expire_time")
     private LocalDateTime expireTime;
 }
-

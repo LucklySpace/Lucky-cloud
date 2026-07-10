@@ -1,8 +1,11 @@
 package com.xy.lucky.message.config;
 
 import com.xy.lucky.core.constants.IMConstant;
+import com.xy.lucky.core.shard.SessionPartitionResolver;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
+import org.springframework.amqp.core.Declarable;
+import org.springframework.amqp.core.Declarables;
 import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.QueueBuilder;
@@ -12,7 +15,9 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @Configuration
@@ -24,6 +29,14 @@ public class RabbitTopologyConfig {
 
     @Value("${lucky.im.message.rabbit.upstream.routing-key:" + MessageRabbitConstants.UPSTREAM_ROUTING_KEY + "}")
     private String upstreamRoutingKey;
+
+    /** 上行分区数：必须与 connect 侧 lucky.im.message.upstream.partition-count 一致，否则分区消息落不到队列。 */
+    @Value("${lucky.im.message.upstream.partition-count:64}")
+    private int upstreamPartitionCount;
+
+    /** 分区亲和开关：开启后分区队列由 UpstreamPartitionCoordinator 按归属独占消费，静态监听只消费老单队列。 */
+    @Value("${lucky.im.message.partition.affinity-enabled:false}")
+    private boolean partitionAffinityEnabled;
 
     @Value("${lucky.im.message.rabbit.mute.delay-queue:" + MessageRabbitConstants.MUTE_DELAY_QUEUE + "}")
     private String muteDelayQueueName;
@@ -52,6 +65,45 @@ public class RabbitTopologyConfig {
             @Qualifier("upstreamQueue") Queue upstreamQueue,
             @Qualifier("imServerExchange") DirectExchange imServerExchange) {
         return BindingBuilder.bind(upstreamQueue).to(imServerExchange).with(upstreamRoutingKey);
+    }
+
+    /**
+     * 上行分区队列拓扑：声明 N 个分区队列 upstream.queue.{p} 并绑定路由键 IM-MESSAGE.{p}。
+     * 与老单队列并存（迁移期兼容）；connect 打开分区开关后按会话键路由到对应分区队列。
+     */
+    @Bean
+    public Declarables upstreamPartitionTopology(@Qualifier("imServerExchange") DirectExchange imServerExchange) {
+        int n = Math.max(1, upstreamPartitionCount);
+        List<Declarable> decls = new ArrayList<>(n * 2);
+        for (int p = 0; p < n; p++) {
+            Queue q = QueueBuilder.durable(SessionPartitionResolver.partitionedName(upstreamQueueName, p)).build();
+            decls.add(q);
+            decls.add(BindingBuilder.bind(q).to(imServerExchange)
+                    .with(SessionPartitionResolver.partitionedName(upstreamRoutingKey, p)));
+        }
+        return new Declarables(decls);
+    }
+
+    /**
+     * 静态监听的队列名。
+     * <ul>
+     *   <li>亲和<b>关</b>（默认）：老单队列 + N 个分区队列——竞争消费，去掉单队列吞吐瓶颈（里程碑④）。</li>
+     *   <li>亲和<b>开</b>：仅老单队列——分区队列改由 {@code UpstreamPartitionCoordinator} 按 HRW 归属独占消费，
+     *       实现「同一分区恒定一个实例」的会话亲和（有状态化前提）。</li>
+     * </ul>
+     * 供 {@code @RabbitListener} 的 SpEL {@code #{upstreamQueueNames}} 引用。
+     */
+    @Bean("upstreamQueueNames")
+    public String[] upstreamQueueNames() {
+        int n = Math.max(1, upstreamPartitionCount);
+        List<String> names = new ArrayList<>(n + 1);
+        names.add(upstreamQueueName);
+        if (!partitionAffinityEnabled) {
+            for (int p = 0; p < n; p++) {
+                names.add(SessionPartitionResolver.partitionedName(upstreamQueueName, p));
+            }
+        }
+        return names.toArray(new String[0]);
     }
 
     @Bean("muteReleaseQueue")

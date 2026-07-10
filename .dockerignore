@@ -1,0 +1,50 @@
+# ============================================================
+# Lucky Cloud — .dockerignore
+# 减小构建上下文体积，防止敏感文件和无关产物进入镜像层
+# ============================================================
+
+# --- 构建产物 ---
+**/target/
+**/build/
+**/out/
+
+# --- Git / IDE ---
+.git/
+.gitignore
+.idea/
+*.iml
+.vscode/
+.claude/
+
+# --- 系统文件 ---
+.DS_Store
+**/.DS_Store
+Thumbs.db
+
+# --- 文档（不需要进入镜像） ---
+docs/
+*.md
+!**/README.md
+
+# --- 部署配置（含密钥，绝不进入镜像） ---
+deploy/nacos/.env.*
+deploy/nacos/**/im-rsa-keys.yml
+deploy/docker/.env
+
+# --- 测试 ---
+**/src/test/
+
+# --- 日志 ---
+logs/
+*.log
+
+# --- 临时文件 ---
+*.tmp
+*.bak
+*.swp
+*~
+
+# --- Docker 自身（避免递归） ---
+Dockerfile
+docker-compose*.yml
+.dockerignore

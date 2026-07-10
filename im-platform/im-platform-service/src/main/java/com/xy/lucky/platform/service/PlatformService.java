@@ -1,6 +1,7 @@
 package com.xy.lucky.platform.service;
 
 import com.xy.lucky.oss.client.OssProperties;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.oss.client.OssTemplate;
 import com.xy.lucky.platform.domain.po.AssetPo;
 import com.xy.lucky.platform.domain.po.ReleasePo;
@@ -109,7 +110,7 @@ public class PlatformService {
 
         if (file == null || !StringUtils.hasText(file.filename())) {
             log.warn("上传的文件为空");
-            throw new ReleaseException("上传的文件为空");
+            throw new ReleaseException(ResultCode.RELEASE_FILE_EMPTY, "上传的文件为空");
         }
 
         java.nio.file.Path temp;
@@ -117,7 +118,7 @@ public class PlatformService {
             temp = java.nio.file.Files.createTempFile("asset-", "-" + file.filename());
             file.transferTo(temp.toFile()).block();
         } catch (Exception e) {
-            throw new ReleaseException("文件接收失败: " + e.getMessage());
+            throw new ReleaseException(ResultCode.RELEASE_OPERATION_FAILED, "文件接收失败: " + e.getMessage());
         }
 
         MD5Utils.checkMD5(createAssetVo.getMd5(), temp);
@@ -128,7 +129,7 @@ public class PlatformService {
         ReleasePo release = releaseRepository.findById(createAssetVo.getReleaseId())
                 .orElseThrow(() -> {
                     log.warn("未找到指定的版本，版本ID: {}", createAssetVo.getReleaseId());
-                    return new ReleaseException("指定的版本不存在");
+                    return new ReleaseException(ResultCode.RELEASE_NOT_FOUND, "指定的版本不存在");
                 });
 
         log.debug("找到关联的版本，版本ID={}，版本号={}", release.getId(), release.getVersion());
@@ -137,7 +138,7 @@ public class PlatformService {
         assetRepository.findByReleaseIdAndPlatform(createAssetVo.getReleaseId(), createAssetVo.getPlatform()).ifPresent(
                 assetPo -> {
                     log.warn("已存在相同平台资产，请勿重复上传");
-                    throw new ReleaseException("已存在相同平台资产，请勿重复上传");
+                    throw new ReleaseException(ResultCode.RELEASE_ASSET_DUPLICATE, "已存在相同平台资产，请勿重复上传");
                 }
         );
 
@@ -153,7 +154,7 @@ public class PlatformService {
         try {
             size = java.nio.file.Files.size(temp);
         } catch (Exception e) {
-            throw new ReleaseException("计算文件大小失败: " + e.getMessage());
+            throw new ReleaseException(ResultCode.RELEASE_OPERATION_FAILED, "计算文件大小失败: " + e.getMessage());
         }
 
         log.info("开始上传文件到S3兼容存储，存储桶={}，对象键={}，大小={}字节", bucket, objectKey, size);
@@ -163,7 +164,7 @@ public class PlatformService {
             log.debug("文件上传成功");
         } catch (Exception e) {
             log.error("文件上传失败，存储桶={}，对象键={}", bucket, objectKey, e);
-            throw new ReleaseException("文件上传失败: " + e.getMessage());
+            throw new ReleaseException(ResultCode.RELEASE_OPERATION_FAILED, "文件上传失败: " + e.getMessage());
         }
         try {
             java.nio.file.Files.deleteIfExists(temp);

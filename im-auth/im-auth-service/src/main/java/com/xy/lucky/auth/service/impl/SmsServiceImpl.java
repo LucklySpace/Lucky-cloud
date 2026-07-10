@@ -118,7 +118,7 @@ public class SmsServiceImpl implements SmsService {
     @Override
     public String generateAndStore(String phone, String clientIp, String deviceId) {
         if (!StringUtils.hasText(phone)) {
-            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+            throw new AuthenticationFailException(ResultCode.AUTH_VALIDATION_INCOMPLETE);
         }
 
         String code = String.format("%06d", SECURE_RANDOM.nextInt(1_000_000));

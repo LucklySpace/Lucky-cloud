@@ -27,6 +27,7 @@ public class IdMetaInfo {
      */
     @Id
     @Schema(description = "ID类型标识")
+    @Column(name = "id", length = 128)
     private String id;
 
     /**

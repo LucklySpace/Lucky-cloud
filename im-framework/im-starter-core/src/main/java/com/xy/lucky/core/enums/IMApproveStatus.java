@@ -3,6 +3,11 @@ package com.xy.lucky.core.enums;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
 /**
  * 审批状态枚举
  * <p>
@@ -15,6 +20,9 @@ public enum IMApproveStatus {
     PENDING(0, "待处理"),
     APPROVED(1, "已同意"),
     REJECTED(2, "已拒绝");
+
+    private static final Map<Integer, IMApproveStatus> CODE_MAP =
+            Stream.of(values()).collect(Collectors.toUnmodifiableMap(IMApproveStatus::getCode, e -> e));
 
     private Integer code;
     private String desc;
@@ -31,15 +39,11 @@ public enum IMApproveStatus {
      * @return 对应枚举，未找到返回 null
      */
     public static IMApproveStatus getByCode(Integer code) {
-        if (code == null) {
-            return null;
-        }
-        for (IMApproveStatus status : values()) {
-            if (status.code.equals(code)) {
-                return status;
-            }
-        }
-        return null;
+        return code == null ? null : CODE_MAP.get(code);
+    }
+
+    public static Optional<IMApproveStatus> fromCode(Integer code) {
+        return Optional.ofNullable(getByCode(code));
     }
 
     /**
@@ -63,4 +67,3 @@ public enum IMApproveStatus {
         return this == REJECTED;
     }
 }
-

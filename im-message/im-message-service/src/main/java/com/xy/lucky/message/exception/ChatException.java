@@ -9,11 +9,15 @@ import com.xy.lucky.general.response.domain.ResultCode;
 public class ChatException extends GlobalException {
 
     public ChatException(String message) {
-        super(message);
+        super(ResultCode.MSG_CHAT_OPERATION_FAILED, message);
     }
 
     public ChatException(ResultCode resultEnum) {
         super(resultEnum);
+    }
+
+    public ChatException(ResultCode resultEnum, String message) {
+        super(resultEnum, message);
     }
 
 }

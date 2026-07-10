@@ -18,6 +18,31 @@ spring:
       eager: true
       transport:
         dashboard: @sentinel.dashboard.url@
+      # 规则持久化：从 Nacos 读取网关限流(gw-flow)与熔断降级(degrade)规则。
+      # 对应 dataId 需在 Nacos 用 JSON 数组维护（不存在时规则为空、不影响启动）：
+      #   im-gateway-gw-flow-rules  例: [{"resource":"im-message-route","count":2000,"intervalSec":1}]
+      #   im-gateway-degrade-rules  例: [{"resource":"im-message-route","grade":0,"count":200,"timeWindow":10}]
+      datasource:
+        gw-flow:
+          nacos:
+            server-addr: @nacos.config.server-addr@
+            username: @nacos.discovery.username@
+            password: @nacos.discovery.password@
+            namespace: @nacos.config.namespace@
+            group-id: @nacos.config.group@
+            data-id: ${spring.application.name}-gw-flow-rules
+            data-type: json
+            rule-type: gw-flow
+        degrade:
+          nacos:
+            server-addr: @nacos.config.server-addr@
+            username: @nacos.discovery.username@
+            password: @nacos.discovery.password@
+            namespace: @nacos.config.namespace@
+            group-id: @nacos.config.group@
+            data-id: ${spring.application.name}-degrade-rules
+            data-type: json
+            rule-type: degrade
     nacos:
       discovery: # 服务注册发现
         server-addr: @nacos.config.server-addr@

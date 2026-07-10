@@ -70,13 +70,13 @@
         <dependency>
             <groupId>org.redisson</groupId>
             <artifactId>redisson-spring-boot-starter</artifactId>
-            <version>${redission.version}</version>
+            <version>${redisson.version}</version>
         </dependency>
 
-        <!-- Spring Boot Starter Data Redis -->
+        <!-- Spring Boot Starter Data Redis（统一序列化） -->
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-data-redis-reactive</artifactId>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-redis</artifactId>
         </dependency>
 
         <!-- JPA -->

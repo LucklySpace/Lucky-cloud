@@ -41,7 +41,21 @@ public interface MessageDataRepository {
 
     boolean createOrModifyChat(ImChatPo chatPo);
 
+    /** 收到新消息：对已存在会话视图原子更新未读（接收方 +1、发送方清零）；返回是否命中已存在会话。 */
+    boolean incrementChatViewIfExists(ImChatPo head, boolean senderView);
+
+    /** 新建会话视图；唯一键冲突返回 false 交调用方回退自增。 */
+    boolean createChatView(ImChatPo head);
+
     ImSessionPo findSession(Long sessionId);
 
     ImGroupMemberPo findGroupMember(Long groupId, Long userId);
+
+    /**
+     * 查询群扩展配置（用于撤回时间窗口校验等）。
+     *
+     * @param groupId 群 ID
+     * @return 群扩展配置，不存在时返回 null
+     */
+    ImGroupExtPo findGroupExt(Long groupId);
 }

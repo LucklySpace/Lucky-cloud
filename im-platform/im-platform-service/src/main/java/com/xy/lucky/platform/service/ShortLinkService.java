@@ -1,6 +1,7 @@
 package com.xy.lucky.platform.service;
 
 import com.github.benmanes.caffeine.cache.Cache;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.xy.lucky.platform.config.ShortLinkProperties;
 import com.xy.lucky.platform.domain.CacheValue;
@@ -73,7 +74,7 @@ public class ShortLinkService {
     @Transactional
     public ShortLinkVo createShortLink(ShortLinkVo request) {
         String originalUrl = Optional.ofNullable(request.getOriginalUrl()).map(String::trim)
-                .orElseThrow(() -> new ShortLinkException("URL 不能为空"));
+                .orElseThrow(() -> new ShortLinkException(ResultCode.PARAM_ERROR, "URL 不能为空"));
 
         validateHttpUrl(originalUrl);
 
@@ -105,7 +106,7 @@ public class ShortLinkService {
             code = generateDeterministicCode(originalUrl, len);
 
             if (len > 15) {
-                throw new ShortLinkException("短码生成失败");
+                throw new ShortLinkException(ResultCode.SHORT_LINK_OPERATION_FAILED, "短码生成失败");
             }
         }
 
@@ -219,7 +220,7 @@ public class ShortLinkService {
         }
 
         ShortLinkPo po = shortLinkRepository.findByShortCode(shortCode)
-                .orElseThrow(() -> new ShortLinkException("短码不存在"));
+                .orElseThrow(() -> new ShortLinkException(ResultCode.SHORT_LINK_NOT_FOUND, "短码不存在"));
         writeCache(shortCode, po);
         return shortLinkVoMapper.toVo(po);
     }
@@ -291,10 +292,10 @@ public class ShortLinkService {
             URI uri = URI.create(url);
             String scheme = uri.getScheme();
             if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
-                throw new ShortLinkException("仅支持 http/https URL");
+                throw new ShortLinkException(ResultCode.SHORT_LINK_URL_INVALID, "仅支持 http/https URL");
             }
         } catch (Exception e) {
-            throw new ShortLinkException("URL 非法");
+            throw new ShortLinkException(ResultCode.SHORT_LINK_URL_INVALID, "URL 非法");
         }
     }
 

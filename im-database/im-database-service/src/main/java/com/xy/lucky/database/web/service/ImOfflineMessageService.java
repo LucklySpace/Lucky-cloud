@@ -6,7 +6,9 @@ import com.xy.lucky.database.web.mapper.ImOfflineMessagePoMapper;
 import com.xy.lucky.database.web.utils.DateTimeUtils;
 import com.xy.lucky.domain.po.ImOfflineMessagePo;
 import com.xy.lucky.rpc.api.database.offline.ImOfflineMessageDubboService;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.dubbo.config.annotation.DubboService;
+import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,6 +19,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
+@Slf4j
 @DubboService
 public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMapper, ImOfflineMessagePo> implements ImOfflineMessageDubboService {
 
@@ -29,6 +32,10 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
     private boolean cleanupEnabled;
     @Value("${offline.message.cleanup.batch-size:1000}")
     private int cleanupBatchSize;
+    @Value("${offline.message.cleanup.skip-on-missing-table:true}")
+    private boolean skipOnMissingTable;
+
+    private volatile boolean missingTableWarned;
 
     @Override
     public Boolean create(ImOfflineMessagePo offlineMessagePo) {
@@ -134,6 +141,26 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
         );
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Boolean ackByUserMessageIds(Long userId, List<Long> messageIds) {
+        if (userId == null || CollectionUtils.isEmpty(messageIds)) {
+            return false;
+        }
+        List<Long> normalizedIds = messageIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (CollectionUtils.isEmpty(normalizedIds)) {
+            return false;
+        }
+        return super.remove(
+                Wrappers.<ImOfflineMessagePo>lambdaQuery()
+                        .eq(ImOfflineMessagePo::getUserId, userId)
+                        .in(ImOfflineMessagePo::getMessageId, normalizedIds)
+        );
+    }
+
     private int normalizeLimit(Integer limit) {
         int value = limit == null ? DEFAULT_PULL_LIMIT : limit;
         if (value <= 0) {
@@ -162,6 +189,18 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
         if (!cleanupEnabled) {
             return;
         }
+        try {
+            cleanupExpiredMessagesInternal();
+        } catch (BadSqlGrammarException e) {
+            if (skipOnMissingTable && isMissingOfflineMessageTable(e)) {
+                warnMissingTableOnce(e);
+                return;
+            }
+            throw e;
+        }
+    }
+
+    private void cleanupExpiredMessagesInternal() {
         LocalDateTime now = DateTimeUtils.getUtcLocalDateTime();
         int batchSize = Math.max(100, cleanupBatchSize);
         while (true) {
@@ -184,5 +223,19 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
                 return;
             }
         }
+    }
+
+    private boolean isMissingOfflineMessageTable(BadSqlGrammarException e) {
+        String message = e.getMostSpecificCause().getMessage();
+        return message != null && message.toLowerCase().contains("im_offline_message");
+    }
+
+    private void warnMissingTableOnce(BadSqlGrammarException e) {
+        if (missingTableWarned) {
+            return;
+        }
+        missingTableWarned = true;
+        log.warn("Skip offline message cleanup because table im_offline_message is not initialized yet: {}",
+                e.getMostSpecificCause().getMessage());
     }
 }

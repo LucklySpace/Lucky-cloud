@@ -1,6 +1,7 @@
 package com.xy.lucky.core.enums;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -22,7 +23,11 @@ public enum IMuteScope {
     }
 
     public static IMuteScope fromCode(Integer code) {
-        return CODE_MAP.get(code);
+        return code == null ? null : CODE_MAP.get(code);
+    }
+
+    public static Optional<IMuteScope> optionalFromCode(Integer code) {
+        return Optional.ofNullable(fromCode(code));
     }
 
     public Integer getCode() {

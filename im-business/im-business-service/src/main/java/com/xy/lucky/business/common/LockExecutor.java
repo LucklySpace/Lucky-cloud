@@ -1,6 +1,7 @@
 package com.xy.lucky.business.common;
 
 import com.xy.lucky.business.exception.MessageException;
+import com.xy.lucky.general.response.domain.ResultCode;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
@@ -65,13 +66,13 @@ public class LockExecutor {
             acquired = lock.tryLock(waitTime, leaseTime, TimeUnit.SECONDS);
             if (!acquired) {
                 log.warn("获取锁失败: lockKey={}", lockKey);
-                throw new MessageException("操作繁忙，请稍后重试");
+                throw new MessageException(ResultCode.RELATION_BUSY, "操作繁忙，请稍后重试");
             }
             return action.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.error("获取锁被中断: lockKey={}", lockKey, e);
-            throw new MessageException("操作被中断");
+            throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "操作被中断");
         } finally {
             safeUnlock(lock, acquired);
         }
@@ -104,12 +105,12 @@ public class LockExecutor {
         try {
             acquired = lock.tryLock(DEFAULT_WAIT_TIME, DEFAULT_LEASE_TIME, TimeUnit.SECONDS);
             if (!acquired) {
-                throw new MessageException("操作繁忙，请稍后重试");
+                throw new MessageException(ResultCode.RELATION_BUSY, "操作繁忙，请稍后重试");
             }
             return action.get();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new MessageException("操作被中断");
+            throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "操作被中断");
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {

@@ -1,21 +1,51 @@
 spring:
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: jdbc:postgresql://${DB_HOST:postgres}:${DB_PORT:5432}/${DB_NAME:lucky_workflow}
+    url: jdbc:postgresql://${DB_HOST:postgres}:${DB_PORT:5432}/${DB_NAME:im-core}
     username: ${DB_USER:}
     password: ${DB_PASS:}
+    hikari:
+      maximum-pool-size: ${IM_OSS_DB_POOL_MAX:80}
+      minimum-idle: ${IM_OSS_DB_POOL_MIN:16}
+      connection-timeout: 3000
+      validation-timeout: 1000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
   data:
     redis:
-      host: redis-cluster
-      port: 6379
+      host: ${REDIS_HOST:redis-cluster}
+      port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
+      timeout: 3000
+      lettuce:
+        pool:
+          max-active: 512
+          max-idle: 128
+          min-idle: 32
+          max-wait: 3000ms
 
 lucky:
   im:
     oss:
+      bucketName: ${IM_OSS_BUCKET:box-im}
+      max-connections: ${IM_OSS_MAX_CONNECTIONS:1024}
+      connection-timeout: ${IM_OSS_CONNECTION_TIMEOUT:3s}
+      socket-timeout: ${IM_OSS_SOCKET_TIMEOUT:30s}
+      max-error-retry: ${IM_OSS_MAX_ERROR_RETRY:2}
+      request-timeout-millis: ${IM_OSS_REQUEST_TIMEOUT_MS:60000}
+      client-execution-timeout-millis: ${IM_OSS_CLIENT_EXECUTION_TIMEOUT_MS:120000}
+      bucket-cache-seconds: ${IM_OSS_BUCKET_CACHE_SECONDS:300}
       providers:
         default:
-          name: MinIO
+          name: minio
           endpoint: ${MINIO_ENDPOINT:http://minio:9000}
           region: us-east-1
           access-key: ${MINIO_ACCESS_KEY:}

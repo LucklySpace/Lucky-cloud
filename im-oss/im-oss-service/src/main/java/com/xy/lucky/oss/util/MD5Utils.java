@@ -1,6 +1,7 @@
 package com.xy.lucky.oss.util;
 
 import com.xy.lucky.oss.exception.FileException;
+import com.xy.lucky.general.response.domain.ResultCode;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -19,7 +20,7 @@ public class MD5Utils {
     public static void checkMD5(String md5, MultipartFile file) {
         String md5File = DigestUtils.md5Hex(file.getInputStream());
         if (!md5.equals(md5File)) {
-            throw new FileException("文件MD5校验失败");
+            throw new FileException(ResultCode.FILE_MD5_MISMATCH, "文件MD5校验失败");
         }
         log.info("[文件MD5校验] 文件MD5校验成功, md5={}", md5);
     }

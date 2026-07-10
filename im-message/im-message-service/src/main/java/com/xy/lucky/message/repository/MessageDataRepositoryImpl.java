@@ -2,6 +2,7 @@ package com.xy.lucky.message.repository;
 
 import com.xy.lucky.domain.po.*;
 import com.xy.lucky.rpc.api.database.chat.ImChatDubboService;
+import com.xy.lucky.rpc.api.database.group.ImGroupExtDubboService;
 import com.xy.lucky.rpc.api.database.group.ImGroupMemberDubboService;
 import com.xy.lucky.rpc.api.database.message.ImGroupMessageDubboService;
 import com.xy.lucky.rpc.api.database.message.ImPrivateMessageDubboService;
@@ -24,6 +25,8 @@ public class MessageDataRepositoryImpl implements MessageDataRepository {
     private ImGroupMemberDubboService groupMemberDubboService;
     @DubboReference
     private ImChatDubboService chatDubboService;
+    @DubboReference
+    private ImGroupExtDubboService groupExtDubboService;
 
     @Override
     public boolean createPrivateMessage(ImPrivateMessagePo po) {
@@ -107,6 +110,16 @@ public class MessageDataRepositoryImpl implements MessageDataRepository {
     }
 
     @Override
+    public boolean incrementChatViewIfExists(ImChatPo head, boolean senderView) {
+        return Boolean.TRUE.equals(chatDubboService.incrementChatViewIfExists(head, senderView));
+    }
+
+    @Override
+    public boolean createChatView(ImChatPo head) {
+        return Boolean.TRUE.equals(chatDubboService.createChatView(head));
+    }
+
+    @Override
     public ImSessionPo findSession(Long sessionId) {
         return sessionDubboService.queryOne(sessionId);
     }
@@ -114,5 +127,10 @@ public class MessageDataRepositoryImpl implements MessageDataRepository {
     @Override
     public ImGroupMemberPo findGroupMember(Long groupId, Long userId) {
         return groupMemberDubboService.queryOne(groupId, userId);
+    }
+
+    @Override
+    public ImGroupExtPo findGroupExt(Long groupId) {
+        return groupExtDubboService.queryOne(groupId);
     }
 }

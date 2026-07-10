@@ -35,14 +35,15 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
      */
     @ExceptionHandler(ForbiddenException.class)
     public Result<?> handleForbiddenException(ForbiddenException ex) {
-        log.warn("ForbiddenException: {}", ex.getMessage());
-        return Result.failed(ResultCode.FORBIDDEN);
+        log.warn("ForbiddenException[{}]: {}", ex.getCode(), ex.getMessage());
+        // 保留异常自带的分类码（如 DB_INNER_FORBIDDEN），不再压平为通用 FORBIDDEN
+        return Result.failed(ex.getCode(), ex.getMessage());
     }
 
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public Result<?> handleMissingParam(MissingServletRequestParameterException ex) {
         log.error("Missing Parameter: {}", ex.getMessage());
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, ex.getMessage());
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, ex.getMessage());
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
@@ -55,13 +56,13 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
                 })
                 .collect(java.util.stream.Collectors.joining(", "));
         log.error("Constraint Violation: {}", msg);
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, msg);
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public Result<?> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
         log.error("Type Mismatch: {}", ex.getMessage());
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, "参数: " + ex.getName() + " 类型错误");
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, "参数: " + ex.getName() + " 类型错误");
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -70,7 +71,7 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
                 .map(err -> err.getField() + ": " + err.getDefaultMessage())
                 .collect(java.util.stream.Collectors.joining(", "));
         log.error("MethodArgumentNotValid: {}", msg);
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, msg);
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
     }
 
     @ExceptionHandler(BindException.class)
@@ -79,7 +80,7 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
                 .map(ObjectError::getDefaultMessage)
                 .collect(java.util.stream.Collectors.joining("; "));
         log.error("BindException: {}", msg);
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, msg);
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
     }
 
     /**

@@ -3,9 +3,9 @@ spring:
     allow-bean-definition-overriding: true
   data:
     redis:
-      host: localhost
+      host: 127.0.0.1
       port: 6379
-      password: lucky
+      password: ${REDIS_PASSWORD:lucky}
       database: 0
       timeout: 1800000
       lettuce:

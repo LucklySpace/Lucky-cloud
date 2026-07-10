@@ -2,9 +2,10 @@ package com.xy.lucky.business.service;
 
 import com.xy.lucky.business.api.vo.group.GroupDetailVo;
 import com.xy.lucky.business.domain.mapper.GroupMapper;
+import com.xy.lucky.business.repository.group.GroupDomainRepository;
+import com.xy.lucky.domain.po.ImGroupExtPo;
+import com.xy.lucky.domain.po.ImGroupNoticePo;
 import com.xy.lucky.domain.po.ImGroupPo;
-import com.xy.lucky.rpc.api.database.group.ImGroupExtDubboService;
-import com.xy.lucky.rpc.api.database.group.ImGroupNoticeDubboService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -20,9 +21,7 @@ class GroupViewAssemblerTest {
     @Mock
     private GroupMapper groupMapper;
     @Mock
-    private ImGroupExtDubboService groupExtDubboService;
-    @Mock
-    private ImGroupNoticeDubboService groupNoticeDubboService;
+    private GroupDomainRepository groupDomainRepository;
 
     @InjectMocks
     private GroupViewAssembler assembler;
@@ -32,11 +31,19 @@ class GroupViewAssemblerTest {
         ImGroupPo group = new ImGroupPo().setGroupId(1L).setGroupName("test");
         GroupDetailVo base = new GroupDetailVo().setGroupId(1L).setGroupName("test");
         when(groupMapper.toGroupDetailVo(group)).thenReturn(base);
-        when(groupExtDubboService.queryOne(1L)).thenReturn(null);
-        when(groupNoticeDubboService.queryTopOne(1L)).thenReturn(null);
+        when(groupDomainRepository.queryGroupExt(1L)).thenReturn(new ImGroupExtPo()
+                .setGroupId(1L)
+                .setJoinType((short) 2)
+                .setIsMuteAll((short) 1));
+        when(groupDomainRepository.queryTopGroupNotice(1L)).thenReturn(new ImGroupNoticePo()
+                .setGroupId(1L)
+                .setNoticeContent("notice"));
 
         GroupDetailVo vo = assembler.toGroupDetailVo(group);
         assertEquals(1L, vo.getGroupId());
         assertEquals("test", vo.getGroupName());
+        assertEquals(1, vo.getJoinType());
+        assertEquals(0, vo.getMuteAll());
+        assertEquals("notice", vo.getNotification());
     }
 }

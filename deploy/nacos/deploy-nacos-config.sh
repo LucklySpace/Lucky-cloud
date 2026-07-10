@@ -23,7 +23,8 @@ Options:
 Environment:
   The script loads deploy/nacos/.env.<env> first, then keeps existing shell env overrides.
   Common variables:
-    NACOS_SERVER_ADDR          host:port, default 127.0.0.1:8848
+    NACOS_SERVER_ADDR          API host:port, default 127.0.0.1:8848
+    NACOS_CONSOLE_ADDR         Console host:port, default 127.0.0.1:8080
     NACOS_CONFIG_GROUP         Nacos group, default DEFAULT_GROUP
     NACOS_NAMESPACE            Nacos namespace/tenant. Default: dev/prod for dev/prod, empty for local
     NACOS_USERNAME/PASSWORD    Optional Nacos login credentials
@@ -101,6 +102,7 @@ export IM_OSS_ACCESS_KEY="${IM_OSS_ACCESS_KEY:-${MINIO_ROOT_USER:-${MINIO_ACCESS
 export IM_OSS_SECRET_KEY="${IM_OSS_SECRET_KEY:-${MINIO_ROOT_PASSWORD:-${MINIO_SECRET_KEY:-}}}"
 
 NACOS_ADDR="${NACOS_SERVER_ADDR:-127.0.0.1:8848}"
+NACOS_CONSOLE_ADDR="${NACOS_CONSOLE_ADDR:-127.0.0.1:8080}"
 GROUP="${NACOS_CONFIG_GROUP:-DEFAULT_GROUP}"
 case "${ENV_NAME}" in
   local) DEFAULT_NAMESPACE="" ;;
@@ -156,16 +158,25 @@ nacos_url() {
   printf 'http://%s/nacos/v1/%s' "${NACOS_ADDR}" "$1"
 }
 
+nacos_console_url() {
+  printf 'http://%s/v3/console/%s' "${NACOS_CONSOLE_ADDR}" "$1"
+}
+
 check_health() {
   if [[ "${SKIP_HEALTH}" == "true" || "${DRY_RUN}" == "true" ]]; then
     return
   fi
   local url
-  url="$(nacos_url 'console/health/readiness')"
-  if ! curl -fsS --connect-timeout 3 --max-time 10 "${url}" >/dev/null; then
-    echo "Nacos readiness check failed: ${url}" >&2
-    exit 1
-  fi
+  url="$(nacos_console_url 'health/readiness')"
+  local i
+  for ((i = 1; i <= 30; i++)); do
+    if curl -fsS --connect-timeout 3 --max-time 10 "${url}" >/dev/null; then
+      return
+    fi
+    sleep 2
+  done
+  echo "Nacos readiness check failed: ${url}" >&2
+  exit 1
 }
 
 login_token() {

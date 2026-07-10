@@ -1,6 +1,7 @@
 package com.xy.lucky.business.service.impl;
 
 import com.xy.lucky.business.api.dto.chat.*;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.business.api.vo.chat.ChatSessionListVo;
 import com.xy.lucky.business.api.vo.chat.ChatSessionVo;
 import com.xy.lucky.business.common.LockExecutor;
@@ -19,13 +20,16 @@ import com.xy.lucky.domain.po.ImSessionPo;
 import com.xy.lucky.domain.po.ImSessionReadCursorPo;
 import com.xy.lucky.domain.po.ImUserDataPo;
 import com.xy.lucky.domain.support.ImSessionSupport;
+import com.xy.lucky.rpc.api.message.MessageDubboService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +49,10 @@ public class ChatServiceImpl implements ChatService {
     private final ChatMapper chatMapper;
     private final ChatSessionRepository chatSessionRepository;
     private final BusinessRpcClients businessRpcClients;
+
+    /** 用于向用户全部在线设备推送控制消息（多端已读同步等） */
+    @DubboReference
+    private MessageDubboService messageDubboService;
 
     private static void rejectSelfSingleChat(Long fromId, Long toId) {
         try {
@@ -71,11 +79,11 @@ public class ChatServiceImpl implements ChatService {
     @Override
     public void read(ChatReadDto request) {
         if (request.getOwnerId() == null || request.getToId() == null || request.getChatType() == null) {
-            throw new ChatException("参数不完整");
+            throw new ChatException(ResultCode.PARAM_ERROR, "参数不完整");
         }
         IMessageType type = IMessageType.getByCode(request.getChatType());
         if (type == null) {
-            throw new ChatException("不支持的消息类型");
+            throw new ChatException(ResultCode.CHAT_MESSAGE_TYPE_UNSUPPORTED, "不支持的消息类型");
         }
         Long sessionId = resolveSessionId(request.getOwnerId(), request.getToId(), type);
         Long readSequence = Optional.ofNullable(request.getSequence()).orElse(0L);
@@ -92,15 +100,42 @@ public class ChatServiceImpl implements ChatService {
             return;
         }
 
-        Long lastSequence = Optional.ofNullable(chatPo.getSequence()).orElse(0L);
         long effectiveRead = Math.max(Optional.ofNullable(chatPo.getReadSeq()).orElse(0L), readSequence);
-        long unread = Math.max(0L, lastSequence - effectiveRead);
+        // 已读即清零：未读为真实计数（收到消息时 DB 侧原子 +1 维护），不再用 lastSequence - readSeq 减法
+        // ——序号本地化(block-size>1)会产生序号空洞，减法会虚高未读。读游标 effectiveRead 单调推进供多端同步。
+        long unread = 0L;
         chatSessionRepository.modifyChat(
                 new ImChatPo()
                         .setChatId(chatPo.getChatId())
                         .setReadSeq(effectiveRead)
                         .setUnreadCount(unread)
         );
+
+        broadcastReadCursor(request, sessionId, effectiveRead, unread);
+    }
+
+    /**
+     * 多端已读同步：把已读游标推送到该用户的所有在线设备，使各端未读一致清除。
+     * 广播失败仅告警、不影响已读落库（最终一致由下次拉取兜底）。
+     */
+    private void broadcastReadCursor(ChatReadDto request, Long sessionId, long readSeq, long unread) {
+        if (request.getOwnerId() == null) {
+            return;
+        }
+        Map<String, Object> notice = new HashMap<>(6);
+        notice.put("sessionId", sessionId);
+        notice.put("toId", request.getToId());
+        notice.put("chatType", request.getChatType());
+        notice.put("readSeq", readSeq);
+        notice.put("unread", unread);
+        notice.put("timestamp", System.currentTimeMillis());
+        try {
+            messageDubboService.pushRealtimeToUser(
+                    IMessageType.READ_CURSOR_UPDATED.getCode(), notice, String.valueOf(request.getOwnerId()));
+        } catch (Exception e) {
+            log.warn("多端已读同步广播失败: ownerId={}, sessionId={}, err={}",
+                    request.getOwnerId(), sessionId, e.getMessage());
+        }
     }
 
     @Override
@@ -109,7 +144,7 @@ public class ChatServiceImpl implements ChatService {
         return lockExecutor.execute(lockKey, () -> {
             IMessageType type = IMessageType.getByCode(request.getChatType());
             if (type == null) {
-                throw new ChatException("不支持的消息类型");
+                throw new ChatException(ResultCode.CHAT_MESSAGE_TYPE_UNSUPPORTED, "不支持的消息类型");
             }
             if (type == IMessageType.SINGLE_MESSAGE) {
                 rejectSelfSingleChat(request.getOwnerId(), request.getToId());
@@ -124,17 +159,17 @@ public class ChatServiceImpl implements ChatService {
     @Override
     public ChatSessionVo one(Long ownerId, Long sessionId) {
         ImChatPo chatPo = Optional.ofNullable(chatSessionRepository.findChat(ownerId, sessionId))
-                .orElseThrow(() -> new ChatException("会话不存在"));
+                .orElseThrow(() -> new ChatException(ResultCode.CHAT_NOT_FOUND, "会话不存在"));
         return requireSessionVo(chatPo);
     }
 
     @Override
     public ChatSessionVo updateSettings(ChatUpdateDto request) {
         if (request.getOwnerId() == null) {
-            throw new ChatException("参数不完整");
+            throw new ChatException(ResultCode.PARAM_ERROR, "参数不完整");
         }
         if (request.getIsMute() == null && request.getIsTop() == null) {
-            throw new ChatException("请指定要更新的设置项");
+            throw new ChatException(ResultCode.CHAT_SETTING_REQUIRED, "请指定要更新的设置项");
         }
 
         Long sessionId = resolveSessionIdForUpdate(
@@ -142,7 +177,7 @@ public class ChatServiceImpl implements ChatService {
         String lockKey = LOCK_PREFIX + "update:" + request.getOwnerId() + ":" + sessionId;
         return lockExecutor.execute(lockKey, () -> {
             ImChatPo chatPo = Optional.ofNullable(chatSessionRepository.findChat(request.getOwnerId(), sessionId))
-                    .orElseThrow(() -> new ChatException("会话不存在"));
+                    .orElseThrow(() -> new ChatException(ResultCode.CHAT_NOT_FOUND, "会话不存在"));
 
             ImChatPo update = chatMapper.toPatchPo(chatPo.getChatId(), request);
             if (request.getIsMute() != null) {
@@ -152,7 +187,7 @@ public class ChatServiceImpl implements ChatService {
                 chatPo.setIsTop(request.getIsTop().shortValue());
             }
             if (!chatSessionRepository.modifyChat(update)) {
-                throw new ChatException("更新会话设置失败");
+                throw new ChatException(ResultCode.CHAT_OPERATION_FAILED, "更新会话设置失败");
             }
             ImChatPo refreshed = chatSessionRepository.findChat(request.getOwnerId(), sessionId);
             return requireSessionVo(refreshed != null ? refreshed : chatPo);
@@ -162,14 +197,14 @@ public class ChatServiceImpl implements ChatService {
     @Override
     public void clearHistory(ChatClearDto request) {
         if (request.getOwnerId() == null) {
-            throw new ChatException("参数不完整");
+            throw new ChatException(ResultCode.PARAM_ERROR, "参数不完整");
         }
         Long sessionId = resolveSessionIdForUpdate(
                 request.getOwnerId(), request.getSessionId(), request.getToId(), request.getChatType());
         String lockKey = LOCK_PREFIX + "clear:" + request.getOwnerId() + ":" + sessionId;
         lockExecutor.execute(lockKey, () -> {
             ImChatPo chatPo = Optional.ofNullable(chatSessionRepository.findChat(request.getOwnerId(), sessionId))
-                    .orElseThrow(() -> new ChatException("会话不存在"));
+                    .orElseThrow(() -> new ChatException(ResultCode.CHAT_NOT_FOUND, "会话不存在"));
             long lastSequence = Optional.ofNullable(chatPo.getSequence()).orElse(0L);
             chatSessionRepository.createOrModifyReadCursor(
                     new ImSessionReadCursorPo()
@@ -182,7 +217,7 @@ public class ChatServiceImpl implements ChatService {
                     .setUnreadCount(0L)
                     .setReadSeq(lastSequence);
             if (!chatSessionRepository.modifyChat(patch)) {
-                throw new ChatException("清空会话记录失败");
+                throw new ChatException(ResultCode.CHAT_OPERATION_FAILED, "清空会话记录失败");
             }
             log.info("清空会话记录成功: userId={}, sessionId={}", request.getOwnerId(), sessionId);
             return null;
@@ -199,7 +234,7 @@ public class ChatServiceImpl implements ChatService {
         if (existing != null) {
             return existing;
         }
-        throw new ChatException("创建会话失败");
+        throw new ChatException(ResultCode.CHAT_OPERATION_FAILED, "创建会话失败");
     }
 
     private ChatSessionVo buildSessionVo(ImChatPo chatPo) {
@@ -345,11 +380,11 @@ public class ChatServiceImpl implements ChatService {
         return switch (type) {
             case SINGLE_MESSAGE -> Optional.ofNullable(chatSessionRepository.findSessionBySingleUsers(fromId, toId))
                     .map(ImSessionPo::getSessionId)
-                    .orElseThrow(() -> new ChatException("会话不存在"));
+                    .orElseThrow(() -> new ChatException(ResultCode.CHAT_NOT_FOUND, "会话不存在"));
             case GROUP_MESSAGE -> Optional.ofNullable(chatSessionRepository.findSessionByGroupId(toId))
                     .map(ImSessionPo::getSessionId)
-                    .orElseThrow(() -> new ChatException("会话不存在"));
-            default -> throw new ChatException("不支持的消息类型");
+                    .orElseThrow(() -> new ChatException(ResultCode.CHAT_NOT_FOUND, "会话不存在"));
+            default -> throw new ChatException(ResultCode.CHAT_MESSAGE_TYPE_UNSUPPORTED, "不支持的消息类型");
         };
     }
 
@@ -382,7 +417,7 @@ public class ChatServiceImpl implements ChatService {
             if (existing != null) {
                 return existing.getSessionId();
             }
-            throw new ChatException("创建会话失败");
+            throw new ChatException(ResultCode.CHAT_OPERATION_FAILED, "创建会话失败");
         }
         if (type == IMessageType.GROUP_MESSAGE) {
             ImSessionPo existing = chatSessionRepository.findSessionByGroupId(toId);
@@ -398,9 +433,9 @@ public class ChatServiceImpl implements ChatService {
             if (existing != null) {
                 return existing.getSessionId();
             }
-            throw new ChatException("创建会话失败");
+            throw new ChatException(ResultCode.CHAT_OPERATION_FAILED, "创建会话失败");
         }
-        throw new ChatException("不支持的消息类型");
+        throw new ChatException(ResultCode.CHAT_MESSAGE_TYPE_UNSUPPORTED, "不支持的消息类型");
     }
 
     private Long resolveSessionIdForUpdate(Long fromId, Long sessionId, Long toId, Integer chatType) {
@@ -410,17 +445,17 @@ public class ChatServiceImpl implements ChatService {
         if (toId != null && chatType != null) {
             IMessageType type = IMessageType.getByCode(chatType);
             if (type == null) {
-                throw new ChatException("不支持的消息类型");
+                throw new ChatException(ResultCode.CHAT_MESSAGE_TYPE_UNSUPPORTED, "不支持的消息类型");
             }
             return resolveSessionId(fromId, toId, type);
         }
-        throw new ChatException("参数不完整：需提供 sessionId 或 toId+chatType");
+        throw new ChatException(ResultCode.PARAM_ERROR, "参数不完整：需提供 sessionId 或 toId+chatType");
     }
 
     private ChatSessionVo requireSessionVo(ImChatPo chatPo) {
         ChatSessionVo vo = buildSessionVo(chatPo);
         if (vo.getChatId() == null || vo.getSessionId() == null) {
-            throw new ChatException("会话不存在");
+            throw new ChatException(ResultCode.CHAT_NOT_FOUND, "会话不存在");
         }
         return vo;
     }

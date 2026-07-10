@@ -1,6 +1,7 @@
 package com.xy.lucky.lbs.service.impl;
 
 import com.xy.lucky.lbs.exception.LbsException;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.lbs.service.ThirdPartyMapService;
 import lombok.extern.slf4j.Slf4j;
 import okhttp3.OkHttpClient;
@@ -45,6 +46,6 @@ public class AmapServiceImpl implements ThirdPartyMapService {
         } catch (IOException e) {
             log.error("Failed to call Amap API", e);
         }
-        throw new LbsException("高德api位置查询异常");
+        throw new LbsException(ResultCode.LBS_ERROR, "高德api位置查询异常");
     }
 }

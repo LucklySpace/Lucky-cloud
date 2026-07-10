@@ -133,10 +133,10 @@
             <artifactId>spring-boot-starter-aop</artifactId>
         </dependency>
 
-        <!-- Redis 数据缓存 -->
+        <!-- Redis 数据缓存（统一序列化） -->
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-data-redis</artifactId>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-redis</artifactId>
         </dependency>
 
         <!-- SpringCloud Alibaba Nacos Discovery，用于服务注册与发现 -->

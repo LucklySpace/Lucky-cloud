@@ -35,8 +35,8 @@ public class TcpJsonMessageHandler extends ChannelDuplexHandler {
                 buf.readBytes(bytes);
                 String text = new String(bytes, StandardCharsets.UTF_8);
 
-                // 解析 JSON 为 IMessageWrap
-                IMessageWrap<?> pojo = JacksonUtil.parseObject(text, IMessageWrap.class);
+                // 解析 JSON 为 IMessageWrap（纯 JSON，与 im-message MQ 载荷、proto 路径约定一致）
+                IMessageWrap<?> pojo = JacksonUtil.parsePlainObject(text, IMessageWrap.class);
                 if (pojo != null) {
                     ctx.fireChannelRead(pojo);
                 } else {
@@ -62,7 +62,7 @@ public class TcpJsonMessageHandler extends ChannelDuplexHandler {
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
         if (msg instanceof IMessageWrap<?> imMsg) {
             try {
-                String json = JacksonUtil.toJSONString(imMsg);
+                String json = JacksonUtil.toPlainJSONString(imMsg);
                 if (json != null) {
                     byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
                     ByteBuf buf = Unpooled.wrappedBuffer(bytes);

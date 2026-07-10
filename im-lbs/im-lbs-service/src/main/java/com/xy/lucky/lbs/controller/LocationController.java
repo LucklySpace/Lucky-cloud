@@ -3,7 +3,9 @@ package com.xy.lucky.lbs.controller;
 import com.xy.lucky.lbs.domain.dto.LocationUpdateDto;
 import com.xy.lucky.lbs.domain.dto.NearbySearchDto;
 import com.xy.lucky.lbs.domain.vo.LocationVo;
+import com.xy.lucky.lbs.exception.LbsException;
 import com.xy.lucky.lbs.service.LocationService;
+import com.xy.lucky.general.response.domain.ResultCode;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -49,7 +51,7 @@ public class LocationController {
             log.warn("从上下文获取当前用户失败", e);
         }
         // 这里抛出异常会被全局异常处理器捕获，建议使用自定义业务异常
-        throw new RuntimeException("用户未认证或上下文为空");
+        throw new LbsException(ResultCode.LBS_CONTEXT_INVALID, "用户未认证或上下文为空");
     }
 
     /**

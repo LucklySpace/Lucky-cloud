@@ -9,11 +9,15 @@ import com.xy.lucky.general.response.domain.ResultCode;
 public class LbsException extends GlobalException {
 
     public LbsException(String message) {
-        super(message);
+        super(ResultCode.LBS_ERROR, message);
     }
 
     public LbsException(ResultCode resultEnum) {
         super(resultEnum);
+    }
+
+    public LbsException(ResultCode resultEnum, String message) {
+        super(resultEnum, message);
     }
 
 }

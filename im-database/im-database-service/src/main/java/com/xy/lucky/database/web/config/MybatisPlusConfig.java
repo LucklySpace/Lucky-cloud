@@ -40,6 +40,11 @@ public class MybatisPlusConfig implements MetaObjectHandler {
     @Override
     public void updateFill(MetaObject metaObject) {
         setFieldValByName("updateTime", DateTimeUtils.getUtcLocalDateTime(), metaObject);
+        // updater 为 NOT NULL：内部/RPC 更新无用户上下文时兜底为 system，避免 updateById 部分更新写入 null 违反约束
+        Object updater = getFieldValByName("updater", metaObject);
+        if (updater == null || String.valueOf(updater).isEmpty()) {
+            setFieldValByName("updater", "system", metaObject);
+        }
     }
 
 }

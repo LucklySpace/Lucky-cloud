@@ -35,7 +35,7 @@ public interface MessageMapper {
     @Mapping(source = "extra", target = "extra", qualifiedByName = "mapToObject")
     @Mapping(source = "messageTempId", target = "messageTempId")
     @Mapping(source = "sequence", target = "sequence")
-    @Mapping(target = "toId", ignore = true)
+    @Mapping(source = "toId", target = "toId", qualifiedByName = "stringToLong")
     @Mapping(target = "replyToMessageId", ignore = true)
     ImPrivateMessagePo toImPrivateMessagePo(IMSingleMessage msg);
 
@@ -47,7 +47,7 @@ public interface MessageMapper {
     @Mapping(source = "extra", target = "extra", qualifiedByName = "mapToObject")
     @Mapping(source = "messageTempId", target = "messageTempId")
     @Mapping(source = "sequence", target = "sequence")
-    @Mapping(target = "groupId", ignore = true)
+    @Mapping(source = "groupId", target = "groupId", qualifiedByName = "stringToLong")
     @Mapping(target = "replyToMessageId", ignore = true)
     ImGroupMessagePo toImGroupPo(IMGroupMessage msg);
 

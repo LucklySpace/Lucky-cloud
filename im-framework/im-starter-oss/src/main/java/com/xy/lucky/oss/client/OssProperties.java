@@ -25,10 +25,14 @@ public class OssProperties {
     private String accessKey;
     private String secretKey;
     private Integer maxConnections = 100;
+    private Integer maxErrorRetry = 2;
+    private Integer requestTimeoutMillis = 60_000;
+    private Integer clientExecutionTimeoutMillis = 120_000;
     private Duration connectionTimeout = Duration.ofSeconds(60);
     private Duration socketTimeout = Duration.ofSeconds(60);
     private Integer connectionPoolMaxIdle = 10;
     private Duration connectionPoolKeepAlive = Duration.ofMinutes(5);
+    private Integer bucketCacheSeconds = 300;
     private Integer presignedUrlExpiry = 7 * 24 * 60 * 60;
     private String bucketName;
     private Boolean createThumbnail = Boolean.FALSE;
@@ -74,5 +78,11 @@ public class OssProperties {
         private String secretKey;
         private Boolean pathStyleAccess = false;
         private Integer presignedUrlExpiry;
+        private Integer maxConnections;
+        private Duration connectionTimeout;
+        private Duration socketTimeout;
+        private Integer maxErrorRetry;
+        private Integer requestTimeoutMillis;
+        private Integer clientExecutionTimeoutMillis;
     }
 }

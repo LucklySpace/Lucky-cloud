@@ -11,23 +11,23 @@
     <packaging>pom</packaging>
 
     <modules>
-        <module>im-gateway</module>
-        <module>im-auth</module>
         <module>im-framework</module>
         <module>im-database</module>
-        <module>im-oss</module>
-        <module>im-analysis</module>
         <module>im-leaf</module>
+        <module>im-auth</module>
+        <module>im-oss</module>
         <module>im-platform</module>
         <module>im-logging</module>
-        <module>im-meet</module>
-        <module>im-ai</module>
-        <module>im-connect</module>
-        <module>im-quartz</module>
-        <!--        <module>im-wallet</module>-->
         <module>im-lbs</module>
-        <module>im-business</module>
+        <module>im-quartz</module>
         <module>im-message</module>
+        <module>im-business</module>
+        <module>im-connect</module>
+        <module>im-gateway</module>
+        <module>im-ai</module>
+        <module>im-analysis</module>
+        <module>im-meet</module>
+        <!--        <module>im-wallet</module>-->
     </modules>
 
     <properties>
@@ -62,8 +62,6 @@
 
         <!-- MyBatis / MyBatis-Plus 版本 -->
         <mybatis-plus-spring.version>3.5.11</mybatis-plus-spring.version>
-        <mybatis.plus.version>3.5.5</mybatis.plus.version>
-        <mybatis.spring.version>3.0.3</mybatis.spring.version>
 
         <!-- 数据库驱动 -->
         <mysql.version>8.2.0</mysql.version>
@@ -80,14 +78,9 @@
 
         <!-- gRPC / starter 版本 -->
         <grpc.spring.version>3.0.0.RELEASE</grpc.spring.version>
-        <grpc.starter.version>3.0.0.RELEASE</grpc.starter.version>
-        <grpc.client.version>3.0.0.RELEASE</grpc.client.version>
 
         <!-- JSON 处理（Jackson） -->
         <jackson.version>2.19.4</jackson.version>
-
-        <!-- Kotlin 语言版本 -->
-        <kotlin.version>1.6.21</kotlin.version>
 
         <!-- 日志与 APM -->
         <slf4j.version>1.7.25</slf4j.version>
@@ -99,15 +92,17 @@
         <commons-lang3.version>3.17.0</commons-lang3.version>
         <commons-io.version>2.18.0</commons-io.version>
         <caffeine.version>3.1.8</caffeine.version>
-        <tika.version>1.24.1</tika.version>
 
         <!-- 网络 / 底层 -->
         <netty.version>4.2.9.Final</netty.version>
         <forest.version>1.6.4</forest.version>
+        <rabbitmq-client.version>5.20.0</rabbitmq-client.version>
+        <jedis.version>4.4.0</jedis.version>
+        <google.protobuf.version>4.29.5</google.protobuf.version>
+        <oshi.version>6.9.2</oshi.version>
 
         <!-- 分布式 / 缓存 -->
-        <redis.version>4.2.3</redis.version>
-        <redission.version>3.43.0</redission.version>
+        <redisson.version>3.43.0</redisson.version>
 
         <!-- 代码生成 / 注解 -->
         <lombok.version>1.18.42</lombok.version>
@@ -134,19 +129,16 @@
         <minio.version>8.6.0</minio.version>
         <aws.version>1.12.772</aws.version>
         <okhttp.version>4.12.0</okhttp.version>
+        <kotlin.version>1.9.25</kotlin.version>
         <snakeyaml.version>2.2</snakeyaml.version>
         <javax.annotation.api.version>1.3.2</javax.annotation.api.version>
 
         <!-- Sentinel / Seata / Nacos / ShardingSphere -->
         <sentinel.version>1.8.8</sentinel.version>
         <nacos.version>3.1.1</nacos.version>
-        <seata.version>2.0.0</seata.version>
-        <seata-spring-boot-starter.version>1.8.0</seata-spring-boot-starter.version>
+        <seata-spring-boot-starter.version>2.0.0</seata-spring-boot-starter.version>
         <shardingsphere.version>5.5.2</shardingsphere.version>
         <dubbo.version>3.3.6</dubbo.version>
-
-        <!-- Kotlin标准库版本 -->
-        <kotlin-stdlib.version>1.3.70</kotlin-stdlib.version>
 
         <!-- Disruptor 队列-->
         <disruptor.version>3.4.4</disruptor.version>
@@ -260,7 +252,7 @@
             <dependency>
                 <groupId>org.redisson</groupId>
                 <artifactId>redisson-spring-boot-starter</artifactId>
-                <version>${redission.version}</version>
+                <version>${redisson.version}</version>
             </dependency>
 
             <!-- nacos API-->
@@ -490,9 +482,45 @@
             </dependency>
 
             <dependency>
+                <groupId>redis.clients</groupId>
+                <artifactId>jedis</artifactId>
+                <version>${jedis.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.rabbitmq</groupId>
+                <artifactId>amqp-client</artifactId>
+                <version>${rabbitmq-client.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.alibaba.csp</groupId>
+                <artifactId>sentinel-core</artifactId>
+                <version>${sentinel.version}</version>
+            </dependency>
+
+            <dependency>
                 <groupId>org.jetbrains.kotlin</groupId>
                 <artifactId>kotlin-stdlib</artifactId>
-                <version>${kotlin-stdlib.version}</version>
+                <version>${kotlin.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.google.protobuf</groupId>
+                <artifactId>protobuf-java</artifactId>
+                <version>${google.protobuf.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.google.protobuf</groupId>
+                <artifactId>protobuf-java-util</artifactId>
+                <version>${google.protobuf.version}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.github.oshi</groupId>
+                <artifactId>oshi-core</artifactId>
+                <version>${oshi.version}</version>
             </dependency>
 
             <!-- Lombok MapStruct Binding -->
@@ -597,6 +625,13 @@
                 <version>${revision}</version>
             </dependency>
 
+            <!-- Redis Starter (统一序列化) -->
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-starter-redis</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
             <!-- 非common模块-->
             <dependency>
                 <groupId>com.xy.lucky</groupId>
@@ -615,6 +650,18 @@
             <dependency>
                 <groupId>com.xy.lucky</groupId>
                 <artifactId>im-auth</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-auth-rpc-api</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-auth-service</artifactId>
                 <version>${revision}</version>
             </dependency>
 
@@ -703,7 +750,32 @@
 
             <dependency>
                 <groupId>com.xy.lucky</groupId>
+                <artifactId>im-business-rpc-api</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-business-service</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <!-- 消息服务模块 -->
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-message</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
                 <artifactId>im-message-rpc-api</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-message-service</artifactId>
                 <version>${revision}</version>
             </dependency>
 
@@ -783,33 +855,31 @@
                 <version>${revision}</version>
             </dependency>
 
+            <!-- 连接服务模块 -->
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-connect</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-connect-springboot</artifactId>
+                <version>${revision}</version>
+            </dependency>
 
         </dependencies>
     </dependencyManagement>
 
-    <dependencies>
-        <dependency>
-            <groupId>org.graalvm.buildtools</groupId>
-            <artifactId>native-maven-plugin</artifactId>
-            <version>${native-maven-plugin.version}</version>
-        </dependency>
-    </dependencies>
-
     <build>
         <resources>
-            <resource>
-                <directory>src/main/java</directory>
-                <includes>
-                    <include>**/*.*</include>
-                </includes>
-                <filtering>true</filtering>
-            </resource>
             <resource>
                 <directory>src/main/resources</directory>
                 <includes>
                     <include>**/*.yml</include>
                     <include>**/*.yaml</include>
                     <include>**/*.properties</include>
+                    <include>**/*.imports</include>
                     <include>**/*.xml</include>
                     <include>**/*.js</include>
                     <include>**/*.css</include>
@@ -923,13 +993,14 @@
 
                 <!-- Nacos 服务发现配置 -->
                 <nacos.discovery.server-addr>localhost:8848</nacos.discovery.server-addr>
-                <nacos.discovery.username>nacos</nacos.discovery.username>
-                <nacos.discovery.password>nacos</nacos.discovery.password>
+                <nacos.discovery.username></nacos.discovery.username>
+                <nacos.discovery.password></nacos.discovery.password>
                 <nacos.discovery.namespace>public</nacos.discovery.namespace>
                 <nacos.discovery.group>DEFAULT_GROUP</nacos.discovery.group>
 
                 <!-- Dubbo 注册中心（与 Spring Cloud Discovery 隔离） -->
                 <dubbo.registry.namespace>dubbo</dubbo.registry.namespace>
+                <dubbo.consumer.check>false</dubbo.consumer.check>
 
                 <!-- Seata 配置 -->
                 <seata.config.group>SEATA_GROUP</seata.config.group>
@@ -949,10 +1020,6 @@
         <!-- 开发环境 -->
         <profile>
             <id>dev</id>
-            <activation>
-                <activeByDefault>true</activeByDefault>
-            </activation>
-
             <properties>
                 <description>开发环境</description>
 
@@ -989,6 +1056,7 @@
 
                 <!-- Dubbo 注册中心（与 Spring Cloud Discovery 隔离） -->
                 <dubbo.registry.namespace>dubbo</dubbo.registry.namespace>
+                <dubbo.consumer.check>true</dubbo.consumer.check>
 
                 <!-- Seata 配置 -->
                 <seata.config.group>SEATA_GROUP</seata.config.group>
@@ -1044,6 +1112,7 @@
 
                 <!-- Dubbo 注册中心（与 Spring Cloud Discovery 隔离） -->
                 <dubbo.registry.namespace>dubbo</dubbo.registry.namespace>
+                <dubbo.consumer.check>true</dubbo.consumer.check>
 
                 <!-- Seata 配置 -->
                 <seata.config.group>SEATA_GROUP</seata.config.group>
@@ -1098,6 +1167,7 @@
 
                 <!-- Dubbo 注册中心（与 Spring Cloud Discovery 隔离） -->
                 <dubbo.registry.namespace>dubbo</dubbo.registry.namespace>
+                <dubbo.consumer.check>true</dubbo.consumer.check>
 
                 <!-- Seata 配置 -->
                 <seata.config.group>SEATA_GROUP</seata.config.group>

@@ -26,8 +26,11 @@ public class NettyEventLoopFactory {
         String osName = System.getProperty(OS_NAME_KEY);
         IS_LINUX = osName != null && osName.toLowerCase().contains(OS_LINUX_PREFIX);
 
-        String epollEnabled = System.getProperty(NETTY_EPOLL_ENABLE_KEY, "false");
-        IS_EPOLL_ENABLED = Boolean.parseBoolean(epollEnabled) && IS_LINUX && Epoll.isAvailable();
+        // 生产默认：Linux 且 epoll 可用时自动启用原生 transport（比 NIO 更高吞吐、更低延迟、支持边缘触发/SO_REUSEPORT）。
+        // 仅当显式 -Dnetty.epoll.enable=false 时才回退 NIO。非 Linux 环境 Epoll.isAvailable() 恒 false，自然走 NIO。
+        String epollProp = System.getProperty(NETTY_EPOLL_ENABLE_KEY);
+        boolean explicitlyDisabled = "false".equalsIgnoreCase(epollProp);
+        IS_EPOLL_ENABLED = IS_LINUX && Epoll.isAvailable() && !explicitlyDisabled;
     }
 
     /**

@@ -63,7 +63,7 @@ public class MobileAuthenticationProvider implements AuthenticationProvider {
 
     private void validateInput(String phone, String code) {
         if (!StringUtils.hasText(phone) || !StringUtils.hasText(code)) {
-            throw new AuthenticationFailException(ResultCode.VALIDATION_INCOMPLETE);
+            throw new AuthenticationFailException(ResultCode.AUTH_VALIDATION_INCOMPLETE);
         }
     }
 
@@ -83,8 +83,8 @@ public class MobileAuthenticationProvider implements AuthenticationProvider {
         SmsService.VerifyResult result = smsService.verifyAndConsume(phone, plainCode, deviceId, clientIp);
         switch (result) {
             case OK -> { /* 校验通过，继续 */ }
-            case LOCKED -> throw new AuthenticationFailException(ResultCode.TOO_MANY_REQUESTS);
-            default -> throw new AuthenticationFailException(ResultCode.CAPTCHA_ERROR);
+            case LOCKED -> throw new AuthenticationFailException(ResultCode.AUTH_CAPTCHA_LOCKED);
+            default -> throw new AuthenticationFailException(ResultCode.AUTH_CAPTCHA_ERROR);
         }
     }
 }

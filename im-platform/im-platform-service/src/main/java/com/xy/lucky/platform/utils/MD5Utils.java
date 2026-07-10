@@ -1,6 +1,7 @@
 package com.xy.lucky.platform.utils;
 
 import com.xy.lucky.platform.exception.UpdateException;
+import com.xy.lucky.general.response.domain.ResultCode;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.digest.DigestUtils;
@@ -24,7 +25,7 @@ public class MD5Utils {
     public static void checkMD5(String md5, MultipartFile file) {
         String md5File = getMD5(file);
         if (!md5.equals(md5File)) {
-            throw new UpdateException("文件MD5校验失败");
+            throw new UpdateException(ResultCode.UPDATE_MD5_MISMATCH, "文件MD5校验失败");
         }
         log.info("[文件MD5校验] 文件MD5校验成功, md5={}", md5);
     }
@@ -57,7 +58,7 @@ public class MD5Utils {
         try (InputStream inputStream = Files.newInputStream(path)) {
             String md5File = getMD5(inputStream);
             if (!md5.equals(md5File)) {
-                throw new UpdateException("文件MD5校验失败");
+                throw new UpdateException(ResultCode.UPDATE_MD5_MISMATCH, "文件MD5校验失败");
             }
             log.info("[文件MD5校验] 文件MD5校验成功, md5={}", md5);
         }

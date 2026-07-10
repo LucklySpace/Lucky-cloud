@@ -52,7 +52,7 @@ public class GlobalExceptionHandler {
         String msg = ex.getBindingResult().getFieldErrors().stream()
                 .map(error -> error.getField() + ": " + error.getDefaultMessage())
                 .collect(Collectors.joining(", "));
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, msg);
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
     }
 
     /**
@@ -61,7 +61,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConstraintViolationException.class)
     public Result<?> handle(ConstraintViolationException ex) {
         log.error("Constraint Violation: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, ex.getMessage());
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, ex.getMessage());
     }
 
     /**

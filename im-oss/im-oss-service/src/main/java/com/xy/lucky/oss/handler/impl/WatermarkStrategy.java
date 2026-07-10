@@ -16,10 +16,10 @@ import java.io.InputStream;
 @Component("watermark")
 public class WatermarkStrategy implements ImageProcessingStrategy {
 
-    @Value("${lucky.im.watermark.word}")
+    @Value("${lucky.im.watermark.word:Lucky}")
     private String watermarkWord;
 
-    @Value("${lucky.im.watermark.font}")
+    @Value("${lucky.im.watermark.font:Arial}")
     private String watermarkFont;
 
     @Override

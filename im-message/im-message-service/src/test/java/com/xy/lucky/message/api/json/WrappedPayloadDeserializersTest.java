@@ -59,10 +59,10 @@ class WrappedPayloadDeserializersTest {
                 {
                   "action": {
                     "fromId": "1",
+                    "toId": "2",
                     "messageTempId": "temp-1",
-                    "messageId": "mid-1",
                     "messageTime": 1710000000000,
-                    "messageType": 1000,
+                    "messageType": 1006,
                     "messageContentType": 453,
                     "messageBody": {
                       "messageId": "mid-1",
@@ -77,6 +77,8 @@ class WrappedPayloadDeserializersTest {
         MessageActionDto dto = objectMapper.readValue(json, MessageActionDto.class);
 
         assertNotNull(dto.getAction());
-        assertEquals("mid-1", dto.getAction().getMessageId());
+        assertEquals("2", dto.getAction().getToId());
+        assertEquals(1006, dto.getAction().getMessageType());
+        assertEquals("mid-1", ((com.xy.lucky.core.model.IMessage.RecallMessageBody) dto.getAction().getMessageBody()).getMessageId());
     }
 }

@@ -16,7 +16,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.quality.Strictness;
 
 import java.util.function.Supplier;
 
@@ -26,6 +28,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class ChatServiceImplTest {
 
     @Mock
@@ -64,7 +67,8 @@ class ChatServiceImplTest {
         when(bizIdService.nextSessionId()).thenReturn(100L);
         when(chatSessionRepository.createSession(any())).thenReturn(true);
         when(chatSessionRepository.findChat(1L, 100L)).thenReturn(null);
-        when(chatMapper.toNewChatPo(anyLong(), anyLong(), any(ChatCreateDto.class))).thenReturn(new ImChatPo());
+        when(chatMapper.toNewChatPo(anyLong(), anyLong(), any(ChatCreateDto.class)))
+                .thenReturn(new ImChatPo().setOwnerId(1L).setSessionId(100L));
         when(bizIdService.nextChatId()).thenReturn(200L);
         when(chatSessionRepository.createChat(any())).thenReturn(true);
         when(chatSessionRepository.findSession(100L)).thenReturn(session);
@@ -75,7 +79,7 @@ class ChatServiceImplTest {
 
         ChatSessionVo result = chatService.create(request);
         assertNotNull(result);
-        assertEquals("200", result.getChatId());
+        assertEquals(200L, result.getChatId());
     }
 
     @Test

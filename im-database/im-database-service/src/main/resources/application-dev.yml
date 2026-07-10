@@ -27,25 +27,32 @@ spring:
     multipart:
       max-file-size: 10MB
   datasource:
-    driver-class-name: org.apache.shardingsphere.driver.ShardingSphereDriver
-    url: jdbc:shardingsphere:classpath:sharding-config-local.yaml
+    driver-class-name: org.postgresql.Driver
+    url: jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${DB_NAME:im-core}?reWriteBatchedInserts=true
+    username: ${IM_DATABASE_DB_USERNAME:${POSTGRES_USER:lucky}}
+    password: ${IM_DATABASE_DB_PASSWORD:${POSTGRES_PASSWORD:lucky}}
     hikari:
-      initialization-fail-timeout: -1
+      maximum-pool-size: ${IM_DATABASE_DB_POOL_MAX:60}
+      minimum-idle: ${IM_DATABASE_DB_POOL_MIN:12}
+      connection-timeout: 3000
+      validation-timeout: 1000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      initialization-fail-timeout: 1
 
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
-      username: ${REDIS_USERNAME:}
+      password: ${REDIS_PASSWORD:lucky}
       database: ${REDIS_DATABASE:0}
-      timeout: ${REDIS_TIMEOUT:1800000}
+      timeout: ${REDIS_TIMEOUT:2000}
       lettuce:
         pool:
-          max-active: 20  # 连接池最大连接数
-          max-wait: -1    # 最大阻塞等待时间（负数表示无限制）
-          max-idle: 5     # 最大空闲连接数
-          min-idle: 0     # 最小空闲连接数
+          max-active: ${IM_DATABASE_REDIS_POOL_MAX_ACTIVE:512}
+          max-wait: ${IM_DATABASE_REDIS_POOL_MAX_WAIT:2000ms}
+          max-idle: ${IM_DATABASE_REDIS_POOL_MAX_IDLE:128}
+          min-idle: ${IM_DATABASE_REDIS_POOL_MIN_IDLE:32}
 
   # mybatis-plus相关配置
 mybatis-plus:
@@ -71,6 +78,24 @@ mybatis-plus:
     log-impl: org.apache.ibatis.logging.nologging.NoLoggingImpl
     local-cache-scope: statement
     default-fetch-size: 200
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+
+lucky:
+  im:
+    database:
+      schema-script: classpath:sql/schema.sql
+      sharding:
+        enabled: ${IM_DATABASE_SHARDING_ENABLED:false}
 
 #springdoc相关配置
 springdoc:
@@ -100,3 +125,8 @@ logging:
   level:
     com.xy.lucky.*: info
     org.springframework: warn
+
+offline:
+  message:
+    cleanup:
+      skip-on-missing-table: true

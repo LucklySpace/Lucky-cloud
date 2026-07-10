@@ -1,30 +1,55 @@
 spring:
   datasource:
-    #    不使用动态数据源 引入sharding配置
-    #    driver-class-name: org.apache.shardingsphere.driver.ShardingSphereDriver
-    #    url: jdbc:shardingsphere:classpath:sharding.yaml
     driver-class-name: org.postgresql.Driver
-    url: jdbc:postgresql://124.220.10.188:5432/im-core
-    username: postgres # 数据库账号
-    password: ${POSTGRES_PASSWORD}
+    url: ${IM_OSS_DB_URL:jdbc:postgresql://127.0.0.1:5432/im-core}
+    username: ${IM_OSS_DB_USERNAME:lucky}
+    password: ${IM_OSS_DB_PASSWORD:lucky}
+    hikari:
+      maximum-pool-size: ${IM_OSS_DB_POOL_MAX:40}
+      minimum-idle: ${IM_OSS_DB_POOL_MIN:8}
+      connection-timeout: 3000
+      validation-timeout: 1000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
   data:
     redis:
-      host: 124.220.10.188
-      port: 6379
-      password: ${REDIS_PASSWORD}
-      # username:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:lucky}
+      timeout: 2000
+      lettuce:
+        pool:
+          max-active: 256
+          max-idle: 64
+          min-idle: 16
+          max-wait: 2000ms
 
 lucky:
   im:
     oss:
       bucketName: box-im
+      max-connections: ${IM_OSS_MAX_CONNECTIONS:512}
+      connection-timeout: ${IM_OSS_CONNECTION_TIMEOUT:3s}
+      socket-timeout: ${IM_OSS_SOCKET_TIMEOUT:30s}
+      max-error-retry: ${IM_OSS_MAX_ERROR_RETRY:2}
+      request-timeout-millis: ${IM_OSS_REQUEST_TIMEOUT_MS:60000}
+      client-execution-timeout-millis: ${IM_OSS_CLIENT_EXECUTION_TIMEOUT_MS:120000}
+      bucket-cache-seconds: ${IM_OSS_BUCKET_CACHE_SECONDS:300}
       providers:
         default:
           name: minio
-          endpoint: http://115.190.113.64:9000
+          endpoint: ${IM_OSS_ENDPOINT:http://127.0.0.1:9000}
           region: us-east-1
-          access-key: ${IM_OSS_ACCESS_KEY:}
-          secret-key: ${IM_OSS_SECRET_KEY:}
+          access-key: ${IM_OSS_ACCESS_KEY:lucky}
+          secret-key: ${IM_OSS_SECRET_KEY:lucky_admin}
           path-style-access: true
       defaultProvider: default
       bucketProviderByCode:

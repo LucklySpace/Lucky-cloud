@@ -31,6 +31,12 @@ public class MessageHandler {
 
     private final MessageActionProcess messageActionProcess;
 
+    private final SendFailedProcess sendFailedProcess;
+
+    private final ReadCursorProcess readCursorProcess;
+
+    private final BusinessNotificationProcess businessNotificationProcess;
+
     @EventListener(MessageEvent.class)
     public void handleMessage(MessageEvent messageEvent) {
         String body = messageEvent.getBody();
@@ -39,7 +45,9 @@ public class MessageHandler {
             return;
         }
 
-        IMessageWrap<Object> messageWrap = JacksonUtil.parseObject(body, IMessageWrap.class);
+        // 跨服务 MQ 载荷为纯 JSON（im-message 侧 toJSONString 输出，无 WRAPPER_ARRAY 类型标记），
+        // 必须用纯 JSON 解析；若用类型化 MAPPER 会抛 MismatchedInputException 致全部下行消息丢失。
+        IMessageWrap<Object> messageWrap = JacksonUtil.parsePlainObject(body, IMessageWrap.class);
         if (Objects.isNull(messageWrap)) {
             log.warn("反序列化结果为 null，body={}", safeTruncate(body));
             return;
@@ -59,6 +67,9 @@ public class MessageHandler {
                 case FORCE_LOGOUT -> forceLogoutProcess.dispose(messageWrap);
                 case GROUP_OPERATION -> groupOperationProcess.dispose(messageWrap);
                 case MESSAGE_OPERATION -> messageActionProcess.dispose(messageWrap);
+                case SEND_FAILED -> sendFailedProcess.dispose(messageWrap);
+                case READ_CURSOR_UPDATED -> readCursorProcess.dispose(messageWrap);
+                case BUSINESS_NOTIFICATION -> businessNotificationProcess.dispose(messageWrap);
                 default -> log.warn("没有为消息类型 {} 注册处理器，忽略该消息", msgType);
             }
             log.debug("消息分发完成，type={}, requestId={}", msgType, messageWrap.getRequestId());

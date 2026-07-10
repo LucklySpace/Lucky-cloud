@@ -4,15 +4,18 @@ import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.config.properties.NettyProperties;
 import com.xy.lucky.connect.nacos.NacosRegistrationService;
 import com.xy.lucky.connect.netty.AuthHandler;
+import com.xy.lucky.connect.netty.ConnectionLimitHandler;
 import com.xy.lucky.connect.netty.factory.NettyEventLoopFactory;
 import com.xy.lucky.connect.netty.service.AbstractRemoteServer;
 import com.xy.lucky.connect.netty.service.tcp.codec.json.TcpJsonMessageHandler;
+import com.xy.lucky.connect.netty.service.tcp.codec.proto.TcpProtobufMessageHandler;
 import com.xy.lucky.connect.utils.IPAddressUtil;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.PooledByteBufAllocator;
 import io.netty.channel.*;
 import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
 import io.netty.handler.codec.LengthFieldPrepender;
+import io.netty.handler.timeout.ReadTimeoutHandler;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,7 +53,8 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
 
     static {
         TcpJsonMessageHandler jsonHandler = new TcpJsonMessageHandler();
-        PROTOCOL_MAP = Map.of("json", jsonHandler);
+        TcpProtobufMessageHandler protobufHandler = new TcpProtobufMessageHandler();
+        PROTOCOL_MAP = Map.of("json", jsonHandler, "proto", protobufHandler);
     }
 
     // 并发 Map：端口 -> ChannelFuture，便于运行时管理单端口的关闭/重绑定
@@ -65,6 +69,9 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
 
     @Autowired
     private AuthHandler authHandler;
+
+    @Autowired
+    private ConnectionLimitHandler connectionLimitHandler;
 
     @Autowired
     private NacosRegistrationService nacosRegistrationService;
@@ -106,24 +113,33 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
         bossGroup = NettyEventLoopFactory.eventLoopGroup(nettyProperties.getBossThreadSize());
         workerGroup = NettyEventLoopFactory.eventLoopGroup(nettyProperties.getWorkThreadSize());
 
-        bootstrap.option(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT);
-
         bootstrap.group(bossGroup, workerGroup)
                 // 设置服务端 NIO 通信类型
                 .channel(NettyEventLoopFactory.serverSocketChannelClass())
                 // TCP 参数配置
                 .option(ChannelOption.SO_BACKLOG, 1024)
                 .option(ChannelOption.SO_REUSEADDR, true)
-                .option(ChannelOption.SO_RCVBUF, 16 * 1024)
-                // 子 Channel 配置
+                // 子 Channel 配置（作用于已建立的连接）
+                .childOption(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
+                .childOption(ChannelOption.SO_RCVBUF, 16 * 1024)
                 .childOption(ChannelOption.SO_KEEPALIVE, true)
                 .childOption(ChannelOption.TCP_NODELAY, true)
+                // 出站写缓冲高/低水位：超过高水位 channel 变不可写，推送侧据此背压，防止慢消费者堆积 OOM
+                .childOption(ChannelOption.WRITE_BUFFER_WATER_MARK, new WriteBufferWaterMark(
+                        nettyProperties.getWriteBufferLowWaterMark(), nettyProperties.getWriteBufferHighWaterMark()))
                 .childHandler(new ChannelInitializer<Channel>() {
                     @Override
                     protected void initChannel(Channel ch) {
                         ChannelPipeline pipeline = ch.pipeline();
 
                         String protocolType = nettyProperties.getProtocol();
+
+                        // 过载保护：最大连接数护栏（管线首位，握手前即拒绝超限连接）
+                        pipeline.addLast("conn-limit", connectionLimitHandler);
+
+                        // 握手/鉴权阶段读空闲超时；鉴权成功后由 AuthHandler 移除，之后交由心跳治理
+                        pipeline.addLast("handshake-timeout",
+                                new ReadTimeoutHandler(nettyProperties.getHandshakeTimeoutSeconds()));
 
                         // 帧解码器：处理 TCP 粘包/拆包
                         pipeline.addLast("frameDecoder", new LengthFieldBasedFrameDecoder(

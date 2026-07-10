@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 @Component
@@ -52,6 +53,13 @@ public class MessageMetricsRecorder {
     public void bindDispatchQueue(BlockingQueue<?> queue) {
         backlogSupplier = queue::size;
         Gauge.builder("im_message_consumer_backlog", queue, BlockingQueue::size)
+                .description("message dispatch consumer backlog")
+                .register(meterRegistry);
+    }
+
+    public void bindDispatchBacklogSupplier(Supplier<Integer> supplier) {
+        backlogSupplier = () -> Math.max(0, Objects.requireNonNull(supplier, "supplier").get());
+        Gauge.builder("im_message_consumer_backlog", backlogSupplier, Supplier::get)
                 .description("message dispatch consumer backlog")
                 .register(meterRegistry);
     }

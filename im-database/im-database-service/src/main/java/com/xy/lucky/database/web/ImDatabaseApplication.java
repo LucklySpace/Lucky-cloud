@@ -1,7 +1,6 @@
 package com.xy.lucky.database.web;
 
 import com.github.xiaoymin.knife4j.spring.annotations.EnableKnife4j;
-import com.xy.lucky.database.web.shard.ShardTableAutoCreator;
 import org.apache.dubbo.config.spring.context.annotation.EnableDubbo;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -21,9 +20,7 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 public class ImDatabaseApplication {
 
     public static void main(String[] args) {
-        SpringApplication app = new SpringApplication(ImDatabaseApplication.class);
-        //app.addListeners(new ShardTableAutoCreator());
-        app.run(args);
+        SpringApplication.run(ImDatabaseApplication.class, args);
     }
 
 }

@@ -1,6 +1,7 @@
 package com.xy.lucky.platform.service;
 
 import com.amazonaws.services.s3.model.ObjectMetadata;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.amazonaws.services.s3.model.S3Object;
 import com.xy.lucky.oss.client.OssProperties;
 import com.xy.lucky.oss.client.OssTemplate;
@@ -51,11 +52,11 @@ public class LanguageService {
     @Transactional
     public LanguagePackVo upsert(LanguagePackVo request) {
         String locale = Optional.ofNullable(request.getLocale()).map(String::trim)
-                .orElseThrow(() -> new LanguagePackException("locale 不能为空"));
+                .orElseThrow(() -> new LanguagePackException(ResultCode.PARAM_ERROR, "locale 不能为空"));
         String name = Optional.ofNullable(request.getName()).map(String::trim)
-                .orElseThrow(() -> new LanguagePackException("name 不能为空"));
+                .orElseThrow(() -> new LanguagePackException(ResultCode.PARAM_ERROR, "name 不能为空"));
         String version = Optional.ofNullable(request.getVersion()).map(String::trim)
-                .orElseThrow(() -> new LanguagePackException("version 不能为空"));
+                .orElseThrow(() -> new LanguagePackException(ResultCode.PARAM_ERROR, "version 不能为空"));
 
         LanguagePackPo po = repository.findByLocale(locale)
                 .orElse(LanguagePackPo.builder()
@@ -86,10 +87,10 @@ public class LanguageService {
     @Transactional
     public LanguagePackVo upload(LanguagePackVo meta, FilePart file) {
         String locale = Optional.ofNullable(meta.getLocale()).map(String::trim)
-                .orElseThrow(() -> new LanguagePackException("locale 不能为空"));
+                .orElseThrow(() -> new LanguagePackException(ResultCode.PARAM_ERROR, "locale 不能为空"));
 
         if (file == null || !StringUtils.hasText(file.filename())) {
-            throw new LanguagePackException("文件不能为空");
+            throw new LanguagePackException(ResultCode.PARAM_ERROR, "文件不能为空");
         }
 
         LanguagePackPo po = repository.findByLocale(locale).orElse(LanguagePackPo.builder()
@@ -118,7 +119,7 @@ public class LanguageService {
             file.transferTo(temp.toFile()).block();
             size = Files.size(temp);
         } catch (Exception e) {
-            throw new LanguagePackException("文件接收失败: " + e.getMessage());
+            throw new LanguagePackException(ResultCode.LANGUAGE_PACK_OPERATION_FAILED, "文件接收失败: " + e.getMessage());
         }
 
         try {
@@ -126,7 +127,7 @@ public class LanguageService {
                 ossTemplate.putObject(bucket, objectKey, in, contentType);
             }
         } catch (Exception e) {
-            throw new LanguagePackException("文件上传失败: " + e.getMessage());
+            throw new LanguagePackException(ResultCode.LANGUAGE_PACK_OPERATION_FAILED, "文件上传失败: " + e.getMessage());
         } finally {
             try {
                 Files.deleteIfExists(temp);
@@ -156,9 +157,9 @@ public class LanguageService {
      */
     public ResponseEntity<Resource> download(String locale) {
         LanguagePackPo po = repository.findByLocale(locale)
-                .orElseThrow(() -> new LanguagePackException("语言包不存在"));
+                .orElseThrow(() -> new LanguagePackException(ResultCode.LANGUAGE_PACK_NOT_FOUND, "语言包不存在"));
         if (!StringUtils.hasText(po.getBucketName()) || !StringUtils.hasText(po.getObjectKey())) {
-            throw new LanguagePackException("语言包未上传文件");
+            throw new LanguagePackException(ResultCode.LANGUAGE_PACK_FILE_MISSING, "语言包未上传文件");
         }
         String fileName = locale + ".json";
         try {

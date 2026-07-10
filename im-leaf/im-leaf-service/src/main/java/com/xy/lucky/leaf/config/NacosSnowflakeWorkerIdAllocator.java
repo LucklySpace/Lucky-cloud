@@ -3,6 +3,8 @@ package com.xy.lucky.leaf.config;
 import com.alibaba.cloud.nacos.NacosConfigManager;
 import com.alibaba.nacos.api.config.ConfigService;
 import com.alibaba.nacos.api.exception.NacosException;
+import com.xy.lucky.general.exception.GlobalException;
+import com.xy.lucky.general.response.domain.ResultCode;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.Getter;
@@ -11,6 +13,7 @@ import org.redisson.api.RBucket;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -75,8 +78,13 @@ public class NacosSnowflakeWorkerIdAllocator {
     private volatile long workerId = -1L;
 
     @Autowired
-    public NacosSnowflakeWorkerIdAllocator(NacosConfigManager nacosConfigManager) {
-        this.configService = nacosConfigManager.getConfigService();
+    public NacosSnowflakeWorkerIdAllocator(ObjectProvider<NacosConfigManager> nacosConfigManagerProvider) {
+        NacosConfigManager nacosConfigManager = nacosConfigManagerProvider.getIfAvailable();
+        this.configService = nacosConfigManager == null ? null : nacosConfigManager.getConfigService();
+    }
+
+    NacosSnowflakeWorkerIdAllocator(NacosConfigManager nacosConfigManager) {
+        this.configService = nacosConfigManager == null ? null : nacosConfigManager.getConfigService();
     }
 
     /**
@@ -108,6 +116,10 @@ public class NacosSnowflakeWorkerIdAllocator {
     }
 
     private void allocateWorkerIdLocked() throws NacosException {
+        if (configService == null) {
+            allocateWorkerIdByLeaseOnly();
+            return;
+        }
         for (int attempt = 0; attempt < MAX_RETRIES; attempt++) {
 
 
@@ -198,6 +210,10 @@ public class NacosSnowflakeWorkerIdAllocator {
     }
 
     private void releaseWorkerIdLocked() {
+        if (configService == null) {
+            log.info("Released workerId lease only: {}", workerId);
+            return;
+        }
         for (int attempt = 0; attempt < MAX_RETRIES; attempt++) {
             try {
                 // 读取当前配置
@@ -244,6 +260,25 @@ public class NacosSnowflakeWorkerIdAllocator {
             }
         }
         log.error("Failed to release workerId {} after {} retries", workerId, MAX_RETRIES);
+    }
+
+    private void allocateWorkerIdByLeaseOnly() {
+        if (redissonClient == null) {
+            throw new GlobalException(ResultCode.LEAF_REGISTRY_UNAVAILABLE, "Nacos 与 Redis 均不可用，无法安全分配雪花 workerId");
+        }
+        for (int attempt = 0; attempt < MAX_RETRIES; attempt++) {
+            for (long candidate = 0; candidate <= MAX_WORKER_ID; candidate++) {
+                if (acquireWorkerLease(candidate)) {
+                    this.workerId = candidate;
+                    startLeaseRenewal();
+                    log.info("Allocated workerId by Redis lease only: {}", workerId);
+                    return;
+                }
+            }
+            log.warn("No available Redis workerId lease (attempt {}/{}), retrying...", attempt + 1, MAX_RETRIES);
+            sleepQuietly(RETRY_DELAY_MS);
+        }
+        throw new GlobalException(ResultCode.LEAF_WORKER_ID_UNAVAILABLE, "经 " + MAX_RETRIES + " 次重试仍无可用 Redis 租约 workerId");
     }
 
     /**

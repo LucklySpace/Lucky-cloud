@@ -70,6 +70,25 @@ public interface MessageService {
     void replayOfflineMessages(String userId);
 
     /**
+     * 向单个在线用户推送实时控制/通知信令，不落聊天消息表。
+     *
+     * @param code   协议类型编码
+     * @param data   信令数据
+     * @param userId 目标用户 ID
+     */
+    void pushRealtimeToUser(Integer code, Object data, String userId);
+
+    /**
+     * 投递一条通知给单个收件人：在线直推；离线且 {@code persist} 为真时落库补投。
+     *
+     * @param code        信令码（由通知类别决定）
+     * @param event       通知事件
+     * @param recipientId 收件人 ID
+     * @param persist     离线是否持久化补投
+     */
+    void deliverNotification(Integer code, Object event, String recipientId, boolean persist);
+
+    /**
      * 查询单聊消息列表。
      *
      * @param query 查询条件

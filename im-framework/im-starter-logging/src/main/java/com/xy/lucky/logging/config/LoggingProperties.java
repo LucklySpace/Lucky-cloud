@@ -25,6 +25,16 @@ public class LoggingProperties {
     private boolean gzipEnabled = true;
     private boolean includeThread = true;
     private String address;
+    private String traceHeader = "X-Trace-Id";
+    private String spanHeader = "X-Span-Id";
+    private String requestHeader = "X-Request-Id";
+    private String userHeader = "X-User-Id";
     private String mdcTraceIdKey = "traceId";
     private String mdcSpanIdKey = "spanId";
+    private String mdcRequestIdKey = "requestId";
+    private String mdcUserIdKey = "userId";
+    private boolean requestLogEnabled = true;
+    private double requestLogSampleRate = 0.01D;
+    private long slowRequestThresholdMs = 1000L;
+    private int maxUserAgentLength = 160;
 }

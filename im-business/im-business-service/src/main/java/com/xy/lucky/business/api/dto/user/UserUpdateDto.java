@@ -3,6 +3,8 @@ package com.xy.lucky.business.api.dto.user;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.xy.lucky.business.api.validation.ValidationGroups;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
@@ -29,7 +31,10 @@ public class UserUpdateDto implements Serializable {
     @Schema(description = "头像 URL")
     private String avatar;
 
-    @Schema(description = "性别：0 未知，1 男，2 女")
+    @NotNull(message = "性别不能为空", groups = ValidationGroups.Update.class)
+    @Min(value = 0, message = "性别取值范围为0女/1男")
+    @Max(value = 1, message = "性别取值范围为0女/1男")
+    @Schema(description = "性别：0 女，1 男", requiredMode = Schema.RequiredMode.REQUIRED, defaultValue = "1")
     private Integer gender;
 
     @DateTimeFormat(pattern = "yyyy-MM-dd")

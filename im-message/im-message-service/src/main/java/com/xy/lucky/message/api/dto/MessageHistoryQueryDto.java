@@ -28,6 +28,10 @@ public class MessageHistoryQueryDto implements Serializable {
     @Schema(description = "会话 ID", requiredMode = Schema.RequiredMode.REQUIRED)
     private Long sessionId;
 
+    @NotNull(message = "用户ID不能为空", groups = {ValidationGroups.Query.class})
+    @Schema(description = "请求用户 ID（用于鉴权校验，确保用户为会话参与者）", requiredMode = Schema.RequiredMode.REQUIRED)
+    private Long userId;
+
     @Schema(description = "最小消息序列（增量）")
     private Long minSequence;
 

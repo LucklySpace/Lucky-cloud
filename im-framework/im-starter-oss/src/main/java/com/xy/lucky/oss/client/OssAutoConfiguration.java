@@ -47,9 +47,12 @@ public class OssAutoConfiguration {
             String name = e.getKey();
             OssProperties.Provider p = e.getValue();
             ClientConfiguration clientConfiguration = new ClientConfiguration();
-            clientConfiguration.setMaxConnections(Objects.requireNonNullElse(ossProperties.getMaxConnections(), 100));
-            clientConfiguration.setConnectionTimeout((int) Objects.requireNonNullElse(ossProperties.getConnectionTimeout(), java.time.Duration.ofSeconds(60)).toMillis());
-            clientConfiguration.setSocketTimeout((int) Objects.requireNonNullElse(ossProperties.getSocketTimeout(), java.time.Duration.ofSeconds(60)).toMillis());
+            clientConfiguration.setMaxConnections(Objects.requireNonNullElse(p.getMaxConnections(), Objects.requireNonNullElse(ossProperties.getMaxConnections(), 100)));
+            clientConfiguration.setConnectionTimeout((int) Objects.requireNonNullElse(p.getConnectionTimeout(), Objects.requireNonNullElse(ossProperties.getConnectionTimeout(), java.time.Duration.ofSeconds(60))).toMillis());
+            clientConfiguration.setSocketTimeout((int) Objects.requireNonNullElse(p.getSocketTimeout(), Objects.requireNonNullElse(ossProperties.getSocketTimeout(), java.time.Duration.ofSeconds(60))).toMillis());
+            clientConfiguration.setMaxErrorRetry(Objects.requireNonNullElse(p.getMaxErrorRetry(), Objects.requireNonNullElse(ossProperties.getMaxErrorRetry(), 2)));
+            clientConfiguration.setRequestTimeout(Objects.requireNonNullElse(p.getRequestTimeoutMillis(), Objects.requireNonNullElse(ossProperties.getRequestTimeoutMillis(), 60_000)));
+            clientConfiguration.setClientExecutionTimeout(Objects.requireNonNullElse(p.getClientExecutionTimeoutMillis(), Objects.requireNonNullElse(ossProperties.getClientExecutionTimeoutMillis(), 120_000)));
             AWSCredentials awsCredentials = new BasicAWSCredentials(p.getAccessKey(), p.getSecretKey());
             AWSCredentialsProvider awsCredentialsProvider = new AWSStaticCredentialsProvider(awsCredentials);
             AwsClientBuilder.EndpointConfiguration endpointConfiguration = new AwsClientBuilder.EndpointConfiguration(p.getEndpoint(), p.getRegion());
@@ -67,6 +70,7 @@ public class OssAutoConfiguration {
             per.setSecretKey(p.getSecretKey());
             per.setPathStyleAccess(Objects.requireNonNullElse(p.getPathStyleAccess(), false));
             per.setPresignedUrlExpiry(Objects.requireNonNullElse(p.getPresignedUrlExpiry(), Objects.requireNonNullElse(ossProperties.getPresignedUrlExpiry(), 7 * 24 * 60 * 60)));
+            per.setBucketCacheSeconds(ossProperties.getBucketCacheSeconds());
             templates.put(name, new OssTemplateImpl(s3, per));
         }
         String def = ossProperties.getDefaultProvider();
@@ -161,6 +165,11 @@ public class OssAutoConfiguration {
         @Override
         public void putObject(String bucketName, String objectName, java.io.InputStream stream, String contentType) throws Exception {
             selectByBucket(bucketName).putObject(bucketName, objectName, stream, contentType);
+        }
+
+        @Override
+        public void putObject(String bucketName, String objectName, java.io.InputStream stream, String contentType, long contentLength) throws Exception {
+            selectByBucket(bucketName).putObject(bucketName, objectName, stream, contentType, contentLength);
         }
 
         @Override

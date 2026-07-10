@@ -70,10 +70,10 @@ public class QrScanAuthenticationProvider implements AuthenticationProvider {
 
     private void validateInput(String qrCodeId, String password) {
         if (!StringUtils.hasText(qrCodeId)) {
-            throw new AuthenticationFailException(ResultCode.QRCODE_IS_INVALID);
+            throw new AuthenticationFailException(ResultCode.AUTH_QRCODE_IS_INVALID);
         }
         if (!StringUtils.hasText(password)) {
-            throw new AuthenticationFailException(ResultCode.INVALID_CREDENTIALS);
+            throw new AuthenticationFailException(ResultCode.AUTH_INVALID_CREDENTIALS);
         }
     }
 
@@ -87,7 +87,7 @@ public class QrScanAuthenticationProvider implements AuthenticationProvider {
         QRCode qrCode = redisCache.take(IMConstant.QRCODE_KEY_PREFIX + qrCodeId);
         if (qrCode == null) {
             log.warn("二维码无效或已过期: qrCodeId={}", qrCodeId);
-            throw new AuthenticationFailException(ResultCode.QRCODE_IS_INVALID);
+            throw new AuthenticationFailException(ResultCode.AUTH_QRCODE_IS_INVALID);
         }
         return qrCode;
     }
@@ -105,11 +105,11 @@ public class QrScanAuthenticationProvider implements AuthenticationProvider {
     private void verifyQrCodeState(QRCode qrCode, String password, String qrCodeId) {
         if (!IMConstant.QRCODE_AUTHORIZED.equals(qrCode.getStatus())) {
             log.warn("二维码状态异常，非 AUTHORIZED: qrCodeId={}, status={}", qrCodeId, qrCode.getStatus());
-            throw new AuthenticationFailException(ResultCode.QRCODE_IS_INVALID);
+            throw new AuthenticationFailException(ResultCode.AUTH_QRCODE_IS_INVALID);
         }
         if (!password.equals(qrCode.getPassword())) {
             log.warn("二维码临时密码校验失败: qrCodeId={}", qrCodeId);
-            throw new AuthenticationFailException(ResultCode.INVALID_CREDENTIALS);
+            throw new AuthenticationFailException(ResultCode.AUTH_INVALID_CREDENTIALS);
         }
     }
 
@@ -122,7 +122,7 @@ public class QrScanAuthenticationProvider implements AuthenticationProvider {
     private AuthUserCacheHelper.AuthUserSnapshot loadUser(String userId) {
         if (!StringUtils.hasText(userId)) {
             log.warn("二维码记录中缺少 userId");
-            throw new AuthenticationFailException(ResultCode.ACCOUNT_NOT_FOUND);
+            throw new AuthenticationFailException(ResultCode.AUTH_ACCOUNT_NOT_FOUND);
         }
         return authUserCacheHelper.requirePresentByUserId(userId);
     }

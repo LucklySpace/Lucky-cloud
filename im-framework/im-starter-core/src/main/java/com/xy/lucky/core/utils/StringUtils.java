@@ -2,7 +2,10 @@ package com.xy.lucky.core.utils;
 
 import java.util.Arrays;
 
-public class StringUtils {
+public final class StringUtils {
+
+    private StringUtils() {
+    }
 
     public static boolean hasLength(CharSequence str) {
         return ((str != null) && (str.length() > 0));
@@ -46,6 +49,9 @@ public class StringUtils {
 
     public static String replace(String template, String placeholder,
                                  String replacement, boolean wholeWords) {
+        if (template == null || placeholder == null || placeholder.isEmpty() || replacement == null) {
+            return template;
+        }
         int loc = template.indexOf(placeholder);
         if (loc < 0) {
             return template;
@@ -93,7 +99,7 @@ public class StringUtils {
 
         String[] ss = group.split(",");
         for (String s : ss) {
-            if (s.equals(index)) {
+            if (s.trim().equals(index)) {
                 return true;
             }
         }
@@ -118,8 +124,7 @@ public class StringUtils {
     public static String getString(int num) {
         char[] array = new char[num];
         Arrays.fill(array, '0');
-        String result = new String(array);
-        return result;
+        return new String(array);
     }
 
 }

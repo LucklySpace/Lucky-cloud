@@ -1,97 +1,45 @@
 package com.xy.lucky.leaf.config;
 
-import com.fasterxml.jackson.annotation.JsonAutoDetect;
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonTypeInfo;
-import com.fasterxml.jackson.annotation.PropertyAccessor;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.jsontype.impl.LaissezFaireSubTypeValidator;
-import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.fasterxml.jackson.module.paramnames.ParameterNamesModule;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+import com.xy.lucky.redis.RedisSerializationFactory;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
+import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 import org.springframework.stereotype.Component;
 
 /**
- * 自定义Redis序列化上下文
- * 配置Redis键值的序列化方式，确保数据在Redis中以可读的JSON格式存储
+ * Leaf 专属 Redis 序列化上下文
+ *
+ * <p>实现 {@link RedisSerializationContext} 以支持 {@link org.springframework.data.redis.core.ReactiveRedisTemplate}。
+ * 序列化器统一委托给 {@link RedisSerializationFactory}，确保与全项目其他模块一致。
  */
 @Component
-public class MyRedisSerializationContext implements RedisSerializationContext {
+public class MyRedisSerializationContext implements RedisSerializationContext<String, Object> {
 
-    private final StringRedisSerializer stringRedisSerializer = new StringRedisSerializer();
-    private final GenericJackson2JsonRedisSerializer genericJackson2JsonRedisSerializer =
-            new GenericJackson2JsonRedisSerializer(createRedisObjectMapper());
+    private static final StringRedisSerializer STRING_SERIALIZER = new StringRedisSerializer();
+    private static final RedisSerializer<Object> VALUE_SERIALIZER = RedisSerializationFactory.valueSerializer();
 
-    /**
-     * 设置key的序列化方式
-     *
-     * @return 序列化对
-     */
     @Override
-    public SerializationPair getKeySerializationPair() {
-        return SerializationPair.fromSerializer(stringRedisSerializer);
+    public SerializationPair<String> getKeySerializationPair() {
+        return SerializationPair.fromSerializer(STRING_SERIALIZER);
     }
 
-    /**
-     * 设置value的序列化方式
-     *
-     * @return 序列化对
-     */
     @Override
-    public SerializationPair getValueSerializationPair() {
-        return SerializationPair.fromSerializer(genericJackson2JsonRedisSerializer);
+    public SerializationPair<Object> getValueSerializationPair() {
+        return SerializationPair.fromSerializer(VALUE_SERIALIZER);
     }
 
-    /**
-     * 设置hash key的序列化方式
-     *
-     * @return 序列化对
-     */
     @Override
-    public SerializationPair getHashKeySerializationPair() {
-        return SerializationPair.fromSerializer(stringRedisSerializer);
+    public SerializationPair<String> getHashKeySerializationPair() {
+        return SerializationPair.fromSerializer(STRING_SERIALIZER);
     }
 
-    /**
-     * 设置hash value的序列化方式
-     *
-     * @return 序列化对
-     */
     @Override
-    public SerializationPair getHashValueSerializationPair() {
-        return SerializationPair.fromSerializer(genericJackson2JsonRedisSerializer);
+    public SerializationPair<Object> getHashValueSerializationPair() {
+        return SerializationPair.fromSerializer(VALUE_SERIALIZER);
     }
 
-    /**
-     * 设置Spring字符串的序列化方式
-     *
-     * @return 序列化对
-     */
     @Override
     public SerializationPair<String> getStringSerializationPair() {
-        return SerializationPair.fromSerializer(stringRedisSerializer);
-    }
-
-    private ObjectMapper createRedisObjectMapper() {
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.setSerializationInclusion(JsonInclude.Include.ALWAYS);
-        objectMapper.configure(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false);
-        objectMapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
-        objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-        objectMapper.registerModule(new JavaTimeModule());
-        objectMapper.registerModule(new Jdk8Module());
-        objectMapper.registerModule(new ParameterNamesModule());
-        objectMapper.setVisibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.ANY);
-        objectMapper.activateDefaultTyping(
-                LaissezFaireSubTypeValidator.instance,
-                ObjectMapper.DefaultTyping.EVERYTHING,
-                JsonTypeInfo.As.PROPERTY
-        );
-        return objectMapper;
+        return SerializationPair.fromSerializer(STRING_SERIALIZER);
     }
 }

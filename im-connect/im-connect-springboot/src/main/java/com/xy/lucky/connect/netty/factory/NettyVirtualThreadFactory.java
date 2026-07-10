@@ -6,14 +6,16 @@ import java.lang.Thread.UncaughtExceptionHandler;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * 优化的 Netty 虚拟线程工厂
+ * Netty EventLoop 线程工厂。
  * <p>
- * - 支持回退到平台线程（如果 JVM 不支持虚拟线程，如 JDK<21），确保兼容性
- * - 使用 AtomicLong 实现线程名全局唯一计数，避免并发冲突，提高可靠性
- * - 可配置线程前缀、是否 daemon、优先级，增加灵活性
- * - 添加 UncaughtExceptionHandler 记录未捕获异常，便于调试和监控
- * - 保留 Netty DefaultThreadFactory 的语义，确保无缝集成 EventLoopGroup
- * - 性能极致：虚拟线程创建轻量，无额外开销；fallback 逻辑仅初次检查
+ * 说明：Netty EventLoop 是不让出的无限 {@code select} 循环，必须运行在专用<b>平台线程</b>上
+ * （虚拟线程会把载体线程钉死，属反模式）。因此本工厂始终创建平台线程，类名中的 “Virtual”
+ * 仅为历史命名，实际不使用虚拟线程（{@link #VIRTUAL_THREADS_SUPPORTED} 恒为 false）。
+ * <ul>
+ *   <li>AtomicLong 实现线程名全局唯一计数</li>
+ *   <li>可配置前缀 / daemon / 优先级（优先级会真正应用到线程）</li>
+ *   <li>UncaughtExceptionHandler 记录未捕获异常</li>
+ * </ul>
  */
 public class NettyVirtualThreadFactory extends DefaultThreadFactory {
 
@@ -21,6 +23,7 @@ public class NettyVirtualThreadFactory extends DefaultThreadFactory {
 
     private final String prefix;
     private final boolean daemon;
+    private final int priority;
     private final AtomicLong counter = new AtomicLong(0);
 
     /**
@@ -45,6 +48,7 @@ public class NettyVirtualThreadFactory extends DefaultThreadFactory {
         super(poolType, priority);
         this.prefix = prefix != null ? prefix : "im-connect-virtual-thread-";
         this.daemon = daemon;
+        this.priority = priority;
     }
 
     @Override
@@ -60,6 +64,10 @@ public class NettyVirtualThreadFactory extends DefaultThreadFactory {
         String threadName = prefix + name + "-" + counter.getAndIncrement();
         Thread t = new Thread(wrapped, threadName);
         t.setDaemon(daemon);
+        // 应用配置的优先级（Netty EventLoop 通常用 MAX_PRIORITY 降低调度抖动）
+        if (t.getPriority() != priority) {
+            t.setPriority(priority);
+        }
         t.setUncaughtExceptionHandler(new LoggingUncaughtExceptionHandler());
         return t;
     }

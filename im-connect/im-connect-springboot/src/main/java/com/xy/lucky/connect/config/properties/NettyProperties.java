@@ -63,6 +63,30 @@ public class NettyProperties {
     private Boolean multiDeviceEnabled = false;
 
     /**
+     * 出站写缓冲低水位（字节）。低于此值 channel 恢复可写(isWritable=true)。
+     */
+    private int writeBufferLowWaterMark = 32 * 1024;
+
+    /**
+     * 出站写缓冲高水位（字节）。超过此值 channel 变不可写(isWritable=false)，
+     * 推送路径据此背压，避免慢消费者导致出站缓冲无上限堆积 OOM。
+     */
+    private int writeBufferHighWaterMark = 64 * 1024;
+
+    /**
+     * 握手/鉴权阶段读空闲超时（秒）。连接建立后若在此时间内未完成鉴权则关闭，
+     * 防止半开连接（slowloris 式）耗尽资源；鉴权成功后该超时被移除，改由心跳治理。
+     */
+    private int handshakeTimeoutSeconds = 10;
+
+    /**
+     * 单节点最大连接数护栏。0 表示不限制（默认）。
+     * 设为节点承载力(fd/内存)的安全阈值(如 80%)后，超限的新连接会在 TCP 建立即被拒绝关闭，
+     * 保护节点不因过载 OOM/fd 耗尽而整体不可用（雪崩自保）。
+     */
+    private int maxConnections = 0;
+
+    /**
      * TCP 配置
      */
     @NestedConfigurationProperty

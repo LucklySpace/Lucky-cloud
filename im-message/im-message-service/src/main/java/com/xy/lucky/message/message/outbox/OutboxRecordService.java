@@ -18,7 +18,7 @@ public interface OutboxRecordService {
      * @param routingKey 路由键
      * @return Outbox 主键 ID
      */
-    Long createPending(String messageId, String payload, String exchange, String routingKey);
+    Long createPending(String messageId, String sessionId, String payload, String exchange, String routingKey);
 
     /**
      * 标记 Outbox 已发送到 Broker。
@@ -26,26 +26,28 @@ public interface OutboxRecordService {
      * @param outboxId  Outbox 主键 ID
      * @param attempts  已尝试次数
      */
-    void markSent(Long outboxId, int attempts);
+    void markSent(Long outboxId, Long shardKey, int attempts);
 
     /**
      * 标记 Outbox 进入待重试状态。
      *
      * @param outboxId   Outbox 主键 ID
+     * @param shardKey   分片键（用于分片路由，避免全分片 scatter）
      * @param attempts   已尝试次数
      * @param nextTryAt  下次重试时间戳
      * @param reason     失败原因
      */
-    void markPendingForRetry(Long outboxId, int attempts, long nextTryAt, String reason);
+    void markPendingForRetry(Long outboxId, Long shardKey, int attempts, long nextTryAt, String reason);
 
     /**
      * 标记 Outbox 进入死信状态。
      *
      * @param outboxId  Outbox 主键 ID
+     * @param shardKey  分片键（用于分片路由）
      * @param attempts  已尝试次数
      * @param reason    死信原因
      */
-    void markDlx(Long outboxId, int attempts, String reason);
+    void markDlx(Long outboxId, Long shardKey, int attempts, String reason);
 
     /**
      * 按业务消息 ID 标记 Outbox 已被客户端确认。
@@ -54,5 +56,11 @@ public interface OutboxRecordService {
      */
     boolean markDeliveredByMessageId(String messageId);
 
-    List<ImOutboxPo> recoverPending(int limit);
+    /**
+     * 补投扫描：取 nextTryTime 早于 dueBeforeEpochMs（或为 null）的待投递记录，命中复合索引、按时间升序。
+     *
+     * @param dueBeforeEpochMs 到期阈值（epoch 毫秒，UTC）
+     * @param limit            限制数量
+     */
+    List<ImOutboxPo> recoverPending(long dueBeforeEpochMs, int limit);
 }

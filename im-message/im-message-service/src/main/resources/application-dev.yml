@@ -121,3 +121,12 @@ lucky:
     message:
       dispatch:
         queue-capacity: 10000
+        # dev：小批 + 低延迟，同样走攒批路径（便于尽早暴露批量链路问题）
+        outbox-batch:
+          enabled: true
+          batch-size: 64
+          flush-interval-ms: 10
+          max-wait-ms: 2000
+      sequence:
+        block-size: 16
+        max-sessions: 20000

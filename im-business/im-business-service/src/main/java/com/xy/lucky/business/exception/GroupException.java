@@ -9,11 +9,15 @@ import com.xy.lucky.general.response.domain.ResultCode;
 public class GroupException extends GlobalException {
 
     public GroupException(String message) {
-        super(message);
+        super(ResultCode.GROUP_OPERATION_FAILED, message);
     }
 
     public GroupException(ResultCode resultEnum) {
         super(resultEnum);
+    }
+
+    public GroupException(ResultCode resultEnum, String message) {
+        super(resultEnum, message);
     }
 
 }

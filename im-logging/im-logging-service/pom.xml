@@ -46,10 +46,10 @@
             <artifactId>spring-boot-starter-webflux</artifactId>
         </dependency>
 
-        <!-- Redis 存储 -->
+        <!-- Redis 存储（统一序列化） -->
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-data-redis</artifactId>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-redis</artifactId>
         </dependency>
 
         <!-- JPA 持久化 -->

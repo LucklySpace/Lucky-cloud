@@ -15,7 +15,6 @@
     <description>im-starter-general-webflux</description>
 
     <dependencies>
-
         <!--  lombok-->
         <dependency>
             <groupId>org.projectlombok</groupId>

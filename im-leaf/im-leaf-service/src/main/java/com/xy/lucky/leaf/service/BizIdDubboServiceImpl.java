@@ -1,6 +1,8 @@
 package com.xy.lucky.leaf.service;
 
 import com.xy.lucky.core.model.IMetaId;
+import com.xy.lucky.general.exception.GlobalException;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.leaf.core.IDGen;
 import com.xy.lucky.leaf.core.IdGeneratorRegistry;
 import com.xy.lucky.leaf.core.IdStrategyType;
@@ -128,7 +130,7 @@ public class BizIdDubboServiceImpl implements ImBizIdDubboService {
         IMetaId metaId = generator.getId(key);
         Long id = metaId.getLongId();
         if (id == null || id <= 0) {
-            throw new IllegalStateException("Failed to generate snowflake id for key=" + key);
+            throw new GlobalException(ResultCode.LEAF_ID_GENERATE_FAILED, "生成雪花 ID 失败, key=" + key);
         }
         return id;
     }
@@ -142,7 +144,7 @@ public class BizIdDubboServiceImpl implements ImBizIdDubboService {
         IMetaId metaId = generator.getId(key);
         String id = metaId.getStringId();
         if (!StringUtils.hasText(id)) {
-            throw new IllegalStateException("Failed to generate uuid for key=" + key);
+            throw new GlobalException(ResultCode.LEAF_ID_GENERATE_FAILED, "生成 UUID 失败, key=" + key);
         }
         return id;
     }

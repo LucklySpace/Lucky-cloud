@@ -4,6 +4,7 @@ import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.config.properties.NettyProperties;
 import com.xy.lucky.connect.nacos.NacosRegistrationService;
 import com.xy.lucky.connect.netty.AuthHandler;
+import com.xy.lucky.connect.netty.ConnectionLimitHandler;
 import com.xy.lucky.connect.netty.factory.NettyEventLoopFactory;
 import com.xy.lucky.connect.netty.service.AbstractRemoteServer;
 import com.xy.lucky.connect.netty.service.websocket.codec.json.JsonMessageHandler;
@@ -16,6 +17,7 @@ import io.netty.handler.codec.http.HttpObjectAggregator;
 import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
 import io.netty.handler.stream.ChunkedWriteHandler;
+import io.netty.handler.timeout.ReadTimeoutHandler;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -64,6 +66,9 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
     private AuthHandler authHandler;
 
     @Autowired
+    private ConnectionLimitHandler connectionLimitHandler;
+
+    @Autowired
     private NacosRegistrationService nacosRegistrationService;
 
     @Override
@@ -104,9 +109,6 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
 
         workerGroup = NettyEventLoopFactory.eventLoopGroup(nettyProperties.getWorkThreadSize());
 
-        // 对象池优化（PooledByteBufAllocator）
-        bootstrap.option(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT);
-
         bootstrap.group(bossGroup, workerGroup)
                 // 设置服务端NIO通信类型
                 .channel(NettyEventLoopFactory.serverSocketChannelClass())
@@ -114,17 +116,29 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
                 .option(ChannelOption.SO_BACKLOG, 1024)
                 // 是否允许重用 Socket 地址，避免某些情况下的端口占用问题
                 .option(ChannelOption.SO_REUSEADDR, true)
-                // 接收缓冲区大小，根据需要调整，以减少大流量情况下数据包丢失的风险
-                .option(ChannelOption.SO_RCVBUF, 16 * 1024)
+                // 对象池分配器：作用于每个连接(child)，而非监听 socket
+                .childOption(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
+                // 每连接接收缓冲区大小（childOption 才作用于已建立的连接）
+                .childOption(ChannelOption.SO_RCVBUF, 16 * 1024)
                 // 是否开启 TCP 底层心跳机制 保持长连接状态，避免连接频繁断开重连
                 .childOption(ChannelOption.SO_KEEPALIVE, true)
                 // TCP 默认开启 Nagle 算法，该算法的作用是尽可能发送大数据块，减少网络传输。TCP_NODELAY 参数控制是否启用 Nagle 算法；禁用 Nagle 算法，减少延迟，提高实时性
                 .childOption(ChannelOption.TCP_NODELAY, true)
+                // 出站写缓冲高/低水位：超过高水位 channel 变不可写，推送侧据此背压，防止慢消费者堆积 OOM
+                .childOption(ChannelOption.WRITE_BUFFER_WATER_MARK, new WriteBufferWaterMark(
+                        nettyProperties.getWriteBufferLowWaterMark(), nettyProperties.getWriteBufferHighWaterMark()))
                 // 设置 ChannelPipeline，也就是业务职责链，由处理的 Handler 串联而成，由 worker 线程池处理
                 .childHandler(new ChannelInitializer<Channel>() {
                     @Override
                     protected void initChannel(Channel ch) {
                         ChannelPipeline pipeline = ch.pipeline();
+
+                        // 过载保护：最大连接数护栏（管线首位，握手前即拒绝超限连接）
+                        pipeline.addLast("conn-limit", connectionLimitHandler);
+
+                        // 握手/鉴权阶段读空闲超时；鉴权成功后由 AuthHandler 移除，之后交由心跳治理
+                        pipeline.addLast("handshake-timeout",
+                                new ReadTimeoutHandler(nettyProperties.getHandshakeTimeoutSeconds()));
 
                         String wsPath = nettyProperties.getWebsocket().getPath();
                         String protocolType = nettyProperties.getProtocol();

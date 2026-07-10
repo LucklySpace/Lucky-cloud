@@ -6,8 +6,8 @@ import org.springframework.amqp.core.*;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.amqp.support.converter.SimpleMessageConverter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -39,12 +39,34 @@ public class RabbitMQConfig {
     @Value("${lucky.im.connect.rabbitmq.errorQueue:im.error}")
     private String errorQueueName;
 
+    @Value("${spring.rabbitmq.listener.simple.auto-startup:true}")
+    private boolean listenerAutoStartup;
+
     /**
-     * 配置消息转换器（JSON）
+     * 下行推送消费并发（可按节点承载连接数横向调优）。
+     * 默认值较原先(1/5/10)提高，以匹配高并发下行扇出；仍可通过配置下压。
+     */
+    @Value("${lucky.im.connect.rabbitmq.listener.concurrent-consumers:8}")
+    private int concurrentConsumers;
+
+    @Value("${lucky.im.connect.rabbitmq.listener.max-concurrent-consumers:32}")
+    private int maxConcurrentConsumers;
+
+    @Value("${lucky.im.connect.rabbitmq.listener.prefetch:64}")
+    private int prefetchCount;
+
+    /**
+     * 消息转换器：MQ 载荷为发送方手动序列化好的纯 JSON String
+     * （im-connect {@code toPlainJSONString} / im-message {@code toJSONString}），
+     * 必须用 SimpleMessageConverter 原样透传。
+     * <p>
+     * 若用 Jackson2JsonMessageConverter，convertAndSend(String) 会把 String 再序列化一层
+     * （得到 {@code "{\"code\":...}"}），与 im-message 端（Spring Boot 默认 SimpleMessageConverter）
+     * 不一致，导致上行消费方 IMessageWrap 反序列化失败（no String-argument constructor）。
      */
     @Bean
     public MessageConverter messageConverter() {
-        return new Jackson2JsonMessageConverter();
+        return new SimpleMessageConverter();
     }
 
     /**
@@ -79,14 +101,20 @@ public class RabbitMQConfig {
     public SimpleRabbitListenerContainerFactory rabbitListenerContainerFactory(
             ConnectionFactory connectionFactory, MessageConverter messageConverter) {
         SimpleRabbitListenerContainerFactory factory = new SimpleRabbitListenerContainerFactory();
+        int concurrent = Math.max(1, concurrentConsumers);
+        int max = Math.max(concurrent, maxConcurrentConsumers);
+        int prefetch = Math.max(1, prefetchCount);
+
         factory.setConnectionFactory(connectionFactory);
         factory.setMessageConverter(messageConverter);
-        factory.setConcurrentConsumers(1);
-        factory.setMaxConcurrentConsumers(5);
-        factory.setPrefetchCount(10);
+        factory.setConcurrentConsumers(concurrent);
+        factory.setMaxConcurrentConsumers(max);
+        factory.setPrefetchCount(prefetch);
         factory.setAcknowledgeMode(AcknowledgeMode.MANUAL);
+        factory.setAutoStartup(listenerAutoStartup);
 
-        log.info("RabbitListener 容器工厂配置完成");
+        log.info("RabbitListener 容器工厂配置完成: autoStartup={}, concurrent={}, max={}, prefetch={}",
+                listenerAutoStartup, concurrent, max, prefetch);
         return factory;
     }
 

@@ -5,16 +5,14 @@ import com.amazonaws.HttpMethod;
 import com.amazonaws.SdkClientException;
 import com.amazonaws.services.s3.AmazonS3;
 import com.amazonaws.services.s3.model.*;
-import com.amazonaws.util.IOUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.util.StringUtils;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -33,6 +31,7 @@ public class OssTemplateImpl implements OssTemplate {
     private static final String DEFAULT_CONTENT_TYPE = "application/octet-stream";
     private final AmazonS3 amazonS3;
     private final OssProperties ossProperties;
+    private final Map<String, Long> bucketExistsCache = new ConcurrentHashMap<>();
 
     @Override
     public OssTemplate select(String providerName) {
@@ -43,10 +42,11 @@ public class OssTemplateImpl implements OssTemplate {
     public void createBucket(String bucketName) {
         validateBucketName(bucketName);
         try {
-            if (!amazonS3.doesBucketExistV2(bucketName)) {
+            if (!isBucketCached(bucketName) && !amazonS3.doesBucketExistV2(bucketName)) {
                 amazonS3.createBucket(bucketName);
                 log.info("创建存储桶成功: {}", bucketName);
             }
+            cacheBucket(bucketName);
         } catch (AmazonServiceException e) {
             throw new OssException("创建存储桶失败: " + e.getMessage(), e);
         }
@@ -56,7 +56,14 @@ public class OssTemplateImpl implements OssTemplate {
     public boolean bucketExists(String bucketName) {
         validateBucketName(bucketName);
         try {
-            return amazonS3.doesBucketExistV2(bucketName);
+            if (isBucketCached(bucketName)) {
+                return true;
+            }
+            boolean exists = amazonS3.doesBucketExistV2(bucketName);
+            if (exists) {
+                cacheBucket(bucketName);
+            }
+            return exists;
         } catch (AmazonServiceException e) {
             return false;
         }
@@ -101,19 +108,25 @@ public class OssTemplateImpl implements OssTemplate {
 
     @Override
     public void putObject(String bucketName, String objectName, InputStream stream, String contentType) throws Exception {
+        putObject(bucketName, objectName, stream, contentType, -1L);
+    }
+
+    @Override
+    public void putObject(String bucketName, String objectName, InputStream stream, String contentType, long contentLength) throws Exception {
         validateBucketAndObject(bucketName, objectName);
         if (!StringUtils.hasText(contentType)) {
             contentType = DEFAULT_CONTENT_TYPE;
         }
+        if (stream == null) {
+            throw new IllegalArgumentException("文件流不能为空");
+        }
         try {
-            byte[] bytes = IOUtils.toByteArray(stream);
             ObjectMetadata metadata = new ObjectMetadata();
-            metadata.setContentLength(bytes.length);
             metadata.setContentType(contentType);
-            ByteArrayInputStream byteArrayInputStream = new ByteArrayInputStream(bytes);
-            amazonS3.putObject(bucketName, objectName, byteArrayInputStream, metadata);
-        } catch (IOException e) {
-            throw new OssException("读取文件流失败", e);
+            if (contentLength >= 0) {
+                metadata.setContentLength(contentLength);
+            }
+            amazonS3.putObject(bucketName, objectName, stream, metadata);
         } catch (AmazonServiceException e) {
             throw new OssException("上传对象失败: " + e.getMessage(), e);
         }
@@ -383,6 +396,25 @@ public class OssTemplateImpl implements OssTemplate {
         validateBucketName(bucketName);
         if (!StringUtils.hasText(objectName)) {
             throw new IllegalArgumentException("对象名称不能为空");
+        }
+    }
+
+    private boolean isBucketCached(String bucketName) {
+        Long expireAt = bucketExistsCache.get(bucketName);
+        if (expireAt == null) {
+            return false;
+        }
+        if (expireAt > System.currentTimeMillis()) {
+            return true;
+        }
+        bucketExistsCache.remove(bucketName, expireAt);
+        return false;
+    }
+
+    private void cacheBucket(String bucketName) {
+        int seconds = Optional.ofNullable(ossProperties.getBucketCacheSeconds()).orElse(300);
+        if (seconds > 0) {
+            bucketExistsCache.put(bucketName, System.currentTimeMillis() + seconds * 1000L);
         }
     }
 

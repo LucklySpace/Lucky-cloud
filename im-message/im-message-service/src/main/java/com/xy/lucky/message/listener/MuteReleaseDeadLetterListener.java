@@ -1,6 +1,5 @@
 package com.xy.lucky.message.listener;
 
-import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMessageContentType;
 import com.xy.lucky.core.enums.IMessageReadStatus;
 import com.xy.lucky.core.enums.IMessageType;
@@ -56,10 +55,14 @@ public class MuteReleaseDeadLetterListener {
     }
 
     private void sendUnmuteNotice(String groupId, String userId) {
+        if (!StringUtils.hasText(userId)) {
+            log.info("跳过全员禁言自动解除群提示: groupId={}, reason=no_actor", groupId);
+            return;
+        }
         messageService.sendGroupMessage(
                 IMGroupMessage.builder()
                         .groupId(groupId)
-                        .fromId(IMConstant.SYSTEM)
+                        .fromId(userId)
                         .messageType(IMessageType.GROUP_MESSAGE.getCode())
                         .messageContentType(IMessageContentType.TIP.getCode())
                         .messageTime(DateTimeUtils.getCurrentUTCTimestamp())

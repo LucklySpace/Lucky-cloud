@@ -6,9 +6,10 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.xy.lucky.core.enums.IMessageReadStatus;
-import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Size;
 import lombok.*;
 import lombok.experimental.Accessors;
 import lombok.experimental.SuperBuilder;
@@ -37,6 +38,19 @@ public abstract class IMessage implements Serializable {
      */
     @NotBlank(message = "发送人 id 不能为空")
     private String fromId;
+
+    /**
+     * 发送者昵称（可选，denorm 展示信息，对标主流 IM senderNickname）。
+     * 随消息下发后，接收端无需再查成员即可渲染，且天然兼容退群/注销成员。未提供时客户端回退本地成员查询。
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String senderNickname;
+
+    /**
+     * 发送者头像（可选，denorm 展示信息，对标主流 IM senderFaceURL）。语义同 {@link #senderNickname}。
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String senderAvatar;
 
     /**
      * 消息临时 ID（客户端生成）
@@ -73,10 +87,7 @@ public abstract class IMessage implements Serializable {
     private Long sequence;
 
     /**
-     * 额外信息（扩展字段，JSON 格式存储）
-     */
-    /**
-     * 可扩展额外字段
+     * 可扩展额外字段（JSON 格式存储）
      */
     private Map<String, Object> extra;
 
@@ -96,8 +107,8 @@ public abstract class IMessage implements Serializable {
             @JsonSubTypes.Type(value = StickerMessageBody.class, name = "130"), // 表情消息
             @JsonSubTypes.Type(value = FileMessageBody.class, name = "200"),// 文件消息
             @JsonSubTypes.Type(value = LocationMessageBody.class, name = "300"),// 位置消息
-            @JsonSubTypes.Type(value = GroupOperationMessageBody.class, name = "400"),// 群组操作
-            @JsonSubTypes.Type(value = GroupInviteMessageBody.class, name = "401"),// 群组邀请
+            @JsonSubTypes.Type(value = GroupOperationMessageBody.class, name = "421"),// 群组操作(GROUP_OPERATION=421，与发送端 GroupServiceImpl / 前端一致)
+            @JsonSubTypes.Type(value = GroupInviteMessageBody.class, name = "401"),// 群组邀请(INVITE_TO_GROUP=401)
             @JsonSubTypes.Type(value = RecallMessageBody.class, name = "453"),// 撤回消息
             @JsonSubTypes.Type(value = EditMessageBody.class, name = "451"),// 编辑消息
             @JsonSubTypes.Type(value = MergeMessageBody.class, name = "459"),// 合并消息
@@ -120,9 +131,26 @@ public abstract class IMessage implements Serializable {
         private Integer messageContentType;
     }
 
-    // 基类
+    /** 所有消息体的根基类。 */
     public static abstract class MessageBody {
-        // 公共字段
+    }
+
+    /**
+     * 可回复的「用户内容」消息体基类：文本/图片/贴纸/视频/语音/文件等共有引用回复字段，集中于此避免逐类重复。
+     * 群操作/系统/邀请/撤回/编辑等非内容体不继承此类（语义上不可被回复）。
+     */
+    @Getter
+    @Setter
+    @ToString(callSuper = true)
+    @Accessors(chain = true)
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static abstract class ContentMessageBody extends MessageBody implements Serializable {
+        private static final long serialVersionUID = 1L;
+
+        /** 引用的消息（被回复的消息） */
+        private ReplyMessageInfo replyMessage;
     }
 
     /**
@@ -135,15 +163,10 @@ public abstract class IMessage implements Serializable {
     @NoArgsConstructor
     @AllArgsConstructor
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public static class TextMessageBody extends MessageBody implements Serializable {
+    public static class TextMessageBody extends ContentMessageBody implements Serializable {
         @NotBlank(message = "消息内容不能为空")
-        @Max(value = 20000, message = "消息内容不能超过 20000 字符")
+        @Size(max = 20000, message = "消息内容不能超过 20000 字符")
         private String text;
-
-        /**
-         * 引用的消息（被回复的消息）
-         */
-        private ReplyMessageInfo replyMessage;
 
         /**
          * 被 @ 的用户 ID 列表
@@ -181,16 +204,14 @@ public abstract class IMessage implements Serializable {
     @NoArgsConstructor
     @AllArgsConstructor
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public static class ImageMessageBody extends MessageBody implements Serializable {
-        @NotBlank(message = "图片 key 不能为空")
-        private String key;
-        private String name;
-        private Integer size;
+    public static class ImageMessageBody extends ContentMessageBody implements Serializable {
+        @NotBlank(message = "图片地址 不能为空")
+        private String path;
 
-        /**
-         * 引用的消息（被回复的消息）
-         */
-        private ReplyMessageInfo replyMessage;
+        private String thumbnailPath;
+        private String name;
+        @PositiveOrZero(message = "图片大小不能为负数")
+        private Integer size;
     }
 
     /**
@@ -203,14 +224,9 @@ public abstract class IMessage implements Serializable {
     @NoArgsConstructor
     @AllArgsConstructor
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public static class StickerMessageBody extends MessageBody implements Serializable {
+    public static class StickerMessageBody extends ContentMessageBody implements Serializable {
         @NotBlank(message = "贴图id 不能为空")
         private String id;
-
-        /**
-         * 引用的消息（被回复的消息）
-         */
-        private ReplyMessageInfo replyMessage;
     }
 
     /**
@@ -223,20 +239,17 @@ public abstract class IMessage implements Serializable {
     @NoArgsConstructor
     @AllArgsConstructor
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public static class VideoMessageBody extends MessageBody implements Serializable {
+    public static class VideoMessageBody extends ContentMessageBody implements Serializable {
 
-        @NotBlank(message = "视频 key 不能为空")
-        private String key;
+        @NotBlank(message = "视频地址 不能为空")
+        private String path;
         private String name;
         // 单位：秒
+        @PositiveOrZero(message = "视频时长不能为负数")
         private Integer duration;
 
+        @PositiveOrZero(message = "视频大小不能为负数")
         private Integer size;
-
-        /**
-         * 引用的消息（被回复的消息）
-         */
-        private ReplyMessageInfo replyMessage;
     }
 
     /**
@@ -249,20 +262,17 @@ public abstract class IMessage implements Serializable {
     @NoArgsConstructor
     @AllArgsConstructor
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public static class AudioMessageBody extends MessageBody implements Serializable {
+    public static class AudioMessageBody extends ContentMessageBody implements Serializable {
 
-        @NotBlank(message = "音频 key 不能为空")
-        private String key;
+        @NotBlank(message = "音频地址 不能为空")
+        private String path;
 
         // 单位：秒
+        @PositiveOrZero(message = "音频时长不能为负数")
         private Integer duration;
 
+        @PositiveOrZero(message = "音频大小不能为负数")
         private Integer size;
-
-        /**
-         * 引用的消息（被回复的消息）
-         */
-        private ReplyMessageInfo replyMessage;
     }
 
     /**
@@ -275,18 +285,14 @@ public abstract class IMessage implements Serializable {
     @NoArgsConstructor
     @AllArgsConstructor
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public static class FileMessageBody extends MessageBody implements Serializable {
+    public static class FileMessageBody extends ContentMessageBody implements Serializable {
 
-        @NotBlank(message = "文件 key 不能为空")
-        private String key;
+        @NotBlank(message = "文件地址 不能为空")
+        private String path;
         private String name;
         private String suffix;
+        @PositiveOrZero(message = "文件大小不能为负数")
         private Integer size;
-
-        /**
-         * 引用的消息（被回复的消息）
-         */
-        private ReplyMessageInfo replyMessage;
     }
 
     /**
@@ -338,20 +344,15 @@ public abstract class IMessage implements Serializable {
         private String userName;
 
         @NotNull(message = "邀请状态不能为空")
-        // 1:待处理 2:已同意 3:已拒绝
+        // 与 IMApproveStatus 对齐：0:待处理 1:已同意 2:已拒绝
         private Integer approveStatus;
-
-        /**
-         * 引用的消息（被回复的消息）
-         */
-        private ReplyMessageInfo replyMessage;
     }
 
     /**
      * 群组操作消息体
      * 用于描述群组管理操作（踢人、设置管理员、禁言、移交群主、解散群等）
-     * 对应 messageContentType = 400 (GROUP_OPERATION)
-     * 操作类型对应 IMActionType 200-299 区间的 code
+     * 消息封装用 messageContentType == 421（GROUP_OPERATION，见本类 @JsonSubTypes 注册），
+     * 具体操作由 operationType 细分为 IMessageContentType 群组区间(400-420) 的 code。
      */
     @Getter
     @Setter
@@ -366,8 +367,8 @@ public abstract class IMessage implements Serializable {
         private static final long serialVersionUID = 1L;
 
         /**
-         * 操作类型（对应 IMessageContentType 200-299 区间的 code）
-         * 如：204-踢人、205-设置管理员、207-移交群主、215-禁言、220-解散群等
+         * 操作类型（对应 IMessageContentType 群组区间 400-420 的 code）
+         * 如：404-踢人、405-设置管理员、407-移交群主、415-禁言、420-解散群等
          */
         @NotNull(message = "操作类型不能为空")
         private Integer operationType;
@@ -506,7 +507,7 @@ public abstract class IMessage implements Serializable {
     /**
      * 撤回消息体（ Recall ）
      * 用于通知其他端某条消息被撤回
-     * 约定：messageContentType == 11 表示此体
+     * 约定：messageContentType == 453 (RECALL_MESSAGE) 表示此体
      */
     @Getter
     @Setter
@@ -556,7 +557,7 @@ public abstract class IMessage implements Serializable {
     /**
      * 编辑/更新消息体（ Edit ）
      * 用于把一条消息的内容替换为新内容（编辑）
-     * 约定：messageContentType == 12 表示此体
+     * 约定：messageContentType == 451 (EDIT_MESSAGE) 表示此体
      * <p>
      * 注意：newMessageBody 使用 Map 以兼容任意 messageBody 结构（text/image/file 等）
      */
@@ -618,12 +619,19 @@ public abstract class IMessage implements Serializable {
     }
 
     @Getter
+    @Setter
+    @ToString(callSuper = true)
+    @Accessors(chain = true)
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public static class MergeMessageBody extends MessageBody implements Serializable {
 
         private static final long serialVersionUID = 1L;
 
-        @NotBlank(message = "合并消息的 messages 不能为空")
-        private List<MessageBody> messages;
+        // 以 Map 承载被合并的各子消息体，规避多态反序列化需逐元素类型信息的问题（与 EditMessageBody.newMessageBody 一致口径）
+        @NotNull(message = "合并消息的 messages 不能为空")
+        private List<Map<String, Object>> messages = Collections.emptyList();
 
     }
 }

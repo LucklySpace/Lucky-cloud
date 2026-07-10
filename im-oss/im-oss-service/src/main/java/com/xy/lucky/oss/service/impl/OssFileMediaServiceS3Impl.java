@@ -1,6 +1,7 @@
 package com.xy.lucky.oss.service.impl;
 
 import com.xy.lucky.oss.client.OssProperties;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.oss.domain.OssFileMediaInfo;
 import com.xy.lucky.oss.domain.mapper.FileVoMapper;
 import com.xy.lucky.oss.domain.po.OssFileImagePo;
@@ -122,13 +123,13 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
             if (Boolean.TRUE.equals(ossProperties.getCheckFile())) {
                 ResponseEntity<?> check = checkImageUsingSupplier(supplier, file.getSize(), file.getOriginalFilename());
                 if (!check.getStatusCode().is2xxSuccessful()) {
-                    throw new FileException("图片校验接口异常");
+                    throw new FileException(ResultCode.FILE_OPERATION_FAILED, "图片校验接口异常");
                 }
                 Object body = check.getBody();
                 if (body instanceof Map) {
                     Object valid = ((Map<?, ?>) body).get("valid");
                     if (Boolean.TRUE.equals(valid)) {
-                        throw new FileException("图片包含违规内容");
+                        throw new FileException(ResultCode.FILE_CONTENT_ILLEGAL, "图片包含违规内容");
                     }
                 }
             }
@@ -140,13 +141,13 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
                     return applyStrategies(sourceBytes, mediaInfo);
                 } catch (Exception ex) {
                     log.error("主图处理失败: {}", ex.getMessage(), ex);
-                    throw new FileException("主图处理失败: " + ex.getMessage());
+                    throw new FileException(ResultCode.FILE_OPERATION_FAILED, "主图处理失败: " + ex.getMessage());
                 }
             }, executor).thenAcceptAsync(bytes -> {
                 try {
                     uploadBytes(bucket, objectName, bytes, "image/png");
                 } catch (IOException e) {
-                    throw new FileException("主图上传失败: " + e.getMessage());
+                    throw new FileException(ResultCode.FILE_OPERATION_FAILED, "主图上传失败: " + e.getMessage());
                 }
             }, executor);
 
@@ -170,7 +171,7 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
             saveOssImageToRedis(reqOssImagePo);
             return persistAndReturn(reqOssImagePo);
         } catch (Exception ex) {
-            throw new FileException("图片上传失败: " + ex.getMessage());
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "图片上传失败: " + ex.getMessage());
         } finally {
             if (tmp != null && tmp.exists()) {
                 File t = tmp;
@@ -217,17 +218,14 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
             }
 
             String objectName = buildObjectName(fileSuffix);
-
-            try (InputStream is = file.getInputStream()) {
-                ossUtils.uploadFile(bucket, objectName, is, detectedFileType.mimeType());
-            }
+            uploadBytes(bucket, objectName, file.getBytes(), detectedFileType.mimeType());
 
             OssFileImagePo doc = buildImagePo(identifier, file, bucket, objectName, fileSuffix,
                     detectedFileType.mimeType(), detectedFileType.bucketCode());
             saveOssImageToRedis(doc);
             return persistAndReturn(doc);
         } catch (Exception e) {
-            throw new FileException("头像上传失败: " + e.getMessage());
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "头像上传失败: " + e.getMessage());
         }
     }
 
@@ -245,10 +243,7 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
             String bucket = ossUtils.getOrCreateBucketByAudio();
 
             String objectName = buildObjectName(detectedFileType.extension());
-
-            try (InputStream is = file.getInputStream()) {
-                ossUtils.uploadFile(bucket, objectName, is, detectedFileType.mimeType());
-            }
+            uploadBytes(bucket, objectName, file.getBytes(), detectedFileType.mimeType());
 
             OssFilePo doc = buildFilePo(identifier, file, bucket, objectName, detectedFileType.mimeType(),
                     detectedFileType.bucketCode(), detectedFileType.extension());
@@ -256,7 +251,7 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
             return persistAndReturn(doc);
 
         } catch (Exception e) {
-            throw new FileException("音频上传失败: " + e.getMessage());
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "音频上传失败: " + e.getMessage());
         }
     }
 
@@ -304,7 +299,7 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
      */
     private void uploadBytes(String bucket, String objectName, byte[] bytes, String contentType) throws IOException {
         try (InputStream is = new ByteArrayInputStream(bytes)) {
-            ossUtils.uploadFile(bucket, objectName, is, contentType);
+            ossUtils.uploadFile(bucket, objectName, is, contentType, bytes.length);
         }
     }
 
@@ -436,7 +431,7 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
 
     private void validateUploadInput(String identifier, MultipartFile file) {
         if (file == null || file.isEmpty() || !StringUtils.hasText(identifier)) {
-            throw new FileException("文件或文件md5不能为空");
+            throw new FileException(ResultCode.PARAM_ERROR, "文件或文件md5不能为空");
         }
         MD5Utils.checkMD5(identifier, file);
     }
@@ -616,11 +611,11 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
 
     private OssFileImagePo getRequiredImageFileByIdentifier(String identifier) {
         return Optional.ofNullable(findExistingImageByIdentifier(identifier))
-                .orElseThrow(() -> new FileException("文件不存在"));
+                .orElseThrow(() -> new FileException(ResultCode.FILE_NOT_FOUND, "文件不存在"));
     }
 
     private OssFilePo getRequiredFileByIdentifier(String identifier) {
         return Optional.ofNullable(findExistingFileByIdentifier(identifier))
-                .orElseThrow(() -> new FileException("文件不存在"));
+                .orElseThrow(() -> new FileException(ResultCode.FILE_NOT_FOUND, "文件不存在"));
     }
 }

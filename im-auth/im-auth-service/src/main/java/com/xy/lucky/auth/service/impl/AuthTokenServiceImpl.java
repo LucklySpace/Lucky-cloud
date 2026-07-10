@@ -95,7 +95,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         } catch (CompletionException ex) {
             Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
             log.error("JWT 签发失败: {}", cause.getMessage(), cause);
-            throw new AuthenticationFailException(ResultCode.SERVICE_EXCEPTION);
+            throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_SIGN_FAILED);
         }
 
         TokenMeta tokenMeta = new TokenMeta(
@@ -128,35 +128,35 @@ public class AuthTokenServiceImpl implements AuthTokenService {
     public AuthTokenPair refreshTokens(String refreshToken, String clientIp, String deviceId) {
         if (!StringUtils.hasText(refreshToken)) {
             log.warn("刷新令牌为空");
-            throw new AuthenticationFailException(ResultCode.TOKEN_IS_NULL);
+            throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_NULL);
         }
 
         if (isTokenBlacklisted(refreshToken)) {
             log.warn("刷新令牌已被撤销：{}", maskToken(refreshToken));
-            throw new AuthenticationFailException(ResultCode.TOKEN_IS_INVALID);
+            throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_INVALID);
         }
 
         if (!JwtUtil.validate(refreshToken)) {
             log.warn("刷新令牌不存在或已过期：{}", maskToken(refreshToken));
-            throw new AuthenticationFailException(ResultCode.TOKEN_EXPIRED);
+            throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_EXPIRED);
         }
 
         String userId = requireUserId(JwtUtil.getUsername(refreshToken));
         long tokenVersion = JwtUtil.getTokenVersion(refreshToken);
         if (!tokenVersionService.isVersionValid(userId, tokenVersion)) {
             log.warn("令牌版本已失效：userId={}, tokenVersion={}", userId, tokenVersion);
-            throw new AuthenticationFailException(ResultCode.TOKEN_VERSION_INVALID);
+            throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_VERSION_INVALID);
         }
 
         TokenMeta tokenMeta = readTokenMeta(userId);
         if (tokenMeta == null) {
             log.warn("刷新令牌不存在或已过期：{}", maskToken(refreshToken));
-            throw new AuthenticationFailException(ResultCode.TOKEN_EXPIRED);
+            throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_EXPIRED);
         }
 
         if (!refreshToken.equals(tokenMeta.refreshToken())) {
             log.warn("刷新令牌不匹配：{}", maskToken(refreshToken));
-            throw new AuthenticationFailException(ResultCode.TOKEN_IS_INVALID);
+            throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_INVALID);
         }
 
         String normalizedDeviceId = normalizeDeviceId(deviceId);
@@ -167,7 +167,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
                 && !storedDeviceId.equals(normalizedDeviceId)) {
             log.warn("设备绑定校验失败：storedDevice={}, requestDevice={}",
                     storedDeviceId, normalizedDeviceId);
-            throw new AuthenticationFailException(ResultCode.DEVICE_MISMATCH);
+            throw new AuthenticationFailException(ResultCode.AUTH_DEVICE_MISMATCH);
         }
 
         boolean reuseRefreshToken = Boolean.TRUE.equals(authProperties.getReuseRefreshTokens());
@@ -177,7 +177,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
             long refreshExpiresIn = JwtUtil.getRemaining(refreshToken, TimeUnit.SECONDS);
             if (refreshExpiresIn <= 0) {
                 log.warn("刷新令牌不存在或已过期：{}", maskToken(refreshToken));
-                throw new AuthenticationFailException(ResultCode.TOKEN_EXPIRED);
+                throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_EXPIRED);
             }
 
             long now = System.currentTimeMillis();
@@ -376,7 +376,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
     private String requireUserId(String userId) {
         String normalizedUserId = StringUtils.hasText(userId) ? userId.trim() : null;
         if (!StringUtils.hasText(normalizedUserId)) {
-            throw new AuthenticationFailException(ResultCode.TOKEN_IS_INVALID);
+            throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_INVALID);
         }
         return normalizedUserId;
     }

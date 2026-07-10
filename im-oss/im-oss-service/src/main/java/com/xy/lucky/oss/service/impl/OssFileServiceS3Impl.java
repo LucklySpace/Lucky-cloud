@@ -1,6 +1,7 @@
 package com.xy.lucky.oss.service.impl;
 
 import com.xy.lucky.oss.client.OssProperties;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.oss.domain.OssFileUploadProgress;
 import com.xy.lucky.oss.domain.mapper.FileVoMapper;
 import com.xy.lucky.oss.domain.po.OssFilePo;
@@ -33,8 +34,11 @@ import java.util.Optional;
 public class OssFileServiceS3Impl implements OssFileService {
 
     private static final int CACHE_TTL_SECONDS = 30 * 60;
+    private static final String FILE_CACHE_KEY_PREFIX = "im:oss:file:";
+    private static final String UPLOAD_LOCK_KEY_PREFIX = "im:oss:upload:lock:";
     private static final String EXPIRED_CLEANUP_LOCK_KEY = "im:oss:multipart:cleanup:lock";
     private static final int EXPIRED_CLEANUP_LOCK_SECONDS = 55;
+    private static final int UPLOAD_LOCK_SECONDS = 60;
 
     @Resource
     private OssUtils ossUtils;
@@ -84,45 +88,52 @@ public class OssFileServiceS3Impl implements OssFileService {
         validateInitInput(reqOssFilePo);
         String identifier = reqOssFilePo.getIdentifier();
         log.info("初始化文件上传 - identifier:{}, fileName:{}", identifier, reqOssFilePo.getFileName());
-
-        OssFilePo existingFile = findExistingByIdentifier(identifier);
-        if (existingFile != null) {
-            throw new FileException("文件已在上传中 - identifier:" + identifier);
+        if (!tryLockIdentifier(identifier)) {
+            throw new FileException(ResultCode.FILE_INITIALIZING, "上传任务正在初始化，请稍后重试 - identifier:" + identifier);
         }
 
-        FileChunkVo result;
-        if (reqOssFilePo.getPartNum() == 1) {
-            result = ossUtils.initUpload(reqOssFilePo);
-        } else {
-            result = ossUtils.initMultiPartUpload(reqOssFilePo);
-        }
+        try {
+            OssFilePo existingFile = findExistingByIdentifier(identifier);
+            if (existingFile != null) {
+                throw new FileException(ResultCode.FILE_ALREADY_UPLOADING, "文件已在上传中 - identifier:" + identifier);
+            }
 
-        reqOssFilePo.setUploadId(result.getUploadId());
-        reqOssFilePo.setIsFinish(BoolEnum.NO);
-        reqOssFilePo.setCreateTime(LocalDateTime.now());
-        saveOssFileToRedis(reqOssFilePo);
-        if (!tryPersist(reqOssFilePo)) {
-            redisUtils.del(identifier);
-            ossUtils.abortMultipartUpload(reqOssFilePo);
-            throw new FileException("上传任务元数据保存失败");
+            FileChunkVo result;
+            if (reqOssFilePo.getPartNum() == 1) {
+                result = ossUtils.initUpload(reqOssFilePo);
+            } else {
+                result = ossUtils.initMultiPartUpload(reqOssFilePo);
+            }
+
+            reqOssFilePo.setUploadId(result.getUploadId());
+            reqOssFilePo.setIsFinish(BoolEnum.NO);
+            reqOssFilePo.setCreateTime(LocalDateTime.now());
+            saveOssFileToRedis(reqOssFilePo);
+            if (!tryPersist(reqOssFilePo)) {
+                evictFileCache(identifier);
+                ossUtils.abortMultipartUpload(reqOssFilePo);
+                throw new FileException(ResultCode.FILE_OPERATION_FAILED, "上传任务元数据保存失败");
+            }
+            return result;
+        } finally {
+            unlockIdentifier(identifier);
         }
-        return result;
     }
 
     @Override
     public FileVo mergeMultipartUpload(String identifier) {
         OssFilePo ossFilePo = getRequiredFileByIdentifier(identifier);
         if (BoolEnum.YES.equals(ossFilePo.getIsFinish())) {
-            throw new FileException("文件已完成合并，identifier=" + identifier);
+            throw new FileException(ResultCode.FILE_ALREADY_MERGED, "文件已完成合并，identifier=" + identifier);
         }
 
         String path = ossUtils.mergeOssFileUpload(ossFilePo);
         ossFilePo.setIsFinish(BoolEnum.YES);
         saveOssFileToRedis(ossFilePo);
         if (!tryPersist(ossFilePo)) {
-            redisUtils.del(identifier);
+            evictFileCache(identifier);
             ossUtils.deleteObjectQuietly(ossFilePo.getBucketName(), ossFilePo.getObjectKey());
-            throw new FileException("文件元数据保存失败");
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "文件元数据保存失败");
         }
         FileVo vo = fileVoMapper.toVo(ossFilePo);
         vo.setPath(path);
@@ -133,9 +144,9 @@ public class OssFileServiceS3Impl implements OssFileService {
     public FileVo isExits(String identifier) {
         OssFilePo ossFilePo = findExistingByIdentifier(identifier);
         if (ossFilePo != null && ossUtils.checkObjectExists(ossFilePo)) {
-            return fileVoMapper.toVo(ossFilePo);
+            return buildFileVo(ossFilePo);
         }
-        throw new FileException("文件不存在");
+        throw new FileException(ResultCode.FILE_NOT_FOUND, "文件不存在");
     }
 
     @Override
@@ -146,7 +157,7 @@ public class OssFileServiceS3Impl implements OssFileService {
 
         OssFilePo ossFilePoByIdentifier = findExistingByIdentifier(identifier);
         if (Objects.nonNull(ossFilePoByIdentifier)) {
-            return fileVoMapper.toVo(ossFilePoByIdentifier);
+            return buildFileVo(ossFilePoByIdentifier);
         }
 
         FileTypeDetector.DetectedFileType detectedFileType = fileTypeDetector.detect(file);
@@ -158,7 +169,7 @@ public class OssFileServiceS3Impl implements OssFileService {
         String objectName = ossUtils.getObjectName(ossUtils.generatePath(), fileName);
 
         try {
-            ossUtils.uploadFile(bucketName, objectName, file.getInputStream(), detectedFileType.mimeType());
+            ossUtils.uploadFile(bucketName, objectName, file.getInputStream(), detectedFileType.mimeType(), file.getSize());
 
             OssFilePo ossFilePo = OssFilePo.builder()
                     .identifier(identifier)
@@ -175,13 +186,13 @@ public class OssFileServiceS3Impl implements OssFileService {
 
             saveOssFileToRedis(ossFilePo);
             if (!tryPersist(ossFilePo)) {
-                redisUtils.del(identifier);
+                evictFileCache(identifier);
                 ossUtils.deleteObjectQuietly(bucketName, objectName);
-                throw new FileException("文件元数据保存失败");
+                throw new FileException(ResultCode.FILE_OPERATION_FAILED, "文件元数据保存失败");
             }
-            return fileVoMapper.toVo(ossFilePo);
+            return buildFileVo(ossFilePo);
         } catch (Exception e) {
-            throw new FileException("文件上传失败");
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "文件上传失败: " + e.getMessage());
         }
     }
 
@@ -211,6 +222,11 @@ public class OssFileServiceS3Impl implements OssFileService {
                 .build();
     }
 
+    private FileVo buildFileVo(OssFilePo entity) {
+        return fileVoMapper.toVo(entity)
+                .setPath(ossUtils.getPresignedUrl(entity.getBucketName(), entity.getObjectKey(), ossProperties.getPresignedUrlExpiry()));
+    }
+
     /**
      * 校验上传请求参数与文件摘要。
      *
@@ -219,30 +235,36 @@ public class OssFileServiceS3Impl implements OssFileService {
      */
     private void validateUploadInput(String identifier, MultipartFile file) {
         if (file == null || file.isEmpty() || !StringUtils.hasText(identifier)) {
-            throw new FileException("文件或文件md5不能为空");
+            throw new FileException(ResultCode.PARAM_ERROR, "文件或文件md5不能为空");
         }
         MD5Utils.checkMD5(identifier, file);
     }
 
     private void validateInitInput(OssFilePo reqOssFilePo) {
         if (reqOssFilePo == null) {
-            throw new FileException("初始化参数不能为空");
+            throw new FileException(ResultCode.PARAM_ERROR, "初始化参数不能为空");
         }
         if (!StringUtils.hasText(reqOssFilePo.getIdentifier())) {
-            throw new FileException("文件md5不能为空");
+            throw new FileException(ResultCode.PARAM_ERROR, "文件md5不能为空");
         }
         if (!StringUtils.hasText(reqOssFilePo.getFileName())) {
-            throw new FileException("文件名不能为空");
+            throw new FileException(ResultCode.PARAM_ERROR, "文件名不能为空");
         }
         if (reqOssFilePo.getPartNum() == null || reqOssFilePo.getPartNum() < 1) {
-            throw new FileException("分片数量必须大于0");
+            throw new FileException(ResultCode.PARAM_ERROR, "分片数量必须大于0");
         }
     }
 
     private OssFilePo findExistingByIdentifier(String identifier) {
-        OssFilePo ossFilePo = Optional.ofNullable((OssFilePo) redisUtils.get(identifier))
+        if (!StringUtils.hasText(identifier)) {
+            return null;
+        }
+        OssFilePo ossFilePo = Optional.ofNullable((OssFilePo) redisUtils.get(fileCacheKey(identifier)))
                 .or(() -> ossFileRepository.findByIdentifier(identifier))
                 .orElse(null);
+        if (ossFilePo != null) {
+            saveOssFileToRedis(ossFilePo);
+        }
         if (isExpiredPendingUpload(ossFilePo)) {
             cleanupExpiredUpload(ossFilePo, "on-read");
             return null;
@@ -253,11 +275,11 @@ public class OssFileServiceS3Impl implements OssFileService {
 
     private OssFilePo getRequiredFileByIdentifier(String identifier) {
         return Optional.ofNullable(findExistingByIdentifier(identifier))
-                .orElseThrow(() -> new FileException("文件不存在"));
+                .orElseThrow(() -> new FileException(ResultCode.FILE_NOT_FOUND, "文件不存在"));
     }
 
     private void saveOssFileToRedis(OssFilePo ossFilePo) {
-        redisUtils.set(ossFilePo.getIdentifier(), ossFilePo, CACHE_TTL_SECONDS);
+        redisUtils.set(fileCacheKey(ossFilePo.getIdentifier()), ossFilePo, CACHE_TTL_SECONDS);
     }
 
     @Scheduled(fixedDelay = 60000, initialDelay = 60000)
@@ -322,11 +344,31 @@ public class OssFileServiceS3Impl implements OssFileService {
         } catch (Exception e) {
             log.warn("中止过期分片任务失败 - source:{}, identifier:{}, error:{}", source, ossFilePo.getIdentifier(), e.getMessage());
         }
-        redisUtils.del(ossFilePo.getIdentifier());
+        evictFileCache(ossFilePo.getIdentifier());
         try {
             ossFileRepository.deleteByIdentifier(ossFilePo.getIdentifier());
         } catch (Exception e) {
             log.warn("删除过期分片任务记录失败 - source:{}, identifier:{}, error:{}", source, ossFilePo.getIdentifier(), e.getMessage());
         }
+    }
+
+    private boolean tryLockIdentifier(String identifier) {
+        return redisUtils.setIfAbsent(uploadLockKey(identifier), "1", UPLOAD_LOCK_SECONDS);
+    }
+
+    private void unlockIdentifier(String identifier) {
+        redisUtils.del(uploadLockKey(identifier));
+    }
+
+    private void evictFileCache(String identifier) {
+        redisUtils.del(fileCacheKey(identifier));
+    }
+
+    private String fileCacheKey(String identifier) {
+        return FILE_CACHE_KEY_PREFIX + identifier;
+    }
+
+    private String uploadLockKey(String identifier) {
+        return UPLOAD_LOCK_KEY_PREFIX + identifier;
     }
 }

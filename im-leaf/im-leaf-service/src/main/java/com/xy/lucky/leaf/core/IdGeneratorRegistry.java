@@ -1,5 +1,7 @@
 package com.xy.lucky.leaf.core;
 
+import com.xy.lucky.general.exception.GlobalException;
+import com.xy.lucky.general.response.domain.ResultCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
@@ -35,7 +37,7 @@ public class IdGeneratorRegistry {
     public IDGen require(IdStrategyType type) {
         IDGen generator = generators.get(type);
         if (generator == null) {
-            throw new IllegalStateException("ID generator not registered for strategy: " + type);
+            throw new GlobalException(ResultCode.LEAF_STRATEGY_NOT_FOUND, "未注册的发号策略: " + type);
         }
         return generator;
     }

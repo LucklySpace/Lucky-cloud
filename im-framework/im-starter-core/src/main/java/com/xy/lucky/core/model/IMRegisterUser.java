@@ -43,10 +43,9 @@ public class IMRegisterUser implements Serializable {
     private Map<String, Driver> drivers;
 
     /**
-     * 设备信息  设备类型（如：android、ios、windows、mac、web 等）
+     * 单端设备信息。
      * @param deviceId 当前设备的唯一标识（可为 UUID、设备序列号等）
      * @param deviceType 设备类型（如：android、ios、windows、mac、web 等）
-     * @param clientVersion 客户端应用版本号（如：1.0.3）
      */
     public record Driver(String deviceId, String deviceType) {
     }

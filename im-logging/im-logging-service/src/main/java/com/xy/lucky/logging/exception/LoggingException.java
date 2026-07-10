@@ -9,11 +9,15 @@ import com.xy.lucky.general.response.domain.ResultCode;
 public class LoggingException extends GlobalException {
 
     public LoggingException(String message) {
-        super(message);
+        super(ResultCode.LOGGING_ERROR, message);
     }
 
     public LoggingException(ResultCode resultEnum) {
         super(resultEnum);
+    }
+
+    public LoggingException(ResultCode resultEnum, String message) {
+        super(resultEnum, message);
     }
 
 }

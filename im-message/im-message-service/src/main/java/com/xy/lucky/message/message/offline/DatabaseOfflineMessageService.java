@@ -145,6 +145,20 @@ public class DatabaseOfflineMessageService implements OfflineMessageService {
         }
     }
 
+    @Override
+    public void acknowledgeDelivered(String userId, String messageId) {
+        Long targetUserId = parseLongId(userId);
+        Long targetMessageId = parseLongId(messageId);
+        if (targetUserId == null || targetMessageId == null) {
+            return;
+        }
+        try {
+            offlineMessageDubboService.ackByUserMessageIds(targetUserId, List.of(targetMessageId));
+        } catch (Exception e) {
+            log.warn("客户端 ACK 后清理离线消息失败: userId={}, messageId={}", userId, messageId, e);
+        }
+    }
+
     private Long parseLongId(String value) {
         if (!StringUtils.hasText(value)) {
             return null;

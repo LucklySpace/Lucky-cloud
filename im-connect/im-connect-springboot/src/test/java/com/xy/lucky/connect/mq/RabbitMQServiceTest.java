@@ -1,0 +1,79 @@
+package com.xy.lucky.connect.mq;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.amqp.AmqpException;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+
+/**
+ * {@link RabbitMQService#sendToBrokerConfirmed} 发布确认门控测试。
+ * 只有 Broker ack 才返回 true；nack、发送同步异常、参数为空均返回 false，
+ * 保证上行入口据此决定是否回执客户端“已接收”，不丢消息。
+ */
+class RabbitMQServiceTest {
+
+    private RabbitTemplate rabbitTemplate;
+    private RabbitMQService service;
+
+    @BeforeEach
+    void setUp() {
+        rabbitTemplate = mock(RabbitTemplate.class);
+        ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+        service = new RabbitMQService(rabbitTemplate, publisher);
+        ReflectionTestUtils.setField(service, "exchangeName", "IM-SERVER");
+        ReflectionTestUtils.setField(service, "confirmTimeoutMs", 2000L);
+    }
+
+    /** 让 convertAndSend 在被调用时按给定 ack 完成关联的 CorrelationData future。 */
+    private void stubConfirm(boolean ack, String reason) {
+        doAnswer(invocation -> {
+            CorrelationData cd = invocation.getArgument(3, CorrelationData.class);
+            cd.getFuture().complete(new CorrelationData.Confirm(ack, reason));
+            return null;
+        }).when(rabbitTemplate).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
+    }
+
+    @Test
+    void brokerAck_completesTrue() throws Exception {
+        stubConfirm(true, null);
+        CompletableFuture<Boolean> result = service.sendToBrokerConfirmed("IM-MESSAGE", "payload", "corr-1");
+        assertThat(result.get(1, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @Test
+    void brokerNack_completesFalse() throws Exception {
+        stubConfirm(false, "queue full");
+        CompletableFuture<Boolean> result = service.sendToBrokerConfirmed("IM-MESSAGE", "payload", "corr-2");
+        assertThat(result.get(1, TimeUnit.SECONDS)).isFalse();
+    }
+
+    @Test
+    void syncSendException_completesFalseImmediately() throws Exception {
+        doThrow(new AmqpException("broker down"))
+                .when(rabbitTemplate).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
+
+        CompletableFuture<Boolean> result = service.sendToBrokerConfirmed("IM-MESSAGE", "payload", "corr-3");
+
+        assertThat(result.isDone()).isTrue();
+        assertThat(result.get(1, TimeUnit.SECONDS)).isFalse();
+    }
+
+    @Test
+    void blankArgs_completesFalse() throws Exception {
+        assertThat(service.sendToBrokerConfirmed("", "payload", "corr-4").get()).isFalse();
+        assertThat(service.sendToBrokerConfirmed("IM-MESSAGE", "  ", "corr-5").get()).isFalse();
+    }
+}

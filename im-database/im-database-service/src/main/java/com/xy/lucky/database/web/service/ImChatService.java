@@ -1,6 +1,7 @@
 package com.xy.lucky.database.web.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.xy.lucky.database.web.mapper.ImChatMapper;
@@ -8,10 +9,12 @@ import com.xy.lucky.domain.po.ImChatPo;
 import com.xy.lucky.rpc.api.database.chat.ImChatDubboService;
 import lombok.RequiredArgsConstructor;
 import org.apache.dubbo.config.annotation.DubboService;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.util.CollectionUtils;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 
 @DubboService
 @RequiredArgsConstructor
@@ -74,6 +77,39 @@ public class ImChatService extends ServiceImpl<ImChatMapper, ImChatPo>
     @Override
     public Boolean createOrModify(ImChatPo chatPo) {
         return super.saveOrUpdate(chatPo);
+    }
+
+    @Override
+    public Boolean incrementChatViewIfExists(ImChatPo head, boolean senderView) {
+        long seq = Optional.ofNullable(head.getSequence()).orElse(0L);
+        // 仅按 (owner_id, session_id) 定位并原子更新；@TableLogic 自动附加 deleted=false。
+        // 用 wrapper-only update（entity=null）绕过 @Version 乐观锁，得到无冲突的原子自增。
+        LambdaUpdateWrapper<ImChatPo> uw = Wrappers.<ImChatPo>lambdaUpdate()
+                .eq(ImChatPo::getOwnerId, head.getOwnerId())
+                .eq(ImChatPo::getSessionId, head.getSessionId())
+                .set(ImChatPo::getLastMessageId, head.getLastMessageId())
+                .set(ImChatPo::getLastChatTime, head.getLastChatTime())
+                // sequence 取 GREATEST 防乱序回退，保护会话列表按 sequence 增量拉取的游标
+                .setSql("sequence = GREATEST(sequence, " + seq + ")");
+        if (senderView) {
+            // 发送方自己的会话：视为已读到本条 —— 未读清零、读游标推进
+            uw.setSql("read_seq = GREATEST(read_seq, " + seq + ")");
+            uw.setSql("unread_count = 0");
+        } else {
+            // 接收方：真实未读 +1（与序号是否连续无关，天然容忍序号本地化产生的空洞）
+            uw.setSql("unread_count = unread_count + 1");
+        }
+        return baseMapper.update(null, uw) > 0;
+    }
+
+    @Override
+    public Boolean createChatView(ImChatPo head) {
+        try {
+            return super.save(head);
+        } catch (DuplicateKeyException e) {
+            // 并发下另一线程已建同一 (owner_id, session_id) 视图 —— 交调用方回退为原子自增
+            return false;
+        }
     }
 
     @Override

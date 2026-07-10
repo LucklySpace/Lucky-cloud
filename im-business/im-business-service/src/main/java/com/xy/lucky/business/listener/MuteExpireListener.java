@@ -1,6 +1,5 @@
 package com.xy.lucky.business.listener;
 
-import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMessageContentType;
 import com.xy.lucky.core.enums.IMessageReadStatus;
 import com.xy.lucky.core.enums.IMessageType;
@@ -13,6 +12,7 @@ import org.springframework.data.redis.connection.Message;
 import org.springframework.data.redis.listener.KeyExpirationEventMessageListener;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
 /**
  * 监听禁言到期
@@ -79,10 +79,13 @@ public class MuteExpireListener extends KeyExpirationEventMessageListener {
      * @param userId  用户id
      */
     private void sendUnmuteGroupNotice(String groupId, String userId) {
+        if (!StringUtils.hasText(userId)) {
+            return;
+        }
         messageDubboService.sendGroupMessage(
                 IMGroupMessage.builder()
                         .groupId(groupId)
-                        .fromId(IMConstant.SYSTEM)
+                        .fromId(userId)
                         .messageType(IMessageType.GROUP_MESSAGE.getCode())
                         .messageContentType(IMessageContentType.TIP.getCode())
                         .messageTime(DateTimeUtils.getCurrentUTCTimestamp())

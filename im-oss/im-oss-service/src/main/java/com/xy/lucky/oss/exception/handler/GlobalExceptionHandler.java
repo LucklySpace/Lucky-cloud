@@ -69,7 +69,7 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public Result<?> handle(MissingServletRequestParameterException ex) {
         log.error("Missing Parameter: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, ex.getMessage());
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, ex.getMessage());
     }
 
     /**
@@ -88,7 +88,7 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
                 })
                 .collect(Collectors.joining(", "));
 
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, msg);
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
     }
 
     /**
@@ -97,7 +97,7 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public Result<?> handle(MethodArgumentTypeMismatchException ex) {
         log.error("Type Mismatch: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, "参数: " + ex.getName() + " 类型错误");
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, "参数: " + ex.getName() + " 类型错误");
     }
 
     /**
@@ -109,7 +109,7 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
         String msg = ex.getBindingResult().getFieldErrors().stream()
                 .map(error -> error.getField() + ": " + error.getDefaultMessage())
                 .collect(Collectors.joining(", "));
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, msg);
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
     }
 
     /**
@@ -121,7 +121,7 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
         String msg = ex.getAllErrors().stream()
                 .map(ObjectError::getDefaultMessage)
                 .collect(Collectors.joining("; "));
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, msg);
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
     }
 
     /**

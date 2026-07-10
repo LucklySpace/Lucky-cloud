@@ -26,6 +26,23 @@ public interface ImOutboxDubboService {
     ImOutboxPo queryOne(Long id);
 
     /**
+     * 按 id + shard_key 精确查询（分片后命中单一分片，避免全分片 scatter）。
+     *
+     * @param id       outbox 主键
+     * @param shardKey 分片键（会话消息=session_id，否则=message_id）
+     */
+    ImOutboxPo queryOneByShard(Long id, Long shardKey);
+
+    /**
+     * 按 id + shard_key 精确更新（分片路由到单一分片）。
+     *
+     * @param fields   仅承载待更新字段的 PO（不含 id，避免写入 SET）
+     * @param id       outbox 主键
+     * @param shardKey 分片键
+     */
+    Boolean modifyByShard(ImOutboxPo fields, Long id, Long shardKey);
+
+    /**
      * 保存消息
      *
      * @param outboxPo 消息信息
@@ -73,6 +90,17 @@ public interface ImOutboxDubboService {
      * @return 消息列表
      */
     List<ImOutboxPo> queryByStatus(Short status, Integer limit);
+
+    /**
+     * 补投扫描：按状态取“到期/陈旧”的记录，命中 (outbox_status, next_try_time) 复合索引并按 next_try_time 升序。
+     * 用于大表下高效、公平地捞取需要补投的 outbox（只取 next_try_time <= dueBefore 或为 null 的记录）。
+     *
+     * @param status          状态（通常 PENDING）
+     * @param dueBeforeEpochMs 到期阈值（epoch 毫秒，UTC）；仅取 next_try_time 早于此值的记录
+     * @param limit           限制数量
+     * @return 待补投记录列表
+     */
+    List<ImOutboxPo> queryRecoverable(Short status, Long dueBeforeEpochMs, Integer limit);
 
     /**
      * 根据业务消息 ID 和状态查询 Outbox 记录。

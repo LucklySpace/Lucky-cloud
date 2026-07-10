@@ -111,10 +111,10 @@
             <artifactId>spring-boot-starter-data-jpa</artifactId>
         </dependency>
 
-        <!-- Spring Data Redis -->
+        <!-- Spring Data Redis（统一序列化） -->
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-data-redis</artifactId>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-redis</artifactId>
         </dependency>
 
         <!-- SpringCloud Alibaba Nacos -->

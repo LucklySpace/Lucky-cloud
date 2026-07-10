@@ -12,9 +12,8 @@ import java.io.Serial;
 import java.io.Serializable;
 
 /**
- * 通用消息操作 DTO — 用于撤回/编辑等动作
- * <p>
- * 通过 actionType 区分操作；使用 Validation Groups 做字段校验。
+ * 通用消息操作 DTO —— 走 {@code MESSAGE_OPERATION(1006)} 信封，承载撤回/编辑等动作。
+ * 具体动作由消息体区分（messageContentType 对应 RecallMessageBody/EditMessageBody 等）。
  */
 @Data
 @SuperBuilder

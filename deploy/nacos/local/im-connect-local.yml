@@ -2,10 +2,10 @@ spring:
   data:
     redis:
       redisson:
-        address: redis://localhost:6379
-      host: localhost
+        address: redis://127.0.0.1:6379
+      host: 127.0.0.1
       port: 6379
-      password: lucky
+      password: ${REDIS_PASSWORD:lucky}
       database: 0
       timeout: 1800000
       lettuce:
@@ -15,10 +15,10 @@ spring:
           max-idle: 5
           min-idle: 0
   rabbitmq:
-    host: localhost
+    host: 127.0.0.1
     port: 5672
-    username: lucky
-    password: lucky
+    username: ${RABBITMQ_DEFAULT_USER:lucky}
+    password: ${RABBITMQ_DEFAULT_PASS:lucky}
     virtualHost: /
     publisher-returns: true
     publisher-confirm-type: correlated

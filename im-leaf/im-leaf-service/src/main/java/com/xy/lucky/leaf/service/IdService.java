@@ -12,6 +12,7 @@ import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * 分布式 ID 生成服务，统一 REST 与 Dubbo 入口。
@@ -21,12 +22,17 @@ import java.util.List;
 public class IdService implements ImIdDubboService {
 
     private static final int MAX_BATCH_SIZE = 1000;
+    private static final int MAX_KEY_LENGTH = 128;
+    private static final Pattern KEY_PATTERN = Pattern.compile("^[a-zA-Z0-9:_-]+$");
 
     private final IdGeneratorRegistry registry;
 
     private static void validateKey(String key) {
         if (!StringUtils.hasText(key)) {
             throw new IllegalArgumentException("Business key must not be blank");
+        }
+        if (key.length() > MAX_KEY_LENGTH || !KEY_PATTERN.matcher(key).matches()) {
+            throw new IllegalArgumentException("Business key contains unsupported characters");
         }
     }
 

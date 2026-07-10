@@ -119,6 +119,9 @@ public final class IMConstant {
     // 设备类型
     public static final String IM_DEVICE_TYPE = "deviceType";
 
+    // 客户端真实 IP（握手时由可信代理头解析并绑定到连接）
+    public static final String IM_CLIENT_IP = "clientIp";
+
 
     private IMConstant() {
         // 私有构造，防止实例化 

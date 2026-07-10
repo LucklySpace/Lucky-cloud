@@ -17,4 +17,6 @@ public interface ImOfflineMessageDubboService {
                                            String lockToken, LocalDateTime lockedUntil);
 
     Boolean ackByIds(Long userId, List<Long> ids, String lockToken);
+
+    Boolean ackByUserMessageIds(Long userId, List<Long> messageIds);
 }

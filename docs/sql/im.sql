@@ -48,6 +48,8 @@ DROP TABLE IF EXISTS public.im_system_notice CASCADE;
 DROP TABLE IF EXISTS public.im_message_delivery CASCADE;
 DROP TABLE IF EXISTS public.im_offline_message CASCADE;
 DROP TABLE IF EXISTS public.im_outbox CASCADE;
+DROP TABLE IF EXISTS public.im_sticker CASCADE;
+DROP TABLE IF EXISTS public.im_sticker_pack CASCADE;
 DROP TABLE IF EXISTS public.im_system_message CASCADE;
 DROP TABLE IF EXISTS public.im_group_message CASCADE;
 DROP TABLE IF EXISTS public.im_private_message CASCADE;
@@ -264,7 +266,7 @@ CREATE TABLE public.im_friend_relation_ext (
     is_top smallint NOT NULL DEFAULT 0,
     is_hidden smallint NOT NULL DEFAULT 0,
     label_ids varchar(255) NULL,
-    extension_json jsonb NULL,
+    extension_json json NULL,
     shard_key bigint NOT NULL DEFAULT 0,
     creator varchar(64) NOT NULL DEFAULT '',
     create_time timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -293,7 +295,7 @@ COMMENT ON COLUMN public.im_friend_relation_ext.is_disturb IS '业务含义：�
 COMMENT ON COLUMN public.im_friend_relation_ext.is_top IS '业务含义：置顶；取值范围：0否/1是；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN public.im_friend_relation_ext.is_hidden IS '业务含义：是否隐藏；取值范围：0否/1是；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN public.im_friend_relation_ext.label_ids IS '业务含义：标签ID集合；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN public.im_friend_relation_ext.extension_json IS '业务含义：扩展信息JSON；取值范围：jsonb；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_friend_relation_ext.extension_json IS '业务含义：扩展信息JSON；取值范围：json；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN public.im_friend_relation_ext.shard_key IS '业务含义：分片键预留；取值范围：>=0；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN public.im_friend_relation_ext.creator IS '业务含义：创建者；取值范围：长度<=64；单位：无；必填：是；默认值：空字符串';
 COMMENT ON COLUMN public.im_friend_relation_ext.create_time IS '业务含义：创建时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
@@ -444,7 +446,7 @@ CREATE TABLE public.im_user_data (
     user_id bigint NOT NULL,
     nickname varchar(100) NULL,
     avatar varchar(1024) NULL,
-    gender smallint NOT NULL DEFAULT 0,
+    gender smallint NOT NULL DEFAULT 1,
     birthday date NULL,
     location varchar(50) NULL,
     self_signature varchar(255) NULL,
@@ -453,7 +455,7 @@ CREATE TABLE public.im_user_data (
     disable_add_friend smallint NOT NULL DEFAULT 0,
     silent_flag smallint NOT NULL DEFAULT 0,
     user_type smallint NOT NULL DEFAULT 1,
-    extra jsonb NULL,
+    extra json NULL,
     shard_key bigint NOT NULL DEFAULT 0,
     creator varchar(64) NOT NULL DEFAULT '',
     create_time timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -471,7 +473,7 @@ COMMENT ON TABLE public.im_user_data IS '业务含义：IM 用户资料扩展表
 COMMENT ON COLUMN public.im_user_data.user_id IS '业务含义：用户ID；取值范围：存在于 im_user；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN public.im_user_data.nickname IS '业务含义：昵称；取值范围：长度<=100；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN public.im_user_data.avatar IS '业务含义：头像URL；取值范围：长度<=1024；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN public.im_user_data.gender IS '业务含义：性别；取值范围：0未知/1男/2女；单位：无；必填：是；默认值：0';
+COMMENT ON COLUMN public.im_user_data.gender IS '业务含义：性别；取值范围：0女/1男；单位：无；必填：是；默认值：1';
 COMMENT ON COLUMN public.im_user_data.birthday IS '业务含义：生日；取值范围：合法日期；单位：天；必填：否；默认值：NULL';
 COMMENT ON COLUMN public.im_user_data.location IS '业务含义：地区/地址；取值范围：长度<=50；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN public.im_user_data.self_signature IS '业务含义：个性签名；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
@@ -480,7 +482,7 @@ COMMENT ON COLUMN public.im_user_data.forbidden_flag IS '业务含义：禁用�
 COMMENT ON COLUMN public.im_user_data.disable_add_friend IS '业务含义：管理员禁止被添加好友；取值范围：0未禁用/1已禁用；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN public.im_user_data.silent_flag IS '业务含义：禁言标识；取值范围：0未禁言/1已禁言；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN public.im_user_data.user_type IS '业务含义：用户类型；取值范围：1普通用户/2客服/3机器人；单位：无；必填：是；默认值：1';
-COMMENT ON COLUMN public.im_user_data.extra IS '业务含义：扩展字段（JSON）；取值范围：jsonb；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_user_data.extra IS '业务含义：扩展字段（JSON）；取值范围：json；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN public.im_user_data.shard_key IS '业务含义：分片键预留；取值范围：>=0；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN public.im_user_data.creator IS '业务含义：创建者；取值范围：长度<=64；单位：无；必填：是；默认值：空字符串';
 COMMENT ON COLUMN public.im_user_data.create_time IS '业务含义：创建时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
@@ -1339,6 +1341,56 @@ COMMENT ON TABLE public.im_group_message IS '群聊消息表';
 
 CREATE INDEX idx_im_group_message_session ON public.im_group_message USING btree (session_id);
 
+CREATE TABLE public.im_sticker_pack (
+    id varchar(64) NOT NULL,
+    code varchar(64) NOT NULL,
+    name varchar(128) NOT NULL,
+    description varchar(512) NULL,
+    bucket varchar(128) NULL,
+    object_key varchar(512) NULL,
+    url varchar(1024) NULL,
+    enabled boolean NOT NULL DEFAULT true,
+    heat bigint NOT NULL DEFAULT 0,
+    create_time timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    update_time timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    CONSTRAINT pk_im_sticker_pack PRIMARY KEY (id),
+    CONSTRAINT uk_im_sticker_pack_code UNIQUE (code)
+);
+COMMENT ON TABLE public.im_sticker_pack IS '表情包表';
+CREATE INDEX idx_im_sticker_pack_enabled_heat ON public.im_sticker_pack USING btree (enabled, heat DESC);
+
+DROP TRIGGER IF EXISTS trg_im_sticker_pack_set_update_time ON public.im_sticker_pack;
+CREATE TRIGGER trg_im_sticker_pack_set_update_time
+BEFORE UPDATE ON public.im_sticker_pack
+FOR EACH ROW
+EXECUTE FUNCTION public.fn_im_set_update_time();
+
+CREATE TABLE public.im_sticker (
+    id varchar(64) NOT NULL,
+    pack_id varchar(64) NOT NULL,
+    name varchar(128) NOT NULL,
+    tags varchar(512) NULL,
+    bucket varchar(128) NULL,
+    object_key varchar(512) NULL,
+    url varchar(1024) NULL,
+    sort int NOT NULL DEFAULT 0,
+    content_type varchar(128) NULL,
+    file_size bigint NULL,
+    create_time timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    update_time timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    CONSTRAINT pk_im_sticker PRIMARY KEY (id),
+    CONSTRAINT fk_im_sticker_pack FOREIGN KEY (pack_id) REFERENCES public.im_sticker_pack(id) ON DELETE CASCADE,
+    CONSTRAINT uk_im_sticker_pack_name UNIQUE (pack_id, name)
+);
+COMMENT ON TABLE public.im_sticker IS '表情条目表';
+CREATE INDEX idx_im_sticker_pack_sort ON public.im_sticker USING btree (pack_id, sort, id);
+
+DROP TRIGGER IF EXISTS trg_im_sticker_set_update_time ON public.im_sticker;
+CREATE TRIGGER trg_im_sticker_set_update_time
+BEFORE UPDATE ON public.im_sticker
+FOR EACH ROW
+EXECUTE FUNCTION public.fn_im_set_update_time();
+
 CREATE TABLE public.im_system_message (
     message_id bigint NOT NULL,
     to_user_id bigint NOT NULL,
@@ -1420,7 +1472,7 @@ CREATE TABLE public.im_offline_message (
     id bigint NOT NULL,
     user_id bigint NOT NULL,
     message_id bigint NOT NULL,
-    payload jsonb NOT NULL,
+    payload json NOT NULL,
     created_time timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     expire_time timestamp(3) NOT NULL,
     shard_key bigint NOT NULL DEFAULT 0,
@@ -1440,7 +1492,7 @@ COMMENT ON TABLE public.im_offline_message IS '业务含义：离线消息持久
 COMMENT ON COLUMN public.im_offline_message.id IS '业务含义：主键ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN public.im_offline_message.user_id IS '业务含义：离线用户ID；取值范围：存在于 im_user；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN public.im_offline_message.message_id IS '业务含义：消息ID（雪花ID，对应私聊/群聊/系统消息分表）；取值范围：>0；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN public.im_offline_message.payload IS '业务含义：离线消息负载（JSON，可裁剪为路由+message_id）；取值范围：jsonb；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN public.im_offline_message.payload IS '业务含义：离线消息负载（JSON，可裁剪为路由+message_id）；取值范围：json；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN public.im_offline_message.created_time IS '业务含义：入库时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
 COMMENT ON COLUMN public.im_offline_message.expire_time IS '业务含义：过期时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：无';
 COMMENT ON COLUMN public.im_offline_message.shard_key IS '业务含义：分片键预留；取值范围：>=0；单位：无；必填：是；默认值：0';
@@ -1467,7 +1519,7 @@ EXECUTE FUNCTION public.fn_im_set_update_time();
 CREATE TABLE public.im_outbox (
     id bigint NOT NULL,
     message_id bigint NOT NULL,
-    payload jsonb NOT NULL,
+    payload json NOT NULL,
     exchange varchar(128) NOT NULL,
     routing_key varchar(128) NOT NULL,
     attempts int NOT NULL DEFAULT 0,
@@ -1489,7 +1541,7 @@ CREATE TABLE public.im_outbox (
 COMMENT ON TABLE public.im_outbox IS '业务含义：Outbox 表（持久化要投递到 MQ 的消息，支持重试/幂等/确认回写）；取值范围：每次投递任务一行；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN public.im_outbox.id IS '业务含义：主键ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN public.im_outbox.message_id IS '业务含义：消息ID（雪花ID，对应私聊/群聊/系统消息分表）；取值范围：>0；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN public.im_outbox.payload IS '业务含义：投递负载（JSON）；取值范围：jsonb；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN public.im_outbox.payload IS '业务含义：投递负载（JSON）；取值范围：json；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN public.im_outbox.exchange IS '业务含义：目标交换机名称；取值范围：长度<=128；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN public.im_outbox.routing_key IS '业务含义：目标路由键/队列名；取值范围：长度<=128；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN public.im_outbox.attempts IS '业务含义：累积投递次数；取值范围：>=0；单位：次；必填：是；默认值：0';
@@ -1522,7 +1574,7 @@ CREATE TABLE public.im_system_notice (
     notice_type smallint NOT NULL,
     title varchar(256) NULL,
     content text NOT NULL,
-    payload jsonb NULL,
+    payload json NULL,
     priority smallint NOT NULL DEFAULT 0,
     status smallint NOT NULL DEFAULT 1,
     publish_time timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -1544,7 +1596,7 @@ COMMENT ON COLUMN public.im_system_notice.notice_id IS '业务含义：通知ID�
 COMMENT ON COLUMN public.im_system_notice.notice_type IS '业务含义：通知类型；取值范围：smallint，具体值见字典；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN public.im_system_notice.title IS '业务含义：通知标题；取值范围：长度<=256；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN public.im_system_notice.content IS '业务含义：通知内容；取值范围：文本；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN public.im_system_notice.payload IS '业务含义：附加负载（JSON）；取值范围：jsonb；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_system_notice.payload IS '业务含义：附加负载（JSON）；取值范围：json；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN public.im_system_notice.priority IS '业务含义：优先级；取值范围：0普通/1重要/2紧急；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN public.im_system_notice.status IS '业务含义：状态；取值范围：0下线/1上线；单位：无；必填：是；默认值：1';
 COMMENT ON COLUMN public.im_system_notice.publish_time IS '业务含义：发布时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
@@ -1667,7 +1719,7 @@ CREATE TABLE public.im_group_member_log (
     change_type smallint NOT NULL,
     change_reason varchar(500) NULL,
     operator_id bigint NULL,
-    create_snapshot jsonb NULL,
+    create_snapshot json NULL,
     shard_key bigint NOT NULL DEFAULT 0,
     creator varchar(64) NOT NULL DEFAULT '',
     create_time timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -1690,7 +1742,7 @@ COMMENT ON COLUMN public.im_group_member_log.user_id IS '业务含义：成员�
 COMMENT ON COLUMN public.im_group_member_log.change_type IS '业务含义：变动类型；取值范围：1加入/2主动退出/3管理员踢出/4后台移除/5转让群主/6禁言/7解禁/8修改资料；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN public.im_group_member_log.change_reason IS '业务含义：变动原因/备注；取值范围：长度<=500；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN public.im_group_member_log.operator_id IS '业务含义：操作人ID；取值范围：存在于 im_user 或 NULL；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN public.im_group_member_log.create_snapshot IS '业务含义：变更快照（JSON，记录关键字段以便审计回溯）；取值范围：jsonb；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_group_member_log.create_snapshot IS '业务含义：变更快照（JSON，记录关键字段以便审计回溯）；取值范围：json；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN public.im_group_member_log.shard_key IS '业务含义：分片键预留；取值范围：>=0；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN public.im_group_member_log.creator IS '业务含义：创建者；取值范围：长度<=64；单位：无；必填：是；默认值：空字符串';
 COMMENT ON COLUMN public.im_group_member_log.create_time IS '业务含义：创建时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
@@ -1712,6 +1764,76 @@ BEFORE UPDATE ON public.im_group_member_log
 FOR EACH ROW
 EXECUTE FUNCTION public.fn_im_set_update_time();
 
+CREATE TABLE public.im_oss_file (
+    id varchar(36) NOT NULL,
+    upload_id varchar(128) NULL,
+    bucket_name varchar(128) NULL,
+    identifier varchar(64) NOT NULL,
+    file_name varchar(512) NULL,
+    file_type varchar(128) NULL,
+    object_key varchar(512) NULL,
+    content_type varchar(128) NULL,
+    suffix varchar(10) NULL,
+    file_size bigint NULL,
+    part_size bigint NULL,
+    part_num int NOT NULL,
+    is_finish int DEFAULT 0,
+    create_time timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    CONSTRAINT pk_im_oss_file PRIMARY KEY (id)
+);
+
+COMMENT ON TABLE public.im_oss_file IS '业务含义：OSS 文件元数据表；取值范围：每个文件/分片上传任务一行；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN public.im_oss_file.id IS '业务含义：主键ID（UUID）；取值范围：长度<=36；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN public.im_oss_file.upload_id IS '业务含义：分片上传ID；取值范围：长度<=128；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file.bucket_name IS '业务含义：桶名称；取值范围：长度<=128；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file.identifier IS '业务含义：文件唯一标识（MD5）；取值范围：长度<=64；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN public.im_oss_file.file_name IS '业务含义：原始文件名；取值范围：长度<=512；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file.file_type IS '业务含义：文件业务类型；取值范围：长度<=128；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file.object_key IS '业务含义：对象存储Key；取值范围：长度<=512；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file.content_type IS '业务含义：MIME 类型；取值范围：长度<=128；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file.suffix IS '业务含义：文件后缀；取值范围：长度<=10；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file.file_size IS '业务含义：文件大小；取值范围：>=0；单位：byte；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file.part_size IS '业务含义：分片大小；取值范围：>=0；单位：byte；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file.part_num IS '业务含义：分片数量；取值范围：>=1；单位：个；必填：是；默认值：无';
+COMMENT ON COLUMN public.im_oss_file.is_finish IS '业务含义：是否已完成上传；取值范围：0否/1是；单位：无；必填：否；默认值：0';
+COMMENT ON COLUMN public.im_oss_file.create_time IS '业务含义：创建时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
+
+CREATE UNIQUE INDEX uk_im_oss_file_identifier ON public.im_oss_file USING btree (identifier);
+CREATE INDEX idx_im_oss_file_finish_time ON public.im_oss_file USING btree (is_finish, create_time);
+CREATE INDEX idx_im_oss_file_bucket_object ON public.im_oss_file USING btree (bucket_name, object_key);
+
+CREATE TABLE public.im_oss_file_image (
+    id varchar(36) NOT NULL,
+    upload_id varchar(128) NULL,
+    bucket_name varchar(128) NULL,
+    identifier varchar(64) NOT NULL,
+    file_name varchar(512) NULL,
+    file_type varchar(128) NULL,
+    object_key varchar(512) NULL,
+    content_type varchar(128) NULL,
+    suffix varchar(10) NULL,
+    file_size bigint NULL,
+    has_thumbnail boolean NULL,
+    create_time timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    CONSTRAINT pk_im_oss_file_image PRIMARY KEY (id)
+);
+
+COMMENT ON TABLE public.im_oss_file_image IS '业务含义：OSS 图片/媒体文件元数据表；取值范围：每个图片/媒体文件一行；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN public.im_oss_file_image.id IS '业务含义：主键ID（UUID）；取值范围：长度<=36；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN public.im_oss_file_image.upload_id IS '业务含义：分片上传ID；取值范围：长度<=128；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file_image.bucket_name IS '业务含义：桶名称；取值范围：长度<=128；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file_image.identifier IS '业务含义：文件唯一标识（MD5）；取值范围：长度<=64；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN public.im_oss_file_image.file_name IS '业务含义：原始文件名；取值范围：长度<=512；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file_image.file_type IS '业务含义：文件业务类型；取值范围：长度<=128；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file_image.object_key IS '业务含义：对象存储Key；取值范围：长度<=512；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file_image.content_type IS '业务含义：MIME 类型；取值范围：长度<=128；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file_image.suffix IS '业务含义：文件后缀；取值范围：长度<=10；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file_image.file_size IS '业务含义：文件大小；取值范围：>=0；单位：byte；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file_image.has_thumbnail IS '业务含义：是否生成缩略图；取值范围：false否/true是；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN public.im_oss_file_image.create_time IS '业务含义：创建时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
+
+CREATE UNIQUE INDEX uk_im_oss_file_image_identifier ON public.im_oss_file_image USING btree (identifier);
+
 INSERT INTO public.im_schema_version(version_tag, description)
 VALUES ('im_pgsql_v2_20260512', 'IM 核心数据模型（PGSQL）：好友/群组/敏感词/会话/消息/离线/投递/系统通知')
 ON CONFLICT (version_tag) DO NOTHING;
@@ -1722,6 +1844,8 @@ COMMIT;
 BEGIN;
 DROP TABLE IF EXISTS public.im_system_notice_user CASCADE;
 DROP TABLE IF EXISTS public.im_system_notice CASCADE;
+DROP TABLE IF EXISTS public.im_oss_file_image CASCADE;
+DROP TABLE IF EXISTS public.im_oss_file CASCADE;
 DROP TABLE IF EXISTS public.im_outbox CASCADE;
 DROP TABLE IF EXISTS public.im_offline_message CASCADE;
 DROP TABLE IF EXISTS public.im_message_delivery CASCADE;

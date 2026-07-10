@@ -49,7 +49,7 @@ dubbo: # dubbo
     port: -1
   consumer:
     retries: 3
-    check: true
+    check: @dubbo.consumer.check@
     timeout: 5000
   provider:
     delay: -1

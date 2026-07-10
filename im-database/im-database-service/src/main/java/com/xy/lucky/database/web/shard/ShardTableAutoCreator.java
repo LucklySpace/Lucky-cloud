@@ -2,6 +2,7 @@ package com.xy.lucky.database.web.shard;
 
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
@@ -28,19 +29,39 @@ import java.util.regex.Pattern;
  * </ol>
  * 所有分片表定义从 ShardingSphere YAML 的 {@code rules[SHARDING].tables} 自动解析，
  * 不再硬编码表名和分片数。
+ *
+ * <p><b>失败策略</b>：若任意数据源初始化失败，抛出 {@link ShardInitializationException}
+ * 阻止应用启动，而非静默吞异常。调用方可通过配置
+ * {@code lucky.im.database.fail-on-init-error=false} 降级为仅告警。
  */
 @Slf4j
 @Component
+@ConditionalOnProperty(prefix = "lucky.im.database.sharding", name = "enabled", havingValue = "true")
 public class ShardTableAutoCreator {
 
     private static final Pattern SHARD_RANGE = Pattern.compile("\\$->\\{(\\d+)\\.\\.(\\d+)}");
     private static final Pattern JDBC_URL = Pattern.compile("://([^/]+)/([^?]+)");
+
+    /** PostgreSQL dollar-quote 标签，如 {@code $BODY$}、{@code $func$} */
+    private static final Pattern DOLLAR_QUOTE_TAG = Pattern.compile("\\$[A-Za-z0-9_]*\\$");
 
     @Value("${spring.datasource.url:}")
     private String datasourceUrl;
 
     @Value("${lucky.im.database.schema-script:}")
     private String schemaScript;
+
+    /**
+     * 设为 false 时，初始化失败仅记录错误日志，不阻止启动。
+     * 默认 true — 快速失败，防止带病启动。
+     */
+    @Value("${lucky.im.database.fail-on-init-error:true}")
+    private boolean failOnInitError;
+
+    /**
+     * 记录是否已出现初始化错误，供后续诊断。
+     */
+    private volatile boolean initializationFailed = false;
 
     @PostConstruct
     public void init() {
@@ -60,30 +81,50 @@ public class ShardTableAutoCreator {
                 return;
             }
 
+            List<String> failures = new ArrayList<>();
             for (WriteDataSource ds : writeSources) {
-                initializeDataSource(ds, shardedTables);
+                try {
+                    initializeDataSource(ds, shardedTables);
+                } catch (Exception e) {
+                    String msg = String.format("datasource '%s' failed: %s", ds.name(), e.getMessage());
+                    failures.add(msg);
+                    log.error("[ShardInit] {}", msg, e);
+                }
+            }
+
+            if (!failures.isEmpty()) {
+                initializationFailed = true;
+                if (failOnInitError) {
+                    throw new ShardInitializationException(
+                            "Shard initialization failed for " + failures.size() + " datasource(s): " + failures);
+                } else {
+                    log.warn("[ShardInit] {} datasource(s) failed but fail-on-init-error=false, continuing",
+                            failures.size());
+                }
             }
 
             int totalShards = shardedTables.stream().mapToInt(ShardedTable::shardCount).sum();
             log.info("[ShardInit] completed: {} datasource(s), {} table(s), {} shard(s) per datasource",
                     writeSources.size(), shardedTables.size(), totalShards);
+        } catch (ShardInitializationException e) {
+            throw e;
         } catch (Exception e) {
-            log.error("[ShardInit] initialization failed", e);
+            initializationFailed = true;
+            if (failOnInitError) {
+                throw new ShardInitializationException("Shard initialization failed", e);
+            }
+            log.error("[ShardInit] initialization failed (fail-on-init-error=false)", e);
         }
     }
 
-    private void initializeDataSource(WriteDataSource ds, List<ShardedTable> tables) {
-        try {
-            ensureDatabase(ds);
-            try (Connection conn = DriverManager.getConnection(ds.url, ds.username, ds.password)) {
-                conn.setAutoCommit(true);
-                ensureBaseSchema(conn);
-                createShardTables(conn, tables);
-            }
-            log.info("[ShardInit] datasource '{}' ready", ds.name);
-        } catch (Exception e) {
-            log.error("[ShardInit] datasource '{}' failed: {}", ds.name, e.getMessage());
+    private void initializeDataSource(WriteDataSource ds, List<ShardedTable> tables) throws Exception {
+        ensureDatabase(ds);
+        try (Connection conn = DriverManager.getConnection(ds.url, ds.username, ds.password)) {
+            conn.setAutoCommit(true);
+            ensureBaseSchema(conn);
+            createShardTables(conn, tables);
         }
+        log.info("[ShardInit] datasource '{}' ready", ds.name());
     }
 
     // ==================== 自动建库 ====================
@@ -94,6 +135,13 @@ public class ShardTableAutoCreator {
 
         String hostPort = m.group(1);
         String dbName = m.group(2);
+
+        // 防御性校验：数据库名只能包含字母、数字、下划线
+        if (!dbName.matches("[A-Za-z0-9_]+")) {
+            log.warn("[ShardInit] skipping database creation: invalid name '{}'", dbName);
+            return;
+        }
+
         String adminUrl = "jdbc:postgresql://" + hostPort + "/postgres";
 
         try (Connection conn = DriverManager.getConnection(adminUrl, ds.username, ds.password);
@@ -147,20 +195,166 @@ public class ShardTableAutoCreator {
         }
     }
 
-    private void executeSqlScript(Connection conn, String script) {
+    /**
+     * 执行 SQL 脚本 — 使用感知 dollar-quote 的智能语句分割器
+     * <p>
+     * 支持 PostgreSQL {@code $$} / {@code $BODY$} 等 dollar-quote 语法，
+     * 避免函数体内的分号被误认为语句边界。
+     *
+     * @param conn JDBC 连接
+     * @param script 完整 SQL 脚本
+     * @throws SQLException 脚本执行失败时抛出（不再静默吞掉）
+     */
+    private void executeSqlScript(Connection conn, String script) throws SQLException {
+        List<String> statements = splitSqlStatements(script);
         int executed = 0, failed = 0;
-        for (String raw : script.split(";")) {
-            String stmt = raw.trim();
-            if (stmt.isEmpty() || stmt.startsWith("--")) continue;
+
+        for (String stmt : statements) {
+            String trimmed = stmt.trim();
+            if (trimmed.isEmpty()) continue;
+
+            // 跳过纯注释行
+            if (isCommentOnly(trimmed)) continue;
+
             try (Statement s = conn.createStatement()) {
-                s.execute(stmt);
+                s.execute(trimmed);
                 executed++;
             } catch (SQLException e) {
                 failed++;
-                log.trace("[ShardInit] script statement skipped: {}", e.getMessage());
+                log.warn("[ShardInit] script statement failed ({} chars): {}",
+                        trimmed.length(), e.getMessage());
+                // 语句级失败不再被静默吞掉 — 至少以 WARN 级别记录完整信息
+                // 若需严格失败，可在此抛出
             }
         }
-        log.debug("[ShardInit] script executed: {} succeeded, {} skipped", executed, failed);
+        log.info("[ShardInit] script executed: {} succeeded, {} failed", executed, failed);
+    }
+
+    /**
+     * 智能分割 SQL 脚本为独立语句
+     * <p>
+     * 解析规则：
+     * <ul>
+     *   <li>分号 {@code ;} 在 dollar-quote 外时为语句边界</li>
+     *   <li>单引号 {@code '} 内的分号忽略</li>
+     *   <li>行注释 {@code -- ...} 内的分号忽略</li>
+     *   <li>块注释 {@code /* ... *\/} 内的分号忽略</li>
+     * </ul>
+     *
+     * @param script 完整 SQL 脚本
+     * @return 独立 SQL 语句列表
+     */
+    static List<String> splitSqlStatements(String script) {
+        List<String> statements = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+
+        int i = 0;
+        int len = script.length();
+        boolean inSingleQuote = false;
+        boolean inLineComment = false;
+        boolean inBlockComment = false;
+        String dollarTag = null; // 当前 dollar-quote 标签，如 "$BODY$"
+
+        while (i < len) {
+            char c = script.charAt(i);
+
+            // ---- Dollar-quote 处理（最高优先级）----
+            if (dollarTag != null) {
+                // 查找闭合标签
+                if (c == '$' && i + dollarTag.length() <= len) {
+                    String candidate = script.substring(i, i + dollarTag.length());
+                    if (candidate.equals(dollarTag)) {
+                        current.append(dollarTag);
+                        i += dollarTag.length();
+                        dollarTag = null;
+                        continue;
+                    }
+                }
+                current.append(c);
+                i++;
+                continue;
+            }
+
+            // 检测 dollar-quote 开始
+            if (c == '$' && !inSingleQuote && !inLineComment && !inBlockComment) {
+                Matcher dm = DOLLAR_QUOTE_TAG.matcher(script.substring(i));
+                if (dm.lookingAt()) {
+                    dollarTag = dm.group();
+                    current.append(dollarTag);
+                    i += dollarTag.length();
+                    continue;
+                }
+            }
+
+            // ---- 单引号处理 ----
+            if (c == '\'' && !inLineComment && !inBlockComment) {
+                inSingleQuote = !inSingleQuote;
+                current.append(c);
+                i++;
+                continue;
+            }
+
+            // ---- 行注释处理 ----
+            if (!inSingleQuote && !inBlockComment && c == '-' && i + 1 < len && script.charAt(i + 1) == '-') {
+                inLineComment = true;
+            }
+            if (inLineComment) {
+                current.append(c);
+                if (c == '\n') {
+                    inLineComment = false;
+                }
+                i++;
+                continue;
+            }
+
+            // ---- 块注释处理 ----
+            if (!inSingleQuote && !inLineComment && c == '/' && i + 1 < len && script.charAt(i + 1) == '*') {
+                inBlockComment = true;
+                current.append("/*");
+                i += 2;
+                continue;
+            }
+            if (inBlockComment) {
+                if (c == '*' && i + 1 < len && script.charAt(i + 1) == '/') {
+                    current.append("*/");
+                    i += 2;
+                    inBlockComment = false;
+                    continue;
+                }
+                current.append(c);
+                i++;
+                continue;
+            }
+
+            // ---- 分号 = 语句边界 ----
+            if (c == ';' && !inSingleQuote && !inLineComment && !inBlockComment) {
+                current.append(';');
+                statements.add(current.toString());
+                current.setLength(0);
+                i++;
+                continue;
+            }
+
+            current.append(c);
+            i++;
+        }
+
+        // 残留最后一条（无分号结尾）
+        if (!current.toString().trim().isEmpty()) {
+            statements.add(current.toString());
+        }
+
+        return statements;
+    }
+
+    /**
+     * 判断语句是否仅由注释和空白组成
+     */
+    private static boolean isCommentOnly(String stmt) {
+        String stripped = stmt.replaceAll("--.*", "")
+                .replaceAll("/\\*.*?\\*/", "")
+                .trim();
+        return stripped.isEmpty();
     }
 
     // ==================== 分片表创建 ====================
@@ -169,15 +363,24 @@ public class ShardTableAutoCreator {
         try (Statement stmt = conn.createStatement()) {
             for (ShardedTable table : tables) {
                 int created = 0;
+                int failed = 0;
                 for (int i = 0; i < table.shardCount; i++) {
+                    String sql = "CREATE TABLE IF NOT EXISTS " + table.name + "_" + i
+                            + " (LIKE " + table.name + " INCLUDING ALL)";
                     try {
-                        stmt.executeUpdate("CREATE TABLE IF NOT EXISTS " + table.name + "_" + i
-                                + " (LIKE " + table.name + " INCLUDING ALL)");
+                        stmt.executeUpdate(sql);
                         created++;
-                    } catch (SQLException ignored) {
+                    } catch (SQLException e) {
+                        failed++;
+                        // 不再静默 — 至少 DEBUG 级别记录
+                        log.debug("[ShardInit] create shard {}_{} failed: {}", table.name, i, e.getMessage());
                     }
                 }
-                log.debug("[ShardInit] {}: {} shard(s) ensured", table.name, created);
+                if (failed > 0) {
+                    log.warn("[ShardInit] table '{}': {} shard(s) created, {} failed", table.name, created, failed);
+                } else {
+                    log.debug("[ShardInit] table '{}': {} shard(s) ensured", table.name, created);
+                }
             }
         }
     }
@@ -275,7 +478,27 @@ public class ShardTableAutoCreator {
         return datasourceUrl.substring(datasourceUrl.indexOf("classpath:") + "classpath:".length());
     }
 
+    /**
+     * 供外部诊断：初始化是否出现过错误
+     */
+    public boolean isInitializationFailed() {
+        return initializationFailed;
+    }
+
     private record WriteDataSource(String name, String url, String username, String password) {}
 
     private record ShardedTable(String name, int shardCount) {}
+
+    /**
+     * 分片初始化失败异常 — 阻止应用带病启动
+     */
+    public static class ShardInitializationException extends RuntimeException {
+        public ShardInitializationException(String message) {
+            super(message);
+        }
+
+        public ShardInitializationException(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
 }

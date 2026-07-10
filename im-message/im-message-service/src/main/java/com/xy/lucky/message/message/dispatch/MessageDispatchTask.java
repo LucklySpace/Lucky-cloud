@@ -18,6 +18,7 @@ import java.util.List;
 public record MessageDispatchTask(
         String correlationId,
         String messageId,
+        String sessionId,
         Long outboxId,
         String brokerId,
         List<String> userIds,

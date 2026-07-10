@@ -51,7 +51,7 @@ public class CryptoHelper {
             }
         }
 
-        throw new AuthenticationFailException(ResultCode.INVALID_CREDENTIALS);
+        throw new AuthenticationFailException(ResultCode.AUTH_INVALID_CREDENTIALS);
     }
 
     /**
@@ -66,7 +66,7 @@ public class CryptoHelper {
             return RSAUtil.encrypt(plainText, rsaKeyProperties.getPublicKeyStr());
         } catch (Exception e) {
             log.error("RSA 加密失败", e);
-            throw new AuthenticationFailException(ResultCode.INTERNAL_SERVER_ERROR);
+            throw new AuthenticationFailException(ResultCode.AUTH_CRYPTO_FAILED);
         }
     }
 }

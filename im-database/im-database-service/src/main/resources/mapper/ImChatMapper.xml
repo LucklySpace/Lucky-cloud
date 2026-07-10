@@ -13,7 +13,7 @@
         last_message_id,
         sequence,
                read_seq,
-        unread,
+        unread_count,
         last_chat_time,
         shard_key,
         creator,

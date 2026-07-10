@@ -12,6 +12,7 @@ import com.xy.lucky.core.model.IMessageAction;
 import com.xy.lucky.domain.po.*;
 import com.xy.lucky.domain.support.ImChatViewSupport;
 import com.xy.lucky.domain.support.SessionMessageHead;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.message.api.dto.MessageHistoryQueryDto;
 import com.xy.lucky.message.api.vo.GroupMessageSendVo;
 import com.xy.lucky.message.api.vo.MessageHistoryListVo;
@@ -23,7 +24,7 @@ import com.xy.lucky.message.domain.mapper.OfflineMessageMapper;
 import com.xy.lucky.message.exception.GroupException;
 import com.xy.lucky.message.exception.MessageException;
 import com.xy.lucky.message.message.MessageLifecycleOrchestrator;
-import com.xy.lucky.message.redis.SessionSequenceRedis;
+import com.xy.lucky.message.sequence.SessionSequenceAllocator;
 import com.xy.lucky.message.repository.MessageDataRepository;
 import com.xy.lucky.message.service.MessageService;
 import com.xy.lucky.message.service.MuteService;
@@ -33,6 +34,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -57,7 +59,14 @@ public class MessageServiceImpl implements MessageService {
     private static final short SESSION_STATUS_NORMAL = 1;
     private static final short GROUP_ROLE_OWNER = 1;
     private static final short GROUP_ROLE_ADMIN = 2;
-    private static final String SESSION_SEQUENCE_KEY_PREFIX = "im:message:session:sequence:";
+
+    /** 默认撤回时间窗口（秒），群扩展配置未设置时使用 */
+    private static final int DEFAULT_RECALL_TIMEOUT_SEC = 120;
+
+    /** 撤回消息内容类型常量，替代魔法数字 453 */
+    private static final int CONTENT_TYPE_RECALL = 453;
+    /** 编辑消息内容类型常量，替代魔法数字 451 */
+    private static final int CONTENT_TYPE_EDIT = 451;
 
     private final MessageLifecycleOrchestrator messageLifecycleOrchestrator;
     private final MessageMapper messageMapper;
@@ -66,13 +75,13 @@ public class MessageServiceImpl implements MessageService {
     private final MessageDataRepository messageDataRepository;
     private final MessageMappingConverters messageMappingConverters;
     private final OfflineMessageMapper offlineMessageMapper;
-    private final SessionSequenceRedis sessionSequenceRedis;
+    private final SessionSequenceAllocator sessionSequenceAllocator;
 
     @Override
     public SingleMessageSendVo sendSingleMessage(IMSingleMessage singleMessageDto) {
         validateSingleMessage(singleMessageDto);
         if (muteService.isMutedInPrivate(singleMessageDto.getFromId(), singleMessageDto.getToId())) {
-            throw new MessageException("当前会话已被禁言");
+            throw new MessageException(ResultCode.MSG_CHAT_MUTED, "当前会话已被禁言");
         }
 
         Long fromUserId = parseRequiredLong(singleMessageDto.getFromId(), "fromId");
@@ -93,14 +102,14 @@ public class MessageServiceImpl implements MessageService {
         messagePo.setSessionId(session.getSessionId());
         messagePo.setSequence(nextSequence(session.getSessionId(), false));
         if (!messageDataRepository.createPrivateMessage(messagePo)) {
-            throw new MessageException("单聊消息保存失败");
+            throw new MessageException(ResultCode.MSG_OPERATION_FAILED, "单聊消息保存失败");
         }
 
         singleMessageDto.setSequence(messagePo.getSequence());
         updateSingleChatViews(session.getSessionId(), SessionMessageHead.fromPrivate(messagePo), fromUserId, toUserId);
 
         List<String> targetUserIds = distinctUsers(List.of(singleMessageDto.getFromId(), singleMessageDto.getToId()));
-        messageLifecycleOrchestrator.dispatch(singleMessageDto.getMessageType(), singleMessageDto, targetUserIds, singleMessageDto.getMessageId());
+        messageLifecycleOrchestrator.dispatch(singleMessageDto.getMessageType(), singleMessageDto, targetUserIds, singleMessageDto.getMessageId(), String.valueOf(session.getSessionId()));
         log.info("单聊消息发送成功: sessionId={}, messageId={}, fromId={}, toId={}",
                 session.getSessionId(), singleMessageDto.getMessageId(), singleMessageDto.getFromId(), singleMessageDto.getToId());
         return new SingleMessageSendVo(singleMessageDto);
@@ -110,7 +119,7 @@ public class MessageServiceImpl implements MessageService {
     public GroupMessageSendVo sendGroupMessage(IMGroupMessage groupMessageDto) {
         validateGroupMessage(groupMessageDto);
         if (muteService.isMutedInGroup(groupMessageDto.getGroupId(), groupMessageDto.getFromId())) {
-            throw new GroupException("当前群聊已被禁言");
+            throw new GroupException(ResultCode.MSG_GROUP_MUTED, "当前群聊已被禁言");
         }
 
         Long groupId = parseRequiredLong(groupMessageDto.getGroupId(), "groupId");
@@ -118,7 +127,7 @@ public class MessageServiceImpl implements MessageService {
         ImSessionPo session = resolveOrCreateGroupSession(groupId);
         List<Long> memberIds = loadNormalGroupMemberIds(groupId);
         if (CollectionUtils.isEmpty(memberIds)) {
-            throw new GroupException("群组不存在或无有效成员");
+            throw new GroupException(ResultCode.MSG_GROUP_NOT_FOUND, "群组不存在或无有效成员");
         }
 
         prepareMessage(groupMessageDto);
@@ -135,7 +144,7 @@ public class MessageServiceImpl implements MessageService {
         messagePo.setSessionId(session.getSessionId());
         messagePo.setSequence(nextSequence(session.getSessionId(), true));
         if (!messageDataRepository.createGroupMessage(messagePo)) {
-            throw new GroupException("群聊消息保存失败");
+            throw new GroupException(ResultCode.MSG_GROUP_OPERATION_FAILED, "群聊消息保存失败");
         }
 
         groupMessageDto.setSequence(messagePo.getSequence());
@@ -143,7 +152,7 @@ public class MessageServiceImpl implements MessageService {
         groupMessageDto.setToList(targetUserIds);
         updateGroupChatViews(session.getSessionId(), SessionMessageHead.fromGroup(messagePo), fromUserId, memberIds);
 
-        messageLifecycleOrchestrator.dispatch(groupMessageDto.getMessageType(), groupMessageDto, targetUserIds, groupMessageDto.getMessageId());
+        messageLifecycleOrchestrator.dispatch(groupMessageDto.getMessageType(), groupMessageDto, targetUserIds, groupMessageDto.getMessageId(), String.valueOf(session.getSessionId()));
         log.info("群聊消息发送成功: sessionId={}, groupId={}, messageId={}, memberCount={}",
                 session.getSessionId(), groupId, groupMessageDto.getMessageId(), targetUserIds.size());
         return new GroupMessageSendVo(groupMessageDto);
@@ -152,18 +161,29 @@ public class MessageServiceImpl implements MessageService {
     @Override
     public void sendVideoMessage(IMVideoMessage videoMessageDto) {
         if (videoMessageDto == null) {
-            throw new MessageException("视频消息不能为空");
+            throw new MessageException(ResultCode.PARAM_ERROR, "视频消息不能为空");
         }
         if (!StringUtils.hasText(videoMessageDto.getFromId()) || !StringUtils.hasText(videoMessageDto.getToId())) {
-            throw new MessageException("视频消息发送人或接收人不能为空");
+            throw new MessageException(ResultCode.PARAM_ERROR, "视频消息发送人或接收人不能为空");
         }
         String messageId = StringUtils.hasText(videoMessageDto.getMessageId())
                 ? videoMessageDto.getMessageId()
                 : messageRpcClients.getBizIdService().nextVideoMessageId();
         videoMessageDto.setMessageId(messageId);
+        // 视频信令无会话 → sessionId 传 null，outbox 层按 messageId 兜底分片
         messageLifecycleOrchestrator.dispatch(IMessageType.VIDEO_MESSAGE.getCode(), videoMessageDto,
-                distinctUsers(List.of(videoMessageDto.getFromId(), videoMessageDto.getToId())), messageId);
+                distinctUsers(List.of(videoMessageDto.getFromId(), videoMessageDto.getToId())), messageId, null);
         log.info("视频消息已下发: messageId={}, fromId={}, toId={}", messageId, videoMessageDto.getFromId(), videoMessageDto.getToId());
+    }
+
+    @Override
+    public void pushRealtimeToUser(Integer code, Object data, String userId) {
+        messageLifecycleOrchestrator.pushRealtimeToUser(code, data, userId);
+    }
+
+    @Override
+    public void deliverNotification(Integer code, Object event, String recipientId, boolean persist) {
+        messageLifecycleOrchestrator.deliverNotification(code, event, recipientId, persist);
     }
 
     @Override
@@ -175,7 +195,7 @@ public class MessageServiceImpl implements MessageService {
         ImSessionPo session = resolveOrCreateGroupSession(groupId);
         List<Long> memberIds = loadNormalGroupMemberIds(groupId);
         if (CollectionUtils.isEmpty(memberIds)) {
-            throw new GroupException("群组不存在或无有效成员");
+            throw new GroupException(ResultCode.MSG_GROUP_NOT_FOUND, "群组不存在或无有效成员");
         }
 
         prepareMessage(groupActionDto);
@@ -199,7 +219,7 @@ public class MessageServiceImpl implements MessageService {
                 .setMessageTempId(groupActionDto.getMessageTempId())
                 .setExtra(messageMapper.mapToObject(groupActionDto.getExtra()));
         if (!messageDataRepository.createGroupMessage(messagePo)) {
-            throw new GroupException("群操作消息保存失败");
+            throw new GroupException(ResultCode.MSG_GROUP_OPERATION_FAILED, "群操作消息保存失败");
         }
 
         groupActionDto.setSequence(messagePo.getSequence());
@@ -209,21 +229,22 @@ public class MessageServiceImpl implements MessageService {
                 .map(userId -> parseRequiredLong(userId, "toList userId"))
                 .toList());
 
-        messageLifecycleOrchestrator.dispatch(IMessageType.GROUP_OPERATION.getCode(), groupActionDto, targetUserIds, groupActionDto.getMessageId());
+        messageLifecycleOrchestrator.dispatch(IMessageType.GROUP_OPERATION.getCode(), groupActionDto, targetUserIds, groupActionDto.getMessageId(), String.valueOf(session.getSessionId()));
         log.info("群操作消息发送成功: sessionId={}, groupId={}, messageId={}, targetCount={}",
                 session.getSessionId(), groupId, groupActionDto.getMessageId(), targetUserIds.size());
     }
 
     @Override
     public void recallMessage(IMessageAction dto) {
+        normalizeMessageActionType(dto);
         validateMessageAction(dto);
         prepareMessage(dto);
         Integer messageContentType = Optional.ofNullable(dto.getMessageContentType())
-                .orElseThrow(() -> new MessageException("消息操作类型不能为空"));
+                .orElseThrow(() -> new MessageException(ResultCode.PARAM_ERROR, "消息操作类型不能为空"));
         switch (messageContentType) {
-            case 453 -> handleRecallAction(dto);
-            case 451 -> handleEditAction(dto);
-            default -> throw new MessageException("暂不支持的消息操作类型: " + messageContentType);
+            case CONTENT_TYPE_RECALL -> handleRecallAction(dto);
+            case CONTENT_TYPE_EDIT -> handleEditAction(dto);
+            default -> throw new MessageException(ResultCode.MSG_UNSUPPORTED_OPERATION, "暂不支持的消息操作类型: " + messageContentType);
         }
     }
 
@@ -235,6 +256,7 @@ public class MessageServiceImpl implements MessageService {
             return;
         }
         ensureRecallPermission(dto, originalMessage);
+        ensureRecallTimeWindow(dto, originalMessage);
         persistRecallState(dto, recallBody, originalMessage);
         dispatchMessageAction(dto, recallBody.getMessageId(), "撤回");
     }
@@ -243,7 +265,7 @@ public class MessageServiceImpl implements MessageService {
         IMessage.EditMessageBody editBody = extractEditBody(dto);
         SessionMessageHead originalMessage = loadTargetMessage(dto, editBody.getMessageId());
         if (isRecalled(originalMessage)) {
-            throw new MessageException("已撤回消息不支持编辑");
+            throw new MessageException(ResultCode.MSG_EDIT_AFTER_RECALL, "已撤回消息不支持编辑");
         }
         ensureEditPermission(dto, editBody, originalMessage);
         persistEditState(dto, editBody, originalMessage);
@@ -253,9 +275,10 @@ public class MessageServiceImpl implements MessageService {
     private void dispatchMessageAction(IMessageAction dto, String targetMessageId, String actionName) {
         List<String> targetUserIds = resolveActionTargets(dto);
         if (CollectionUtils.isEmpty(targetUserIds)) {
-            throw new MessageException("消息操作目标不能为空");
+            throw new MessageException(ResultCode.PARAM_ERROR, "消息操作目标不能为空");
         }
-        messageLifecycleOrchestrator.dispatch(IMessageType.MESSAGE_OPERATION.getCode(), dto, targetUserIds, dto.getMessageId());
+        // 消息操作(撤回/编辑)自带独立 messageId，outbox 按其 messageId 兜底分片即可（无需与原会话共置）
+        messageLifecycleOrchestrator.dispatch(IMessageType.MESSAGE_OPERATION.getCode(), dto, targetUserIds, dto.getMessageId(), null);
         log.info("消息{}成功: actionMessageId={}, targetMessageId={}, targetCount={}",
                 actionName, dto.getMessageId(), targetMessageId, targetUserIds.size());
     }
@@ -273,6 +296,7 @@ public class MessageServiceImpl implements MessageService {
     @Override
     public MessageHistoryListVo singleList(MessageHistoryQueryDto query) {
         validateChatQuery(query);
+        validateSessionAccess(query.getSessionId(), query.getUserId(), SESSION_TYPE_SINGLE);
         List<ImPrivateMessagePo> messages = Optional.ofNullable(messageDataRepository.listPrivateMessages(
                         query.getSessionId(),
                         Optional.ofNullable(query.getMinSequence()).orElse(0L),
@@ -284,6 +308,7 @@ public class MessageServiceImpl implements MessageService {
     @Override
     public MessageHistoryListVo groupList(MessageHistoryQueryDto query) {
         validateChatQuery(query);
+        validateSessionAccess(query.getSessionId(), query.getUserId(), SESSION_TYPE_GROUP);
         List<ImGroupMessagePo> messages = Optional.ofNullable(messageDataRepository.listGroupMessages(
                         query.getSessionId(),
                         Optional.ofNullable(query.getMinSequence()).orElse(0L),
@@ -294,49 +319,96 @@ public class MessageServiceImpl implements MessageService {
 
     private void validateSingleMessage(IMSingleMessage dto) {
         if (dto == null) {
-            throw new MessageException("单聊消息不能为空");
+            throw new MessageException(ResultCode.PARAM_ERROR, "单聊消息不能为空");
         }
         if (!StringUtils.hasText(dto.getFromId()) || !StringUtils.hasText(dto.getToId())) {
-            throw new MessageException("发送人或接收人不能为空");
+            throw new MessageException(ResultCode.PARAM_ERROR, "发送人或接收人不能为空");
         }
     }
 
     private void validateGroupMessage(IMGroupMessage dto) {
         if (dto == null) {
-            throw new GroupException("群聊消息不能为空");
+            throw new GroupException(ResultCode.PARAM_ERROR, "群聊消息不能为空");
         }
         if (!StringUtils.hasText(dto.getFromId()) || !StringUtils.hasText(dto.getGroupId())) {
-            throw new GroupException("发送人或群组不能为空");
+            throw new GroupException(ResultCode.PARAM_ERROR, "发送人或群组不能为空");
         }
     }
 
     private void validateGroupAction(IMGroupAction dto) {
         if (dto == null) {
-            throw new GroupException("群操作消息不能为空");
+            throw new GroupException(ResultCode.PARAM_ERROR, "群操作消息不能为空");
         }
         if (!StringUtils.hasText(dto.getFromId()) || !StringUtils.hasText(dto.getGroupId())) {
-            throw new GroupException("发送人或群组不能为空");
+            throw new GroupException(ResultCode.PARAM_ERROR, "发送人或群组不能为空");
         }
     }
 
     private void validateMessageAction(IMessageAction dto) {
         if (dto == null) {
-            throw new MessageException("消息操作不能为空");
+            throw new MessageException(ResultCode.PARAM_ERROR, "消息操作不能为空");
+        }
+        if (dto.getMessageType() != null && !Objects.equals(dto.getMessageType(), IMessageType.MESSAGE_OPERATION.getCode())) {
+            throw new MessageException(ResultCode.PARAM_ERROR, "消息操作 messageType 必须为 " + IMessageType.MESSAGE_OPERATION.getCode());
         }
         if (!StringUtils.hasText(dto.getFromId())) {
-            throw new MessageException("消息操作者不能为空");
+            throw new MessageException(ResultCode.PARAM_ERROR, "消息操作者不能为空");
         }
         if (!StringUtils.hasText(dto.getToId()) && !StringUtils.hasText(dto.getGroupId())) {
-            throw new MessageException("消息操作目标不能为空");
+            throw new MessageException(ResultCode.PARAM_ERROR, "消息操作目标不能为空");
         }
         if (dto.getMessageBody() == null) {
-            throw new MessageException("消息操作体不能为空");
+            throw new MessageException(ResultCode.PARAM_ERROR, "消息操作体不能为空");
+        }
+    }
+
+    private void normalizeMessageActionType(IMessageAction dto) {
+        if (dto != null && dto.getMessageType() == null) {
+            dto.setMessageType(IMessageType.MESSAGE_OPERATION.getCode());
         }
     }
 
     private void validateChatQuery(MessageHistoryQueryDto query) {
         if (query == null || query.getSessionId() == null) {
-            throw new MessageException("会话ID不能为空");
+            throw new MessageException(ResultCode.PARAM_ERROR, "会话ID不能为空");
+        }
+        if (query.getUserId() == null) {
+            throw new MessageException(ResultCode.PARAM_ERROR, "用户ID不能为空");
+        }
+    }
+
+    /**
+     * 鉴权校验：确保请求用户是会话的合法参与者，防止 IDOR。
+     *
+     * @param sessionId 会话 ID
+     * @param userId    请求用户 ID
+     * @param chatType  1=单聊 2=群聊
+     */
+    private void validateSessionAccess(Long sessionId, Long userId, short chatType) {
+        ImSessionPo session = messageDataRepository.findSession(sessionId);
+        if (session == null) {
+            throw new MessageException(ResultCode.MSG_CHAT_NOT_FOUND, "会话不存在");
+        }
+        if (chatType == SESSION_TYPE_SINGLE) {
+            if (!Objects.equals(session.getChatType(), SESSION_TYPE_SINGLE)) {
+                throw new MessageException(ResultCode.MSG_CHAT_TYPE_MISMATCH, "会话类型不匹配");
+            }
+            boolean isParticipant = Objects.equals(session.getUserAId(), userId)
+                    || Objects.equals(session.getUserBId(), userId);
+            if (!isParticipant) {
+                throw new MessageException(ResultCode.MSG_CHAT_FORBIDDEN, "无权访问该会话");
+            }
+        } else if (chatType == SESSION_TYPE_GROUP) {
+            if (!Objects.equals(session.getChatType(), SESSION_TYPE_GROUP)) {
+                throw new MessageException(ResultCode.MSG_CHAT_TYPE_MISMATCH, "会话类型不匹配");
+            }
+            if (session.getGroupId() == null) {
+                throw new MessageException(ResultCode.PARAM_ERROR, "会话缺少群组信息");
+            }
+            ImGroupMemberPo member = messageDataRepository.findGroupMember(session.getGroupId(), userId);
+            if (member == null || !Objects.equals(member.getMemberStatus(), SESSION_STATUS_NORMAL)) {
+                throw new MessageException(ResultCode.MSG_CHAT_FORBIDDEN, "无权访问该群聊会话");
+            }
         }
     }
 
@@ -371,7 +443,7 @@ public class MessageServiceImpl implements MessageService {
                 .setUserBId(Math.max(fromUserId, toUserId))
                 .setSessionStatus(SESSION_STATUS_NORMAL);
         if (!messageDataRepository.createSession(created)) {
-            throw new MessageException("创建单聊会话失败");
+            throw new MessageException(ResultCode.MSG_CHAT_OPERATION_FAILED, "创建单聊会话失败");
         }
         return created;
     }
@@ -388,7 +460,7 @@ public class MessageServiceImpl implements MessageService {
                 .setGroupId(groupId)
                 .setSessionStatus(SESSION_STATUS_NORMAL);
         if (!messageDataRepository.createSession(created)) {
-            throw new GroupException("创建群聊会话失败");
+            throw new GroupException(ResultCode.MSG_GROUP_OPERATION_FAILED, "创建群聊会话失败");
         }
         return created;
     }
@@ -420,19 +492,22 @@ public class MessageServiceImpl implements MessageService {
      * 统一回写用户会话视图，保证 `im-business` 查询会话列表时能读到最新摘要与未读数。
      */
     private void updateChatView(Long sessionId, Long userId, SessionMessageHead messageHead, boolean senderView) {
-        ImChatPo existing = messageDataRepository.findChat(userId, sessionId);
-        ImChatPo chatPo = ImChatViewSupport.buildUpdatedView(
-                existing,
-                sessionId,
-                userId,
-                messageHead,
-                senderView,
-                () -> messageRpcClients.getBizIdService().nextChatId());
-        if (chatPo == null) {
+        ImChatPo head = ImChatViewSupport.buildInboundHead(sessionId, userId, messageHead);
+        if (head == null) {
             return;
         }
-        if (!messageDataRepository.createOrModifyChat(chatPo)) {
-            throw new MessageException("更新会话视图失败");
+        // 热路径：会话已存在 → DB 侧原子更新未读（接收方 +1、发送方清零），规避并发丢增与序号空洞虚高。
+        if (messageDataRepository.incrementChatViewIfExists(head, senderView)) {
+            return;
+        }
+        // 会话视图首次出现 → 补齐初值并新建
+        ImChatViewSupport.initNewView(head, senderView, () -> messageRpcClients.getBizIdService().nextChatId());
+        if (messageDataRepository.createChatView(head)) {
+            return;
+        }
+        // 并发下他人已建同一会话 → 回退为原子自增
+        if (!messageDataRepository.incrementChatViewIfExists(head, senderView)) {
+            throw new MessageException(ResultCode.MSG_CHAT_OPERATION_FAILED, "更新会话视图失败");
         }
     }
 
@@ -466,23 +541,13 @@ public class MessageServiceImpl implements MessageService {
     }
 
     private Long nextSequence(Long sessionId, boolean groupSession) {
-        String key = SESSION_SEQUENCE_KEY_PREFIX + sessionId;
-        long result = sessionSequenceRedis.increment(key, null);
-        if (result == -1L) {
-            Long baseline = loadPersistedMaxSequence(sessionId, groupSession);
-            result = sessionSequenceRedis.increment(key, baseline);
-        }
+        // 序号生成统一走本地化块分配器：block-size=1 等价于原逐条 INCR（默认零风险），
+        // >1 时块式发号摊薄 Redis 往返（配合分区亲和最优）。冷启动 baseline 由分配器内部处理。
+        long result = sessionSequenceAllocator.next(sessionId, groupSession);
         if (result <= 0) {
-            throw new MessageException("生成消息序列失败");
+            throw new MessageException(ResultCode.MSG_OPERATION_FAILED, "生成消息序列失败");
         }
         return result;
-    }
-
-    private Long loadPersistedMaxSequence(Long sessionId, boolean groupSession) {
-        Long maxSequence = groupSession
-                ? messageDataRepository.maxSequenceForGroupSession(sessionId)
-                : messageDataRepository.maxSequenceForPrivateSession(sessionId);
-        return Optional.ofNullable(maxSequence).orElse(0L);
     }
 
     private String nextMessageId(IMessage message) {
@@ -514,14 +579,14 @@ public class MessageServiceImpl implements MessageService {
         if (action.getMessageBody() instanceof IMessage.RecallMessageBody recallBody) {
             return recallBody;
         }
-        throw new MessageException("消息操作体必须为撤回消息体");
+        throw new MessageException(ResultCode.PARAM_ERROR, "消息操作体必须为撤回消息体");
     }
 
     private IMessage.EditMessageBody extractEditBody(IMessageAction action) {
         if (action.getMessageBody() instanceof IMessage.EditMessageBody editBody) {
             return editBody;
         }
-        throw new MessageException("消息操作体必须为编辑消息体");
+        throw new MessageException(ResultCode.PARAM_ERROR, "消息操作体必须为编辑消息体");
     }
 
     private SessionMessageHead loadTargetMessage(IMessageAction action, String targetMessageIdValue) {
@@ -529,11 +594,11 @@ public class MessageServiceImpl implements MessageService {
         if (StringUtils.hasText(action.getGroupId())) {
             Long groupId = parseRequiredLong(action.getGroupId(), "groupId");
             ImGroupMessagePo messagePo = Optional.ofNullable(messageDataRepository.findGroupMessage(targetMessageId))
-                    .orElseThrow(() -> new MessageException("待撤回消息不存在"));
+                    .orElseThrow(() -> new MessageException(ResultCode.MSG_NOT_FOUND, "待撤回消息不存在"));
             ImSessionPo session = Optional.ofNullable(messageDataRepository.findSession(messagePo.getSessionId()))
-                    .orElseThrow(() -> new MessageException("消息所属会话不存在"));
+                    .orElseThrow(() -> new MessageException(ResultCode.MSG_CHAT_NOT_FOUND, "消息所属会话不存在"));
             if (!Objects.equals(session.getGroupId(), groupId) || !Objects.equals(session.getChatType(), SESSION_TYPE_GROUP)) {
-                throw new MessageException("待撤回消息不属于当前群聊");
+                throw new MessageException(ResultCode.MSG_RECALL_NOT_BELONG, "待撤回消息不属于当前群聊");
             }
             return SessionMessageHead.fromGroup(messagePo);
         }
@@ -541,14 +606,14 @@ public class MessageServiceImpl implements MessageService {
         Long fromUserId = parseRequiredLong(action.getFromId(), "fromId");
         Long toUserId = parseRequiredLong(action.getToId(), "toId");
         ImPrivateMessagePo privatePo = Optional.ofNullable(messageDataRepository.findPrivateMessage(targetMessageId))
-                .orElseThrow(() -> new MessageException("待撤回消息不存在"));
+                .orElseThrow(() -> new MessageException(ResultCode.MSG_NOT_FOUND, "待撤回消息不存在"));
         ImSessionPo session = Optional.ofNullable(messageDataRepository.findSession(privatePo.getSessionId()))
-                .orElseThrow(() -> new MessageException("消息所属会话不存在"));
+                .orElseThrow(() -> new MessageException(ResultCode.MSG_CHAT_NOT_FOUND, "消息所属会话不存在"));
         boolean sessionMatched = Objects.equals(session.getChatType(), SESSION_TYPE_SINGLE)
                 && ((Objects.equals(session.getUserAId(), Math.min(fromUserId, toUserId))
                 && Objects.equals(session.getUserBId(), Math.max(fromUserId, toUserId))));
         if (!sessionMatched) {
-            throw new MessageException("待撤回消息不属于当前单聊会话");
+            throw new MessageException(ResultCode.MSG_RECALL_NOT_BELONG, "待撤回消息不属于当前单聊会话");
         }
         return SessionMessageHead.fromPrivate(privatePo);
     }
@@ -565,7 +630,7 @@ public class MessageServiceImpl implements MessageService {
         }
         ImGroupMemberPo operator = messageDataRepository.findGroupMember(groupId, operatorId);
         if (!isAdminRole(operator)) {
-            throw new GroupException("无权限撤回群成员消息");
+            throw new GroupException(ResultCode.MSG_GROUP_FORBIDDEN, "无权限撤回群成员消息");
         }
     }
 
@@ -575,7 +640,7 @@ public class MessageServiceImpl implements MessageService {
                 ? parseRequiredLong(editBody.getEditorId(), "editorId")
                 : operatorId;
         if (!Objects.equals(operatorId, editorId)) {
-            throw new MessageException("编辑者与操作者不一致");
+            throw new MessageException(ResultCode.MSG_EDIT_OPERATOR_MISMATCH, "编辑者与操作者不一致");
         }
         ensureMessageOwner(operatorId, originalMessage, "仅支持编辑本人发送的消息");
     }
@@ -583,6 +648,37 @@ public class MessageServiceImpl implements MessageService {
     private void ensureMessageOwner(Long operatorId, SessionMessageHead originalMessage, String errorMessage) {
         if (!Objects.equals(originalMessage.fromId(), operatorId)) {
             throw new MessageException(errorMessage);
+        }
+    }
+
+    /**
+     * 校验撤回时间窗口：群消息受群扩展配置 recallTimeoutSec 限制，单聊使用默认 120 秒。
+     *
+     * @param action          消息操作
+     * @param originalMessage 原始消息
+     */
+    private void ensureRecallTimeWindow(IMessageAction action, SessionMessageHead originalMessage) {
+        if (originalMessage.messageTime() == null) {
+            return;
+        }
+        int timeoutSec = DEFAULT_RECALL_TIMEOUT_SEC;
+        if (StringUtils.hasText(action.getGroupId())) {
+            Long groupId = parseRequiredLong(action.getGroupId(), "groupId");
+            try {
+                ImGroupExtPo groupExt = messageDataRepository.findGroupExt(groupId);
+                if (groupExt != null && groupExt.getRecallTimeoutSec() != null && groupExt.getRecallTimeoutSec() > 0) {
+                    timeoutSec = groupExt.getRecallTimeoutSec();
+                }
+            } catch (Exception e) {
+                log.warn("查询群扩展配置失败，使用默认撤回超时: groupId={}", groupId, e);
+            }
+        }
+        long elapsedSec = Duration.between(
+                originalMessage.messageTime(),
+                LocalDateTime.now()
+        ).getSeconds();
+        if (elapsedSec > timeoutSec) {
+            throw new MessageException(ResultCode.MSG_RECALL_TIMEOUT, "消息已超过可撤回时间窗口（" + timeoutSec + "秒），无法撤回");
         }
     }
 
@@ -604,7 +700,10 @@ public class MessageServiceImpl implements MessageService {
                         ? recallBody.getChatId()
                         : (StringUtils.hasText(action.getGroupId()) ? action.getGroupId() : action.getToId()))
                 .setChatType(Optional.ofNullable(recallBody.getChatType())
-                        .orElse(StringUtils.hasText(action.getGroupId()) ? SESSION_TYPE_GROUP + 0 : SESSION_TYPE_SINGLE + 0));
+                        .orElse(StringUtils.hasText(action.getGroupId())
+                                ? IMessageType.GROUP_MESSAGE.getCode()
+                                : IMessageType.SINGLE_MESSAGE.getCode()));
+        action.setMessageBody(persistedBody);
 
         Map<String, Object> ext = buildRecallExt(originalMessage, action, persistedBody);
 
@@ -625,16 +724,16 @@ public class MessageServiceImpl implements MessageService {
             modified = messageDataRepository.modifyPrivateMessage(updated);
         }
         if (!modified) {
-            throw new MessageException("撤回消息状态更新失败");
+            throw new MessageException(ResultCode.MSG_OPERATION_FAILED, "撤回消息状态更新失败");
         }
     }
 
     private void persistEditState(IMessageAction action, IMessage.EditMessageBody editBody, SessionMessageHead originalMessage) {
         Integer newMessageContentType = Optional.ofNullable(editBody.getNewMessageContentType())
-                .orElseThrow(() -> new MessageException("新的消息内容类型不能为空"));
+                .orElseThrow(() -> new MessageException(ResultCode.PARAM_ERROR, "新的消息内容类型不能为空"));
         Map<String, Object> newMessageBody = Optional.ofNullable(editBody.getNewMessageBody())
                 .filter(body -> !body.isEmpty())
-                .orElseThrow(() -> new MessageException("新的消息体不能为空"));
+                .orElseThrow(() -> new MessageException(ResultCode.PARAM_ERROR, "新的消息体不能为空"));
 
         Map<String, Object> ext = buildEditExt(originalMessage, action, editBody);
 
@@ -655,7 +754,7 @@ public class MessageServiceImpl implements MessageService {
             modified = messageDataRepository.modifyPrivateMessage(updated);
         }
         if (!modified) {
-            throw new MessageException("编辑消息状态更新失败");
+            throw new MessageException(ResultCode.MSG_OPERATION_FAILED, "编辑消息状态更新失败");
         }
     }
 

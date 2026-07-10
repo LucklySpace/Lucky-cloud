@@ -10,6 +10,8 @@ import com.xy.lucky.business.domain.mapper.RelationshipMapper;
 import com.xy.lucky.business.domain.mapper.UserMapper;
 import com.xy.lucky.business.exception.MessageException;
 import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
+import com.xy.lucky.business.notification.NotificationCenter;
+import com.xy.lucky.business.notification.NotificationEventType;
 import com.xy.lucky.business.service.FriendAliasService;
 import com.xy.lucky.business.service.GroupViewAssembler;
 import com.xy.lucky.domain.po.ImFriendshipPo;
@@ -31,6 +33,7 @@ import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -50,6 +53,8 @@ class RelationshipServiceImplTest {
     @Mock
     private FriendAliasService friendAliasService;
     @Mock
+    private NotificationCenter notificationCenter;
+    @Mock
     private ImBizIdDubboService bizIdService;
     @Mock
     private BusinessRpcClients businessRpcClients;
@@ -66,6 +71,7 @@ class RelationshipServiceImplTest {
                 groupViewAssembler,
                 friendshipRelationRepository,
                 friendAliasService,
+                notificationCenter,
                 businessRpcClients
         );
 
@@ -104,6 +110,13 @@ class RelationshipServiceImplTest {
         verify(friendshipRelationRepository).createFriendshipRequest(requestCaptor.capture());
         assertEquals(22L, requestCaptor.getValue().getId());
         assertEquals(11L, requestCaptor.getValue().getApplyId());
+        verify(notificationCenter).notify(eq("2"), argThat(e ->
+                e.type() == NotificationEventType.FRIEND_REQUEST_CREATED
+                        && "11".equals(e.requestId())
+                        && "friend_request".equals(e.entityType())
+                        && "11".equals(e.entityId())
+                        && "1".equals(e.actorId())
+                        && "2".equals(e.targetId())));
     }
 
     @Test
@@ -136,6 +149,12 @@ class RelationshipServiceImplTest {
         verify(bizIdService, times(2)).nextFriendshipId();
         verify(friendshipRelationRepository, times(2)).createFriendship(any(ImFriendshipPo.class));
         verify(friendshipRelationRepository).modifyFriendshipRequestStatus(11L, (short) 1);
+        verify(notificationCenter).notify(eq("1"), argThat(e ->
+                e.type() == NotificationEventType.FRIEND_REQUEST_HANDLED
+                        && "11".equals(e.requestId())
+                        && "friend_request".equals(e.entityType())
+                        && "2".equals(e.actorId())
+                        && "1".equals(e.targetId())));
     }
 
     @Test
@@ -188,5 +207,8 @@ class RelationshipServiceImplTest {
         request.setToId(2L);
         relationshipService.delFriend(request);
         verify(friendAliasService).removeAlias(1L, 2L);
+        verify(notificationCenter, times(2)).notify(anyString(), argThat(e ->
+                e.type() == NotificationEventType.FRIEND_RELATION_REMOVED
+                        && "friendship".equals(e.entityType())));
     }
 }

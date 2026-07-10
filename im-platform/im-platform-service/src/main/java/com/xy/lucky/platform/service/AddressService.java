@@ -1,6 +1,7 @@
 package com.xy.lucky.platform.service;
 
 import com.github.benmanes.caffeine.cache.Cache;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.xy.lucky.address.AreaUtils;
 import com.xy.lucky.address.IPUtils;
@@ -77,7 +78,7 @@ public class AddressService {
         String normalized = normalizeIp(ip);
         if (normalized == null) {
             log.warn("非法 IP 输入: {}", ip);
-            throw new AddressException("IP 非法");
+            throw new AddressException(ResultCode.ADDRESS_INVALID, "IP 非法");
         }
         try {
             return toVo(ipAreaCache.get(normalized, k -> {
@@ -87,7 +88,7 @@ public class AddressService {
             }));
         } catch (Exception e) {
             log.error("IP 查询失败: ip={}", normalized, e);
-            throw new AddressException("IP 查询失败");
+            throw new AddressException(ResultCode.ADDRESS_OPERATION_FAILED, "IP 查询失败");
         }
     }
 
@@ -101,7 +102,7 @@ public class AddressService {
         String normalized = normalizeIp(ip);
         if (normalized == null) {
             log.warn("非法 IP 输入: {}", ip);
-            throw new AddressException("IP 非法");
+            throw new AddressException(ResultCode.ADDRESS_INVALID, "IP 非法");
         }
         try {
             Integer id = IPUtils.getAreaId(normalized);
@@ -109,7 +110,7 @@ public class AddressService {
             return id;
         } catch (Exception e) {
             log.error("IP 查询编号失败: ip={}", normalized, e);
-            throw new AddressException("IP 查询编号失败");
+            throw new AddressException(ResultCode.ADDRESS_OPERATION_FAILED, "IP 查询编号失败");
         }
     }
 
@@ -122,7 +123,7 @@ public class AddressService {
     public AreaVo getAreaById(Integer id) {
         if (id == null || id < 0) {
             log.warn("非法 ID 输入: {}", id);
-            throw new AddressException("IP 非法");
+            throw new AddressException(ResultCode.ADDRESS_INVALID, "IP 非法");
         }
         return toVo(idAreaCache.get(id, k -> {
             Area area = AreaUtils.getArea(k);
@@ -140,7 +141,7 @@ public class AddressService {
     public AreaVo parseArea(String path) {
         if (!StringUtils.hasText(path)) {
             log.warn("空路径输入");
-            throw new AddressException("空路径输入");
+            throw new AddressException(ResultCode.ADDRESS_INVALID, "空路径输入");
         }
         String key = path.trim();
         return toVo(pathAreaCache.get(key, k -> {
@@ -159,7 +160,7 @@ public class AddressService {
     public String formatArea(Integer id) {
         if (id == null || id < 0) {
             log.warn("非法 ID 输入: {}", id);
-            throw new AddressException("ID 非法");
+            throw new AddressException(ResultCode.ADDRESS_INVALID, "ID 非法");
         }
         return idFormatCache.get(id, k -> {
             String formatted = AreaUtils.format(k, "");

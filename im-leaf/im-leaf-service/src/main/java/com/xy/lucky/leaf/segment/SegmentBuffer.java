@@ -1,5 +1,7 @@
 package com.xy.lucky.leaf.segment;
 
+import com.xy.lucky.general.exception.GlobalException;
+import com.xy.lucky.general.response.domain.ResultCode;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.concurrent.ExecutorService;
@@ -19,6 +21,7 @@ public final class SegmentBuffer {
     private final ExecutorService loaderPool;
     private final double prefetchThreshold;
     private final LocalSegment fallbackSegment;
+    private final Runnable changeListener;
 
     private final AtomicBoolean loading = new AtomicBoolean(false);
     private volatile LocalSegment current;
@@ -28,20 +31,24 @@ public final class SegmentBuffer {
                          SegmentLoader loader,
                          ExecutorService loaderPool,
                          double prefetchThreshold,
-                         LocalSegment fallbackSegment) {
+                         LocalSegment fallbackSegment,
+                         Runnable changeListener) {
         this.key = key;
         this.loader = loader;
         this.loaderPool = loaderPool;
         this.prefetchThreshold = prefetchThreshold;
         this.fallbackSegment = fallbackSegment;
+        this.changeListener = changeListener == null ? () -> {
+        } : changeListener;
     }
 
     public static SegmentBuffer create(String key,
                                        SegmentLoader loader,
                                        ExecutorService loaderPool,
                                        double prefetchThreshold,
-                                       LocalSegment fallbackSegment) {
-        SegmentBuffer buffer = new SegmentBuffer(key, loader, loaderPool, prefetchThreshold, fallbackSegment);
+                                       LocalSegment fallbackSegment,
+                                       Runnable changeListener) {
+        SegmentBuffer buffer = new SegmentBuffer(key, loader, loaderPool, prefetchThreshold, fallbackSegment, changeListener);
         buffer.initialize();
         return buffer;
     }
@@ -50,8 +57,9 @@ public final class SegmentBuffer {
                                         SegmentSnapshot snapshot,
                                         SegmentLoader loader,
                                         ExecutorService loaderPool,
-                                        double prefetchThreshold) {
-        SegmentBuffer buffer = new SegmentBuffer(key, loader, loaderPool, prefetchThreshold, null);
+                                        double prefetchThreshold,
+                                        Runnable changeListener) {
+        SegmentBuffer buffer = new SegmentBuffer(key, loader, loaderPool, prefetchThreshold, null, changeListener);
         buffer.current = new LocalSegment(
                 snapshot.getCurrentStart(),
                 snapshot.getCurrentEnd(),
@@ -85,6 +93,7 @@ public final class SegmentBuffer {
                     if (current == segment && nextSegment != null) {
                         current = nextSegment;
                         nextSegment = null;
+                        changeListener.run();
                         continue;
                     }
                 }
@@ -94,7 +103,7 @@ public final class SegmentBuffer {
             triggerAsyncLoad();
             retry++;
             if (retry > 200) {
-                throw new IllegalStateException("Segment exhausted and prefetch not ready for key=" + key);
+                throw new GlobalException(ResultCode.LEAF_SEGMENT_EXHAUSTED, "号段耗尽且预取未就绪, key=" + key);
             }
             LockSupport.parkNanos(Math.min(1_000L * retry, 1_000_000L));
         }
@@ -121,9 +130,14 @@ public final class SegmentBuffer {
         Future<LocalSegment> future = loaderPool.submit(() -> loader.load(key));
         try {
             current = future.get(3, TimeUnit.SECONDS);
+            changeListener.run();
         } catch (Exception ex) {
-            log.warn("[{}] initial segment load failed, using fallback segment", key, ex);
+            if (fallbackSegment == null) {
+                throw new IllegalStateException("Initial segment load failed for key=" + key, ex);
+            }
+            log.warn("[{}] initial segment load failed, using explicit fallback segment", key, ex);
             current = fallbackSegment;
+            changeListener.run();
             triggerAsyncLoad();
         }
     }
@@ -138,6 +152,7 @@ public final class SegmentBuffer {
                 synchronized (this) {
                     if (nextSegment == null) {
                         nextSegment = loaded;
+                        changeListener.run();
                     } else {
                         log.debug("[{}] next segment already present, discarding {}-{}",
                                 key, loaded.getStart(), loaded.getEnd());

@@ -69,10 +69,18 @@ public final class ProtoJsonUtils {
             return Any.pack((Message) data);
         }
 
-        // 2) 如果是基础类型或者容器，直接构建 Struct/Value/ListValue
-        if (isPrimitiveOrString(data) || data instanceof Map || data instanceof List) {
+        // 2) Map 本身是结构化对象，直接展开为 Struct（与下方 POJO 路径一致），
+        //    使客户端解包后得到 data.xxx 而非 data.value.xxx。跨服务 MQ 载荷经纯 JSON 解析后
+        //    data 即为 Map，必须走此路径，否则控制消息（已读游标/失败回执/业务通知）字段全部错位。
+        if (data instanceof Map) {
+            @SuppressWarnings("unchecked")
+            Struct s = mapToStruct((Map<String, Object>) data);
+            return Any.pack(s);
+        }
+
+        // 3) 基础类型 / List 不是对象，包装为 Struct 的 fields: { "value": v } 以放入 Any
+        if (isPrimitiveOrString(data) || data instanceof List) {
             Value v = javaToValue(data);
-            // 若是 List 或 primitive，统一包装为 Struct 的 fields: { "value": v }，保持兼容
             Struct.Builder sb = Struct.newBuilder();
             sb.putFields("value", v);
             return Any.pack(sb.build());
@@ -296,8 +304,15 @@ public final class ProtoJsonUtils {
                 return null;
             case BOOL_VALUE:
                 return v.getBoolValue();
-            case NUMBER_VALUE:
-                return v.getNumberValue();
+            case NUMBER_VALUE: {
+                // protobuf Value 只有 double；整数值还原为 long，避免 ID/时间戳等整数被表示为 "10003.0"。
+                // 注意：超过 2^53 的大雪花 ID 经 double 已丢精度，根治需发送端用 string_value 编码 ID。
+                double d = v.getNumberValue();
+                if (d == Math.rint(d) && !Double.isInfinite(d) && Math.abs(d) < 9.007199254740992E15) {
+                    return (long) d;
+                }
+                return d;
+            }
             case STRING_VALUE:
                 return v.getStringValue();
             case STRUCT_VALUE:

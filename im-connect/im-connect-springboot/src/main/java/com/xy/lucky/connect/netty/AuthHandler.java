@@ -2,13 +2,17 @@ package com.xy.lucky.connect.netty;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.xy.lucky.connect.config.properties.NettyProperties;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.domain.proto.IMessageProto;
+import com.xy.lucky.connect.netty.service.HeartbeatTimeoutWheel;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.model.IMessageWrap;
 import com.xy.lucky.core.utils.JwtUtil;
 import com.xy.lucky.core.utils.StringUtils;
+
+import java.net.InetSocketAddress;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.*;
@@ -46,21 +50,32 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
 
     public static final AttributeKey<String> USER_ID_ATTR = AttributeKey.valueOf(IMConstant.IM_USER);
     public static final AttributeKey<String> DEVICE_TYPE_ATTR = AttributeKey.valueOf(IMConstant.IM_DEVICE_TYPE);
+    public static final AttributeKey<String> CLIENT_IP_ATTR = AttributeKey.valueOf(IMConstant.IM_CLIENT_IP);
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String BEARER_PREFIX = "bearer ";
-
-    @Value("${lucky.im.connect.netty.heartBeatTime}")
-    private Integer heartBeatTime;
-
-    @Value("${lucky.im.connect.netty.protocol:json}")
-    private String protocolType;
 
     @Autowired
     private LoginHandler loginHandler;
 
     @Autowired
     private HeartBeatHandler heartBeatHandler;
+
+    @Autowired
+    private ClientInboundMessageHandler clientInboundMessageHandler;
+
+    @Autowired
+    private HeartbeatTimeoutWheel heartbeatTimeoutWheel;
+
+    @Autowired
+    private NettyProperties nettyProperties;
+
+    /**
+     * 是否信任前置代理/网关注入的 X-Forwarded-For / X-Real-IP。
+     * 生产中 connect 仅经网关/LB 暴露时应为 true；若直连暴露则应置 false 以防伪造。
+     */
+    @Value("${lucky.im.connect.netty.trust-proxy-headers:true}")
+    private boolean trustProxyHeaders;
 
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object msg) {
@@ -97,7 +112,10 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
             return;
         }
 
-        log.info("HTTP 握手鉴权成功: uri={}, userId={}, device={}", request.uri(), result.userId, result.deviceType);
+        log.debug("HTTP 握手鉴权成功: uri={}, userId={}, device={}", request.uri(), result.userId, result.deviceType);
+
+        // 解析并绑定客户端真实 IP（经可信网关/LB 的 XFF），供后续风控/审计使用
+        bindClientIp(ctx, request);
 
         // 重写 URI 为标准 WebSocket 路径
         request.setUri("/im");
@@ -108,8 +126,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         // 注入后续处理器并移除自身
         ensurePostAuthPipeline(ctx);
 
-        // 保留引用并传递给下一个 Handler
-        ctx.fireChannelRead(request.retain());
+        ctx.fireChannelRead(request);
     }
 
     /**
@@ -130,11 +147,11 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
             return;
         }
 
-        log.info("TCP ByteBuf 鉴权成功: userId={}, device={}", result.userId, result.deviceType);
+        log.debug("TCP ByteBuf 鉴权成功: userId={}, device={}", result.userId, result.deviceType);
 
         bindUserAttributes(ctx, result);
         ensurePostAuthPipeline(ctx);
-        ctx.fireChannelRead(buf.retain());
+        ctx.fireChannelRead(buf);
     }
 
     /**
@@ -149,7 +166,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
             return;
         }
 
-        log.info("TCP String 鉴权成功: userId={}, device={}", result.userId, result.deviceType);
+        log.debug("TCP String 鉴权成功: userId={}, device={}", result.userId, result.deviceType);
 
         bindUserAttributes(ctx, result);
         ensurePostAuthPipeline(ctx);
@@ -168,7 +185,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
             return;
         }
 
-        log.info("TCP POJO 鉴权成功: userId={}, device={}", userId, pojo.getDeviceType());
+        log.debug("TCP POJO 鉴权成功: userId={}, device={}", userId, pojo.getDeviceType());
 
         bindUserAttributes(ctx, new AuthResult(userId, pojo.getDeviceType()));
         ensurePostAuthPipeline(ctx);
@@ -196,10 +213,10 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
             return AuthResult.INVALID;
         }
 
-        // 使用 nioBuffer 避免堆内存拷贝（如果底层支持）
         byte[] bytes;
         if (buf.hasArray()) {
-            bytes = buf.array();
+            bytes = new byte[readableBytes];
+            System.arraycopy(buf.array(), buf.arrayOffset() + buf.readerIndex(), bytes, 0, readableBytes);
         } else {
             bytes = new byte[readableBytes];
             buf.getBytes(buf.readerIndex(), bytes);
@@ -209,7 +226,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         String token = null;
         String deviceType = null;
 
-        if ("proto".equalsIgnoreCase(protocolType)) {
+        if ("proto".equalsIgnoreCase(nettyProperties.getProtocol())) {
             // 优先 Proto，失败再尝试 JSON
             token = tryExtractTokenFromProto(bytes);
             deviceType = tryExtractDeviceTypeFromProto(bytes);
@@ -249,6 +266,13 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
                 JsonNode node = MAPPER.readTree(trimmed);
                 token = getTextValue(node, "token");
                 deviceType = getTextValue(node, "deviceType");
+                JsonNode data = node.get("data");
+                if (token == null && data != null) {
+                    token = getTextValue(data, "token");
+                }
+                if (deviceType == null && data != null) {
+                    deviceType = getTextValue(data, "deviceType");
+                }
             } catch (Exception ignored) {
             }
         }
@@ -352,7 +376,12 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
             if (text.isEmpty() || !text.startsWith("{")) return null;
 
             JsonNode node = MAPPER.readTree(text);
-            return getTextValue(node, "deviceType");
+            String deviceType = getTextValue(node, "deviceType");
+            if (deviceType != null) {
+                return deviceType;
+            }
+            JsonNode data = node.get("data");
+            return data != null ? getTextValue(data, "deviceType") : null;
         } catch (Exception e) {
             return null;
         }
@@ -389,16 +418,56 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
     }
 
     /**
+     * 从握手请求解析客户端真实 IP：优先可信代理头 X-Forwarded-For（取首跳）/ X-Real-IP，
+     * 否则回退到 TCP remoteAddress。仅在 trustProxyHeaders 开启时才采信代理头，避免直连伪造。
+     */
+    private void bindClientIp(ChannelHandlerContext ctx, FullHttpRequest request) {
+        String clientIp = null;
+        if (trustProxyHeaders) {
+            String xff = request.headers().get("X-Forwarded-For");
+            if (StringUtils.hasText(xff)) {
+                int comma = xff.indexOf(',');
+                clientIp = (comma > 0 ? xff.substring(0, comma) : xff).trim();
+            }
+            if (!StringUtils.hasText(clientIp)) {
+                String realIp = request.headers().get("X-Real-IP");
+                if (StringUtils.hasText(realIp)) {
+                    clientIp = realIp.trim();
+                }
+            }
+        }
+        if (!StringUtils.hasText(clientIp) && ctx.channel().remoteAddress() instanceof InetSocketAddress addr) {
+            clientIp = addr.getAddress() == null ? addr.getHostString() : addr.getAddress().getHostAddress();
+        }
+        if (StringUtils.hasText(clientIp)) {
+            ctx.channel().attr(CLIENT_IP_ATTR).set(clientIp);
+        }
+    }
+
+    /**
      * 注入后续业务处理器并从 Pipeline 移除自身
      */
     private void ensurePostAuthPipeline(ChannelHandlerContext ctx) {
         ChannelPipeline pipeline = ctx.pipeline();
 
-        if (pipeline.get(LoginHandler.class) == null) {
-            pipeline.addLast("idle", new IdleStateHandler(0, 0, heartBeatTime, TimeUnit.MILLISECONDS));
+        // 鉴权已完成，移除握手阶段的读超时，之后由心跳(IdleStateHandler+HeartBeatHandler)治理空闲
+        if (pipeline.get("handshake-timeout") != null) {
+            pipeline.remove("handshake-timeout");
+        }
+
+        if (pipeline.get("idle") == null) {
+            pipeline.addLast("idle", new IdleStateHandler(0, 0, nettyProperties.getHeartBeatTime(), TimeUnit.MILLISECONDS));
+        }
+        if (pipeline.get(HeartBeatHandler.class) == null) {
             pipeline.addLast("heartBeat", heartBeatHandler);
+        }
+        if (pipeline.get(LoginHandler.class) == null) {
             pipeline.addLast("login", loginHandler);
         }
+        if (pipeline.get(ClientInboundMessageHandler.class) == null) {
+            pipeline.addLast("clientInbound", clientInboundMessageHandler);
+        }
+        heartbeatTimeoutWheel.register(ctx.channel());
 
         // 移除鉴权 Handler (已完成使命)
         try {

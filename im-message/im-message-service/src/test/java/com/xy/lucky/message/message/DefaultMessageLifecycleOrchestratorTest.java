@@ -28,9 +28,11 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.ArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -70,7 +72,8 @@ class DefaultMessageLifecycleOrchestratorTest {
                 messagePushExecutor,
                 scheduledExecutor
         );
-        ReflectionTestUtils.setField(orchestrator, "dispatchQueue", new java.util.concurrent.LinkedBlockingQueue<>());
+        ReflectionTestUtils.setField(orchestrator, "workerSize", 4);
+        ReflectionTestUtils.setField(orchestrator, "queueCapacity", 100);
     }
 
     @AfterEach
@@ -84,13 +87,11 @@ class DefaultMessageLifecycleOrchestratorTest {
         IMRegisterUser onlineUser = new IMRegisterUser().setUserId("u1").setBrokerId("broker-1");
         when(redisUtil.batchGet(any())).thenReturn(Arrays.asList(onlineUser, null));
 
-        orchestrator.dispatch(1, Map.of("k", "v"), List.of("u1", "u2"), "100");
+        orchestrator.dispatch(1, Map.of("k", "v"), List.of("u1", "u2"), "100", "5000");
 
         verify(messageStatusService).markPending(eq("100"), anyCollection());
         verify(offlineMessageService).store(eq("u2"), any(OfflineMessageRecord.class));
-        BlockingQueue<?> queue = (BlockingQueue<?>) ReflectionTestUtils.getField(orchestrator, "dispatchQueue");
-        assertThat(queue).isNotNull();
-        assertThat(queue).hasSize(1);
+        assertThat(queuedTasks()).hasSize(1);
     }
 
     @Test
@@ -104,22 +105,19 @@ class DefaultMessageLifecycleOrchestratorTest {
 
         orchestrator.replayOfflineMessages("u1");
 
-        BlockingQueue<?> queue = (BlockingQueue<?>) ReflectionTestUtils.getField(orchestrator, "dispatchQueue");
-        assertThat(queue).isNotNull();
-        assertThat(queue).hasSize(2);
-        verify(offlineMessageService).ack(eq("u1"), argThat(records -> records.size() == 1 && records.get(0).offlineId().equals(11L)));
-        verify(offlineMessageService).ack(eq("u1"), argThat(records -> records.size() == 1 && records.get(0).offlineId().equals(12L)));
+        assertThat(queuedTasks()).hasSize(2);
+        verify(offlineMessageService, never()).ack(anyString(), anyList());
     }
 
     @Test
     void acknowledgeShouldDelegateToStatusService() {
-        when(redisUtil.setIfAbsent("im:outbox:delivered:m1", "1", 24 * 3600L)).thenReturn(true);
-        when(outboxRecordService.markDeliveredByMessageId("m1")).thenReturn(true);
-
         orchestrator.acknowledge("m1", "u1");
 
         verify(messageStatusService).acknowledge("m1", "u1");
-        verify(outboxRecordService).markDeliveredByMessageId("m1");
+        verify(offlineMessageService).acknowledgeDelivered("u1", "m1");
+        // 群消息在多个 broker 各有 outbox 记录，单个用户 ACK 不能通过 markDeliveredByMessageId
+        // 批量标记所有 broker 的 outbox 为 delivered；outbox 投递由 handleConfirm 按 outboxId 粒度管理。
+        verify(outboxRecordService, never()).markDeliveredByMessageId(any());
     }
 
     @Test
@@ -131,6 +129,7 @@ class DefaultMessageLifecycleOrchestratorTest {
         MessageDispatchTask task = MessageDispatchTask.builder()
                 .correlationId("c1")
                 .messageId("m1")
+                .sessionId("5000")
                 .outboxId(1L)
                 .brokerId("broker-1")
                 .userIds(List.of("u1"))
@@ -152,7 +151,7 @@ class DefaultMessageLifecycleOrchestratorTest {
 
         assertThat(pendingTaskMap).doesNotContainKey("c1");
         assertThat(pendingTaskStartMap).doesNotContainKey("c1");
-        verify(outboxRecordService).markPendingForRetry(eq(1L), eq(1), anyLong(), eq("broker confirm timeout"));
+        verify(outboxRecordService).markPendingForRetry(eq(1L), eq(5000L), eq(1), anyLong(), eq("broker confirm timeout"));
     }
 
     @Test
@@ -163,16 +162,58 @@ class DefaultMessageLifecycleOrchestratorTest {
                 .setRoutingKey("broker-1")
                 .setPayload("{\"code\":1,\"ids\":[\"u1\",\"u2\"],\"data\":{\"k\":\"v\"}}")
                 .setAttempts(1);
-        when(outboxRecordService.recoverPending(anyInt())).thenReturn(List.of(record));
+        when(outboxRecordService.recoverPending(anyLong(), anyInt())).thenReturn(List.of(record));
 
         ReflectionTestUtils.invokeMethod(orchestrator, "recoverPendingOutbox");
 
-        BlockingQueue<?> queue = (BlockingQueue<?>) ReflectionTestUtils.getField(orchestrator, "dispatchQueue");
-        assertThat(queue).isNotNull();
-        assertThat(queue).hasSize(1);
-        MessageDispatchTask task = (MessageDispatchTask) queue.peek();
+        List<MessageDispatchTask> tasks = queuedTasks();
+        assertThat(tasks).hasSize(1);
+        MessageDispatchTask task = tasks.getFirst();
         assertThat(task.messageId()).isEqualTo("100");
         assertThat(task.outboxId()).isEqualTo(10L);
         assertThat(task.userIds()).containsExactly("u1", "u2");
+    }
+
+    @Test
+    void tasksInSameSessionShouldUseSameDispatchShard() {
+        ReflectionTestUtils.invokeMethod(orchestrator, "offerDispatch", task("m1", "9000"));
+        ReflectionTestUtils.invokeMethod(orchestrator, "offerDispatch", task("m2", "9000"));
+
+        List<BlockingQueue<MessageDispatchTask>> queues = dispatchQueues();
+        long nonEmptyQueues = queues.stream().filter(queue -> !queue.isEmpty()).count();
+        assertThat(nonEmptyQueues).isEqualTo(1);
+        assertThat(queuedTasks())
+                .extracting(MessageDispatchTask::sessionId)
+                .containsExactly("9000", "9000");
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<BlockingQueue<MessageDispatchTask>> dispatchQueues() {
+        Object queues = ReflectionTestUtils.getField(orchestrator, "dispatchQueues");
+        assertThat(queues).isInstanceOf(List.class);
+        return (List<BlockingQueue<MessageDispatchTask>>) queues;
+    }
+
+    private List<MessageDispatchTask> queuedTasks() {
+        ReflectionTestUtils.invokeMethod(orchestrator, "ensureDispatchQueues");
+        List<MessageDispatchTask> tasks = new ArrayList<>();
+        for (BlockingQueue<MessageDispatchTask> queue : dispatchQueues()) {
+            tasks.addAll(queue);
+        }
+        return tasks;
+    }
+
+    private MessageDispatchTask task(String messageId, String sessionId) {
+        return MessageDispatchTask.builder()
+                .correlationId(messageId + ":broker-1:test")
+                .messageId(messageId)
+                .sessionId(sessionId)
+                .outboxId(1L)
+                .brokerId("broker-1")
+                .userIds(List.of("u1"))
+                .payload("{}")
+                .attempt(0)
+                .firstEnqueueAt(System.currentTimeMillis())
+                .build();
     }
 }

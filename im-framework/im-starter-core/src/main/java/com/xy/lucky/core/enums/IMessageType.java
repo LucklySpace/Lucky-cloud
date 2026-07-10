@@ -6,15 +6,25 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * IMessageType - IM 协议/事件类型枚举
+ * IMessageType —— IM 协议的<b>信令 / 信封码</b>枚举，驱动连接层与客户端 core 的顶层路由分发。
+ *
+ * <p>只承载两类：<b>协议信令</b>（认证/连接/心跳/确认/通知）与<b>消息信封类型</b>（单聊/群聊/通话/操作）。
+ * 边界（对标主流 IM，避免信令码空间被无关维度污染）：
+ * <ul>
+ *   <li>消息体的<b>内容类型</b>见 {@link IMessageContentType}（text/image/群操作子类型 400-421/消息操作 450-459…）。</li>
+ *   <li><b>音视频通话子信令</b>（发起/接听/挂断/candidate…）走 {@code VIDEO_MESSAGE(1002)} 信封内的 body
+ *       （客户端 CallType），不占独立信令码。</li>
+ *   <li>好友、文件、表情反应、用户类别等经 HTTP + 业务通知(903) / 消息操作(1006) 承载，均不在此枚举。</li>
+ * </ul>
+ * 码值即前后端线缆契约，<b>不可随意变动</b>；新增只追加、下线只删除（勿复用旧码）。
  */
 public enum IMessageType {
 
-    /* System / Protocol */
+    /* 系统 / 协议 */
     ERROR(-1, "协议错误/非法数据包"),
     SUCCESS(0, "成功响应"),
 
-    /* Authentication (100 - 199) */
+    /* 认证 (100-199) */
     LOGIN(100, "登录"),
     LOGOUT(101, "退出登录"),
     LOGIN_EXPIRED(102, "登录过期"),
@@ -24,83 +34,40 @@ public enum IMessageType {
     NOT_LOGIN(106, "未登录"),
     LOGIN_FAILED_TOO_MANY_TIMES(107, "登录失败次数过多"),
 
-    /* Connection / Session (200 - 299) */
+    /* 连接 / 会话 (200-299) */
     REGISTER(200, "用户注册"),
     CONNECT(201, "建立连接"),
     DISCONNECT(202, "断开连接"),
-    DUPLICATE_LOGIN(203, "异地登录"),
-    PRESENCE_UPDATE(204, "在线状态更新"),
-    LAST_SEEN_UPDATE(205, "最后在线时间更新"),
     HEART_BEAT_PING(206, "心跳"),
     HEART_BEAT_PONG(207, "心跳响应"),
     HEART_BEAT_FAILED(208, "心跳失败"),
     REGISTER_SUCCESS(209, "注册成功"),
     REGISTER_FAILED(210, "注册失败"),
+    READ_CURSOR_UPDATED(211, "已读游标更新"),
 
-    /* Message operations (300 - 399) */
-    ACK (300, "确认"),
-    ACK_RESP (301, "确认响应"),
-    CHAT (302, "聊天"),
-    CHAT_RESP (303, "聊天响应"),
+    /* 上行确认 (300-399) */
+    ACK(300, "确认"),
+    ACK_RESP(301, "确认响应"),
+    SEND_FAILED(304, "上行发送失败"),
 
-    /* Reactions (470 - 479) */
-    REACTION_ADD(400, "添加表情反应"),
-    REACTION_REMOVE(401, "移除表情反应"),
-
-    /* Entity types (500 - 599) */
-    USER(500, "普通用户"),
-    ROBOT(501, "机器人"),
-    PUBLIC_ACCOUNT(502, "公众号"),
-    CUSTOMER_SERVICE(503, "客服"),
-
-    /* Friend / Social (550 - 599) */
-    ADD_FRIEND(550, "添加好友"),
-    REMOVE_FRIEND(551, "删除好友"),
-    BLOCK_USER(552, "拉黑用户"),
-    UNBLOCK_USER(553, "解除拉黑"),
-    FRIEND_REQUEST(554, "好友请求"),
-
-    /* File operations (600 - 699) */
-    UPLOAD_FILE(600, "文件上传"),
-    DOWNLOAD_FILE(601, "文件下载"),
-    SHARE_FILE(602, "文件分享"),
-    CHUNK_UPLOAD(603, "分片上传"),
-    CHUNK_COMPLETE(604, "分片合并完成"),
-
-    /* RTC / Audio-Video (700 - 799) */
-    RTC_START_AUDIO_CALL(700, "发起语音通话"),
-    RTC_START_VIDEO_CALL(701, "发起视频通话"),
-    RTC_ACCEPT(702, "接受通话"),
-    RTC_REJECT(703, "拒绝通话"),
-    RTC_CANCEL(704, "取消通话"),
-    RTC_FAILED(705, "通话失败"),
-    RTC_HANGUP(706, "挂断通话"),
-    RTC_CANDIDATE(707, "同步 candidate"),
-    RTC_OFFLINE(708, "对方离线"),
-
-    /* Notification / Audit (900 - 999) */
+    /* 通知 (900-999) */
     SYSTEM_NOTIFICATION(900, "系统通知"),
-    MODERATION_ACTION(901, "平台管理操作"),
-    AUDIT_LOG(902, "审计日志记录"),
+    BUSINESS_NOTIFICATION(903, "业务通知"),
 
-
-    /* Message types (1000 - ?) */
+    /* 消息信封 (1000+) */
     SINGLE_MESSAGE(1000, "单聊消息"),
     GROUP_MESSAGE(1001, "群聊消息"),
-    VIDEO_MESSAGE(1002, "视频消息"),
-    SYSTEM_MESSAGE(1003, "系统消息"),
-    BROADCAST_MESSAGE(1004, "广播消息"),
+    VIDEO_MESSAGE(1002, "音视频通话信令"),
     GROUP_OPERATION(1005, "群组操作（通用）"),
-    MESSAGE_OPERATION(1006, "消息操作 (通用)"),
+    MESSAGE_OPERATION(1006, "消息操作（通用）"),
 
-    /* Reserved / Unknown */
+    /* 保底 */
     UNKNOWN(9999, "未知指令");
 
-    /**
-     * 快速查找 map（初始化一次）
-     */
+    /** code -> 枚举 的 O(1) 查找表（初始化一次）。 */
     private static final Map<Integer, IMessageType> CODE_MAP =
-            Stream.of(IMessageType.values()).collect(Collectors.toMap(IMessageType::getCode, e -> e));
+            Stream.of(values()).collect(Collectors.toMap(IMessageType::getCode, e -> e));
+
     private final Integer code;
     private final String description;
 
@@ -109,89 +76,26 @@ public enum IMessageType {
         this.description = description;
     }
 
-    /**
-     * 根据 code 获取枚举（Optional 风格）
-     */
-    public static Optional<IMessageType> fromCode(Integer code) {
-        if (code == null) return Optional.empty();
-        return Optional.ofNullable(CODE_MAP.get(code));
-    }
-
-    public static IMessageType getByCode(Integer code) {
-        for (IMessageType v : values()) {
-            if (v.code.equals(code)) {
-                return v;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * 如果你习惯直接拿到枚举或 UNKNOWN（非空）
-     */
-    public static IMessageType fromCodeOrUnknown(Integer code) {
-        return fromCode(code).orElse(UNKNOWN);
-    }
-
     public Integer getCode() {
         return code;
-    }
-
-    private static boolean inRange(int v, int from, int to) {
-        return v >= from && v <= to;
     }
 
     public String getDescription() {
         return description;
     }
 
-    /* ---------- 便捷判断方法（按范围判定） ---------- */
+    /** 根据 code 获取枚举（Optional 风格），null/未命中返回空。 */
+    public static Optional<IMessageType> fromCode(Integer code) {
+        return code == null ? Optional.empty() : Optional.ofNullable(CODE_MAP.get(code));
+    }
+
+    /** 根据 code 获取枚举，null/未命中返回 null（分发路径使用）。 */
+    public static IMessageType getByCode(Integer code) {
+        return code == null ? null : CODE_MAP.get(code);
+    }
 
     @Override
     public String toString() {
         return code + ":" + name() + "(" + description + ")";
-    }
-
-    public Category getCategory() {
-        int c = this.code;
-        if (c <= 0) return Category.SYSTEM;
-        if (inRange(c, 100, 199)) return Category.AUTH;
-        if (inRange(c, 200, 299)) return Category.CONNECTION;
-        if (inRange(c, 300, 399)) return Category.GROUP;
-        if (inRange(c, 400, 499)) return Category.MESSAGE;
-        if (inRange(c, 500, 599)) return Category.ENTITY;
-        if (inRange(c, 600, 699)) return Category.FILE;
-        if (inRange(c, 700, 799)) return Category.RTC;
-        if (inRange(c, 900, 999)) return Category.NOTIFICATION;
-        return Category.RESERVED;
-    }
-
-    public boolean isMessage() {
-        return getCategory() == Category.MESSAGE;
-    }
-
-    public boolean isGroup() {
-        return getCategory() == Category.GROUP;
-    }
-
-    public boolean isAuth() {
-        return getCategory() == Category.AUTH;
-    }
-
-    public boolean isRtc() {
-        return getCategory() == Category.RTC;
-    }
-
-    public enum Category {
-        SYSTEM,
-        AUTH,
-        CONNECTION,
-        GROUP,
-        MESSAGE,
-        ENTITY,
-        FILE,
-        RTC,
-        NOTIFICATION,
-        RESERVED
     }
 }

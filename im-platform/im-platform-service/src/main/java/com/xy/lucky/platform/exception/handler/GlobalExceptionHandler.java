@@ -112,7 +112,7 @@ public class GlobalExceptionHandler {
                 })
                 .collect(Collectors.joining(", "));
 
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, msg);
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
     }
 
     /**
@@ -121,14 +121,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public Result<?> handle(MethodArgumentTypeMismatchException ex) {
         log.error("Type Mismatch: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, "参数: " + ex.getName() + " 类型错误");
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, "参数: " + ex.getName() + " 类型错误");
     }
 
     @ExceptionHandler(ServerWebInputException.class)
     public Result<?> handle(ServerWebInputException ex) {
         log.error("ServerWebInputException: {}", ex.getMessage(), ex);
         String msg = ex.getReason() == null ? ex.getMessage() : ex.getReason();
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, msg);
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
     }
 
     /**
@@ -140,7 +140,7 @@ public class GlobalExceptionHandler {
         String msg = ex.getBindingResult().getFieldErrors().stream()
                 .map(error -> error.getField() + ": " + error.getDefaultMessage())
                 .collect(Collectors.joining(", "));
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, msg);
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
     }
 
     @ExceptionHandler(WebExchangeBindException.class)
@@ -149,7 +149,7 @@ public class GlobalExceptionHandler {
         String msg = ex.getBindingResult().getFieldErrors().stream()
                 .map(error -> error.getField() + ": " + error.getDefaultMessage())
                 .collect(Collectors.joining(", "));
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, msg);
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
     }
 
     /**
@@ -161,7 +161,7 @@ public class GlobalExceptionHandler {
         String msg = ex.getAllErrors().stream()
                 .map(ObjectError::getDefaultMessage)
                 .collect(Collectors.joining("; "));
-        return Result.failed(ResultCode.VALIDATION_INCOMPLETE, msg);
+        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
     }
 
     /**

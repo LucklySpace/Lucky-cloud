@@ -9,11 +9,15 @@ import com.xy.lucky.general.response.domain.ResultCode;
 public class UpdateException extends GlobalException {
 
     public UpdateException(String message) {
-        super(message);
+        super(ResultCode.UPDATE_OPERATION_FAILED, message);
     }
 
     public UpdateException(ResultCode resultEnum) {
         super(resultEnum);
+    }
+
+    public UpdateException(ResultCode resultEnum, String message) {
+        super(resultEnum, message);
     }
 
 }

@@ -55,7 +55,7 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
     @ExceptionHandler(AuthenticationException.class)
     public Result<?> handleAuthenticationException(AuthenticationException ex) {
         log.warn("认证异常: {}", ex.getMessage());
-        return Result.failed(ResultCode.AUTHENTICATION_FAILED);
+        return Result.failed(ResultCode.AUTH_AUTHENTICATION_FAILED);
     }
 
     /**

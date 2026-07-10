@@ -79,12 +79,13 @@ public class GroupHeadImageUtils {
         //计算出 单张图片宽度
         LUMP_WIDTH = (PIC_WIDTH - ((sqrt + 1.0) * PIC_SPACE)) / sqrt;
 
-        System.out.println(LUMP_WIDTH);
-
-        // 压缩图片所有的图片生成尺寸同意的 为 125*125
+        // 压缩所有图片为统一尺寸；单张头像加载失败用灰色占位，避免整张九宫格 NPE 而生成失败
         for (int i = 0; i < pics.size(); i++) {
-            BufferedImage resize2 = resize2(pics.get(i), LUMP_WIDTH.intValue(), LUMP_WIDTH.intValue(), true);
-            bufferedImages.add(resize2);
+            BufferedImage resized = resize2(pics.get(i), LUMP_WIDTH.intValue(), LUMP_WIDTH.intValue(), true);
+            if (resized == null) {
+                resized = greySquare(LUMP_WIDTH.intValue());
+            }
+            bufferedImages.add(resized);
         }
 
         //缺几个满伍
@@ -133,9 +134,9 @@ public class GroupHeadImageUtils {
         File tempFile = null;
         try {
             tempFile = File.createTempFile(fileName, ".png");
-            // 将图片写入文件
+            // 写为 PNG，与临时文件后缀及上传的 image/png 一致（原写成 jpg 会导致格式/后缀不符）
             if (tempFile != null) {
-                ImageIO.write(outImage, "jpg", tempFile);
+                ImageIO.write(outImage, "png", tempFile);
             }
         } catch (IOException e) {
             e.printStackTrace();
@@ -169,12 +170,13 @@ public class GroupHeadImageUtils {
         //计算出 单张图片宽度
         LUMP_WIDTH = (PIC_WIDTH - ((sqrt + 1.0) * PIC_SPACE)) / sqrt;
 
-        System.out.println(LUMP_WIDTH);
-
-        // 压缩图片所有的图片生成尺寸同意的 为 125*125
+        // 压缩所有图片为统一尺寸；单张头像加载失败用灰色占位，避免整张九宫格 NPE 而生成失败
         for (int i = 0; i < pics.size(); i++) {
-            BufferedImage resize2 = resize2(pics.get(i), LUMP_WIDTH.intValue(), LUMP_WIDTH.intValue(), true);
-            bufferedImages.add(resize2);
+            BufferedImage resized = resize2(pics.get(i), LUMP_WIDTH.intValue(), LUMP_WIDTH.intValue(), true);
+            if (resized == null) {
+                resized = greySquare(LUMP_WIDTH.intValue());
+            }
+            bufferedImages.add(resized);
         }
 
         //缺几个满伍
@@ -254,12 +256,20 @@ public class GroupHeadImageUtils {
      * @return BufferedImage
      */
     public BufferedImage resize2(String picPath, Integer height, Integer width, boolean fill) {
+        if (picPath == null || picPath.isBlank()) {
+            return null;
+        }
         try {
-            BufferedImage imageBuff = null;
-            if (picPath.indexOf("https://") == 0 || picPath.indexOf("http://") == 0) { //简单判断是网络图片还是本地图片
+            BufferedImage imageBuff;
+            if (picPath.startsWith("https://") || picPath.startsWith("http://")) { //简单判断是网络图片还是本地图片
                 imageBuff = ImageIO.read(new URL(picPath));
             } else {
                 imageBuff = ImageIO.read(new File(picPath));
+            }
+
+            // ImageIO.read 对「可访问但非图片/格式不支持/空响应」返回 null（而非抛异常），需显式判空避免 NPE
+            if (imageBuff == null) {
+                return null;
             }
 
             Image itemp = imageBuff.getScaledInstance(width, height, Image.SCALE_SMOOTH);
@@ -300,10 +310,10 @@ public class GroupHeadImageUtils {
                 itemp = image;
             }
             return (BufferedImage) itemp;
-        } catch (IOException e) {
-            e.printStackTrace();
+        } catch (Exception e) {
+            // 兼容 IOException 及 URL 解析/解码等运行时异常；单张失败返回 null，由调用方以灰色占位兜底
+            return null;
         }
-        return null;
     }
 
     /**
@@ -311,6 +321,18 @@ public class GroupHeadImageUtils {
      * @return 颜色
      * @toColor 颜色索引转为颜色
      */
+    /**
+     * 生成一张纯灰色方块，作为头像加载失败时的占位，保证九宫格布局不被破坏。
+     */
+    private BufferedImage greySquare(int size) {
+        BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        g.setColor(toColor(COLOR_GREY_BGR));
+        g.fillRect(0, 0, size, size);
+        g.dispose();
+        return image;
+    }
+
     private Color toColor(int[] colorRoot) {
         if (colorRoot.length >= 3) {
             return new Color(colorRoot[0], colorRoot[1], colorRoot[2]);

@@ -54,26 +54,26 @@ public final class TokenAuthenticationFilter extends OncePerRequestFilter {
 
         if (!StringUtils.hasText(token)) {
             log.debug("Request [{}] missing token", uri);
-            throw new AuthenticationFailException(ResultCode.TOKEN_IS_NULL);
+            throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_NULL);
         }
 
         try {
             if (!JwtUtil.validate(token)) {
                 log.debug("Invalid token for request [{}]", uri);
-                throw new AuthenticationFailException(ResultCode.TOKEN_IS_INVALID);
+                throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_INVALID);
             }
 
             AccessTokenPolicy policy = accessTokenPolicy.getIfAvailable();
             if (policy != null && !policy.verify(token)) {
                 log.debug("Access token failed policy check for [{}]", uri);
-                throw new AuthenticationFailException(ResultCode.TOKEN_IS_INVALID);
+                throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_INVALID);
             }
 
             String username = JwtUtil.getUsername(token);
 
             if (!StringUtils.hasText(username)) {
                 log.debug("Token contains no username for request [{}]", uri);
-                throw new AuthenticationFailException(ResultCode.AUTHENTICATION_FAILED);
+                throw new AuthenticationFailException(ResultCode.AUTH_AUTHENTICATION_FAILED);
             }
 
             UsernamePasswordAuthenticationToken authentication =
@@ -88,7 +88,7 @@ public final class TokenAuthenticationFilter extends OncePerRequestFilter {
         } catch (Exception ex) {
             SecurityContextHolder.clearContext();
             log.error("Unexpected error while authenticating request [{}]: {}", uri, ex.getMessage(), ex);
-            throw new AuthenticationFailException(ResultCode.AUTHENTICATION_FAILED);
+            throw new AuthenticationFailException(ResultCode.AUTH_AUTHENTICATION_FAILED);
         }
     }
 

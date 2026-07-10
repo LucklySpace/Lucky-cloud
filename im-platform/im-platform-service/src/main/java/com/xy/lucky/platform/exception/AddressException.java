@@ -9,11 +9,15 @@ import com.xy.lucky.general.response.domain.ResultCode;
 public class AddressException extends GlobalException {
 
     public AddressException(String message) {
-        super(message);
+        super(ResultCode.ADDRESS_OPERATION_FAILED, message);
     }
 
     public AddressException(ResultCode resultEnum) {
         super(resultEnum);
+    }
+
+    public AddressException(ResultCode resultEnum, String message) {
+        super(resultEnum, message);
     }
 
 }

@@ -3,8 +3,8 @@ package com.xy.lucky.domain.po;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import com.xy.lucky.domain.BasePo;
+import com.xy.lucky.domain.typehandler.PgJsonTypeHandler;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -19,7 +19,7 @@ import java.util.Map;
 @NoArgsConstructor
 @AllArgsConstructor
 @Schema(description = "用户扩展资料信息")
-@TableName(value = "im_user_data")
+@TableName(value = "im_user_data", autoResultMap = true)
 public class ImUserDataPo extends BasePo {
 
     /**
@@ -97,6 +97,6 @@ public class ImUserDataPo extends BasePo {
     /**
      * 扩展字段
      */
-    @TableField(value = "user_extra", typeHandler = JacksonTypeHandler.class)
+    @TableField(value = "user_extra", typeHandler = PgJsonTypeHandler.class)
     private Map<String, Object> userExtra;
 }

@@ -3,6 +3,7 @@ package com.xy.lucky.connect.message.process.impl;
 import com.xy.lucky.connect.channel.UserChannelMap;
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.message.process.MessageProcess;
+import com.xy.lucky.connect.utils.MessageUtils;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.channel.Channel;
@@ -27,9 +28,10 @@ public class SingleMessageProcess implements MessageProcess<Object> {
     public void dispose(IMessageWrap<Object> messageWrap) {
         String typeName = getSupportedType().name();
         List<String> ids = messageWrap.getIds();
-        Object data = messageWrap.getData();
 
-        log.info("接收 [{}] 消息, 目标用户数 {}, 内容: {}", typeName, ids != null ? ids.size() : 0, data);
+        if (log.isDebugEnabled()) {
+            log.debug("接收 [{}] 消息, 目标用户数 {}", typeName, ids != null ? ids.size() : 0);
+        }
 
         if (ids == null || ids.isEmpty()) {
             log.warn("[{}] 消息目标 ID 列表为空，忽略处理", typeName);
@@ -45,10 +47,9 @@ public class SingleMessageProcess implements MessageProcess<Object> {
                 }
 
                 for (Channel channel : channels) {
-                    if (channel != null && channel.isActive()) {
-                        channel.writeAndFlush(messageWrap);
-                    } else {
-                        log.warn("用户 {} 的通道已失效，无法推送消息", userId);
+                    // 背压：channel 不可写(慢消费者逼近高水位)时跳过实时推送，客户端按 sequence 补齐
+                    if (!MessageUtils.pushIfWritable(channel, messageWrap)) {
+                        log.warn("用户 {} 通道不可写或已失效，跳过 [{}] 实时推送(将由客户端补齐)", userId, typeName);
                     }
                 }
             }

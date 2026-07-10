@@ -22,7 +22,11 @@ import java.time.LocalDateTime;
 @JsonInclude(JsonInclude.Include.NON_NULL)
 @Schema(description = "文件")
 @Entity
-@Table(name = "im_oss_file")
+@Table(name = "im_oss_file", indexes = {
+        @Index(name = "uk_im_oss_file_identifier", columnList = "identifier", unique = true),
+        @Index(name = "idx_im_oss_file_finish_time", columnList = "is_finish,create_time"),
+        @Index(name = "idx_im_oss_file_bucket_object", columnList = "bucket_name,object_key")
+})
 public class OssFilePo {
 
     @Schema(description = "id")
@@ -39,7 +43,7 @@ public class OssFilePo {
     private String bucketName;
 
     @Schema(description = "文件唯一标识（md5）")
-    @Column(name = "identifier", length = 64, unique = true, nullable = false)
+    @Column(name = "identifier", length = 64, nullable = false)
     @NotBlank
     private String identifier;
 

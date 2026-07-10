@@ -1,6 +1,7 @@
 package com.xy.lucky.platform.service;
 
 import com.amazonaws.services.s3.model.ObjectMetadata;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.amazonaws.services.s3.model.S3Object;
 import com.xy.lucky.oss.client.OssProperties;
 import com.xy.lucky.oss.client.OssTemplate;
@@ -59,10 +60,10 @@ public class StickerService {
     public StickerPackVo upsertPack(StickerPackVo request) {
 
         String code = Optional.ofNullable(request.getCode()).map(String::trim)
-                .orElseThrow(() -> new StickerException("code 不能为空"));
+                .orElseThrow(() -> new StickerException(ResultCode.PARAM_ERROR, "code 不能为空"));
 
         String name = Optional.ofNullable(request.getName()).map(String::trim)
-                .orElseThrow(() -> new StickerException("name 不能为空"));
+                .orElseThrow(() -> new StickerException(ResultCode.PARAM_ERROR, "name 不能为空"));
 
         StickerPackPo po = packRepository.findByCode(code).orElse(StickerPackPo.builder().code(code).build());
         po.setName(name);
@@ -87,26 +88,26 @@ public class StickerService {
     @Transactional
     public StickerVo uploadSticker(StickerVo meta) {
         String packId = Optional.ofNullable(meta.getPackId()).map(String::trim)
-                .orElseThrow(() -> new StickerException("packId 不能为空"));
+                .orElseThrow(() -> new StickerException(ResultCode.PARAM_ERROR, "packId 不能为空"));
         String name = Optional.ofNullable(meta.getName()).map(String::trim)
-                .orElseThrow(() -> new StickerException("name 不能为空"));
+                .orElseThrow(() -> new StickerException(ResultCode.PARAM_ERROR, "name 不能为空"));
 
         FilePart file = meta.getFile();
 
         if (file == null || !StringUtils.hasText(file.filename())) {
-            throw new StickerException("文件不能为空");
+            throw new StickerException(ResultCode.PARAM_ERROR, "文件不能为空");
         }
 
         StickerPackPo pack = packRepository.findById(packId)
-                .orElseThrow(() -> new StickerException("表情包不存在"));
+                .orElseThrow(() -> new StickerException(ResultCode.STICKER_NOT_FOUND, "表情包不存在"));
 
         stickerRepository.findByPackIdAndName(packId, name).ifPresent(e -> {
-            throw new StickerException("已存在同名表情");
+            throw new StickerException(ResultCode.STICKER_NAME_DUPLICATE, "已存在同名表情");
         });
 
         String bucket = Optional.ofNullable(ossProperties.getBucketName())
                 .filter(StringUtils::hasText)
-                .orElseThrow(() -> new StickerException("bucket 不能为空"));
+                .orElseThrow(() -> new StickerException(ResultCode.PARAM_ERROR, "bucket 不能为空"));
         String filename = Optional.of(file.filename())
                 .filter(StringUtils::hasText).orElse(name);
 
@@ -123,7 +124,7 @@ public class StickerService {
             file.transferTo(temp.toFile()).block();
             size = Files.size(temp);
         } catch (Exception e) {
-            throw new StickerException("文件接收失败: " + e.getMessage());
+            throw new StickerException(ResultCode.STICKER_OPERATION_FAILED, "文件接收失败: " + e.getMessage());
         }
 
         // 上传文件 并删除临时文件
@@ -132,7 +133,7 @@ public class StickerService {
                 ossTemplate.putObject(bucket, objectKey, in, contentType);
             }
         } catch (Exception e) {
-            throw new StickerException("文件上传失败: " + e.getMessage());
+            throw new StickerException(ResultCode.STICKER_OPERATION_FAILED, "文件上传失败: " + e.getMessage());
         } finally {
             try {
                 Files.deleteIfExists(temp);
@@ -179,17 +180,17 @@ public class StickerService {
     @Transactional
     public List<StickerVo> uploadStickerBatch(String packId, List<FilePart> files, String tags) {
         if (!StringUtils.hasText(packId)) {
-            throw new StickerException("packId 不能为空");
+            throw new StickerException(ResultCode.PARAM_ERROR, "packId 不能为空");
         }
         if (files == null || files.isEmpty()) {
-            throw new StickerException("文件列表不能为空");
+            throw new StickerException(ResultCode.PARAM_ERROR, "文件列表不能为空");
         }
         StickerPackPo pack = packRepository.findById(packId)
-                .orElseThrow(() -> new StickerException("表情包不存在"));
+                .orElseThrow(() -> new StickerException(ResultCode.STICKER_NOT_FOUND, "表情包不存在"));
 
         String bucket = Optional.ofNullable(ossProperties.getBucketName())
                 .filter(StringUtils::hasText)
-                .orElseThrow(() -> new StickerException("bucket 不能为空"));
+                .orElseThrow(() -> new StickerException(ResultCode.PARAM_ERROR, "bucket 不能为空"));
         List<StickerVo> result = new ArrayList<>();
 
         int baseSort = stickerRepository.findMaxSortByPackId(packId);
@@ -255,7 +256,7 @@ public class StickerService {
     @Transactional
     public ResponseEntity<Resource> downloadSticker(String emojiId) {
         StickerPo emo = stickerRepository.findById(emojiId)
-                .orElseThrow(() -> new StickerException("表情不存在"));
+                .orElseThrow(() -> new StickerException(ResultCode.STICKER_ITEM_NOT_FOUND, "表情不存在"));
         try {
             packRepository.incrementHeatById(emo.getPack().getId(), 1L);
         } catch (Exception e) {
@@ -281,14 +282,14 @@ public class StickerService {
     @Transactional
     public StickerPackVo uploadCover(String packId, FilePart file) {
         if (file == null || !StringUtils.hasText(file.filename())) {
-            throw new StickerException("封面文件不能为空");
+            throw new StickerException(ResultCode.PARAM_ERROR, "封面文件不能为空");
         }
         StickerPackPo pack = packRepository.findById(packId)
-                .orElseThrow(() -> new StickerException("表情包不存在"));
+                .orElseThrow(() -> new StickerException(ResultCode.STICKER_NOT_FOUND, "表情包不存在"));
 
         String bucket = Optional.ofNullable(ossProperties.getBucketName())
                 .filter(StringUtils::hasText)
-                .orElseThrow(() -> new StickerException("bucket 不能为空"));
+                .orElseThrow(() -> new StickerException(ResultCode.PARAM_ERROR, "bucket 不能为空"));
         String filename = Optional.of(file.filename()).filter(StringUtils::hasText)
                 .orElse("cover.png");
 
@@ -309,7 +310,7 @@ public class StickerService {
             } catch (Exception ignore) {
             }
         } catch (Exception e) {
-            throw new StickerException("封面上传失败: " + e.getMessage());
+            throw new StickerException(ResultCode.STICKER_OPERATION_FAILED, "封面上传失败: " + e.getMessage());
         }
 
         String url = ossTemplate.getPresignedUrl(bucket, objectKey, 24 * 60 * 60);
@@ -327,7 +328,7 @@ public class StickerService {
     @Transactional
     public StickerPackVo togglePack(String packId, boolean enabled) {
         StickerPackPo pack = packRepository.findById(packId)
-                .orElseThrow(() -> new StickerException("表情包不存在"));
+                .orElseThrow(() -> new StickerException(ResultCode.STICKER_NOT_FOUND, "表情包不存在"));
         pack.setEnabled(enabled);
         StickerPackPo saved = packRepository.save(pack);
         return stickerVoMapper.toVo(saved);
@@ -339,7 +340,7 @@ public class StickerService {
     public StickerRespVo getPackId(String packId) {
 
         StickerPackPo pack = packRepository.findById(packId)
-                .orElseThrow(() -> new StickerException("表情包不存在"));
+                .orElseThrow(() -> new StickerException(ResultCode.STICKER_NOT_FOUND, "表情包不存在"));
 
         StickerRespVo vo = stickerVoMapper.toRespVo(pack);
 
@@ -359,7 +360,7 @@ public class StickerService {
     @Transactional
     public void deleteSticker(String emojiId, boolean removeObject) {
         StickerPo emo = stickerRepository.findById(emojiId)
-                .orElseThrow(() -> new StickerException("表情不存在"));
+                .orElseThrow(() -> new StickerException(ResultCode.STICKER_ITEM_NOT_FOUND, "表情不存在"));
         if (removeObject) {
             try {
                 ossTemplate.deleteObject(emo.getBucket(), emo.getObjectKey());
@@ -374,7 +375,7 @@ public class StickerService {
      */
     public String getPackCode(int i) {
         if (i % 5 > 0) {
-            throw new StickerException("生成表情包编码异常");
+            throw new StickerException(ResultCode.STICKER_OPERATION_FAILED, "生成表情包编码异常");
         }
         String s = IdUtils.base62Uuid();
         log.info("生成表情包编码: {}", s);

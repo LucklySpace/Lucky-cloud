@@ -40,7 +40,7 @@ public class SecurityInnerAspect {
         // 如果需要验证内部调用权限且请求头不匹配，则抛出异常
         if (inner.value() && !StringUtils.equals(INTERNAL_CALL_FLAG, header)) {
             log.warn("访问接口 {} 没有权限", point.getSignature().getName());
-            throw new ForbiddenException(ResultCode.FORBIDDEN);
+            throw new ForbiddenException(ResultCode.DB_INNER_FORBIDDEN);
         } else {
             log.info("openfeign访问接口 {} ", point.getSignature().getName());
         }

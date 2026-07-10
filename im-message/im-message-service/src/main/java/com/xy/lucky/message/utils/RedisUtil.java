@@ -1,16 +1,13 @@
 package com.xy.lucky.message.utils;
 
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Component;
-import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
-import java.util.Objects;
 
 /**
  * Redis 通用操作封装。
@@ -37,17 +34,17 @@ public class RedisUtil {
     /**
      * 批量获取键值。
      * 使用 MGET 一次性拉取，结果顺序与 keys 保持一致。
+     * 返回的值经过 RedisTemplate 的 value 反序列化器处理，确保类型正确。
      *
      * @param keys 键集合
-     * @return 值
+     * @return 值列表（顺序与 keys 一致，不存在的键对应 null）
      */
     public List<Object> batchGet(List<String> keys) {
-        return redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
-            for (String key : keys) {
-                connection.get(key.getBytes());
-            }
-            return null;
-        });
+        if (keys == null || keys.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Object> results = redisTemplate.opsForValue().multiGet(keys);
+        return results != null ? results : Collections.nCopies(keys.size(), null);
     }
 
     /**

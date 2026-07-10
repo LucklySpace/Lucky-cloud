@@ -56,7 +56,7 @@ public class HeartBeatProcess implements WebsocketProcess {
             return;
         }
         IMDeviceType deviceType = IMDeviceType.ofOrDefault(deviceTypeStr, IMDeviceType.WEB);
-        Integer code = IMessageType.HEART_BEAT_SUCCESS.getCode();
+        Integer code = IMessageType.HEART_BEAT_PONG.getCode();
         String message = "心跳成功";
         if (StringUtils.hasText(token) && tokenExpired != null && tokenExpired > 0) {
             try {

@@ -16,7 +16,10 @@ public class ResizableCapacityLinkedBlockingQueue<E> extends LinkedBlockingQueue
     private volatile int capacity;
 
     public ResizableCapacityLinkedBlockingQueue(int initialCapacity) {
-        super(initialCapacity);
+        super();
+        if (initialCapacity <= 0) {
+            throw new IllegalArgumentException("Capacity must be positive");
+        }
         this.capacity = initialCapacity;
     }
 
@@ -26,7 +29,7 @@ public class ResizableCapacityLinkedBlockingQueue<E> extends LinkedBlockingQueue
             if (newCapacity <= 0) throw new IllegalArgumentException("Capacity must be positive");
             int oldCapacity = this.capacity;
             this.capacity = newCapacity;
-            if (newCapacity > oldCapacity && size() > 0) {
+            if (newCapacity > oldCapacity) {
                 notFull.signalAll();
             }
         } finally {
@@ -39,7 +42,7 @@ public class ResizableCapacityLinkedBlockingQueue<E> extends LinkedBlockingQueue
         if (e == null) throw new NullPointerException();
         lock.lock();
         try {
-            while (size() == capacity) {
+            while (size() >= capacity) {
                 if (!notFull.await(10, TimeUnit.MILLISECONDS)) {
                     return false;
                 }
@@ -54,11 +57,31 @@ public class ResizableCapacityLinkedBlockingQueue<E> extends LinkedBlockingQueue
     }
 
     @Override
+    public boolean offer(E e, long timeout, TimeUnit unit) throws InterruptedException {
+        if (e == null) {
+            throw new NullPointerException();
+        }
+        long nanos = unit.toNanos(timeout);
+        lock.lockInterruptibly();
+        try {
+            while (size() >= capacity) {
+                if (nanos <= 0L) {
+                    return false;
+                }
+                nanos = notFull.awaitNanos(nanos);
+            }
+            return super.offer(e);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    @Override
     public void put(E e) throws InterruptedException {
         if (e == null) throw new NullPointerException();
         lock.lock();
         try {
-            while (size() == capacity) {
+            while (size() >= capacity) {
                 notFull.await();
             }
             super.put(e);
@@ -69,13 +92,53 @@ public class ResizableCapacityLinkedBlockingQueue<E> extends LinkedBlockingQueue
 
     @Override
     public E take() throws InterruptedException {
+        E item = super.take();
+        signalNotFull();
+        return item;
+    }
+
+    @Override
+    public E poll() {
+        E item = super.poll();
+        if (item != null) {
+            signalNotFull();
+        }
+        return item;
+    }
+
+    @Override
+    public E poll(long timeout, TimeUnit unit) throws InterruptedException {
+        E item = super.poll(timeout, unit);
+        if (item != null) {
+            signalNotFull();
+        }
+        return item;
+    }
+
+    @Override
+    public boolean remove(Object o) {
+        boolean removed = super.remove(o);
+        if (removed) {
+            signalNotFull();
+        }
+        return removed;
+    }
+
+    @Override
+    public int remainingCapacity() {
+        return Math.max(capacity - size(), 0);
+    }
+
+    public int capacity() {
+        return capacity;
+    }
+
+    private void signalNotFull() {
         lock.lock();
         try {
-            E item = super.take();
             if (size() < capacity) {
                 notFull.signal();
             }
-            return item;
         } finally {
             lock.unlock();
         }

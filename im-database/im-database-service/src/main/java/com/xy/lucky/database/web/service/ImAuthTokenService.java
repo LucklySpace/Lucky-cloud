@@ -11,6 +11,7 @@ import com.xy.lucky.rpc.api.database.auth.ImAuthTokenDubboService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.dubbo.config.annotation.DubboService;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.util.StringUtils;
 
 @Slf4j
@@ -21,7 +22,16 @@ public class ImAuthTokenService extends ServiceImpl<ImAuthTokenMapper, ImAuthTok
 
     @Override
     public Boolean create(ImAuthTokenPo token) {
-        return super.save(token);
+        if (token == null || !StringUtils.hasText(token.getRefreshTokenHash())) {
+            return Boolean.FALSE;
+        }
+        try {
+            return super.save(token);
+        } catch (DuplicateKeyException ex) {
+            log.info("认证令牌记录已存在，忽略重复写入：userId={}, refreshHash={}",
+                    token.getUserId(), maskHash(token.getRefreshTokenHash()));
+            return Boolean.FALSE;
+        }
     }
 
     @Override
@@ -61,5 +71,12 @@ public class ImAuthTokenService extends ServiceImpl<ImAuthTokenMapper, ImAuthTok
                 .set("revoke_reason", reason)
                 .set("update_time", System.currentTimeMillis());
         return super.update(uw);
+    }
+
+    private String maskHash(String hash) {
+        if (!StringUtils.hasText(hash) || hash.length() <= 12) {
+            return "***";
+        }
+        return hash.substring(0, 6) + "****" + hash.substring(hash.length() - 6);
     }
 }

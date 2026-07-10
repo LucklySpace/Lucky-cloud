@@ -5,6 +5,10 @@ import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
 
 @Getter
 @AllArgsConstructor
@@ -77,16 +81,15 @@ public enum IMessageContentType {
 
     /**
      * 消息操作 (450-499)
+     * 注：回复/引用不占内容类型——由消息体内嵌 replyMessage(ReplyMessageInfo) 承载；转发用 FORWARD(340)。
+     * 故不设 REPLY_MESSAGE/MESSAGE_QUOTE/FORWARD_MESSAGE，避免与既有机制重复。
      */
     SEND_MESSAGE(450, "发送消息"),
     EDIT_MESSAGE(451, "编辑消息"),
     DELETE_MESSAGE(452, "删除消息"),
     RECALL_MESSAGE(453, "撤回消息"),
-    REPLY_MESSAGE(454, "回复消息"),
-    FORWARD_MESSAGE(455, "转发消息"),
     MARK_READ(456, "已读回执"),
     TYPING(457, "正在输入"),
-    MESSAGE_QUOTE(458, "引用消息"),
     MERGE_MESSAGE(459, "合并消息"),
 
 
@@ -101,17 +104,17 @@ public enum IMessageContentType {
      */
     UNKNOWN(999, "未知类型（保底）");
 
+    /** code -> 枚举 的快速查找表（初始化一次），与 IMessageType 对称 */
+    private static final Map<Integer, IMessageContentType> CODE_MAP =
+            Stream.of(values()).collect(Collectors.toMap(IMessageContentType::getCode, e -> e));
+
     private Integer code;
 
     private String desc;
 
     public static IMessageContentType getByCode(Integer code) {
-        for (IMessageContentType v : values()) {
-            if (v.code.equals(code)) {
-                return v;
-            }
-        }
-        return null;
+        // O(1) 查找（原 O(n) 遍历冗余）；未命中返回 null 语义不变
+        return code == null ? null : CODE_MAP.get(code);
     }
 
 }

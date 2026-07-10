@@ -49,7 +49,7 @@ public class AuthUserCacheHelper {
         AuthUserSnapshot user = requireByUserId(userId);
         if (user == null) {
             log.warn("用户不存在: userId={}", userId);
-            throw new AuthenticationFailException(ResultCode.ACCOUNT_NOT_FOUND);
+            throw new AuthenticationFailException(ResultCode.AUTH_ACCOUNT_NOT_FOUND);
         }
         return user;
     }
@@ -93,7 +93,7 @@ public class AuthUserCacheHelper {
         AuthUserSnapshot user = requireByMobile(mobile);
         if (user == null) {
             log.warn("用户不存在: phone={}", mobile);
-            throw new AuthenticationFailException(ResultCode.ACCOUNT_NOT_FOUND);
+            throw new AuthenticationFailException(ResultCode.AUTH_ACCOUNT_NOT_FOUND);
         }
         return user;
     }

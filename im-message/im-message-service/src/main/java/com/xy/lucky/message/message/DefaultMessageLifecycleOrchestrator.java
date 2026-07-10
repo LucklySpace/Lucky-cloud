@@ -67,8 +67,9 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     private final ExecutorService messagePushExecutor;
     private final ScheduledExecutorService scheduledExecutor;
 
-    private BlockingQueue<MessageDispatchTask> dispatchQueue;
+    private volatile List<BlockingQueue<MessageDispatchTask>> dispatchQueues = List.of();
     private final Map<String, MessageDispatchTask> pendingTaskMap = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicLong notificationSeq = new java.util.concurrent.atomic.AtomicLong();
     private final Map<String, Long> pendingTaskStartMap = new ConcurrentHashMap<>();
 
     @Value("${lucky.im.message.dispatch.max-retry:3}")
@@ -106,6 +107,17 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     @Value("${lucky.im.message.dispatch.outbox-recovery-limit:500}")
     private int outboxRecoveryLimit;
 
+    @Value("${lucky.im.message.dispatch.outbox-recovery-interval-ms:30000}")
+    private long outboxRecoveryIntervalMs;
+
+    /**
+     * 补投“陈旧”阈值：仅补投 nextTryTime 早于 now-该值 的记录。
+     * 保证只捞起内存重试已丢失(如崩溃)的真正卡住记录，避开在途/正在内存重试的记录，
+     * 应显著大于一次完整重试窗口(maxRetry * retryDelay + confirm 超时)。
+     */
+    @Value("${lucky.im.message.dispatch.outbox-recovery-stale-ms:60000}")
+    private long outboxRecoveryStaleMs;
+
     private RabbitTemplate rabbitTemplate;
     private LightweightTimeWheel retryTimeWheel;
 
@@ -135,10 +147,11 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
      */
     @PostConstruct
     public void init() {
+        int size = Math.max(1, workerSize);
         int capacity = Math.max(1000, queueCapacity);
-        dispatchQueue = new LinkedBlockingQueue<>(capacity);
+        dispatchQueues = createDispatchQueues(size, capacity);
         rabbitTemplate = rabbitTemplateFactory.createRabbitTemplate(this::handleConfirm, this::handleReturn);
-        messageMetricsRecorder.bindDispatchQueue(dispatchQueue);
+        messageMetricsRecorder.bindDispatchBacklogSupplier(this::dispatchBacklog);
         retryTimeWheel = new LightweightTimeWheel(retryWheelTickMs, retryWheelSlots, scheduledExecutor, messagePushExecutor);
         retryTimeWheel.start();
         if (connectionCountScanEnabled && connectionCountRefreshIntervalSeconds > 0) {
@@ -152,12 +165,15 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                 Math.max(500L, confirmTimeoutCheckIntervalMs),
                 Math.max(500L, confirmTimeoutCheckIntervalMs),
                 TimeUnit.MILLISECONDS);
-        int size = Math.max(1, workerSize);
         for (int i = 0; i < size; i++) {
-            messagePushExecutor.execute(this::dispatchLoop);
+            final int workerIndex = i;
+            messagePushExecutor.execute(() -> dispatchLoop(workerIndex));
         }
         if (outboxRecoveryEnabled) {
-            scheduledExecutor.schedule(this::recoverPendingOutbox, 2, TimeUnit.SECONDS);
+            // 周期性补投：一次性只在启动补投会漏掉运行期卡住的记录；配合 nextTryTime 陈旧过滤后周期执行是安全的
+            long recoveryInterval = Math.max(1000L, outboxRecoveryIntervalMs);
+            scheduledExecutor.scheduleWithFixedDelay(this::recoverPendingOutbox,
+                    2000L, recoveryInterval, TimeUnit.MILLISECONDS);
         }
         log.info("消息生命周期编排器启动完成: workerSize={}, queueCapacity={}, maxRetry={}, retryDelayMs={}, retryWheelTickMs={}, retryWheelSlots={}",
                 size, capacity, maxRetry, retryDelayMs, retryWheelTickMs, retryWheelSlots);
@@ -182,7 +198,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
      * @param messageId     全局消息 ID
      */
     @Override
-    public void dispatch(Integer messageType, Object payload, Collection<String> targetUserIds, String messageId) {
+    public void dispatch(Integer messageType, Object payload, Collection<String> targetUserIds, String messageId, String sessionId) {
         if (CollectionUtils.isEmpty(targetUserIds) || !StringUtils.hasText(messageId)) {
             return;
         }
@@ -193,11 +209,65 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         messageStatusService.markPending(messageId, deduplicatedUserIds);
         RoutingPlan plan = resolveRoutingPlan(deduplicatedUserIds);
         for (Map.Entry<String, List<String>> entry : plan.onlineBrokerUsers.entrySet()) {
-            enqueueOnlineDispatch(messageType, payload, messageId, entry.getKey(), entry.getValue());
+            enqueueOnlineDispatch(messageType, payload, messageId, sessionId, entry.getKey(), entry.getValue());
         }
         for (String offlineUserId : plan.offlineUsers) {
             storeOfflineMessage(offlineUserId, messageId, messageType, buildPayload(messageType, payload, List.of(offlineUserId)));
         }
+    }
+
+    /**
+     * 实时推送一条控制类消息给单个用户，复用在线路由解析但绕过 outbox / 状态追踪 / 离线存储。
+     * 与 {@link #dispatch} 不同，这里不要求数值型 messageId，适合 requestId 关联的即时回执。
+     */
+    @Override
+    public void pushRealtimeToUser(Integer code, Object data, String userId) {
+        if (code == null || !StringUtils.hasText(userId)) {
+            return;
+        }
+        RoutingPlan plan = resolveRoutingPlan(List.of(userId));
+        if (plan.onlineBrokerUsers.isEmpty()) {
+            log.debug("用户 {} 不在线，跳过实时控制消息推送: code={}", userId, code);
+            return;
+        }
+        for (Map.Entry<String, List<String>> entry : plan.onlineBrokerUsers.entrySet()) {
+            String payload = buildPayload(code, data, entry.getValue());
+            try {
+                rabbitTemplate.convertAndSend(IMConstant.MQ_EXCHANGE_NAME, entry.getKey(), payload);
+            } catch (Exception e) {
+                log.warn("实时控制消息推送失败: code={}, userId={}, broker={}, err={}",
+                        code, userId, entry.getKey(), e.getMessage());
+            }
+        }
+    }
+
+    @Override
+    public void deliverNotification(Integer code, Object event, String recipientId, boolean persist) {
+        if (code == null || !StringUtils.hasText(recipientId)) {
+            return;
+        }
+        RoutingPlan plan = resolveRoutingPlan(List.of(recipientId));
+        if (!plan.onlineBrokerUsers.isEmpty()) {
+            // 在线：逐 broker 直推
+            for (Map.Entry<String, List<String>> entry : plan.onlineBrokerUsers.entrySet()) {
+                String payload = buildPayload(code, event, entry.getValue());
+                try {
+                    rabbitTemplate.convertAndSend(IMConstant.MQ_EXCHANGE_NAME, entry.getKey(), payload);
+                } catch (Exception e) {
+                    log.warn("通知实时推送失败: code={}, userId={}, broker={}, err={}",
+                            code, recipientId, entry.getKey(), e.getMessage());
+                }
+            }
+        } else if (persist) {
+            // 离线且需持久化：落离线库，重连后由 replayOfflineMessages 补投；不持久化则丢弃（尽力而为）
+            String payload = buildPayload(code, event, List.of(recipientId));
+            storeOfflineMessage(recipientId, String.valueOf(nextNotificationId()), code, payload);
+        }
+    }
+
+    /** 通知离线补投 ID：毫秒时间戳 + 本地序列，可解析为 Long 且与真实消息 ID 空间错开。 */
+    private long nextNotificationId() {
+        return (System.currentTimeMillis() << 20) | (notificationSeq.incrementAndGet() & 0xFFFFF);
     }
 
     /**
@@ -212,13 +282,11 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
             return;
         }
         messageStatusService.acknowledge(messageId, userId);
-        String dedupeKey = OUTBOX_MARK_KEY_PREFIX + messageId;
-        if (redisUtil.setIfAbsent(dedupeKey, "1", 24 * 3600L)) {
-            boolean updated = outboxRecordService.markDeliveredByMessageId(messageId);
-            if (!updated) {
-                redisUtil.del(dedupeKey);
-            }
-        }
+        offlineMessageService.acknowledgeDelivered(userId, messageId);
+        // 群消息有多个 broker 的 outbox 记录，不能在单个用户 ACK 时
+        // 通过 markDeliveredByMessageId 批量标记所有 broker 的 outbox 为 delivered。
+        // outbox 的投递追踪由 handleConfirm → markSent 按单个 outboxId 粒度管理，
+        // 此处仅更新用户维度的消息状态即可。
     }
 
     /**
@@ -237,15 +305,16 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         }
         List<OfflineMessageRecord> records = offlineMessageService.pull(userId, OFFLINE_REPLAY_BATCH_SIZE);
         for (OfflineMessageRecord record : records) {
-            enqueueDispatch(String.valueOf(record.messageId()), onlineUser.getBrokerId(), List.of(userId), record.payload(), 0, System.currentTimeMillis());
-            offlineMessageService.ack(userId, List.of(record));
+            // 离线记录不带 sessionId → 传 null，outbox 层按 messageId 兜底分片
+            enqueueDispatch(String.valueOf(record.messageId()), null, onlineUser.getBrokerId(), List.of(userId), record.payload(), 0, System.currentTimeMillis());
         }
     }
 
-    private void dispatchLoop() {
+    private void dispatchLoop(int workerIndex) {
+        BlockingQueue<MessageDispatchTask> queue = queueForWorker(workerIndex);
         while (!Thread.currentThread().isInterrupted()) {
             try {
-                MessageDispatchTask task = dispatchQueue.poll(1, TimeUnit.SECONDS);
+                MessageDispatchTask task = queue.poll(1, TimeUnit.SECONDS);
                 if (task == null) {
                     continue;
                 }
@@ -283,7 +352,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
             return;
         }
         if (ack) {
-            outboxRecordService.markSent(task.outboxId(), task.attempt() + 1);
+            outboxRecordService.markSent(task.outboxId(), shardKeyOf(task), task.attempt() + 1);
             messageStatusService.markDelivered(task.messageId(), task.userIds());
             messageMetricsRecorder.onDispatchSuccess(java.time.Duration.ofMillis(System.currentTimeMillis() - task.firstEnqueueAt()));
             return;
@@ -313,7 +382,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     private void scheduleRetry(MessageDispatchTask task, String reason) {
         if (task.attempt() + 1 > maxRetry) {
             messageStatusService.markFailed(task.messageId(), task.userIds(), reason);
-            outboxRecordService.markDlx(task.outboxId(), task.attempt() + 1, reason);
+            outboxRecordService.markDlx(task.outboxId(), shardKeyOf(task), task.attempt() + 1, reason);
             messageMetricsRecorder.onDispatchFailed(java.time.Duration.ofMillis(System.currentTimeMillis() - task.firstEnqueueAt()));
             storeOfflinePayloadForUsers(task.userIds(), task.messageId(), task.payload());
             return;
@@ -322,7 +391,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                 .attempt(task.attempt() + 1)
                 .build();
         long delay = retryDelayMs * Math.max(1, nextTask.attempt());
-        outboxRecordService.markPendingForRetry(task.outboxId(), nextTask.attempt(), System.currentTimeMillis() + delay, reason);
+        outboxRecordService.markPendingForRetry(task.outboxId(), shardKeyOf(task), nextTask.attempt(), System.currentTimeMillis() + delay, reason);
         messageMetricsRecorder.onDispatchRetry();
         scheduleRetryTask(nextTask, delay);
     }
@@ -344,7 +413,8 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     }
 
     private void offerDispatch(MessageDispatchTask task) {
-        boolean offered = dispatchQueue.offer(task);
+        BlockingQueue<MessageDispatchTask> queue = queueForTask(task);
+        boolean offered = queue.offer(task);
         if (!offered) {
             scheduleRetry(task, QUEUE_FULL_REASON);
         }
@@ -374,17 +444,18 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     /**
      * 在线用户分发入口：负责组装 payload 并入队。
      */
-    private void enqueueOnlineDispatch(Integer messageType, Object payload, String messageId, String brokerId, List<String> userIds) {
+    private void enqueueOnlineDispatch(Integer messageType, Object payload, String messageId, String sessionId, String brokerId, List<String> userIds) {
         String payloadJson = buildPayload(messageType, payload, userIds);
-        enqueueDispatch(messageId, brokerId, userIds, payloadJson, 0, System.currentTimeMillis());
+        enqueueDispatch(messageId, sessionId, brokerId, userIds, payloadJson, 0, System.currentTimeMillis());
     }
 
     /**
      * 统一创建 Outbox 记录并生成分发任务，避免 dispatch/replay 逻辑重复。
      */
-    private void enqueueDispatch(String messageId, String brokerId, List<String> userIds, String payload, int attempt, long firstEnqueueAt) {
+    private void enqueueDispatch(String messageId, String sessionId, String brokerId, List<String> userIds, String payload, int attempt, long firstEnqueueAt) {
         Long outboxId = outboxRecordService.createPending(
                 messageId,
+                sessionId,
                 payload,
                 IMConstant.MQ_EXCHANGE_NAME,
                 brokerId
@@ -392,6 +463,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         MessageDispatchTask task = MessageDispatchTask.builder()
                 .correlationId(buildCorrelationId(messageId, brokerId))
                 .messageId(messageId)
+                .sessionId(sessionId)
                 .outboxId(outboxId)
                 .brokerId(brokerId)
                 .userIds(userIds)
@@ -403,13 +475,63 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         messageMetricsRecorder.onDispatchCreated();
     }
 
+    private List<BlockingQueue<MessageDispatchTask>> createDispatchQueues(int workers, int totalCapacity) {
+        int queueCount = Math.max(1, workers);
+        int perQueueCapacity = Math.max(1, (int) Math.ceil((double) totalCapacity / queueCount));
+        List<BlockingQueue<MessageDispatchTask>> queues = new ArrayList<>(queueCount);
+        for (int i = 0; i < queueCount; i++) {
+            queues.add(new LinkedBlockingQueue<>(perQueueCapacity));
+        }
+        return List.copyOf(queues);
+    }
+
+    private BlockingQueue<MessageDispatchTask> queueForWorker(int workerIndex) {
+        List<BlockingQueue<MessageDispatchTask>> queues = ensureDispatchQueues();
+        return queues.get(Math.floorMod(workerIndex, queues.size()));
+    }
+
+    private BlockingQueue<MessageDispatchTask> queueForTask(MessageDispatchTask task) {
+        List<BlockingQueue<MessageDispatchTask>> queues = ensureDispatchQueues();
+        String affinityKey = StringUtils.hasText(task.sessionId()) ? task.sessionId() : task.messageId();
+        if (!StringUtils.hasText(affinityKey)) {
+            affinityKey = task.correlationId();
+        }
+        int index = Math.floorMod(affinityKey.hashCode(), queues.size());
+        return queues.get(index);
+    }
+
+    private List<BlockingQueue<MessageDispatchTask>> ensureDispatchQueues() {
+        List<BlockingQueue<MessageDispatchTask>> queues = dispatchQueues;
+        if (!queues.isEmpty()) {
+            return queues;
+        }
+        synchronized (this) {
+            if (dispatchQueues.isEmpty()) {
+                dispatchQueues = createDispatchQueues(Math.max(1, workerSize), Math.max(1000, queueCapacity));
+            }
+            return dispatchQueues;
+        }
+    }
+
+    private int dispatchBacklog() {
+        int total = 0;
+        for (BlockingQueue<MessageDispatchTask> queue : ensureDispatchQueues()) {
+            total += queue.size();
+        }
+        return total;
+    }
+
     private void recoverPendingOutbox() {
         try {
-            List<ImOutboxPo> records = outboxRecordService.recoverPending(outboxRecoveryLimit);
+            // 只补投 nextTryTime 已“陈旧”的记录：避免与在途投递 / 正在内存重试的记录竞争造成重复投递。
+            // correlationId 每次发送都带随机 UUID（唯一），无法据此判在途，故以 nextTryTime 时效为准。
+            // 过滤/排序下沉到 DB（命中 (status, next_try_time) 复合索引），大表下高效且公平（老记录先补）。
+            long now = System.currentTimeMillis();
+            long dueBefore = now - Math.max(1000L, outboxRecoveryStaleMs);
+            List<ImOutboxPo> records = outboxRecordService.recoverPending(dueBefore, outboxRecoveryLimit);
             if (CollectionUtils.isEmpty(records)) {
                 return;
             }
-            long now = System.currentTimeMillis();
             int recovered = 0;
             for (ImOutboxPo record : records) {
                 if (record == null || record.getId() == null || record.getMessageId() == null
@@ -421,6 +543,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                 MessageDispatchTask task = MessageDispatchTask.builder()
                         .correlationId(buildCorrelationId(String.valueOf(record.getMessageId()), record.getRoutingKey()))
                         .messageId(String.valueOf(record.getMessageId()))
+                        .sessionId(record.getShardKey() == null ? null : String.valueOf(record.getShardKey()))
                         .outboxId(record.getId())
                         .brokerId(record.getRoutingKey())
                         .userIds(userIds)
@@ -494,6 +617,26 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
 
     private String buildCorrelationId(String messageId, String brokerId) {
         return messageId + ":" + brokerId + ":" + UUID.randomUUID();
+    }
+
+    /**
+     * outbox 分片键：与 {@code createPending} 落库口径一致——会话消息用 sessionId，否则回退 messageId。
+     * 供 markSent/markPendingForRetry/markDlx 按 id+shard_key 精确路由到单一分片。
+     */
+    private Long shardKeyOf(MessageDispatchTask task) {
+        Long s = parseLongOrNull(task.sessionId());
+        return s != null ? s : parseLongOrNull(task.messageId());
+    }
+
+    private Long parseLongOrNull(String v) {
+        if (v == null || v.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(v.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private void refreshConnectionCount() {

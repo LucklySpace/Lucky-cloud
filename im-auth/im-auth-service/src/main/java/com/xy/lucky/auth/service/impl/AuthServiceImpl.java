@@ -306,14 +306,14 @@ public class AuthServiceImpl implements AuthService {
                 }
                 case IMConstant.AUTH_TYPE_QR -> authenticationManager.authenticate(
                         new QrScanAuthenticationToken(req.getPrincipal(), req.getCredentials()));
-                default -> throw new AuthenticationFailException(ResultCode.UNSUPPORTED_AUTHENTICATION_TYPE);
+                default -> throw new AuthenticationFailException(ResultCode.AUTH_UNSUPPORTED_TYPE);
             };
         } catch (AuthenticationFailException ex) {
             log.warn("认证失败 [{}]: {}", req.getAuthType(), ex.getResultCode().getCode());
             throw ex;
         } catch (Exception ex) {
             log.error("认证系统异常 [{}]: {}", req.getAuthType(), ex.getMessage(), ex);
-            throw new AuthenticationFailException(ResultCode.AUTHENTICATION_FAILED);
+            throw new AuthenticationFailException(ResultCode.AUTH_AUTHENTICATION_FAILED);
         }
     }
 
@@ -435,7 +435,7 @@ public class AuthServiceImpl implements AuthService {
 
         if (!StringUtils.hasText(refreshToken)) {
             log.warn("刷新令牌失败：请求中未包含 refresh token");
-            throw new AuthenticationFailException(ResultCode.TOKEN_IS_NULL);
+            throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_NULL);
         }
 
         String clientIp = RequestContextUtil.resolveClientIp(request);
@@ -497,33 +497,33 @@ public class AuthServiceImpl implements AuthService {
     public Boolean changePassword(ChangePasswordDto request, HttpServletRequest httpServletRequest) {
         Long userId = request.getUserId();
         if (userId == null) {
-            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+            throw new AuthenticationFailException(ResultCode.AUTH_VALIDATION_INCOMPLETE);
         }
 
         String requesterUserId = resolveUserIdFromToken(httpServletRequest);
         if (!StringUtils.hasText(requesterUserId)) {
-            throw new AuthenticationFailException(ResultCode.TOKEN_IS_INVALID);
+            throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_INVALID);
         }
         if (!userId.equals(Long.valueOf(requesterUserId))) {
-            throw new AuthenticationFailException(ResultCode.NO_PERMISSION);
+            throw new AuthenticationFailException(ResultCode.AUTH_NOT_ACCOUNT_OWNER);
         }
 
         ImUserPo user = Optional.ofNullable(authAccountRepository.findAccountById(userId))
-                .orElseThrow(() -> new AuthenticationFailException(ResultCode.ACCOUNT_NOT_FOUND));
+                .orElseThrow(() -> new AuthenticationFailException(ResultCode.AUTH_ACCOUNT_NOT_FOUND));
 
         String oldPassword = cryptoHelper.decrypt(request.getOldPassword());
         String newPassword = cryptoHelper.decrypt(request.getNewPassword());
         if (!StringUtils.hasText(oldPassword) || !StringUtils.hasText(newPassword)
                 || oldPassword.equals(newPassword)) {
-            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+            throw new AuthenticationFailException(ResultCode.AUTH_VALIDATION_INCOMPLETE);
         }
         if (!passwordEncoder.matches(oldPassword, user.getPassword())) {
-            throw new AuthenticationFailException(ResultCode.INVALID_CREDENTIALS);
+            throw new AuthenticationFailException(ResultCode.AUTH_INVALID_CREDENTIALS);
         }
 
         user.setPassword(passwordEncoder.encode(newPassword));
         if (!authAccountRepository.updateAccount(user)) {
-            throw new AuthenticationFailException(ResultCode.SERVICE_EXCEPTION);
+            throw new AuthenticationFailException(ResultCode.AUTH_OPERATION_FAILED);
         }
 
         // 清理缓存、踢出所有会话
@@ -575,7 +575,7 @@ public class AuthServiceImpl implements AuthService {
                 .build();
         if (!redisCache.setIfAbsent(redisKey, qr, 3, TimeUnit.MINUTES)) {
             log.warn("二维码重复生成被拒绝: qrCodeId={}", qrCodeId);
-            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+            throw new AuthenticationFailException(ResultCode.AUTH_QRCODE_DUPLICATE);
         }
 
         return qrCodeMapper.toGeneratedVo(
@@ -680,7 +680,7 @@ public class AuthServiceImpl implements AuthService {
             throw ex;
         } catch (Exception e) {
             log.error("短信发送异常: phone={}", phone, e);
-            throw new AuthenticationFailException(ResultCode.SMS_ERROR);
+            throw new AuthenticationFailException(ResultCode.AUTH_SMS_ERROR);
         }
     }
 
@@ -697,7 +697,7 @@ public class AuthServiceImpl implements AuthService {
             return QRCodeUtil.generateQRCodeBase64(content, "png");
         } catch (Exception e) {
             log.error("二维码图片生成失败: content={}", content, e);
-            throw new AuthenticationFailException(ResultCode.SERVICE_EXCEPTION);
+            throw new AuthenticationFailException(ResultCode.AUTH_OPERATION_FAILED);
         }
     }
 

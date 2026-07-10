@@ -3,6 +3,11 @@ package com.xy.lucky.core.enums;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
 /**
  * 群成员角色枚举
  */
@@ -16,6 +21,9 @@ public enum IMemberStatus {
     MUTED(3, "禁言成员"),
     REMOVED(4, "已移除成员");
 
+    private static final Map<Integer, IMemberStatus> CODE_MAP =
+            Stream.of(values()).collect(Collectors.toUnmodifiableMap(IMemberStatus::getCode, e -> e));
+
     private Integer code;
     private String desc;
 
@@ -25,12 +33,11 @@ public enum IMemberStatus {
     }
 
     public static IMemberStatus getByCode(Integer code) {
-        for (IMemberStatus v : values()) {
-            if (v.code.equals(code)) {
-                return v;
-            }
-        }
-        return null;
+        return code == null ? null : CODE_MAP.get(code);
+    }
+
+    public static Optional<IMemberStatus> fromCode(Integer code) {
+        return Optional.ofNullable(getByCode(code));
     }
 
 }

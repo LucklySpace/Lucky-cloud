@@ -85,7 +85,7 @@ public class OAuth2ServiceImpl implements OAuth2Service {
         String state = authorizeRequest.state();
         String scope = authorizeRequest.scope();
         if (!"code".equalsIgnoreCase(responseType)) {
-            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+            throw new AuthenticationFailException(ResultCode.AUTH_OAUTH_UNSUPPORTED_RESPONSE_TYPE);
         }
 
         OAuth2Properties.Client client = resolveClient(clientId);
@@ -103,12 +103,12 @@ public class OAuth2ServiceImpl implements OAuth2Service {
 
         String accessToken = authTokenService.resolveAccessToken(request).orElse(null);
         if (!StringUtils.hasText(accessToken) || !authTokenService.isAccessTokenValid(accessToken)) {
-            throw new AuthenticationFailException(ResultCode.UNAUTHORIZED);
+            throw new AuthenticationFailException(ResultCode.AUTH_OAUTH_ACCESS_TOKEN_INVALID);
         }
 
         String userId = JwtUtil.getUsername(accessToken);
         if (!StringUtils.hasText(userId)) {
-            throw new AuthenticationFailException(ResultCode.UNAUTHORIZED);
+            throw new AuthenticationFailException(ResultCode.AUTH_OAUTH_ACCESS_TOKEN_INVALID);
         }
 
         String code = UUID.randomUUID().toString().replace("-", "");
@@ -151,11 +151,11 @@ public class OAuth2ServiceImpl implements OAuth2Service {
         String codeVerifier = tokenRequest.codeVerifier();
         String clientId = tokenRequest.clientId();
         if (!"authorization_code".equalsIgnoreCase(grantType)) {
-            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+            throw new AuthenticationFailException(ResultCode.AUTH_OAUTH_UNSUPPORTED_GRANT_TYPE);
         }
 
         if (!StringUtils.hasText(code)) {
-            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+            throw new AuthenticationFailException(ResultCode.AUTH_OAUTH_INVALID_REQUEST);
         }
 
         String clientIp = RequestContextUtil.resolveClientIp(request);
@@ -164,20 +164,20 @@ public class OAuth2ServiceImpl implements OAuth2Service {
 
         OAuth2AuthorizationCode record = redisCache.take(AUTH_CODE_KEY_PREFIX + code);
         if (record == null) {
-            throw new AuthenticationFailException(ResultCode.TOKEN_IS_INVALID);
+            throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_INVALID);
         }
 
         long now = System.currentTimeMillis();
         if (now > record.getExpiresAt()) {
             log.warn("OAuth2 授权码已过期: clientId={}", clientId);
-            throw new AuthenticationFailException(ResultCode.TOKEN_IS_INVALID);
+            throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_INVALID);
         }
 
         OAuth2Properties.Client client = resolveClient(clientId);
         validateRedirectUri(client, redirectUri);
 
         if (!clientId.equals(record.getClientId()) || !redirectUri.equals(record.getRedirectUri())) {
-            throw new AuthenticationFailException(ResultCode.TOKEN_IS_INVALID);
+            throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_INVALID);
         }
 
         boolean requirePkce = oAuth2Properties.isPkceRequired() || client.isRequirePkce();
@@ -185,7 +185,7 @@ public class OAuth2ServiceImpl implements OAuth2Service {
             validatePkceVerifier(codeVerifier);
             if (!PkceUtils.verifyChallenge(codeVerifier, record.getCodeChallenge(), record.getCodeChallengeMethod())) {
                 log.warn("PKCE 校验失败: clientId={}", clientId);
-                throw new AuthenticationFailException(ResultCode.TOKEN_IS_INVALID);
+                throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_INVALID);
             }
         }
 
@@ -219,20 +219,20 @@ public class OAuth2ServiceImpl implements OAuth2Service {
 
     private OAuth2Properties.Client resolveClient(String clientId) {
         if (!StringUtils.hasText(clientId)) {
-            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+            throw new AuthenticationFailException(ResultCode.AUTH_OAUTH_INVALID_REQUEST);
         }
         return oAuth2Properties.getClients().stream()
                 .filter(c -> clientId.equals(c.getClientId()))
                 .findFirst()
-                .orElseThrow(() -> new AuthenticationFailException(ResultCode.NO_PERMISSION));
+                .orElseThrow(() -> new AuthenticationFailException(ResultCode.AUTH_OAUTH_INVALID_CLIENT));
     }
 
     private void validateRedirectUri(OAuth2Properties.Client client, String redirectUri) {
         if (!StringUtils.hasText(redirectUri) || client.getRedirectUris() == null) {
-            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+            throw new AuthenticationFailException(ResultCode.AUTH_OAUTH_INVALID_REQUEST);
         }
         if (client.getRedirectUris().stream().noneMatch(uri -> uri.equalsIgnoreCase(redirectUri))) {
-            throw new AuthenticationFailException(ResultCode.NO_PERMISSION);
+            throw new AuthenticationFailException(ResultCode.AUTH_OAUTH_REDIRECT_URI_MISMATCH);
         }
     }
 
@@ -243,7 +243,7 @@ public class OAuth2ServiceImpl implements OAuth2Service {
         }
         List<String> allowed = Optional.ofNullable(client.getScopes()).orElse(List.of());
         if (!allowed.containsAll(requested)) {
-            throw new AuthenticationFailException(ResultCode.NO_PERMISSION);
+            throw new AuthenticationFailException(ResultCode.AUTH_OAUTH_INVALID_SCOPE);
         }
     }
 
@@ -252,14 +252,14 @@ public class OAuth2ServiceImpl implements OAuth2Service {
      */
     private void validatePkceChallenge(String codeChallenge, String codeChallengeMethod) {
         if (!StringUtils.hasText(codeChallenge) || !StringUtils.hasText(codeChallengeMethod)) {
-            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+            throw new AuthenticationFailException(ResultCode.AUTH_OAUTH_INVALID_PKCE);
         }
         if (!"S256".equalsIgnoreCase(codeChallengeMethod)) {
-            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+            throw new AuthenticationFailException(ResultCode.AUTH_OAUTH_INVALID_PKCE);
         }
         int len = codeChallenge.length();
         if (len < 43 || len > 128) {
-            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+            throw new AuthenticationFailException(ResultCode.AUTH_OAUTH_INVALID_PKCE);
         }
     }
 
@@ -268,11 +268,11 @@ public class OAuth2ServiceImpl implements OAuth2Service {
      */
     private void validatePkceVerifier(String codeVerifier) {
         if (!StringUtils.hasText(codeVerifier)) {
-            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+            throw new AuthenticationFailException(ResultCode.AUTH_OAUTH_INVALID_PKCE);
         }
         int len = codeVerifier.length();
         if (len < 43 || len > 128) {
-            throw new AuthenticationFailException(ResultCode.BAD_REQUEST);
+            throw new AuthenticationFailException(ResultCode.AUTH_OAUTH_INVALID_PKCE);
         }
     }
 

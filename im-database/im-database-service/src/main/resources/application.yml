@@ -7,7 +7,7 @@ spring:
   application:
     name: im-database
   profiles:
-    active: dev
+    active: @app.profiles.active@
     include: undertow  # 引用其他的yml文件
   jackson:
     default-property-inclusion: non_null
@@ -48,7 +48,7 @@ dubbo: # dubbo
     port: -1
   consumer:
     retries: 2
-    check: true
+    check: @dubbo.consumer.check@
     timeout: 5000
   provider:
     delay: -1

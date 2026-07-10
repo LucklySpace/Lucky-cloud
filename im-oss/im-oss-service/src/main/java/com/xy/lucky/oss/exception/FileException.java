@@ -9,11 +9,15 @@ import com.xy.lucky.general.response.domain.ResultCode;
 public class FileException extends GlobalException {
 
     public FileException(String message) {
-        super(message);
+        super(ResultCode.FILE_OPERATION_FAILED, message);
     }
 
     public FileException(ResultCode resultEnum) {
         super(resultEnum);
+    }
+
+    public FileException(ResultCode resultEnum, String message) {
+        super(resultEnum, message);
     }
 
 }

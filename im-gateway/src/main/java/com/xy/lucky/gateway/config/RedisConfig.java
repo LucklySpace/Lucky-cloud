@@ -1,83 +1,69 @@
 package com.xy.lucky.gateway.config;
 
-
-import com.fasterxml.jackson.annotation.JsonAutoDetect;
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.annotation.JsonTypeInfo;
-import com.fasterxml.jackson.annotation.PropertyAccessor;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.jsontype.impl.LaissezFaireSubTypeValidator;
-import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.fasterxml.jackson.module.paramnames.ParameterNamesModule;
+import com.xy.lucky.redis.RedisSerializationFactory;
 import org.redisson.Redisson;
 import org.redisson.api.RedissonClient;
 import org.redisson.config.Config;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.connection.ReactiveRedisConnectionFactory;
-import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.ReactiveRedisTemplate;
-import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
-import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 import org.springframework.util.StringUtils;
 
-@EnableCaching  //开启缓存注解功能
+/**
+ * Gateway 专属 Redis 配置
+ *
+ * <p>标准 {@link org.springframework.data.redis.core.RedisTemplate}、{@link org.springframework.data.redis.core.StringRedisTemplate}
+ * 和 {@link org.springframework.data.redis.cache.RedisCacheConfiguration} 由 {@code im-starter-redis}
+ * 自动配置提供，此处仅保留 Gateway 需要的：
+ * <ul>
+ *   <li>{@link ReactiveRedisTemplate} — 响应式操作（WebFlux 网关需要）</li>
+ *   <li>{@link RedissonClient} — 分布式锁与布隆过滤器</li>
+ * </ul>
+ */
 @Configuration
 public class RedisConfig {
 
     /**
-     * 创建模板对象，使用自定义的序列化方式
+     * 响应式 RedisTemplate — 使用与全局一致的 JSON 序列化器
      *
-     * @param factory
-     * @return
+     * @param factory 响应式 Redis 连接工厂
+     * @return {@link ReactiveRedisTemplate}
      */
     @Bean
     public ReactiveRedisTemplate<String, Object> reactiveRedisTemplate(ReactiveRedisConnectionFactory factory) {
-        RedisSerializer<Object> valueSerializer = redisValueSerializer();
-        
+        StringRedisSerializer keySerializer = new StringRedisSerializer();
+
         RedisSerializationContext<String, Object> context = RedisSerializationContext
-                .<String, Object>newSerializationContext()
-                .key(new StringRedisSerializer())
-                .value(valueSerializer)
-                .hashKey(new StringRedisSerializer())
-                .hashValue(valueSerializer)
+                .<String, Object>newSerializationContext(keySerializer)
+                .value(RedisSerializationFactory.valueSerializer())
+                .hashKey(keySerializer)
+                .hashValue(RedisSerializationFactory.valueSerializer())
                 .build();
-                
+
         return new ReactiveRedisTemplate<>(factory, context);
     }
 
-
-    @Bean
-    public RedisTemplate<String, Object> redisTemplate(RedisConnectionFactory factory) {
-        RedisTemplate<String, Object> template = new RedisTemplate<>();
-        template.setConnectionFactory(factory);
-        RedisSerializer<Object> valueSerializer = redisValueSerializer();
-
-        // 设置 key 和 value 的序列化规则
-        template.setKeySerializer(new StringRedisSerializer());
-        template.setValueSerializer(valueSerializer);
-        template.setHashKeySerializer(new StringRedisSerializer());
-        template.setHashValueSerializer(valueSerializer);
-
-        template.afterPropertiesSet();
-        return template;
-    }
-
+    /**
+     * Redisson 客户端 — 分布式锁、布隆过滤器
+     *
+     * @param address Redisson 地址（spring.data.redis.redisson.address）
+     * @param username Redis 用户名
+     * @param password Redis 密码
+     * @return {@link RedissonClient}
+     */
     @Bean(destroyMethod = "shutdown")
     public RedissonClient redissonClient(
             @Value("${spring.data.redis.redisson.address:}") String address,
+            @Value("${spring.data.redis.host:127.0.0.1}") String host,
+            @Value("${spring.data.redis.port:6379}") int port,
             @Value("${spring.data.redis.username:}") String username,
             @Value("${spring.data.redis.password:}") String password) {
         if (!StringUtils.hasText(address)) {
-            return Redisson.create();
+            address = "redis://" + host + ":" + port;
         }
 
         Config config = new Config();
@@ -89,27 +75,5 @@ public class RedisConfig {
             config.useSingleServer().setPassword(password);
         }
         return Redisson.create(config);
-    }
-
-    private RedisSerializer<Object> redisValueSerializer() {
-        return new GenericJackson2JsonRedisSerializer(createRedisObjectMapper());
-    }
-
-    private ObjectMapper createRedisObjectMapper() {
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.setSerializationInclusion(JsonInclude.Include.ALWAYS);
-        objectMapper.configure(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false);
-        objectMapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
-        objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-        objectMapper.registerModule(new JavaTimeModule());
-        objectMapper.registerModule(new Jdk8Module());
-        objectMapper.registerModule(new ParameterNamesModule());
-        objectMapper.setVisibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.ANY);
-        objectMapper.activateDefaultTyping(
-                LaissezFaireSubTypeValidator.instance,
-                ObjectMapper.DefaultTyping.EVERYTHING,
-                JsonTypeInfo.As.PROPERTY
-        );
-        return objectMapper;
     }
 }

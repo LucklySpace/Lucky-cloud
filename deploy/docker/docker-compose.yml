@@ -1,21 +1,37 @@
-version: "3.9"
+# ============================================================
+# Lucky Cloud - Infrastructure Services (Redis / Postgres / MinIO / Nacos / RabbitMQ)
+# ============================================================
+# Usage:
+#   docker compose -f docker-compose.yml --env-file .env up -d
+# ============================================================
 
 services:
 
   redis:
-    image: redis
+    image: redis:7-alpine
     container_name: lucky-cloud-redis
+    restart: unless-stopped
     ports:
       - "6379:6379"
     volumes:
       - ../redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
       - redis_data:/data
-    command: redis-server /usr/local/etc/redis/redis.conf
-
+    command: redis-server /usr/local/etc/redis/redis.conf --requirepass ${REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD} ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
 
   postgres:
     image: pgvector/pgvector:pg16
     container_name: lucky-cloud-postgres
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -25,11 +41,21 @@ services:
     volumes:
       - ../sql:/docker-entrypoint-initdb.d:ro
       - postgres_data:/var/lib/postgresql/data
-
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
 
   minio:
-    image: minio/minio
+    image: minio/minio:RELEASE.2025-06-13T11-33-47Z
     container_name: lucky-cloud-minio
+    restart: unless-stopped
     ports:
       - "9000:9000"
       - "9090:9090"
@@ -39,11 +65,21 @@ services:
     volumes:
       - minio_data:/data
     command: server /data --console-address ":9090" --address ":9000"
-
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
 
   nacos:
     image: nacos/nacos-server:v3.1.0
     container_name: lucky-cloud-nacos
+    restart: unless-stopped
     ports:
       - "8080:8080"
       - "8848:8848"
@@ -51,34 +87,48 @@ services:
     environment:
       PREFER_HOST_MODE: hostname
       MODE: standalone
+      NACOS_AUTH_ENABLE: ${NACOS_AUTH_ENABLE:-false}
       NACOS_AUTH_IDENTITY_KEY: ${NACOS_AUTH_IDENTITY_KEY}
       NACOS_AUTH_IDENTITY_VALUE: ${NACOS_AUTH_IDENTITY_VALUE}
-      NACOS_AUTH_TOKEN: SecretKey012345678901234567890123456789012345678901234567890123456789
+      NACOS_AUTH_TOKEN: ${NACOS_AUTH_TOKEN}
     tty: true
     healthcheck:
-      test: [ "CMD", "curl", "-f", "http://localhost:8848/nacos/v1/console/health/readiness" ]
+      test: ["CMD", "curl", "-f", "http://localhost:8080/v3/console/health/readiness"]
       interval: 10s
       timeout: 5s
       retries: 10
       start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
 
   rabbitmq:
-    image: rabbitmq
+    image: rabbitmq:3.13-management-alpine
     container_name: lucky-cloud-mq
+    restart: unless-stopped
     ports:
       - "15672:15672"
-      - "5671:5671"
       - "5672:5672"
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
     tty: true
-    command: rabbitmq-server
-
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
 
 #  srs:
 #    image: registry.cn-hangzhou.aliyuncs.com/ossrs/srs:6.0-d2
 #    container_name: lucky-cloud-srs
+#    restart: unless-stopped
 #    ports:
 #      - "1935:1935"
 #      - "1985:1985"

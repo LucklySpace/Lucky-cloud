@@ -1,6 +1,7 @@
 package com.xy.lucky.oss.util;
 
 import com.amazonaws.services.s3.model.ObjectMetadata;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.amazonaws.services.s3.model.S3Object;
 import com.xy.lucky.oss.client.OssProperties;
 import com.xy.lucky.oss.client.OssTemplate;
@@ -21,6 +22,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 
+import java.io.FilterInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -69,7 +72,7 @@ public class OssUtils {
     @Resource
     private OssProperties ossProperties;
 
-    @DubboReference
+    @DubboReference(check = false, url = "${lucky.im.leaf.dubbo-url:}")
     private ImBizIdDubboService bizIdService;
 
     public String nextUploadId() {
@@ -110,7 +113,7 @@ public class OssUtils {
                     .build();
         } catch (Exception e) {
             log.error("initUpload 失败 object={} bucket={}", object, bucket, e);
-            throw new FileException("初始化上传失败: " + e.getMessage());
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "初始化上传失败: " + e.getMessage());
         }
     }
 
@@ -128,7 +131,7 @@ public class OssUtils {
     public FileChunkVo initMultiPartUpload(OssFilePo req) {
         Integer partNum = req.getPartNum();
         if (partNum == null || partNum < 1) {
-            throw new FileException("分片数量必须大于0");
+            throw new FileException(ResultCode.PARAM_ERROR, "分片数量必须大于0");
         }
         String bucket = getOrCreateBucketByFileName(req.getFileName());
         String object = getObjectName(generatePath(), req.getFileName());
@@ -153,7 +156,7 @@ public class OssUtils {
                     .build();
         } catch (Exception e) {
             log.error("initMultiPartUpload 失败 object={} bucket={}", object, bucket, e);
-            throw new FileException("初始化分片上传失败: " + e.getMessage());
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "初始化分片上传失败: " + e.getMessage());
         }
     }
 
@@ -176,32 +179,32 @@ public class OssUtils {
             log.info("开始合并分片 bucket={} object={} uploadId={}", bucket, object, uploadId);
 
             if (partNum == null || partNum < 1) {
-                throw new FileException("分片信息异常");
+                throw new FileException(ResultCode.FILE_CHUNK_INVALID, "分片信息异常");
             }
 
             if (partNum == 1) {
                 if (!ossTemplate.doesObjectExist(bucket, object)) {
-                    throw new FileException("文件尚未上传完成");
+                    throw new FileException(ResultCode.FILE_NOT_COMPLETED, "文件尚未上传完成");
                 }
             } else {
                 List<Integer> uploadedParts = ossTemplate.listUploadedParts(bucket, object, uploadId);
                 TreeMap<String, String> undone = getPendingChunkUploadUrls(req, uploadedParts);
                 if (!undone.isEmpty()) {
-                    throw new FileException("仍有分片未上传完成，剩余分片数=" + undone.size());
+                    throw new FileException(ResultCode.FILE_NOT_COMPLETED, "仍有分片未上传完成，剩余分片数=" + undone.size());
                 }
                 ossTemplate.completeMultipartUpload(bucket, object, uploadId);
             }
 
             String path = getPresignedGetUrl(bucket, object);
             if (path == null) {
-                throw new FileException("生成文件访问地址失败");
+                throw new FileException(ResultCode.FILE_OPERATION_FAILED, "生成文件访问地址失败");
             }
             log.info("合并完成 bucket={} object={} path={}", bucket, object, path);
             return path;
 
         } catch (Exception e) {
             log.error("合并分片失败 bucket={} object={} uploadId={}", bucket, object, uploadId, e);
-            throw new FileException("合并分片失败: " + e.getMessage());
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "合并分片失败: " + e.getMessage());
         }
     }
 
@@ -225,7 +228,7 @@ public class OssUtils {
             builder.setUploadId(uploadId);
 
             if (partNum == null || partNum < 1) {
-                throw new FileException("分片信息异常");
+                throw new FileException(ResultCode.FILE_CHUNK_INVALID, "分片信息异常");
             }
 
             if (partNum == 1) {
@@ -244,7 +247,7 @@ public class OssUtils {
             return builder;
         } catch (Exception e) {
             log.error("获取上传进度失败 bucket={} object={} uploadId={}", bucket, object, uploadId, e);
-            throw new FileException("获取上传进度失败: " + e.getMessage());
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "获取上传进度失败: " + e.getMessage());
         }
     }
 
@@ -265,7 +268,7 @@ public class OssUtils {
             return bucketName;
         } catch (Exception e) {
             log.error("创建桶失败 bucket={}", bucketName, e);
-            throw new FileException("创建桶失败: " + e.getMessage());
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "创建桶失败: " + e.getMessage());
         }
     }
 
@@ -310,12 +313,16 @@ public class OssUtils {
      * @param contentType 内容类型
      */
     public void uploadFile(String bucketName, String objectName, InputStream is, String contentType) {
+        uploadFile(bucketName, objectName, is, contentType, -1L);
+    }
+
+    public void uploadFile(String bucketName, String objectName, InputStream is, String contentType, long contentLength) {
         try {
-            ossTemplate.putObject(bucketName, objectName, is, contentType);
+            ossTemplate.putObject(bucketName, objectName, is, contentType, contentLength);
             log.info("上传成功 {}/{}", bucketName, objectName);
         } catch (Exception e) {
             log.error("上传失败 {}/{}", bucketName, objectName, e);
-            throw new FileException("上传失败: " + e.getMessage());
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "上传失败: " + e.getMessage());
         }
     }
 
@@ -366,27 +373,31 @@ public class OssUtils {
                 return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE).build();
             }
 
-            // 获取对象内容 —— 使用 try-with-resources 确保关闭
             S3Object s3Object = ossTemplate.getObject(bucket, object);
-            try (InputStream is = s3Object.getObjectContent()) {
-                // 跳到起始位置
-                is.skip(start);
-
-                HttpHeaders headers = new HttpHeaders();
-                headers.setContentDisposition(ContentDisposition.builder("attachment")
-                        .filename(fileName, StandardCharsets.UTF_8)
-                        .build());
-                headers.add(HttpHeaders.ACCEPT_RANGES, "bytes");
-                headers.add(HttpHeaders.CONTENT_TYPE, metadata.getContentType());
-                headers.setContentLength(end - start + 1L);
-
-                if (hasRange) {
-                    headers.set(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + fileSize);
+            InputStream is = s3Object.getObjectContent();
+            long skipped = is.skip(start);
+            while (skipped < start) {
+                long delta = is.skip(start - skipped);
+                if (delta <= 0) {
+                    break;
                 }
-
-                HttpStatus status = hasRange ? HttpStatus.PARTIAL_CONTENT : HttpStatus.OK;
-                return ResponseEntity.status(status).headers(headers).body(new InputStreamResource(is));
+                skipped += delta;
             }
+
+            HttpHeaders headers = new HttpHeaders();
+            headers.setContentDisposition(ContentDisposition.builder("attachment")
+                    .filename(fileName, StandardCharsets.UTF_8)
+                    .build());
+            headers.add(HttpHeaders.ACCEPT_RANGES, "bytes");
+            headers.add(HttpHeaders.CONTENT_TYPE, metadata.getContentType());
+            headers.setContentLength(end - start + 1L);
+
+            if (hasRange) {
+                headers.set(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + fileSize);
+            }
+
+            HttpStatus status = hasRange ? HttpStatus.PARTIAL_CONTENT : HttpStatus.OK;
+            return ResponseEntity.status(status).headers(headers).body(new InputStreamResource(new LimitedInputStream(is, end - start + 1L)));
 
         } catch (IllegalArgumentException iae) {
             log.warn("下载参数非法 bucket={} object={} range={}", bucket, object, range, iae);
@@ -440,7 +451,7 @@ public class OssUtils {
         try {
             ossTemplate.abortMultipartUpload(bucket, object, uploadId);
         } catch (Exception e) {
-            throw new FileException("取消分片上传失败: " + e.getMessage());
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "取消分片上传失败: " + e.getMessage());
         }
     }
 
@@ -482,6 +493,39 @@ public class OssUtils {
      */
     public String generatePath() {
         return LocalDate.now().format(DATE_FORMATTER) + "/";
+    }
+
+    private static final class LimitedInputStream extends FilterInputStream {
+        private long remaining;
+
+        private LimitedInputStream(InputStream in, long limit) {
+            super(in);
+            this.remaining = Math.max(0L, limit);
+        }
+
+        @Override
+        public int read() throws IOException {
+            if (remaining <= 0) {
+                return -1;
+            }
+            int value = super.read();
+            if (value >= 0) {
+                remaining--;
+            }
+            return value;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            if (remaining <= 0) {
+                return -1;
+            }
+            int read = super.read(b, off, (int) Math.min(len, remaining));
+            if (read > 0) {
+                remaining -= read;
+            }
+            return read;
+        }
     }
 
     /**

@@ -1,6 +1,7 @@
 package com.xy.lucky.platform.service;
 
 import com.xy.lucky.platform.config.EmailProperties;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.platform.config.SmsProperties;
 import com.xy.lucky.platform.domain.enums.NotifyStatus;
 import com.xy.lucky.platform.domain.enums.NotifyType;
@@ -38,10 +39,10 @@ public class NotifyService {
      */
     public Boolean sendEmail(EmailVo email) {
         if (!emailProperties.isEnabled()) {
-            throw new NotifyException("邮件服务未启用");
+            throw new NotifyException(ResultCode.NOTIFY_SERVICE_DISABLED, "邮件服务未启用");
         }
         if (!StringUtils.hasText(emailProperties.getDefaultProvider())) {
-            throw new NotifyException("邮件供应商未配置");
+            throw new NotifyException(ResultCode.NOTIFY_PROVIDER_UNCONFIGURED, "邮件供应商未配置");
         }
         emailSender = resolveEmailSender();
         Boolean result = emailSender.send(email);
@@ -63,10 +64,10 @@ public class NotifyService {
      */
     public Boolean sendSms(SmsVo sms) {
         if (!smsProperties.isEnabled()) {
-            throw new NotifyException("短信服务未启用");
+            throw new NotifyException(ResultCode.NOTIFY_SERVICE_DISABLED, "短信服务未启用");
         }
         if (!StringUtils.hasText(smsProperties.getDefaultProvider())) {
-            throw new NotifyException("短信供应商未配置");
+            throw new NotifyException(ResultCode.NOTIFY_PROVIDER_UNCONFIGURED, "短信供应商未配置");
         }
         smsSender = resolveSmsSender();
         Boolean result = smsSender.send(sms);
@@ -92,7 +93,7 @@ public class NotifyService {
         if ("smtp".equalsIgnoreCase(provider)) {
             return emailSender == null ? new SmtpEmailSender(emailProperties.getSmtp()) : emailSender;
         }
-        throw new NotifyException("不支持的邮件供应商: " + provider);
+        throw new NotifyException(ResultCode.NOTIFY_PROVIDER_UNSUPPORTED, "不支持的邮件供应商: " + provider);
     }
 
     /**
@@ -105,7 +106,7 @@ public class NotifyService {
         if ("zhenzi".equalsIgnoreCase(provider)) {
             return smsSender == null ? new ZhenziSmsSender(smsProperties.getZhenzi()) : smsSender;
         }
-        throw new NotifyException("不支持的短信供应商: " + provider);
+        throw new NotifyException(ResultCode.NOTIFY_PROVIDER_UNSUPPORTED, "不支持的短信供应商: " + provider);
     }
 
     /**

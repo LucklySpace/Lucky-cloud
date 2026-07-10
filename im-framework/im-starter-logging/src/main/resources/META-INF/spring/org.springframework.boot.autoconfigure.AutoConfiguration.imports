@@ -1,1 +1,3 @@
 com.xy.lucky.logging.config.ImLoggingAutoConfiguration
+com.xy.lucky.logging.config.ImReactiveLoggingAutoConfiguration
+com.xy.lucky.logging.config.ImServletLoggingAutoConfiguration

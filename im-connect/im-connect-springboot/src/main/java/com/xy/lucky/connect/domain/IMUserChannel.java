@@ -42,11 +42,6 @@ public class IMUserChannel {
     @NoArgsConstructor
     public static class UserChannel {
         /**
-         * Netty Channel ID (LongText)
-         */
-        private String channelId;
-
-        /**
          * 具体设备类型（如 ANDROID, IOS, WIN）
          */
         private IMDeviceType deviceType;

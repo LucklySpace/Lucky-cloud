@@ -48,4 +48,9 @@ public class MessageDubboServiceImpl implements MessageDubboService {
     public void sendGroupAction(IMGroupAction dto) {
         messageService.sendGroupAction(dto);
     }
+
+    @Override
+    public void pushRealtimeToUser(Integer code, Object data, String userId) {
+        messageService.pushRealtimeToUser(code, data, userId);
+    }
 }

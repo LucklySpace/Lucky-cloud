@@ -87,4 +87,18 @@ lucky:
   im:
     message:
       dispatch:
-        queue-capacity: 20000
+        # 高 TPS 调优（按机器/broker 能力微调）
+        worker-size: 16              # 发布并行度；建议 ≈ CPU 核数，过高会压 broker 连接
+        queue-capacity: 50000        # 内存分发缓冲，扛突发洪峰
+        outbox-batch:
+          enabled: true
+          batch-size: 512            # 更大攒批，进一步摊薄每消息 DB 往返
+          flush-interval-ms: 20
+          max-wait-ms: 3000
+          queue-capacity: 50000
+        outbox-recovery-limit: 1000
+        outbox-recovery-interval-ms: 30000
+        outbox-recovery-stale-ms: 60000
+      sequence:
+        block-size: 256             # 段式发号：每 256 条同会话消息一次 Redis 往返
+        max-sessions: 500000        # 热会话段缓存，按业务会话规模调大/调小

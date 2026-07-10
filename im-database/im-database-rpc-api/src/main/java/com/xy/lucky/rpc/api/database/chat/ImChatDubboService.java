@@ -62,6 +62,25 @@ public interface ImChatDubboService {
     Boolean createOrModify(ImChatPo chatPo);
 
     /**
+     * 收到新消息时，对<b>已存在</b>的会话视图做原子更新：接收方未读 {@code +1}（真实计数，
+     * 与序号是否连续无关），发送方视图未读清零并推进读游标；会话头（last_message_id/last_chat_time/
+     * sequence）随最新序号前移（sequence 取 GREATEST 防乱序回退）。
+     *
+     * @param head       会话头（owner/session/lastMessageId/sequence/lastChatTime）
+     * @param senderView 是否发送方自己的视图
+     * @return 是否命中已存在会话行；{@code false} 表示会话尚不存在，需调用 {@link #createChatView(ImChatPo)} 新建
+     */
+    Boolean incrementChatViewIfExists(ImChatPo head, boolean senderView);
+
+    /**
+     * 新建会话视图（head 需已含 chatId/unreadCount/readSeq）。
+     *
+     * @return 成功返回 {@code true}；命中「用户-会话」唯一键（并发下他人已建）返回 {@code false}，
+     *         由调用方回退到 {@link #incrementChatViewIfExists(ImChatPo, boolean)} 自增。
+     */
+    Boolean createChatView(ImChatPo head);
+
+    /**
      * 删除会话信息
      *
      * @param chatId 会话视图ID

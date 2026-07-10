@@ -28,6 +28,7 @@ public class DubboOutboxRecordService implements OutboxRecordService {
 
     private final OutboxStateMachine stateMachine;
     private final MessageRpcClients messageRpcClients;
+    private final OutboxBatchInserter batchInserter;
 
     /**
      * 创建待发送 Outbox 记录。
@@ -39,20 +40,28 @@ public class DubboOutboxRecordService implements OutboxRecordService {
      * @return Outbox 主键 ID
      */
     @Override
-    public Long createPending(String messageId, String payload, String exchange, String routingKey) {
+    public Long createPending(String messageId, String sessionId, String payload, String exchange, String routingKey) {
         Long businessMessageId = parseRequiredLong(messageId, "messageId");
+        // 分片键：会话消息用 sessionId（与消息表 session_id 同片共置）；
+        // 控制类(视频信令)/离线补投无 sessionId 时用 messageId 兜底均匀分布
+        Long shardSessionId = StringUtils.hasText(sessionId) ? parseOptionalLong(sessionId) : null;
+        if (shardSessionId == null) {
+            shardSessionId = businessMessageId;
+        }
         Long outboxId = messageRpcClients.getBizIdService().nextOutboxId();
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         ImOutboxPo po = new ImOutboxPo()
                 .setId(outboxId)
                 .setMessageId(businessMessageId)
+                .setShardKey(shardSessionId)
                 .setPayload(payload)
                 .setExchange(exchange)
                 .setRoutingKey(routingKey)
                 .setAttempts(0)
                 .setOutboxStatus(stateMachine.transit(null, OutboxEvent.CREATE).value())
                 .setNextTryTime(now);
-        if (!Boolean.TRUE.equals(outboxDubboService.create(po))) {
+        // group commit：阻塞到本条所在批次落库才返回，持久化后再发布的不变量不变
+        if (!batchInserter.submit(po)) {
             throw new IllegalStateException("创建 Outbox 记录失败");
         }
         return outboxId;
@@ -65,8 +74,8 @@ public class DubboOutboxRecordService implements OutboxRecordService {
      * @param attempts 当前尝试次数
      */
     @Override
-    public void markSent(Long outboxId, int attempts) {
-        updateById(outboxId, current -> stateMachine.transit(current, OutboxEvent.BROKER_ACK), attempts, null, null);
+    public void markSent(Long outboxId, Long shardKey, int attempts) {
+        updateById(outboxId, shardKey, current -> stateMachine.transit(current, OutboxEvent.BROKER_ACK), attempts, null, null);
     }
 
     /**
@@ -78,8 +87,8 @@ public class DubboOutboxRecordService implements OutboxRecordService {
      * @param reason    失败原因
      */
     @Override
-    public void markPendingForRetry(Long outboxId, int attempts, long nextTryAt, String reason) {
-        updateById(outboxId, current -> stateMachine.transit(current, OutboxEvent.BROKER_NACK), attempts, nextTryAt, reason);
+    public void markPendingForRetry(Long outboxId, Long shardKey, int attempts, long nextTryAt, String reason) {
+        updateById(outboxId, shardKey, current -> stateMachine.transit(current, OutboxEvent.BROKER_NACK), attempts, nextTryAt, reason);
     }
 
     /**
@@ -90,8 +99,8 @@ public class DubboOutboxRecordService implements OutboxRecordService {
      * @param reason   死信原因
      */
     @Override
-    public void markDlx(Long outboxId, int attempts, String reason) {
-        updateById(outboxId, current -> stateMachine.transit(current, OutboxEvent.RETRY_EXHAUSTED), attempts, null, reason);
+    public void markDlx(Long outboxId, Long shardKey, int attempts, String reason) {
+        updateById(outboxId, shardKey, current -> stateMachine.transit(current, OutboxEvent.RETRY_EXHAUSTED), attempts, null, reason);
     }
 
     /**
@@ -123,9 +132,11 @@ public class DubboOutboxRecordService implements OutboxRecordService {
     }
 
     @Override
-    public List<ImOutboxPo> recoverPending(int limit) {
+    public List<ImOutboxPo> recoverPending(long dueBeforeEpochMs, int limit) {
         int safeLimit = Math.max(1, Math.min(limit, 1000));
-        List<ImOutboxPo> records = outboxDubboService.queryByStatus(OutboxStatus.PENDING.value(), safeLimit);
+        // 走 DB 侧 (status, next_try_time) 索引，只取到期/陈旧记录、按时间升序，避免全量捞 PENDING + 应用层过滤
+        List<ImOutboxPo> records = outboxDubboService.queryRecoverable(
+                OutboxStatus.PENDING.value(), dueBeforeEpochMs, safeLimit);
         return records == null ? List.of() : records;
     }
 
@@ -139,6 +150,7 @@ public class DubboOutboxRecordService implements OutboxRecordService {
      * @param reason             失败原因
      */
     private void updateById(Long outboxId,
+                            Long shardKey,
                             java.util.function.Function<OutboxStatus, OutboxStatus> nextStateSupplier,
                             int attempts,
                             Long nextTryAt,
@@ -146,14 +158,17 @@ public class DubboOutboxRecordService implements OutboxRecordService {
         if (outboxId == null) {
             return;
         }
-        ImOutboxPo original = outboxDubboService.queryOne(outboxId);
+        // 带 shard_key 走单分片精确路由；缺失时回退全分片(仅极端兜底)
+        ImOutboxPo original = shardKey != null
+                ? outboxDubboService.queryOneByShard(outboxId, shardKey)
+                : outboxDubboService.queryOne(outboxId);
         if (original == null) {
             return;
         }
         OutboxStatus current = OutboxStatus.from(original.getOutboxStatus());
         OutboxStatus next = nextStateSupplier.apply(current);
+        // update 仅承载待改列（不含 id）：id + shard_key 走 WHERE 精确路由
         ImOutboxPo update = new ImOutboxPo()
-                .setId(outboxId)
                 .setOutboxStatus(next.value())
                 .setAttempts(Math.max(0, attempts));
         if (nextTryAt != null) {
@@ -163,7 +178,12 @@ public class DubboOutboxRecordService implements OutboxRecordService {
             String trimmed = reason.length() > 1024 ? reason.substring(0, 1024) : reason;
             update.setLastError(trimmed);
         }
-        outboxDubboService.modify(update);
+        if (shardKey != null) {
+            outboxDubboService.modifyByShard(update, outboxId, shardKey);
+        } else {
+            update.setId(outboxId);
+            outboxDubboService.modify(update);
+        }
         if (next == OutboxStatus.DLX) {
             log.warn("outbox 进入 DLX: outboxId={}, messageId={}, attempts={}, reason={}",
                     outboxId, original.getMessageId(), attempts, update.getLastError());

@@ -32,4 +32,16 @@ public interface OfflineMessageService {
      */
     default void ack(String userId, List<OfflineMessageRecord> records) {
     }
+
+    /**
+     * 客户端已确认收到业务消息后，按用户 + 消息 ID 清理对应离线记录。
+     * <p>
+     * 该确认与 {@link #ack(String, List)} 的 outbox 入链路确认不同：只有客户端 ACK
+     * 后才删除离线记录，避免补发过程中 broker/outbox 成功但客户端未真正收到时永久丢失。
+     *
+     * @param userId    用户 ID
+     * @param messageId 业务消息 ID
+     */
+    default void acknowledgeDelivered(String userId, String messageId) {
+    }
 }

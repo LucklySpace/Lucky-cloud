@@ -9,11 +9,15 @@ import com.xy.lucky.general.response.domain.ResultCode;
 public class ReleaseException extends GlobalException {
 
     public ReleaseException(String message) {
-        super(message);
+        super(ResultCode.RELEASE_OPERATION_FAILED, message);
     }
 
     public ReleaseException(ResultCode resultEnum) {
         super(resultEnum);
+    }
+
+    public ReleaseException(ResultCode resultEnum, String message) {
+        super(resultEnum, message);
     }
 
 }

@@ -32,6 +32,15 @@ public class LightweightTimeWheel {
     private volatile ScheduledFuture<?> tickerFuture;
 
     /**
+     * 调度锁 — 确保 {@link #schedule} 的「读取 currentTick + 计算槽位 + 入队」
+     * 与 {@link #onTick} 的「推进 currentTick + 处理槽位」互斥，消除 TOCTOU 竞态。
+     * <p>
+     * 锁粒度极小：schedule 仅持有读+offer 的时间，onTick 仅持有 incrementAndGet 的时间，
+     * 桶处理在锁外执行，不影响吞吐。
+     */
+    private final Object scheduleLock = new Object();
+
+    /**
      * 创建时间轮。
      *
      * @param tickMs      每个槽位代表的毫秒数
@@ -101,27 +110,25 @@ public class LightweightTimeWheel {
         long ticks = Math.max(1, (safeDelay + tickMs - 1) / tickMs);
         long rounds = (ticks - 1) / wheelSize;
 
-        // 防止竞态：schedule() 与 onTick() 并发时，确保任务不会被加入
-        // 当前 tick 已处理过的槽位。在 currentTick 锁定后读取，
-        // 如果 targetTick 落在当前或已处理的 tick，强制推后一个 ticks。
-        long baseTick;
-        long targetTick;
-        int slot;
-        do {
-            baseTick = currentTick.get();
-            targetTick = baseTick + ticks;
-            // 若 currentTick 在此期间被 onTick 推进，重算
-        } while (currentTick.get() != baseTick);
-
-        slot = (int) (targetTick % wheelSize);
-        buckets.get(slot).offer(new TimeoutTask(task, rounds));
+        // 加锁确保「读取 currentTick → 计算 targetTick → 入队」与 onTick 的
+        // 「incrementAndGet → 处理桶」互斥，杜绝任务被加入已处理槽位导致延迟一圈的竞态。
+        synchronized (scheduleLock) {
+            long baseTick = currentTick.get();
+            long targetTick = baseTick + ticks;
+            int slot = (int) (targetTick % wheelSize);
+            buckets.get(slot).offer(new TimeoutTask(task, rounds));
+        }
     }
 
     private void onTick() {
         if (!started.get()) {
             return;
         }
-        long tick = currentTick.incrementAndGet();
+        // 在锁内推进 currentTick，确保 schedule 看到的 currentTick 与桶处理顺序一致
+        long tick;
+        synchronized (scheduleLock) {
+            tick = currentTick.incrementAndGet();
+        }
         int slot = (int) (tick % wheelSize);
         ConcurrentLinkedQueue<TimeoutTask> bucket = buckets.get(slot);
         int size = bucket.size();

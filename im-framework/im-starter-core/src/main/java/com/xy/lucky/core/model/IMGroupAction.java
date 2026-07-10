@@ -14,9 +14,8 @@ import java.io.Serializable;
 import java.util.List;
 
 /**
- * 通用群组操作 DTO
- * <p>
- * 通过 actionType 区分操作；使用 Validation Groups 做字段校验。
+ * 通用群组操作 DTO —— 走 {@code GROUP_OPERATION(1005)} 信封，承载踢人/设管理员/禁言/移交/解散等。
+ * 具体操作由消息体 GroupOperationMessageBody.operationType（IMessageContentType 400-420）区分。
  */
 @Data
 @SuperBuilder

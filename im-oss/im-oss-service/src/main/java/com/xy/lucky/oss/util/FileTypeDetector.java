@@ -1,6 +1,7 @@
 package com.xy.lucky.oss.util;
 
 import com.xy.lucky.oss.config.UploadWhitelistProperties;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.oss.enums.StorageBucketEnum;
 import com.xy.lucky.oss.exception.FileException;
 import lombok.RequiredArgsConstructor;
@@ -36,7 +37,7 @@ public class FileTypeDetector {
      */
     public DetectedFileType detect(MultipartFile file) {
         if (file == null || file.isEmpty()) {
-            throw new FileException("上传文件不能为空");
+            throw new FileException(ResultCode.PARAM_ERROR, "上传文件不能为空");
         }
         try (InputStream inputStream = new BufferedInputStream(file.getInputStream())) {
             String mimeType = normalizeMimeType(tika.detect(inputStream));
@@ -44,7 +45,7 @@ public class FileTypeDetector {
             String extension = resolveExtensionByMimeType(mimeType);
             return new DetectedFileType(mimeType, extension, bucketEnum.getCode());
         } catch (IOException e) {
-            throw new FileException("文件类型检测失败");
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "文件类型检测失败");
         }
     }
 

@@ -39,10 +39,9 @@ public class ImConnectApplication {
      * 验证运行时环境
      */
     private static void validateRuntimeEnvironment() {
-        // 验证JVM版本
-        String javaVersion = System.getProperty("java.version");
-        if (!javaVersion.startsWith("21")) {
-            throw new RuntimeException("需要Java 21运行环境，当前版本：" + javaVersion);
+        int featureVersion = Runtime.version().feature();
+        if (featureVersion < 21) {
+            throw new RuntimeException("需要至少 Java 21 运行环境，当前版本：" + System.getProperty("java.version"));
         }
     }
 

@@ -402,7 +402,7 @@ CREATE TABLE "public"."im_friend_relation_ext" (
                                                    "is_top" int2 NOT NULL DEFAULT 0,
                                                    "is_hidden" int2 NOT NULL DEFAULT 0,
                                                    "label_ids" varchar(255) COLLATE "pg_catalog"."default",
-                                                   "extension_json" jsonb,
+                                                   "extension_json" json,
                                                    "shard_key" int8 NOT NULL DEFAULT 0,
                                                    "creator" varchar(64) COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
                                                    "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -428,7 +428,7 @@ COMMENT ON COLUMN "public"."im_friend_relation_ext"."is_disturb" IS '业务含�
 COMMENT ON COLUMN "public"."im_friend_relation_ext"."is_top" IS '业务含义：置顶；取值范围：0否/1是；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_friend_relation_ext"."is_hidden" IS '业务含义：是否隐藏；取值范围：0否/1是；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_friend_relation_ext"."label_ids" IS '业务含义：标签ID集合；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_friend_relation_ext"."extension_json" IS '业务含义：扩展信息JSON；取值范围：jsonb；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_friend_relation_ext"."extension_json" IS '业务含义：扩展信息JSON；取值范围：json；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_friend_relation_ext"."shard_key" IS '业务含义：分片键预留；取值范围：>=0；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_friend_relation_ext"."creator" IS '业务含义：创建者；取值范围：长度<=64；单位：无；必填：是；默认值：空字符串';
 COMMENT ON COLUMN "public"."im_friend_relation_ext"."create_time" IS '业务含义：创建时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
@@ -767,7 +767,7 @@ CREATE TABLE "public"."im_group_member_log" (
                                                 "change_type" int2 NOT NULL,
                                                 "change_reason" varchar(500) COLLATE "pg_catalog"."default",
                                                 "operator_id" int8,
-                                                "create_snapshot" jsonb,
+                                                "create_snapshot" json,
                                                 "shard_key" int8 NOT NULL DEFAULT 0,
                                                 "creator" varchar(64) COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
                                                 "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -786,7 +786,7 @@ COMMENT ON COLUMN "public"."im_group_member_log"."user_id" IS '业务含义：�
 COMMENT ON COLUMN "public"."im_group_member_log"."change_type" IS '业务含义：变动类型；取值范围：1加入/2主动退出/3管理员踢出/4后台移除/5转让群主/6禁言/7解禁/8修改资料；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_group_member_log"."change_reason" IS '业务含义：变动原因/备注；取值范围：长度<=500；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_group_member_log"."operator_id" IS '业务含义：操作人ID；取值范围：存在于 im_user 或 NULL；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_group_member_log"."create_snapshot" IS '业务含义：变更快照（JSON，记录关键字段以便审计回溯）；取值范围：jsonb；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_group_member_log"."create_snapshot" IS '业务含义：变更快照（JSON，记录关键字段以便审计回溯）；取值范围：json；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_group_member_log"."shard_key" IS '业务含义：分片键预留；取值范围：>=0；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_group_member_log"."creator" IS '业务含义：创建者；取值范围：长度<=64；单位：无；必填：是；默认值：空字符串';
 COMMENT ON COLUMN "public"."im_group_member_log"."create_time" IS '业务含义：创建时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
@@ -962,7 +962,7 @@ CREATE TABLE "public"."im_offline_message" (
                                                "id" int8 NOT NULL,
                                                "user_id" int8 NOT NULL,
                                                "message_id" int8 NOT NULL,
-                                               "payload" jsonb NOT NULL,
+                                               "payload" json NOT NULL,
                                                "delivery_status" int2 NOT NULL DEFAULT 0,
                                                "lock_token" varchar(128) COLLATE "pg_catalog"."default",
                                                "locked_until" timestamp(3),
@@ -985,7 +985,7 @@ CREATE TABLE "public"."im_offline_message" (
 COMMENT ON COLUMN "public"."im_offline_message"."id" IS '业务含义：主键ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_offline_message"."user_id" IS '业务含义：离线用户ID；取值范围：存在于 im_user；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_offline_message"."message_id" IS '业务含义：消息ID（雪花ID，对应私聊/群聊/系统消息分表）；取值范围：>0；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_offline_message"."payload" IS '业务含义：离线消息负载（JSON，可裁剪为路由+message_id）；取值范围：jsonb；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_offline_message"."payload" IS '业务含义：离线消息负载（JSON，可裁剪为路由+message_id）；取值范围：json；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_offline_message"."delivery_status" IS '业务含义：离线消息投递状态；取值范围：0待投递/1投递中；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_offline_message"."lock_token" IS '业务含义：离线消息 claim 锁令牌；取值范围：长度<=128；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_offline_message"."locked_until" IS '业务含义：claim 锁过期时间；取值范围：合法时间；单位：毫秒；必填：否；默认值：NULL';
@@ -1017,7 +1017,7 @@ DROP TABLE IF EXISTS "public"."im_outbox";
 CREATE TABLE "public"."im_outbox" (
                                       "id" int8 NOT NULL,
                                       "message_id" int8 NOT NULL,
-                                      "payload" jsonb NOT NULL,
+                                      "payload" json NOT NULL,
                                       "exchange" varchar(128) COLLATE "pg_catalog"."default" NOT NULL,
                                       "routing_key" varchar(128) COLLATE "pg_catalog"."default" NOT NULL,
                                       "attempts" int4 NOT NULL DEFAULT 0,
@@ -1038,7 +1038,7 @@ CREATE TABLE "public"."im_outbox" (
 
 COMMENT ON COLUMN "public"."im_outbox"."id" IS '业务含义：主键ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_outbox"."message_id" IS '业务含义：消息ID（雪花ID，对应私聊/群聊/系统消息分表）；取值范围：>0；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_outbox"."payload" IS '业务含义：投递负载（JSON）；取值范围：jsonb；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_outbox"."payload" IS '业务含义：投递负载（JSON）；取值范围：json；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_outbox"."exchange" IS '业务含义：目标交换机名称；取值范围：长度<=128；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_outbox"."routing_key" IS '业务含义：目标路由键/队列名；取值范围：长度<=128；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_outbox"."attempts" IS '业务含义：累积投递次数；取值范围：>=0；单位：次；必填：是；默认值：0';
@@ -1280,7 +1280,7 @@ CREATE TABLE "public"."im_system_notice" (
                                              "notice_type" int2 NOT NULL,
                                              "title" varchar(256) COLLATE "pg_catalog"."default",
                                              "content" text COLLATE "pg_catalog"."default" NOT NULL,
-                                             "payload" jsonb,
+                                             "payload" json,
                                              "priority" int2 NOT NULL DEFAULT 0,
                                              "notice_status" int2 NOT NULL DEFAULT 1,
                                              "publish_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -1301,7 +1301,7 @@ COMMENT ON COLUMN "public"."im_system_notice"."notice_id" IS '业务含义：通
 COMMENT ON COLUMN "public"."im_system_notice"."notice_type" IS '业务含义：通知类型；取值范围：smallint，具体值见字典；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_system_notice"."title" IS '业务含义：通知标题；取值范围：长度<=256；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_system_notice"."content" IS '业务含义：通知内容；取值范围：文本；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_system_notice"."payload" IS '业务含义：附加负载（JSON）；取值范围：jsonb；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_system_notice"."payload" IS '业务含义：附加负载（JSON）；取值范围：json；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_system_notice"."priority" IS '业务含义：优先级；取值范围：0普通/1重要/2紧急；单位：无；必填：是；默认值：0';
 COMMENT ON COLUMN "public"."im_system_notice"."notice_status" IS '业务含义：状态；取值范围：0下线/1上线；单位：无；必填：是；默认值：1';
 COMMENT ON COLUMN "public"."im_system_notice"."publish_time" IS '业务含义：发布时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
@@ -1478,6 +1478,73 @@ BEGIN;
 COMMIT;
 
 -- ----------------------------
+-- Table structure for im_sticker_pack
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."im_sticker";
+DROP TABLE IF EXISTS "public"."im_sticker_pack";
+CREATE TABLE "public"."im_sticker_pack" (
+    "id" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
+    "code" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
+    "name" varchar(128) COLLATE "pg_catalog"."default" NOT NULL,
+    "description" varchar(512) COLLATE "pg_catalog"."default",
+    "bucket" varchar(128) COLLATE "pg_catalog"."default",
+    "object_key" varchar(512) COLLATE "pg_catalog"."default",
+    "url" varchar(1024) COLLATE "pg_catalog"."default",
+    "enabled" bool NOT NULL DEFAULT true,
+    "heat" int8 NOT NULL DEFAULT 0,
+    "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "update_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+)
+;
+
+COMMENT ON COLUMN "public"."im_sticker_pack"."id" IS '表情包ID';
+COMMENT ON COLUMN "public"."im_sticker_pack"."code" IS '表情包编码';
+COMMENT ON COLUMN "public"."im_sticker_pack"."name" IS '表情包名称';
+COMMENT ON COLUMN "public"."im_sticker_pack"."description" IS '表情包描述';
+COMMENT ON COLUMN "public"."im_sticker_pack"."bucket" IS '封面所在桶';
+COMMENT ON COLUMN "public"."im_sticker_pack"."object_key" IS '封面对象Key';
+COMMENT ON COLUMN "public"."im_sticker_pack"."url" IS '封面访问URL';
+COMMENT ON COLUMN "public"."im_sticker_pack"."enabled" IS '是否启用';
+COMMENT ON COLUMN "public"."im_sticker_pack"."heat" IS '热度';
+COMMENT ON COLUMN "public"."im_sticker_pack"."create_time" IS '创建时间';
+COMMENT ON COLUMN "public"."im_sticker_pack"."update_time" IS '更新时间';
+COMMENT ON TABLE "public"."im_sticker_pack" IS '表情包表';
+
+-- ----------------------------
+-- Table structure for im_sticker
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."im_sticker";
+CREATE TABLE "public"."im_sticker" (
+    "id" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
+    "pack_id" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
+    "name" varchar(128) COLLATE "pg_catalog"."default" NOT NULL,
+    "tags" varchar(512) COLLATE "pg_catalog"."default",
+    "bucket" varchar(128) COLLATE "pg_catalog"."default",
+    "object_key" varchar(512) COLLATE "pg_catalog"."default",
+    "url" varchar(1024) COLLATE "pg_catalog"."default",
+    "sort" int4 NOT NULL DEFAULT 0,
+    "content_type" varchar(128) COLLATE "pg_catalog"."default",
+    "file_size" int8,
+    "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "update_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+)
+;
+
+COMMENT ON COLUMN "public"."im_sticker"."id" IS '表情ID';
+COMMENT ON COLUMN "public"."im_sticker"."pack_id" IS '所属表情包ID';
+COMMENT ON COLUMN "public"."im_sticker"."name" IS '表情名称';
+COMMENT ON COLUMN "public"."im_sticker"."tags" IS '标签，逗号分隔';
+COMMENT ON COLUMN "public"."im_sticker"."bucket" IS '对象所在桶';
+COMMENT ON COLUMN "public"."im_sticker"."object_key" IS '对象Key';
+COMMENT ON COLUMN "public"."im_sticker"."url" IS '访问URL';
+COMMENT ON COLUMN "public"."im_sticker"."sort" IS '包内排序';
+COMMENT ON COLUMN "public"."im_sticker"."content_type" IS '内容类型';
+COMMENT ON COLUMN "public"."im_sticker"."file_size" IS '文件大小，单位字节';
+COMMENT ON COLUMN "public"."im_sticker"."create_time" IS '创建时间';
+COMMENT ON COLUMN "public"."im_sticker"."update_time" IS '更新时间';
+COMMENT ON TABLE "public"."im_sticker" IS '表情条目表';
+
+-- ----------------------------
 -- Table structure for im_system_message
 -- ----------------------------
 DROP TABLE IF EXISTS "public"."im_system_message" CASCADE;
@@ -1580,7 +1647,7 @@ CREATE TABLE "public"."im_user_data" (
                                          "user_id" int8 NOT NULL,
                                          "nickname" varchar(100) COLLATE "pg_catalog"."default",
                                          "avatar" varchar(1024) COLLATE "pg_catalog"."default",
-                                         "gender" int2 NOT NULL DEFAULT 0,
+                                         "gender" int2 NOT NULL DEFAULT 1,
                                          "birthday" date,
                                          "location" varchar(50) COLLATE "pg_catalog"."default",
                                          "self_signature" varchar(255) COLLATE "pg_catalog"."default",
@@ -1589,7 +1656,7 @@ CREATE TABLE "public"."im_user_data" (
                                          "disable_add_friend" int2 NOT NULL DEFAULT 0,
                                          "is_silent" int2 NOT NULL DEFAULT 0,
                                          "user_type" int2 NOT NULL DEFAULT 1,
-                                         "user_extra" jsonb,
+                                         "user_extra" json,
                                          "shard_key" int8 NOT NULL DEFAULT 0,
                                          "creator" varchar(64) COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
                                          "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -1604,7 +1671,7 @@ CREATE TABLE "public"."im_user_data" (
 COMMENT ON COLUMN "public"."im_user_data"."user_id" IS '业务含义：用户ID；取值范围：存在于 im_user；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_user_data"."nickname" IS '业务含义：昵称；取值范围：长度<=100；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_user_data"."avatar" IS '业务含义：头像URL；取值范围：长度<=1024；单位：无；必填：否；默认值：NULL';
-COMMENT ON COLUMN "public"."im_user_data"."gender" IS '业务含义：性别；取值范围：0未知/1男/2女；单位：无；必填：是；默认值：0';
+COMMENT ON COLUMN "public"."im_user_data"."gender" IS '业务含义：性别；取值范围：0女/1男；单位：无；必填：是；默认值：1';
 COMMENT ON COLUMN "public"."im_user_data"."birthday" IS '业务含义：生日；取值范围：合法日期；单位：天；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_user_data"."location" IS '业务含义：地区/地址；取值范围：长度<=50；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_user_data"."self_signature" IS '业务含义：个性签名；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
@@ -1679,6 +1746,60 @@ COMMENT ON COLUMN "public"."im_user_device"."deleted_time" IS '业务含义：�
 COMMENT ON COLUMN "public"."im_user_device"."deleter" IS '业务含义：删除人；取值范围：长度<=64；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_user_device"."version" IS '业务含义：版本号（乐观锁）；取值范围：>=0；单位：无；必填：是；默认值：0';
 COMMENT ON TABLE "public"."im_user_device" IS '业务含义：用户设备表（多端登录/推送/风控）；取值范围：每个设备一行；单位：无；必填：是；默认值：无';
+
+-- ----------------------------
+-- Table structure for im_oss_file
+-- ----------------------------
+CREATE TABLE "public"."im_oss_file" (
+                                       "id" varchar(36) COLLATE "pg_catalog"."default" NOT NULL,
+                                       "upload_id" varchar(128) COLLATE "pg_catalog"."default",
+                                       "bucket_name" varchar(128) COLLATE "pg_catalog"."default",
+                                       "identifier" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
+                                       "file_name" varchar(512) COLLATE "pg_catalog"."default",
+                                       "file_type" varchar(128) COLLATE "pg_catalog"."default",
+                                       "object_key" varchar(512) COLLATE "pg_catalog"."default",
+                                       "content_type" varchar(128) COLLATE "pg_catalog"."default",
+                                       "suffix" varchar(10) COLLATE "pg_catalog"."default",
+                                       "file_size" int8,
+                                       "part_size" int8,
+                                       "part_num" int4 NOT NULL,
+                                       "is_finish" int4 DEFAULT 0,
+                                       "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+);
+
+ALTER TABLE "public"."im_oss_file" ADD CONSTRAINT "pk_im_oss_file" PRIMARY KEY ("id");
+CREATE UNIQUE INDEX "uk_im_oss_file_identifier" ON "public"."im_oss_file" USING btree ("identifier");
+CREATE INDEX "idx_im_oss_file_finish_time" ON "public"."im_oss_file" USING btree ("is_finish", "create_time");
+CREATE INDEX "idx_im_oss_file_bucket_object" ON "public"."im_oss_file" USING btree ("bucket_name", "object_key");
+
+COMMENT ON TABLE "public"."im_oss_file" IS '业务含义：OSS 文件元数据表；取值范围：每个文件/分片上传任务一行；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_oss_file"."identifier" IS '业务含义：文件唯一标识（MD5）；取值范围：长度<=64；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_oss_file"."is_finish" IS '业务含义：是否已完成上传；取值范围：0否/1是；单位：无；必填：否；默认值：0';
+
+-- ----------------------------
+-- Table structure for im_oss_file_image
+-- ----------------------------
+CREATE TABLE "public"."im_oss_file_image" (
+                                             "id" varchar(36) COLLATE "pg_catalog"."default" NOT NULL,
+                                             "upload_id" varchar(128) COLLATE "pg_catalog"."default",
+                                             "bucket_name" varchar(128) COLLATE "pg_catalog"."default",
+                                             "identifier" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
+                                             "file_name" varchar(512) COLLATE "pg_catalog"."default",
+                                             "file_type" varchar(128) COLLATE "pg_catalog"."default",
+                                             "object_key" varchar(512) COLLATE "pg_catalog"."default",
+                                             "content_type" varchar(128) COLLATE "pg_catalog"."default",
+                                             "suffix" varchar(10) COLLATE "pg_catalog"."default",
+                                             "file_size" int8,
+                                             "has_thumbnail" bool,
+                                             "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+);
+
+ALTER TABLE "public"."im_oss_file_image" ADD CONSTRAINT "pk_im_oss_file_image" PRIMARY KEY ("id");
+CREATE UNIQUE INDEX "uk_im_oss_file_image_identifier" ON "public"."im_oss_file_image" USING btree ("identifier");
+
+COMMENT ON TABLE "public"."im_oss_file_image" IS '业务含义：OSS 图片/媒体文件元数据表；取值范围：每个图片/媒体文件一行；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_oss_file_image"."identifier" IS '业务含义：文件唯一标识（MD5）；取值范围：长度<=64；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_oss_file_image"."has_thumbnail" IS '业务含义：是否生成缩略图；取值范围：false否/true是；单位：无；必填：否；默认值：NULL';
 
 -- ----------------------------
 -- Records of im_user_device
@@ -2167,6 +2288,16 @@ CREATE INDEX "idx_im_group_message_session" ON "public"."im_group_message" USING
 COMMENT ON INDEX "public"."idx_im_group_message_session" IS '按会话查询群聊消息索引';
 
 -- ----------------------------
+-- Primary Key structure for table im_sticker_pack
+-- ----------------------------
+ALTER TABLE "public"."im_sticker_pack" ADD CONSTRAINT "pk_im_sticker_pack" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Primary Key structure for table im_sticker
+-- ----------------------------
+ALTER TABLE "public"."im_sticker" ADD CONSTRAINT "pk_im_sticker" PRIMARY KEY ("id");
+
+-- ----------------------------
 -- Primary Key structure for table im_system_message
 -- ----------------------------
 ALTER TABLE "public"."im_system_message" ADD CONSTRAINT "pk_im_system_message" PRIMARY KEY ("message_id");
@@ -2317,12 +2448,12 @@ ALTER TABLE "public"."im_sensitive_word_type" ADD CONSTRAINT "pk_im_sensitive_wo
 -- ----------------------------
 CREATE UNIQUE INDEX "uk_im_session_group_id" ON "public"."im_session" USING btree (
     "group_id" "pg_catalog"."int8_ops" ASC NULLS LAST
-    ) WHERE session_type = 2 AND group_id IS NOT NULL AND deleted = false;
+    ) WHERE chat_type = 2 AND group_id IS NOT NULL AND deleted = false;
 COMMENT ON INDEX "public"."uk_im_session_group_id" IS '业务含义：群聊会话按群唯一索引（软删除可复用）；取值范围：group_id；单位：无；必填：是；默认值：无';
 CREATE UNIQUE INDEX "uk_im_session_single_pair" ON "public"."im_session" USING btree (
     LEAST(user_a_id, user_b_id) "pg_catalog"."int8_ops" ASC NULLS LAST,
     GREATEST(user_a_id, user_b_id) "pg_catalog"."int8_ops" ASC NULLS LAST
-    ) WHERE session_type = 1 AND deleted = false;
+    ) WHERE chat_type = 1 AND deleted = false;
 COMMENT ON INDEX "public"."uk_im_session_single_pair" IS '业务含义：单聊会话按用户对唯一索引（软删除可复用）；取值范围：user_a_id+user_b_id；单位：无；必填：是；默认值：无';
 
 -- ----------------------------
@@ -2335,7 +2466,7 @@ CREATE TRIGGER "trg_im_session_set_update_time" BEFORE UPDATE ON "public"."im_se
 -- ----------------------------
 -- Checks structure for table im_session
 -- ----------------------------
-ALTER TABLE "public"."im_session" ADD CONSTRAINT "ck_im_session_type_target" CHECK (session_type = 1 AND user_a_id IS NOT NULL AND user_b_id IS NOT NULL AND group_id IS NULL OR session_type = 2 AND group_id IS NOT NULL AND user_a_id IS NULL AND user_b_id IS NULL);
+ALTER TABLE "public"."im_session" ADD CONSTRAINT "ck_im_session_type_target" CHECK (chat_type = 1 AND user_a_id IS NOT NULL AND user_b_id IS NOT NULL AND group_id IS NULL OR chat_type = 2 AND group_id IS NOT NULL AND user_a_id IS NULL AND user_b_id IS NULL);
 COMMENT ON CONSTRAINT "ck_im_session_type_target" ON "public"."im_session" IS '业务含义：会话类型与目标一致性约束；取值范围：单聊必须有 user_a_id/user_b_id，群聊必须有 group_id；单位：无；必填：是；默认值：无';
 
 -- ----------------------------
@@ -2367,6 +2498,34 @@ ALTER TABLE "public"."im_session_read_cursor" ADD CONSTRAINT "uk_im_session_read
 -- Primary Key structure for table im_session_read_cursor
 -- ----------------------------
 ALTER TABLE "public"."im_session_read_cursor" ADD CONSTRAINT "pk_im_session_read_cursor" PRIMARY KEY ("id");
+
+-- ----------------------------
+-- Indexes structure for table im_sticker_pack
+-- ----------------------------
+CREATE UNIQUE INDEX "uk_im_sticker_pack_code" ON "public"."im_sticker_pack" USING btree (
+    "code" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST
+);
+COMMENT ON INDEX "public"."uk_im_sticker_pack_code" IS '表情包编码唯一索引';
+CREATE INDEX "idx_im_sticker_pack_enabled_heat" ON "public"."im_sticker_pack" USING btree (
+    "enabled" "pg_catalog"."bool_ops" ASC NULLS LAST,
+    "heat" "pg_catalog"."int8_ops" DESC NULLS LAST
+);
+COMMENT ON INDEX "public"."idx_im_sticker_pack_enabled_heat" IS '表情包启用状态与热度索引';
+
+-- ----------------------------
+-- Indexes structure for table im_sticker
+-- ----------------------------
+CREATE UNIQUE INDEX "uk_im_sticker_pack_name" ON "public"."im_sticker" USING btree (
+    "pack_id" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST,
+    "name" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST
+);
+COMMENT ON INDEX "public"."uk_im_sticker_pack_name" IS '同一表情包内表情名称唯一索引';
+CREATE INDEX "idx_im_sticker_pack_sort" ON "public"."im_sticker" USING btree (
+    "pack_id" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST,
+    "sort" "pg_catalog"."int4_ops" ASC NULLS LAST,
+    "id" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST
+);
+COMMENT ON INDEX "public"."idx_im_sticker_pack_sort" IS '按表情包与排序查询表情索引';
 
 -- ----------------------------
 -- Indexes structure for table im_system_notice
@@ -2610,6 +2769,11 @@ ALTER TABLE "public"."im_session" ADD CONSTRAINT "fk_im_session_user_b" FOREIGN 
 -- ----------------------------
 ALTER TABLE "public"."im_session_read_cursor" ADD CONSTRAINT "fk_im_session_read_cursor_session" FOREIGN KEY ("session_id") REFERENCES "public"."im_session" ("session_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 ALTER TABLE "public"."im_session_read_cursor" ADD CONSTRAINT "fk_im_session_read_cursor_user" FOREIGN KEY ("owner_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+
+-- ----------------------------
+-- Foreign Keys structure for table im_sticker
+-- ----------------------------
+ALTER TABLE "public"."im_sticker" ADD CONSTRAINT "fk_im_sticker_pack" FOREIGN KEY ("pack_id") REFERENCES "public"."im_sticker_pack" ("id") ON DELETE CASCADE ON UPDATE NO ACTION;
 
 -- ----------------------------
 -- Foreign Keys structure for table im_system_notice_user

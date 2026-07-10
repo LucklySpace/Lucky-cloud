@@ -11,19 +11,44 @@ spring:
       max-file-size: 10MB
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: jdbc:postgresql://localhost:5432/im-core
-    username: lucky
-    password: lucky
+    url: jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${DB_NAME:${POSTGRES_DB:im-core}}
+    username: ${IM_DATABASE_DB_USERNAME:${POSTGRES_USER:lucky}}
+    password: ${IM_DATABASE_DB_PASSWORD:${POSTGRES_PASSWORD:lucky}}
+    hikari:
+      maximum-pool-size: ${IM_DATABASE_DB_POOL_MAX:60}
+      minimum-idle: ${IM_DATABASE_DB_POOL_MIN:12}
+      connection-timeout: 3000
+      validation-timeout: 1000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      initialization-fail-timeout: 1
   data:
     redis:
-      host: localhost
-      port: 6379
-      password: lucky
-      database: 0
-      timeout: 1800000
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:lucky}
+      database: ${REDIS_DATABASE:0}
+      timeout: ${REDIS_TIMEOUT:2000}
       lettuce:
         pool:
-          max-active: 20
-          max-wait: -1
-          max-idle: 5
-          min-idle: 0
+          max-active: ${IM_DATABASE_REDIS_POOL_MAX_ACTIVE:512}
+          max-wait: ${IM_DATABASE_REDIS_POOL_MAX_WAIT:2000ms}
+          max-idle: ${IM_DATABASE_REDIS_POOL_MAX_IDLE:128}
+          min-idle: ${IM_DATABASE_REDIS_POOL_MIN_IDLE:32}
+
+lucky:
+  im:
+    database:
+      schema-script: classpath:sql/schema.sql
+      sharding:
+        enabled: ${IM_DATABASE_SHARDING_ENABLED:false}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true

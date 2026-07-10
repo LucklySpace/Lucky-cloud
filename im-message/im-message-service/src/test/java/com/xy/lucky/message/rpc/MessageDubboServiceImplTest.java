@@ -11,6 +11,8 @@ import com.xy.lucky.message.api.vo.SingleMessageSendVo;
 import com.xy.lucky.message.service.MessageService;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.*;
 
@@ -76,5 +78,16 @@ class MessageDubboServiceImplTest {
         dubboService.sendGroupAction(request);
 
         verify(messageService).sendGroupAction(request);
+    }
+
+    @Test
+    void pushRealtimeToUserShouldDelegateToMessageService() {
+        MessageService messageService = mock(MessageService.class);
+        MessageDubboServiceImpl dubboService = new MessageDubboServiceImpl(messageService);
+        Object payload = Map.of("eventType", "friend.request.created");
+
+        dubboService.pushRealtimeToUser(IMessageType.BUSINESS_NOTIFICATION.getCode(), payload, "2");
+
+        verify(messageService).pushRealtimeToUser(IMessageType.BUSINESS_NOTIFICATION.getCode(), payload, "2");
     }
 }

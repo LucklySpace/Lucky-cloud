@@ -58,7 +58,7 @@ class OssFileServiceS3ImplTest {
         service.cleanupExpiredMultipartUploads();
 
         verify(ossUtils).abortMultipartUpload(expired);
-        verify(redisUtils).del("md5");
+        verify(redisUtils).del("im:oss:file:md5");
         verify(ossFileRepository).deleteByIdentifier("md5");
         verify(redisUtils).del("im:oss:multipart:cleanup:lock");
     }

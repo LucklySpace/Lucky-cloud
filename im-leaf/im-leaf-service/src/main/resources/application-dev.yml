@@ -31,20 +31,38 @@ spring:
     url: jdbc:postgresql://127.0.0.1:5432/im-core
     username: postgres # 数据库账号
     password: ${IM_LEAF_DB_PASSWORD:} # 数据库密码
+    hikari:
+      maximum-pool-size: ${IM_LEAF_DB_POOL_MAX:30}
+      minimum-idle: ${IM_LEAF_DB_POOL_MIN:6}
+      connection-timeout: 3000
+      validation-timeout: 1000
+      idle-timeout: 600000
+      max-lifetime: 1800000
   jpa:
     hibernate:
-      #     更新或者创建数据表结构
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: validate
+    show-sql: false
+    open-in-view: false
   data:
     redis:
       host: localhost
       port: 6379
+      password: ${REDIS_PASSWORD:}
       timeout: 2000
       lettuce:
         pool:
-          max-active: 100
-          max-wait: -1ms
+          max-active: 256
+          max-idle: 64
+          min-idle: 16
+          max-wait: 2000ms
+
+generate:
+  step: ${IM_LEAF_SEGMENT_STEP:10000}
+  prefetchThreshold: ${IM_LEAF_PREFETCH_THRESHOLD:0.25}
+  lockWaitSeconds: ${IM_LEAF_LOCK_WAIT_SECONDS:2}
+  lockLeaseSeconds: ${IM_LEAF_LOCK_LEASE_SECONDS:30}
+  snapshotEnabled: ${IM_LEAF_SNAPSHOT_ENABLED:false}
+  localFallbackEnabled: ${IM_LEAF_LOCAL_FALLBACK_ENABLED:false}
 
 # TODO: log settings
 logging:

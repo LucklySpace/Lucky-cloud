@@ -3,10 +3,12 @@ package com.xy.lucky.connect.netty.service.websocket.codec.json;
 import com.xy.lucky.connect.utils.JacksonUtil;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
+import io.netty.util.ReferenceCountUtil;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
@@ -15,22 +17,27 @@ public class JsonMessageHandler extends ChannelDuplexHandler {
 
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
-        if (msg instanceof TextWebSocketFrame) {
-            TextWebSocketFrame frame = (TextWebSocketFrame) msg;
-            try {
-                IMessageWrap pojo = JacksonUtil.parseObject(frame.text(), IMessageWrap.class);
-                // 替换消息为 POJO 并 forward
-                ctx.fireChannelRead(pojo);
-            } catch (Exception e) {
-                log.error("JSON 解码失败", e);
-                ctx.fireChannelRead(msg); // 或丢弃/关闭，根据业务
-            }
-        } else {
-            // 非 TextWebSocketFrame，直接 forward
+        if (!(msg instanceof TextWebSocketFrame frame)) {
             ctx.fireChannelRead(msg);
+            return;
         }
-        // 释放帧资源
-        ((TextWebSocketFrame) msg).release();
+
+        try {
+            // 纯 JSON 收发（与 im-message MQ 载荷、proto 路径约定一致，避免类型化 WRAPPER_ARRAY 不匹配）
+            IMessageWrap<?> pojo = JacksonUtil.parsePlainObject(frame.text(), IMessageWrap.class);
+            if (pojo == null) {
+                log.warn("WebSocket JSON 解码结果为空，关闭连接");
+                ctx.close();
+                return;
+            }
+            ctx.fireChannelRead(pojo);
+        } catch (Exception e) {
+            log.warn("WebSocket JSON 解码失败，关闭连接: {}", e.getMessage());
+            ctx.writeAndFlush(new TextWebSocketFrame("{\"code\":-1,\"message\":\"invalid json frame\"}"))
+                    .addListener(ChannelFutureListener.CLOSE);
+        } finally {
+            ReferenceCountUtil.release(frame);
+        }
     }
 
     @Override
@@ -42,7 +49,7 @@ public class JsonMessageHandler extends ChannelDuplexHandler {
                     ctx.write(msg, promise);
                     return;
                 }
-                String json = JacksonUtil.toJSONString(imMsg);
+                String json = JacksonUtil.toPlainJSONString(imMsg);
                 TextWebSocketFrame frame = new TextWebSocketFrame(json);
                 ctx.write(frame, promise);
             } catch (Exception e) {

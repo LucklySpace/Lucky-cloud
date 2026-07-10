@@ -30,6 +30,7 @@
         <module>im-starter-security</module>
         <module>im-starter-job</module>
         <module>im-starter-oss</module>
+        <module>im-starter-redis</module>
     </modules>
 
     <build>

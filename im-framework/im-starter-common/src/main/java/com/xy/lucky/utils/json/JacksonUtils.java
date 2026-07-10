@@ -8,7 +8,8 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.jsontype.impl.LaissezFaireSubTypeValidator;
+import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
+import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
@@ -31,18 +32,29 @@ public class JacksonUtils {
     // 时间日期格式
     private static final String DATE_FORMAT = "yyyy-MM-dd HH:mm:ss";
 
+    /**
+     * 受限多态类型校验器：仅放行本项目与必要 JDK 基础类型，阻断第三方 gadget 类反序列化 RCE 面。
+     * 替代放行一切的 {@code LaissezFaireSubTypeValidator}，保持既有线格式不变。
+     * 必须声明在下方 static 初始化块之前（否则前向引用）。
+     */
+    private static final PolymorphicTypeValidator POLYMORPHIC_TYPE_VALIDATOR = BasicPolymorphicTypeValidator.builder()
+            .allowIfSubType("com.xy.lucky.")
+            .allowIfSubType("java.")
+            .allowIfSubTypeIsArray()
+            .build();
+
     static {
         configureMapper(mapper);
         configureMapper(compatTypedMapper);
         configureMapper(legacyWrapperTypedMapper);
 
         compatTypedMapper.activateDefaultTyping(
-                LaissezFaireSubTypeValidator.instance,
+                POLYMORPHIC_TYPE_VALIDATOR,
                 ObjectMapper.DefaultTyping.NON_FINAL,
                 JsonTypeInfo.As.PROPERTY
         );
         legacyWrapperTypedMapper.activateDefaultTyping(
-                LaissezFaireSubTypeValidator.instance,
+                POLYMORPHIC_TYPE_VALIDATOR,
                 ObjectMapper.DefaultTyping.EVERYTHING
         );
     }
@@ -265,5 +277,6 @@ public class JacksonUtils {
         objectMapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
         objectMapper.setDateFormat(new SimpleDateFormat(DATE_FORMAT));
         objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        LuckyJacksonLongIdModule.register(objectMapper);
     }
 }

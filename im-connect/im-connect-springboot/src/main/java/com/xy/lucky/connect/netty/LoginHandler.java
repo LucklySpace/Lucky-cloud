@@ -12,11 +12,18 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.concurrent.ExecutorService;
+
 /**
  * 登录消息处理器
  * <p>
  * - 处理 REGISTER 类型的登录消息
  * - 连接断开时清理用户资源
+ * <p>
+ * 登录内含多次<b>阻塞 Redis</b>，因此下放到<b>虚拟线程</b>执行，避免占用 Netty EventLoop（平台线程）
+ * 导致同 worker 上其它连接的握手/读被串行阻塞。EventLoop 只负责非阻塞 IO，阻塞业务交给虚拟线程——
+ * 这是 Netty + 虚拟线程的正确分工。{@link LoginProcess#process} 内仅使用 channel 级线程安全操作
+ * （attr / writeAndFlush / UserChannelMap），可安全在虚拟线程执行。
  */
 @Slf4j(topic = LogConstant.Login)
 @Component
@@ -28,19 +35,26 @@ public class LoginHandler extends SimpleChannelInboundHandler<IMessageWrap<Objec
 
     private final ChannelCleanupHelper cleanupHelper;
 
+    /** 注入名为 loginVirtualExecutor 的虚拟线程执行器（构造参数名与 Bean 名一致，按名解析）。 */
+    private final ExecutorService loginVirtualExecutor;
+
     @Override
     protected void channelRead0(ChannelHandlerContext ctx, IMessageWrap<Object> message) {
         int code = message.getCode();
 
         if (code == IMessageType.REGISTER.getCode()) {
-            try {
-                loginProcess.process(ctx, message);
-            } catch (Throwable t) {
-                log.error("登录处理异常: channelId={}, error={}", ctx.channel().id().asShortText(), t.getMessage(), t);
-            }
+            // 下放到虚拟线程：登录的阻塞 Redis 不再卡住 EventLoop。
+            // IMessageWrap 非引用计数对象，SimpleChannelInboundHandler 的自动 release 为 no-op，跨线程使用安全。
+            loginVirtualExecutor.execute(() -> {
+                try {
+                    loginProcess.process(ctx, message);
+                } catch (Throwable t) {
+                    log.error("登录处理异常: channelId={}, error={}", ctx.channel().id().asShortText(), t.getMessage(), t);
+                }
+            });
         } else {
-            // 非登录消息，不处理也不传递（登录完成后此 Handler 不应再收到其他消息）
-            log.debug("收到非登录消息，忽略: code={}, channelId={}", code, ctx.channel().id().asShortText());
+            // 登录完成后的业务消息继续交给后续 Handler（保持在 EventLoop 上，顺序语义不变）。
+            ctx.fireChannelRead(message);
         }
     }
 

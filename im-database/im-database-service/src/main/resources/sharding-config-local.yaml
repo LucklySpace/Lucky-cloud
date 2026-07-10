@@ -9,37 +9,37 @@ dataSources:
   sh_write:
     dataSourceClassName: com.zaxxer.hikari.HikariDataSource
     driverClassName: org.postgresql.Driver
-    jdbcUrl: jdbc:postgresql://localhost:5432/im_sh_write
+    jdbcUrl: jdbc:postgresql://localhost:5432/im_sh_write?reWriteBatchedInserts=true
     username: lucky
     password: lucky
   sh_read_local:
     dataSourceClassName: com.zaxxer.hikari.HikariDataSource
     driverClassName: org.postgresql.Driver
-    jdbcUrl: jdbc:postgresql://localhost:5432/im_sh_read_local
+    jdbcUrl: jdbc:postgresql://localhost:5432/im_sh_read_local?reWriteBatchedInserts=true
     username: lucky
     password: lucky
   sh_read_remote:
     dataSourceClassName: com.zaxxer.hikari.HikariDataSource
     driverClassName: org.postgresql.Driver
-    jdbcUrl: jdbc:postgresql://localhost:5432/im_sh_read_remote
+    jdbcUrl: jdbc:postgresql://localhost:5432/im_sh_read_remote?reWriteBatchedInserts=true
     username: lucky
     password: lucky
   bj_write:
     dataSourceClassName: com.zaxxer.hikari.HikariDataSource
     driverClassName: org.postgresql.Driver
-    jdbcUrl: jdbc:postgresql://localhost:5432/im_bj_write
+    jdbcUrl: jdbc:postgresql://localhost:5432/im_bj_write?reWriteBatchedInserts=true
     username: lucky
     password: lucky
   bj_read_local:
     dataSourceClassName: com.zaxxer.hikari.HikariDataSource
     driverClassName: org.postgresql.Driver
-    jdbcUrl: jdbc:postgresql://localhost:5432/im_bj_read_local
+    jdbcUrl: jdbc:postgresql://localhost:5432/im_bj_read_local?reWriteBatchedInserts=true
     username: lucky
     password: lucky
   bj_read_remote:
     dataSourceClassName: com.zaxxer.hikari.HikariDataSource
     driverClassName: org.postgresql.Driver
-    jdbcUrl: jdbc:postgresql://localhost:5432/im_bj_read_remote
+    jdbcUrl: jdbc:postgresql://localhost:5432/im_bj_read_remote?reWriteBatchedInserts=true
     username: lucky
     password: lucky
 
@@ -364,6 +364,18 @@ rules:
             shardingColumn: session_id
             shardingAlgorithmName: tbl_im_group_message
 
+      # outbox 按 shard_key 分片（dev 4 分表），会话消息与消息表共置
+      im_outbox:
+        actualDataNodes: sh_rw.im_outbox_$->{0..3}, bj_rw.im_outbox_$->{0..3}
+        databaseStrategy:
+          complex:
+            shardingColumns: shard_key
+            shardingAlgorithmName: db_by_shard_key
+        tableStrategy:
+          standard:
+            shardingColumn: shard_key
+            shardingAlgorithmName: tbl_im_outbox
+
     # ────────────────────────────────────────────────
     # 绑定表
     # ────────────────────────────────────────────────
@@ -403,6 +415,11 @@ rules:
         props:
           sharding-columns: session_id
           algorithm-expression: "session_id % 2048 < 1024 ? 'sh_rw' : 'bj_rw'"
+      db_by_shard_key:
+        type: COMPLEX_INLINE
+        props:
+          sharding-columns: shard_key
+          algorithm-expression: "shard_key % 2048 < 1024 ? 'sh_rw' : 'bj_rw'"
 
       # ===== 用户维度 · 1024 分表 =====
       tbl_im_user:
@@ -513,6 +530,10 @@ rules:
         type: INLINE
         props:
           algorithm-expression: im_group_message_${session_id % 4}
+      tbl_im_outbox:
+        type: INLINE
+        props:
+          algorithm-expression: im_outbox_${shard_key % 4}
 
   # ==================== 广播表 ====================
   - !BROADCAST

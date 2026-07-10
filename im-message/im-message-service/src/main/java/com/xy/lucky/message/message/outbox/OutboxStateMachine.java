@@ -23,7 +23,11 @@ public class OutboxStateMachine {
         if (current == null) {
             return event == OutboxEvent.CREATE ? OutboxStatus.PENDING : OutboxStatus.FAILED;
         }
-        return transitions.getOrDefault(current, Map.of()).getOrDefault(event, OutboxStatus.FAILED);
+        // 未定义的迁移一律保持当前状态（幂等 + 容错）：
+        // broker 的发布确认在重试/乱序下可能对同一 outboxId 重复触发 BROKER_ACK，
+        // 若默认置 FAILED 会把已 SENT/DELIVERED 的记录误判为失败 → 误重投/误进 DLX。
+        // 终态(DELIVERED/DLX)与幂等事件(如 SENT+BROKER_ACK)因此自然吸收为无操作。
+        return transitions.getOrDefault(current, Map.of()).getOrDefault(event, current);
     }
 
     private void put(OutboxStatus from, OutboxEvent event, OutboxStatus to) {

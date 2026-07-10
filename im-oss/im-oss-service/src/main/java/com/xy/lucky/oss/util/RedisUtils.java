@@ -56,6 +56,11 @@ public class RedisUtils {
         redisTemplate.delete(key);
     }
 
+    public boolean expire(String key, long expireSeconds) {
+        Boolean result = redisTemplate.expire(key, Duration.ofSeconds(expireSeconds));
+        return Boolean.TRUE.equals(result);
+    }
+
     /**
      * 如果不存在则设置，并指定过期时间
      *

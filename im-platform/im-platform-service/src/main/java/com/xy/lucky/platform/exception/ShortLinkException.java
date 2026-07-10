@@ -9,11 +9,15 @@ import com.xy.lucky.general.response.domain.ResultCode;
 public class ShortLinkException extends GlobalException {
 
     public ShortLinkException(String message) {
-        super(message);
+        super(ResultCode.SHORT_LINK_OPERATION_FAILED, message);
     }
 
     public ShortLinkException(ResultCode resultEnum) {
         super(resultEnum);
+    }
+
+    public ShortLinkException(ResultCode resultEnum, String message) {
+        super(resultEnum, message);
     }
 
 }

@@ -48,7 +48,7 @@ public class UsernamePasswordAuthenticationProvider implements AuthenticationPro
 
         if (!passwordEncoder.matches(decryptedPassword, user.password())) {
             log.warn("密码校验失败: userId={}", userId);
-            throw new AuthenticationFailException(ResultCode.INVALID_CREDENTIALS);
+            throw new AuthenticationFailException(ResultCode.AUTH_INVALID_CREDENTIALS);
         }
 
         log.debug("账号密码认证成功: userId={}", userId);

@@ -37,10 +37,10 @@
             <artifactId>caffeine</artifactId>
         </dependency>
 
-        <!-- Spring Data Redis -->
+        <!-- Spring Data Redis（统一序列化） -->
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-data-redis</artifactId>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-redis</artifactId>
         </dependency>
 
         <!--redisson 分布式对象（含布隆过滤器）-->
@@ -83,6 +83,12 @@
         <dependency>
             <groupId>com.alibaba.cloud</groupId>
             <artifactId>spring-cloud-alibaba-sentinel-gateway</artifactId>
+        </dependency>
+
+        <!-- Sentinel 规则持久化：从 Nacos 读取 gw-flow / degrade 规则，重启不丢、可动态下发 -->
+        <dependency>
+            <groupId>com.alibaba.csp</groupId>
+            <artifactId>sentinel-datasource-nacos</artifactId>
         </dependency>
 
         <dependency>

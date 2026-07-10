@@ -37,7 +37,6 @@ import java.util.stream.Collectors;
 @Component("redisSegmentIDGen")
 public class RedisSegmentIDGenImpl implements IDGen {
 
-    private static final String CACHE_FILE = "idgen-segments.json";
     private static final String LOCK_PREFIX = "lock:idgen:calibrate:";
     private static final long PERSIST_INTERVAL_SECONDS = 5L;
 
@@ -71,6 +70,15 @@ public class RedisSegmentIDGenImpl implements IDGen {
     @Value("${generate.lockLeaseSeconds:60}")
     private long lockLeaseSeconds;
 
+    @Value("${generate.snapshotEnabled:false}")
+    private boolean snapshotEnabled;
+
+    @Value("${generate.localFallbackEnabled:false}")
+    private boolean localFallbackEnabled;
+
+    @Value("${generate.snapshotFile:idgen-segments.json}")
+    private String snapshotFile;
+
     public RedisSegmentIDGenImpl() {
         int cpu = Math.max(1, Runtime.getRuntime().availableProcessors());
         this.loaderPool = Executors.newFixedThreadPool(Math.min(16, cpu * 2), r -> {
@@ -87,7 +95,9 @@ public class RedisSegmentIDGenImpl implements IDGen {
 
     @PostConstruct
     public void start() {
-        loadCacheFromFile();
+        if (snapshotEnabled) {
+            loadCacheFromFile();
+        }
         scheduler.scheduleAtFixedRate(
                 this::persistCacheIfDirty,
                 PERSIST_INTERVAL_SECONDS,
@@ -117,7 +127,6 @@ public class RedisSegmentIDGenImpl implements IDGen {
     public IMetaId getId(String key) {
         SegmentBuffer buffer = segmentCache.computeIfAbsent(key, this::createBuffer);
         long id = buffer.nextId();
-        dirty.set(true);
         return IMetaId.builder().longId(id).build();
     }
 
@@ -134,7 +143,8 @@ public class RedisSegmentIDGenImpl implements IDGen {
                 this::loadSegmentBlocking,
                 loaderPool,
                 prefetchThreshold,
-                exhaustedFallbackSegment());
+                localFallbackEnabled ? exhaustedFallbackSegment() : null,
+                () -> dirty.set(true));
     }
 
     private LocalSegment exhaustedFallbackSegment() {
@@ -143,7 +153,7 @@ public class RedisSegmentIDGenImpl implements IDGen {
     }
 
     private void loadCacheFromFile() {
-        File file = Paths.get(CACHE_FILE).toFile();
+        File file = Paths.get(snapshotFile).toFile();
         if (!file.exists()) {
             return;
         }
@@ -156,10 +166,10 @@ public class RedisSegmentIDGenImpl implements IDGen {
             }
             snapshots.forEach((key, snapshot) -> segmentCache.put(
                     key,
-                    SegmentBuffer.restore(key, snapshot, this::loadSegmentBlocking, loaderPool, prefetchThreshold)));
-            log.info("Restored {} segment snapshots from {}", snapshots.size(), CACHE_FILE);
+                    SegmentBuffer.restore(key, snapshot, this::loadSegmentBlocking, loaderPool, prefetchThreshold, () -> dirty.set(true))));
+            log.info("Restored {} segment snapshots from {}", snapshots.size(), snapshotFile);
         } catch (Exception ex) {
-            log.warn("Failed to restore segment cache from {}: {}", CACHE_FILE, ex.getMessage());
+            log.warn("Failed to restore segment cache from {}: {}", snapshotFile, ex.getMessage());
         }
     }
 
@@ -174,7 +184,7 @@ public class RedisSegmentIDGenImpl implements IDGen {
         try {
             Map<String, SegmentSnapshot> snapshots = segmentCache.entrySet().stream()
                     .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().snapshot()));
-            objectMapper.writeValue(new File(CACHE_FILE), snapshots);
+            objectMapper.writeValue(new File(snapshotFile), snapshots);
             log.debug("Persisted {} segment snapshots", snapshots.size());
         } catch (Exception ex) {
             log.error("Persist segment cache failed", ex);

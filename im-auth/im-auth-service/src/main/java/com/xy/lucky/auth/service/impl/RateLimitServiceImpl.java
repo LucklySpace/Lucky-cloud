@@ -76,12 +76,12 @@ public class RateLimitServiceImpl implements RateLimitService {
                 List.of(keyA, keyB),
                 Long.toString(ttlSec));
         if (counts == null || counts.size() < 2) {
-            throw new AuthenticationFailException(ResultCode.TOO_MANY_REQUESTS);
+            throw new AuthenticationFailException(ResultCode.AUTH_RATE_LIMITED);
         }
         long countA = ((Number) counts.get(0)).longValue();
         long countB = ((Number) counts.get(1)).longValue();
         if (countA > maxAttempts || countB > maxAttempts) {
-            throw new AuthenticationFailException(ResultCode.TOO_MANY_REQUESTS);
+            throw new AuthenticationFailException(ResultCode.AUTH_RATE_LIMITED);
         }
     }
 
@@ -108,7 +108,7 @@ public class RateLimitServiceImpl implements RateLimitService {
         SmsCodeProperties.RateLimit cfg = smsCodeProperties.getRateLimit();
 
         if (isBlocked(phone, clientIp, deviceId)) {
-            throw new AuthenticationFailException(ResultCode.TOO_MANY_REQUESTS);
+            throw new AuthenticationFailException(ResultCode.AUTH_RATE_LIMITED);
         }
 
         String phoneKey = RATE_PHONE_PREFIX + DigestUtils.sha256Hex(Objects.requireNonNullElse(phone, ""));
@@ -124,7 +124,7 @@ public class RateLimitServiceImpl implements RateLimitService {
         }
 
         applyBlock(phone, clientIp, deviceId, cfg.getBlockDuration());
-        throw new AuthenticationFailException(ResultCode.TOO_MANY_REQUESTS);
+        throw new AuthenticationFailException(ResultCode.AUTH_RATE_LIMITED);
     }
 
     /**

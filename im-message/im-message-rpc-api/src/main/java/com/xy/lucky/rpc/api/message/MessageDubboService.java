@@ -11,4 +11,6 @@ public interface MessageDubboService {
     IMGroupMessage sendGroupMessage(IMGroupMessage dto);
 
     void sendGroupAction(IMGroupAction dto);
+
+    void pushRealtimeToUser(Integer code, Object data, String userId);
 }

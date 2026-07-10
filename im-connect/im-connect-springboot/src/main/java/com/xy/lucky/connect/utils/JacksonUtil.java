@@ -7,7 +7,8 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.jsontype.impl.LaissezFaireSubTypeValidator;
+import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
+import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.xy.lucky.connect.config.LogConstant;
@@ -30,7 +31,24 @@ public final class JacksonUtil {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    /**
+     * 纯 JSON Mapper（不启用 default typing）。
+     * 用于跨服务 MQ 载荷：与 im-message 侧的纯 JSON 解析约定一致，
+     * 避免 EVERYTHING 类型化产生的 ["className",{...}] 无法被消费端反序列化。
+     */
+    private static final ObjectMapper PLAIN_MAPPER = new ObjectMapper();
+
     private static final String DATE_FORMAT = "yyyy-MM-dd HH:mm:ss";
+
+    /**
+     * 受限多态类型校验器：仅放行本项目与必要 JDK 基础类型，替代放行一切的 LaissezFaire，
+     * 阻断第三方 gadget 类反序列化 RCE 面，保持既有 EVERYTHING 线格式不变。
+     */
+    private static final PolymorphicTypeValidator POLYMORPHIC_TYPE_VALIDATOR = BasicPolymorphicTypeValidator.builder()
+            .allowIfSubType("com.xy.lucky.")
+            .allowIfSubType("java.")
+            .allowIfSubTypeIsArray()
+            .build();
 
     static {
         // 配置序列化选项
@@ -42,13 +60,35 @@ public final class JacksonUtil {
         // 配置反序列化选项
         MAPPER.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
-        // 启用多态类型处理（用于包含 @class 属性的 JSON）
+        // 启用多态类型处理（用于包含 @class 属性的 JSON），受限白名单阻断第三方 gadget 反序列化
         MAPPER.activateDefaultTyping(
-                LaissezFaireSubTypeValidator.instance,
+                POLYMORPHIC_TYPE_VALIDATOR,
                 ObjectMapper.DefaultTyping.EVERYTHING
         );
 
+        // 纯 JSON：仅序列化配置，不启用 default typing
+        PLAIN_MAPPER.setSerializationInclusion(JsonInclude.Include.NON_NULL);
+        PLAIN_MAPPER.configure(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false);
+        PLAIN_MAPPER.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
+        PLAIN_MAPPER.setDateFormat(new SimpleDateFormat(DATE_FORMAT));
+        PLAIN_MAPPER.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+
         log.debug("JacksonUtil 初始化完成，日期格式: {}", DATE_FORMAT);
+    }
+
+    /**
+     * 对象转纯 JSON 字符串（无类型标记），用于跨服务 MQ 载荷。
+     */
+    public static String toPlainJSONString(Object object) {
+        if (object == null) {
+            return null;
+        }
+        try {
+            return object instanceof String ? (String) object : PLAIN_MAPPER.writeValueAsString(object);
+        } catch (JsonProcessingException e) {
+            log.error("对象转换为纯 JSON 字符串失败，对象：{}", object, e);
+            return null;
+        }
     }
 
     private JacksonUtil() {
@@ -72,6 +112,23 @@ public final class JacksonUtil {
             return MAPPER.readValue(jsonString, clazz);
         } catch (JsonProcessingException e) {
             log.error("JSON 解析失败，目标类型：{}，JSON 字符串：{}", clazz.getName(), jsonString, e);
+            return null;
+        }
+    }
+
+    /**
+     * 纯 JSON 解析（不启用 default typing），用于跨服务 MQ 载荷。
+     * 与 im-message 侧 {@code toJSONString} 的纯 JSON 输出、及本类 {@link #toPlainJSONString} 对称；
+     * 若误用 {@link #parseObject}（类型化 MAPPER）解析纯 JSON，会因期望 WRAPPER_ARRAY 而抛 MismatchedInputException。
+     */
+    public static <T> T parsePlainObject(String jsonString, Class<T> clazz) {
+        if (jsonString == null || jsonString.isEmpty()) {
+            return null;
+        }
+        try {
+            return PLAIN_MAPPER.readValue(jsonString, clazz);
+        } catch (JsonProcessingException e) {
+            log.error("纯 JSON 解析失败，目标类型：{}，JSON 字符串：{}", clazz.getName(), jsonString, e);
             return null;
         }
     }

@@ -36,6 +36,8 @@ public interface OssTemplate {
 
     void putObject(String bucketName, String objectName, InputStream stream, String contentType) throws Exception;
 
+    void putObject(String bucketName, String objectName, InputStream stream, String contentType, long contentLength) throws Exception;
+
     void putObject(String bucketName, String objectName, InputStream stream) throws Exception;
 
     S3Object getObject(String bucketName, String objectName);

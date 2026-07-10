@@ -4,8 +4,8 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import com.xy.lucky.domain.BasePo;
+import com.xy.lucky.domain.typehandler.PgJsonTypeHandler;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -19,7 +19,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Schema(description = "离线消息持久化实体")
-@TableName(value = "im_offline_message")
+@TableName(value = "im_offline_message", autoResultMap = true)
 public class ImOfflineMessagePo extends BasePo {
 
     @TableId(value = "id", type = IdType.NONE)
@@ -31,7 +31,7 @@ public class ImOfflineMessagePo extends BasePo {
     @TableField("message_id")
     private Long messageId;
 
-    @TableField(value = "payload", typeHandler = JacksonTypeHandler.class)
+    @TableField(value = "payload", typeHandler = PgJsonTypeHandler.class)
     private Object payload;
 
     @TableField("delivery_status")

@@ -8,7 +8,8 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.jsontype.impl.LaissezFaireSubTypeValidator;
+import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
+import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.xy.lucky.connect.config.LogConstant;
@@ -36,6 +37,16 @@ public final class JacksonUtil {
 
     private static final String DATE_FORMAT = "yyyy-MM-dd HH:mm:ss";
 
+    /**
+     * 受限多态类型校验器：仅放行本项目与必要 JDK 基础类型，替代放行一切的 LaissezFaire，
+     * 阻断第三方 gadget 类反序列化 RCE 面，保持既有线格式不变。
+     */
+    private static final PolymorphicTypeValidator POLYMORPHIC_TYPE_VALIDATOR = BasicPolymorphicTypeValidator.builder()
+            .allowIfSubType("com.xy.lucky.")
+            .allowIfSubType("java.")
+            .allowIfSubTypeIsArray()
+            .build();
+
     static {
         configureMapper(MAPPER);
         configureMapper(COMPAT_TYPED_MAPPER);
@@ -43,17 +54,17 @@ public final class JacksonUtil {
         configureMapper(LEGACY_WRAPPER_TYPED_MAPPER);
 
         COMPAT_TYPED_MAPPER.activateDefaultTyping(
-                LaissezFaireSubTypeValidator.instance,
+                POLYMORPHIC_TYPE_VALIDATOR,
                 ObjectMapper.DefaultTyping.NON_FINAL,
                 JsonTypeInfo.As.PROPERTY
         );
         REDIS_TYPED_MAPPER.activateDefaultTyping(
-                LaissezFaireSubTypeValidator.instance,
+                POLYMORPHIC_TYPE_VALIDATOR,
                 ObjectMapper.DefaultTyping.EVERYTHING,
                 JsonTypeInfo.As.PROPERTY
         );
         LEGACY_WRAPPER_TYPED_MAPPER.activateDefaultTyping(
-                LaissezFaireSubTypeValidator.instance,
+                POLYMORPHIC_TYPE_VALIDATOR,
                 ObjectMapper.DefaultTyping.EVERYTHING
         );
 

@@ -35,6 +35,17 @@ spring:
         group: @nacos.config.group@
         file-extension: @nacos.config.file-extension@
         preference: @nacos.config.preference@
+  rabbitmq:
+    listener:
+      simple:
+        prefetch: ${IM_MESSAGE_RABBIT_PREFETCH:100}
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: ${IM_MESSAGE_RABBIT_RETRY_MAX_ATTEMPTS:3}
+          initial-interval: ${IM_MESSAGE_RABBIT_RETRY_INITIAL_INTERVAL:200ms}
+          multiplier: ${IM_MESSAGE_RABBIT_RETRY_MULTIPLIER:2.0}
+          max-interval: ${IM_MESSAGE_RABBIT_RETRY_MAX_INTERVAL:2s}
 
 dubbo: # dubbo
   scan:
@@ -49,7 +60,7 @@ dubbo: # dubbo
     port: -1
   consumer:
     retries: 3
-    check: true
+    check: @dubbo.consumer.check@
     timeout: 5000
   provider:
     delay: -1
@@ -101,12 +112,29 @@ lucky:
       dispatch:
         max-retry: 3
         retry-delay-ms: 1000
-        worker-size: 4
+        worker-size: 4                 # 分发/发布分片 worker 数；同一 session 固定落同一 worker，跨 session 并行
+        queue-capacity: 10000          # 全局分发缓冲容量，启动时按 worker-size 切分为多个有界队列
         confirm-timeout-ms: 5000
         confirm-timeout-check-interval-ms: 1000
         retry-wheel:
           tick-ms: 100
           slots: 512
+        # outbox 攒批入库（group commit）：并发 createPending 的单条 INSERT 攒成一次 createBatch，
+        # submit 阻塞到本批落库才返回（持久化后再发布不变量不变）。见 OutboxBatchInserter。
+        outbox-batch:
+          enabled: true
+          batch-size: 256              # 单批上限；越大越省 DB 往返，受 PG 绑定参数上限约束（本表约 <8000 安全）
+          flush-interval-ms: 20        # 空闲时 flusher 唤醒间隔；高负载下批次靠 drainTo 自然填满，非延迟旋钮
+          max-wait-ms: 3000            # 调用方等待本批落库的超时；超时返回失败交补投兜底
+          queue-capacity: 20000        # 攒批缓冲队列容量；满则退化单条插入（背压）
+        # outbox 补投扫描：周期执行 + 只捞 nextTryTime 陈旧记录（命中 (status,next_try_time) 索引）
+        outbox-recovery-enabled: true
+        outbox-recovery-limit: 500
+        outbox-recovery-interval-ms: 30000   # 补投周期
+        outbox-recovery-stale-ms: 60000      # 陈旧阈值，须 > 一次完整重试窗口，避免与在途/内存重试竞争
+      sequence:
+        block-size: 1                  # 保守默认：逐条 Redis INCRBY；高 TPS profile 可上调到 128/256
+        max-sessions: 100000           # 本地序号段缓存的会话上限，LRU 淘汰未用完段允许产生空洞
       alert:
         baseline:
           min-connection-count: 1

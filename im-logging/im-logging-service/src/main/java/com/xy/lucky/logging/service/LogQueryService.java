@@ -1,6 +1,7 @@
 package com.xy.lucky.logging.service;
 
 import com.xy.lucky.logging.domain.po.LogPo;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.logging.exception.LoggingException;
 import com.xy.lucky.logging.mapper.LogMapper;
 import com.xy.lucky.logging.repository.LogRepository;
@@ -72,7 +73,7 @@ public class LogQueryService {
             return new PageImpl<>(list, pageData.getPageable(), pageData.getTotalElements());
         } catch (Exception ex) {
             log.warn("查询日志失败，返回空列表: {}", ex.getMessage());
-            throw new LoggingException("查询日志失败");
+            throw new LoggingException(ResultCode.LOGGING_ERROR, "查询日志失败");
         }
     }
 

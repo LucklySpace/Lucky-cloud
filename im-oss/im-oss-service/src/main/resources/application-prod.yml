@@ -18,25 +18,45 @@ spring: #springboot的配置
     url: ${IM_OSS_DB_URL:jdbc:postgresql://127.0.0.1:5432/im-core}
     username: ${IM_OSS_DB_USERNAME:postgres}
     password: ${IM_OSS_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: ${IM_OSS_DB_POOL_MAX:80}
+      minimum-idle: ${IM_OSS_DB_POOL_MIN:16}
+      connection-timeout: 3000
+      validation-timeout: 1000
+      idle-timeout: 600000
+      max-lifetime: 1800000
   data:
     redis:
-      host: localhost
-      port: 6379
-      password:
-      username:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2000
+      lettuce:
+        pool:
+          max-active: 512
+          max-idle: 128
+          min-idle: 32
+          max-wait: 2000ms
   jpa: # 添加JPA配置
     hibernate:
-      ddl-auto: update  # 根据实体自动创建、更新、验证表结构
-    show-sql: true  # 显示SQL语句
-    database-platform: org.hibernate.dialect.PostgreSQLDialect  # 指定数据库方言
+      ddl-auto: validate
+    show-sql: false
+    open-in-view: false
     properties:
       hibernate:
-        format_sql: true  # 格式化SQL输出
+        format_sql: false
 
 
 lucky:
   im:
     oss:
+      max-connections: ${IM_OSS_MAX_CONNECTIONS:1024}
+      connection-timeout: ${IM_OSS_CONNECTION_TIMEOUT:3s}
+      socket-timeout: ${IM_OSS_SOCKET_TIMEOUT:30s}
+      max-error-retry: ${IM_OSS_MAX_ERROR_RETRY:2}
+      request-timeout-millis: ${IM_OSS_REQUEST_TIMEOUT_MS:60000}
+      client-execution-timeout-millis: ${IM_OSS_CLIENT_EXECUTION_TIMEOUT_MS:120000}
+      bucket-cache-seconds: ${IM_OSS_BUCKET_CACHE_SECONDS:300}
       providers:
         default:
           name: minio

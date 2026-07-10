@@ -82,7 +82,9 @@ public class LoginProcess implements WebsocketProcess {
         // 4. 异步记录日活统计
         addActiveUser(userId);
 
-        log.info("用户登录处理完成: userId={}, group={}, type={}", userId, imDeviceType.getGroup(), imDeviceType.getType());
+        if (log.isDebugEnabled()) {
+            log.debug("用户登录处理完成: userId={}, group={}, type={}", userId, imDeviceType.getGroup(), imDeviceType.getType());
+        }
     }
 
     /**
@@ -105,7 +107,7 @@ public class LoginProcess implements WebsocketProcess {
         // 使用 Optional 简化获取与初始化逻辑
         IMRegisterUser registerUser = Optional.ofNullable(stringRedisTemplate.opsForValue().get(routeKey))
                 .map(json -> JacksonUtil.parseObject(json, IMRegisterUser.class))
-                .orElseGet(() -> new IMRegisterUser().setOwnerId(userId).setDrivers(new HashMap<>()));
+                .orElseGet(() -> new IMRegisterUser().setUserId(userId).setDrivers(new HashMap<>()));
 
         // 更新用户全局信息与当前设备驱动信息
         registerUser.setToken(token)

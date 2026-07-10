@@ -69,6 +69,7 @@ public class GatewayAuthFilter implements GlobalFilter, Ordered {
             if (Boolean.TRUE.equals(blacklisted)) {
                 return ResponseUtil.writeJson(exchange, HttpStatus.UNAUTHORIZED, "TOKEN_REVOKED");
             }
+            exchange.getAttributes().put("userId", userId);
             return enforceReplayProtection(exchange, userId)
                     .flatMap(allowed -> Boolean.TRUE.equals(allowed) ? Mono.defer(() -> {
                         ServerHttpRequest mutated = exchange.getRequest().mutate()

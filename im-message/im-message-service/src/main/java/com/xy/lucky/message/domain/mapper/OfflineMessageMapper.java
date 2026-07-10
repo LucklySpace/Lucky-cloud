@@ -2,6 +2,7 @@ package com.xy.lucky.message.domain.mapper;
 
 import com.xy.lucky.domain.po.ImOfflineMessagePo;
 import com.xy.lucky.message.message.offline.OfflineMessageRecord;
+import com.xy.lucky.utils.json.JacksonUtils;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
@@ -29,7 +30,22 @@ public interface OfflineMessageMapper {
 
     @Mapping(target = "offlineId", source = "id")
     @Mapping(target = "messageId", source = "messageId")
-    @Mapping(target = "payload", expression = "java(String.valueOf(po.getPayload()))")
+    @Mapping(target = "payload", expression = "java(payloadToJson(po.getPayload()))")
     @Mapping(target = "lockToken", source = "lockToken")
     OfflineMessageRecord toRecord(ImOfflineMessagePo po);
+
+    /**
+     * json 列经 PgJsonTypeHandler 读回是解析后的 Map/Object，直接 {@code String.valueOf} 会得到
+     * {@code {code=1001,...}} 这类非法 JSON（Map.toString），补投到 outbox 会触发 PG「invalid json」。
+     * 此处统一转回合法 JSON：已是字符串则原样透传，否则重新序列化。
+     */
+    default String payloadToJson(Object payload) {
+        if (payload == null) {
+            return null;
+        }
+        if (payload instanceof CharSequence text) {
+            return text.toString();
+        }
+        return JacksonUtils.toJSONString(payload);
+    }
 }

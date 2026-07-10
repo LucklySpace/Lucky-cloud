@@ -20,11 +20,17 @@ public class BusinessException extends RuntimeException implements Serializable 
     private String message;
 
     public BusinessException(String message) {
+        this.code = ResultCode.FAIL.getCode();
         this.message = message;
     }
 
     public BusinessException(ResultCode resultEnum) {
         this.code = resultEnum.getCode();
         this.message = resultEnum.getMessage();
+    }
+
+    public BusinessException(ResultCode resultEnum, String message) {
+        this.code = resultEnum.getCode();
+        this.message = message;
     }
 }

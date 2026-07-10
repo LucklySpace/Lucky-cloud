@@ -9,6 +9,8 @@ import com.xy.lucky.core.model.IMVideoMessage;
 import com.xy.lucky.core.model.IMGroupAction;
 import com.xy.lucky.core.model.IMessageAction;
 import com.xy.lucky.message.config.MessageRabbitConstants;
+import com.xy.lucky.message.domain.dto.SendFailureNotice;
+import com.xy.lucky.message.message.MessageLifecycleOrchestrator;
 import com.xy.lucky.message.service.MessageService;
 import com.xy.lucky.utils.json.JacksonUtils;
 import jakarta.annotation.PostConstruct;
@@ -20,8 +22,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiConsumer;
 
 /**
@@ -33,13 +37,35 @@ import java.util.function.BiConsumer;
 public class ClientUpstreamMessageListener {
 
     private final MessageService messageService;
+    private final MessageLifecycleOrchestrator messageLifecycleOrchestrator;
     private final Map<IMessageType, BiConsumer<IMessageWrap<Object>, String>> handlerMap = new EnumMap<>(IMessageType.class);
+
+    /** 上行业务类型失败时统一回推发送方，客户端按 requestId 关联。 */
+    private static final Set<IMessageType> FAILURE_NOTIFY_TYPES =
+            EnumSet.of(
+                    IMessageType.SINGLE_MESSAGE,
+                    IMessageType.GROUP_MESSAGE,
+                    IMessageType.VIDEO_MESSAGE,
+                    IMessageType.GROUP_OPERATION,
+                    IMessageType.MESSAGE_OPERATION,
+                    IMessageType.ACK
+            );
 
     @Value("${lucky.im.message.rabbit.upstream.queue:" + MessageRabbitConstants.UPSTREAM_QUEUE + "}")
     private String upstreamQueueName;
 
-    @RabbitListener(queues = "${lucky.im.message.rabbit.upstream.queue:" + MessageRabbitConstants.UPSTREAM_QUEUE + "}")
+    // 消费 upstreamQueueNames 指定的队列（亲和关时=老单队列+N分区队列竞争消费；亲和开时=仅老单队列，
+    // 分区队列改由 UpstreamPartitionCoordinator 按归属独占消费）。
+    @RabbitListener(queues = "#{upstreamQueueNames}")
     public void onUpstreamMessage(String body) {
+        handle(body);
+    }
+
+    /**
+     * 上行消息处理的<b>唯一入口</b>：静态 {@code @RabbitListener} 与分区亲和的动态容器共用此方法，
+     * 保证两条消费路径解码/分发/失败回推逻辑完全一致。
+     */
+    public void handle(String body) {
         IMessageWrap<Object> wrap = JacksonUtils.parseObject(body, IMessageWrap.class);
         if (wrap == null || wrap.getCode() == null) {
             log.warn("上行消息反序列化失败或 code 为空，queue={}, body={}", upstreamQueueName, body);
@@ -105,6 +131,36 @@ public class ClientUpstreamMessageListener {
             handler.accept(wrap, fromId);
         } catch (Exception e) {
             log.error("处理上行消息失败: type={}, requestId={}", messageType, wrap.getRequestId(), e);
+            notifySenderOnFailure(messageType, wrap, fromId, e);
+            throw e;
+        }
+    }
+
+    /**
+     * 上行业务处理失败时，向发送方回推 SEND_FAILED 信令（带原 requestId + 原因），
+     * 使客户端可 reject 对应的发送 Promise 并提示用户，弥补异步 MQ 链路缺失的同步错误反馈。
+     */
+    private void notifySenderOnFailure(IMessageType messageType,
+                                       IMessageWrap<Object> wrap,
+                                       String fromId,
+                                       Exception cause) {
+        if (!FAILURE_NOTIFY_TYPES.contains(messageType) || !StringUtils.hasText(fromId)) {
+            return;
+        }
+        String requestId = wrap.getRequestId();
+        if (!StringUtils.hasText(requestId)) {
+            return;
+        }
+        SendFailureNotice notice = new SendFailureNotice(
+                requestId,
+                wrap.getCode(),
+                cause.getMessage(),
+                System.currentTimeMillis()
+        );
+        try {
+            messageLifecycleOrchestrator.pushRealtimeToUser(IMessageType.SEND_FAILED.getCode(), notice, fromId);
+        } catch (Exception ex) {
+            log.warn("回推发送失败信令异常: requestId={}, err={}", requestId, ex.getMessage());
         }
     }
 

@@ -9,6 +9,9 @@ import com.xy.lucky.rpc.api.database.outbox.ImOutboxDubboService;
 import lombok.RequiredArgsConstructor;
 import org.apache.dubbo.config.annotation.DubboService;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 
@@ -26,6 +29,22 @@ public class ImOutboxService extends ServiceImpl<ImOutboxPoMapper, ImOutboxPo> i
     @Override
     public ImOutboxPo queryOne(Long id) {
         return super.getById(id);
+    }
+
+    @Override
+    public ImOutboxPo queryOneByShard(Long id, Long shardKey) {
+        // eq(shard_key) 让 ShardingSphere 路由到单一分片，避免按 id 全分片扫描
+        return super.getOne(Wrappers.<ImOutboxPo>lambdaQuery()
+                .eq(ImOutboxPo::getId, id)
+                .eq(ImOutboxPo::getShardKey, shardKey), false);
+    }
+
+    @Override
+    public Boolean modifyByShard(ImOutboxPo fields, Long id, Long shardKey) {
+        // fields 仅含待更新列（不含 id）→ SET；WHERE 用 id + shard_key 精确路由
+        return super.update(fields, Wrappers.<ImOutboxPo>lambdaUpdate()
+                .eq(ImOutboxPo::getId, id)
+                .eq(ImOutboxPo::getShardKey, shardKey));
     }
 
     @Override
@@ -84,6 +103,23 @@ public class ImOutboxService extends ServiceImpl<ImOutboxPoMapper, ImOutboxPo> i
                 .eq(ImOutboxPo::getOutboxStatus, status)
                 .last("limit " + lim);
         return super.list(updateWrapper);
+    }
+
+    @Override
+    public List<ImOutboxPo> queryRecoverable(Short status, Long dueBeforeEpochMs, Integer limit) {
+        int lim = limit == null ? 100 : limit;
+        lim = Math.max(1, Math.min(lim, 1000));
+        LocalDateTime dueBefore = dueBeforeEpochMs == null
+                ? LocalDateTime.now(ZoneOffset.UTC)
+                : LocalDateTime.ofInstant(Instant.ofEpochMilli(dueBeforeEpochMs), ZoneOffset.UTC);
+        // 命中 (outbox_status, next_try_time) 复合索引：只取“到期/陈旧”的记录，
+        // 按 next_try_time 升序（老的先补投，避免大表下老记录被饥饿）。null next_try 视为可补投（防丢）。
+        Wrapper<ImOutboxPo> wrapper = Wrappers.<ImOutboxPo>lambdaQuery()
+                .eq(ImOutboxPo::getOutboxStatus, status)
+                .and(w -> w.le(ImOutboxPo::getNextTryTime, dueBefore).or().isNull(ImOutboxPo::getNextTryTime))
+                .orderByAsc(ImOutboxPo::getNextTryTime)
+                .last("limit " + lim);
+        return super.list(wrapper);
     }
 
     @Override

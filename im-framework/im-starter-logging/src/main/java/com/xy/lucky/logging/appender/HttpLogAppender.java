@@ -39,6 +39,8 @@ public class HttpLogAppender extends UnsynchronizedAppenderBase<ILoggingEvent> {
     private String address;
     private String mdcTraceIdKey;
     private String mdcSpanIdKey;
+    private String mdcRequestIdKey;
+    private String mdcUserIdKey;
     private Boolean enabled;
     private String env;
 
@@ -82,6 +84,8 @@ public class HttpLogAppender extends UnsynchronizedAppenderBase<ILoggingEvent> {
             if (address != null) p.setAddress(address);
             if (mdcTraceIdKey != null) p.setMdcTraceIdKey(mdcTraceIdKey);
             if (mdcSpanIdKey != null) p.setMdcSpanIdKey(mdcSpanIdKey);
+            if (mdcRequestIdKey != null) p.setMdcRequestIdKey(mdcRequestIdKey);
+            if (mdcUserIdKey != null) p.setMdcUserIdKey(mdcUserIdKey);
             if (env != null) p.setEnv(env);
             this.props = p;
         }
@@ -117,11 +121,13 @@ public class HttpLogAppender extends UnsynchronizedAppenderBase<ILoggingEvent> {
     private Map<String, Object> toRecord(ILoggingEvent event) {
         Map<String, Object> map = new HashMap<>();
         map.put("level", event.getLevel().toString());
-        map.put("module", module);
-        map.put("service", service);
-        map.put("env", env);
+        map.put("module", resolve(module, props.getModule()));
+        map.put("service", resolve(service, props.getService()));
+        map.put("env", resolve(env, props.getEnv()));
         map.put("address", resolveAddress());
         map.put("message", event.getFormattedMessage());
+        map.put("logger", event.getLoggerName());
+        map.put("timestamp", event.getTimeStamp());
 
 //        map.put("timestamp", event.getTimeStamp());
 //        map.put("logger", event.getLoggerName());
@@ -136,11 +142,21 @@ public class HttpLogAppender extends UnsynchronizedAppenderBase<ILoggingEvent> {
         String spanId = MDC.get(props.getMdcSpanIdKey());
         if (spanId != null) map.put("spanId", spanId);
 
+        String requestId = MDC.get(props.getMdcRequestIdKey());
+        if (requestId != null) map.put("requestId", requestId);
+
+        String userId = MDC.get(props.getMdcUserIdKey());
+        if (userId != null) map.put("userId", userId);
+
         IThrowableProxy tp = event.getThrowableProxy();
         if (tp != null) {
             map.put("exception", ThrowableProxyUtil.asString(tp));
         }
         return map;
+    }
+
+    private String resolve(String preferred, String fallback) {
+        return preferred != null && !preferred.isBlank() ? preferred : fallback;
     }
 
     private String resolveAddress() {
@@ -219,6 +235,14 @@ public class HttpLogAppender extends UnsynchronizedAppenderBase<ILoggingEvent> {
 
     public void setMdcSpanIdKey(String mdcSpanIdKey) {
         this.mdcSpanIdKey = mdcSpanIdKey;
+    }
+
+    public void setMdcRequestIdKey(String mdcRequestIdKey) {
+        this.mdcRequestIdKey = mdcRequestIdKey;
+    }
+
+    public void setMdcUserIdKey(String mdcUserIdKey) {
+        this.mdcUserIdKey = mdcUserIdKey;
     }
 
     public void setEnabled(Boolean enabled) {

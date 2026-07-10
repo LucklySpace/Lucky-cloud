@@ -5,10 +5,12 @@ import com.xy.lucky.connect.utils.ProtoJsonUtils;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelFutureListener;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
 import io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame;
+import io.netty.util.ReferenceCountUtil;
 import lombok.extern.slf4j.Slf4j;
 
 
@@ -18,45 +20,41 @@ public class ProtobufMessageHandler extends ChannelDuplexHandler {
 
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
-        if (msg instanceof BinaryWebSocketFrame) {
-            BinaryWebSocketFrame frame = (BinaryWebSocketFrame) msg;
-            try {
-                IMessageProto.IMessageWrap proto =
-                        IMessageProto.IMessageWrap.parseFrom(frame.content().nioBuffer());
-
-                IMessageWrap<Object> pojo = new IMessageWrap<>();
-                pojo.setCode(proto.getCode());
-                pojo.setToken(proto.getToken());
-                pojo.setRequestId(proto.getRequestId());
-                pojo.setTimestamp(proto.getTimestamp());
-                pojo.setClientIp(proto.getClientIp());
-                pojo.setUserAgent(proto.getUserAgent());
-                pojo.setMessage(proto.getMessage());
-                pojo.setDeviceName(proto.getDeviceName());
-                pojo.setDeviceType(proto.getDeviceType());
-                if (!proto.getMetadataMap().isEmpty()) {
-                    pojo.setMetadata(proto.getMetadataMap());
-                }
-
-                // 只处理 Any（有就解包）
-                if (proto.hasData()) {
-                    Object unpacked = ProtoJsonUtils.unpackAny(proto.getData());
-                    pojo.setData(unpacked);
-                }
-
-                // 替换消息为 POJO 并 forward
-                ctx.fireChannelRead(pojo);
-            } catch (Exception e) {
-                log.error("Protobuf 解码失败", e);
-                ctx.fireChannelRead(msg); // 或丢弃/关闭，根据业务
-            }
-        } else {
-            // 非 BinaryWebSocketFrame，直接 forward
+        if (!(msg instanceof BinaryWebSocketFrame frame)) {
             ctx.fireChannelRead(msg);
+            return;
         }
-        // 释放帧资源
-        if (msg instanceof BinaryWebSocketFrame) {
-            ((BinaryWebSocketFrame) msg).release();
+
+        try {
+            IMessageProto.IMessageWrap proto =
+                    IMessageProto.IMessageWrap.parseFrom(frame.content().nioBuffer());
+
+            IMessageWrap<Object> pojo = new IMessageWrap<>();
+            pojo.setCode(proto.getCode());
+            pojo.setToken(proto.getToken());
+            pojo.setRequestId(proto.getRequestId());
+            pojo.setTimestamp(proto.getTimestamp());
+            pojo.setClientIp(proto.getClientIp());
+            pojo.setUserAgent(proto.getUserAgent());
+            pojo.setMessage(proto.getMessage());
+            pojo.setDeviceName(proto.getDeviceName());
+            pojo.setDeviceType(proto.getDeviceType());
+            if (!proto.getMetadataMap().isEmpty()) {
+                pojo.setMetadata(proto.getMetadataMap());
+            }
+
+            if (proto.hasData()) {
+                Object unpacked = ProtoJsonUtils.unpackAny(proto.getData());
+                pojo.setData(unpacked);
+            }
+
+            ctx.fireChannelRead(pojo);
+        } catch (Exception e) {
+            log.warn("WebSocket Protobuf 解码失败，关闭连接: {}", e.getMessage());
+            ctx.writeAndFlush(new BinaryWebSocketFrame(Unpooled.EMPTY_BUFFER))
+                    .addListener(ChannelFutureListener.CLOSE);
+        } finally {
+            ReferenceCountUtil.release(frame);
         }
     }
 

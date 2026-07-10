@@ -4,8 +4,8 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import com.xy.lucky.domain.BasePo;
+import com.xy.lucky.domain.typehandler.PgJsonTypeHandler;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -19,7 +19,7 @@ import java.time.LocalDateTime;
 @NoArgsConstructor
 @AllArgsConstructor
 @Schema(description = "消息投递 Outbox 实体")
-@TableName(value = "im_outbox")
+@TableName(value = "im_outbox", autoResultMap = true)
 public class ImOutboxPo extends BasePo {
 
     /**
@@ -35,9 +35,16 @@ public class ImOutboxPo extends BasePo {
     private Long messageId;
 
     /**
+     * 分片键：会话消息为 session_id（与消息表同片共置）；无会话的控制/离线消息回退为 messageId。
+     * 用于 outbox 按会话水平分片与分区路由（DB 已有 shard_key 列）。
+     */
+    @TableField(value = "shard_key")
+    private Long shardKey;
+
+    /**
      * 要发送的 JSON 负载（建议尽量轻量：可仅包含 messageId + 必要路由信息）
      */
-    @TableField(value = "payload", typeHandler = JacksonTypeHandler.class)
+    @TableField(value = "payload", typeHandler = PgJsonTypeHandler.class)
     private Object payload;
 
     /**

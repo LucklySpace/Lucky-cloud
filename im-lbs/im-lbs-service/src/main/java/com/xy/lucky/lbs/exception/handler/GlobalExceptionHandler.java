@@ -1,6 +1,8 @@
 package com.xy.lucky.lbs.exception.handler;
 
 
+import com.xy.lucky.general.exception.BusinessException;
+import com.xy.lucky.general.exception.GlobalException;
 import com.xy.lucky.general.response.domain.Result;
 import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.lbs.exception.ResponseNotIntercept;
@@ -32,6 +34,25 @@ import java.rmi.ServerException;
 @Order(Ordered.HIGHEST_PRECEDENCE)// 设置最高优先级
 public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
 
+
+    /**
+     * 处理Validated验证异常
+     *
+     * @param e
+     * @return
+     */
+    /** 业务异常（携带分类码，如 LbsException → LBS_CONTEXT_INVALID / LBS_ERROR） */
+    @ExceptionHandler(GlobalException.class)
+    public Result<?> handleGlobalException(GlobalException ex) {
+        log.error("GlobalException[{}]: {}", ex.getCode(), ex.getMessage(), ex);
+        return Result.failed(ex.getCode(), ex.getMessage());
+    }
+
+    @ExceptionHandler(BusinessException.class)
+    public Result<?> handleBusinessException(BusinessException ex) {
+        log.error("BusinessException[{}]: {}", ex.getCode(), ex.getMessage(), ex);
+        return Result.failed(ex.getCode(), ex.getMessage());
+    }
 
     /**
      * 处理Validated验证异常

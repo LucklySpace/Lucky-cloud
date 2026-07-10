@@ -21,7 +21,7 @@ public class ImLoggingAutoConfiguration {
 
         LoggingProperties props = new LoggingProperties();
 
-        Binder.get(env).bind("im.logging", Bindable.ofInstance(props));
+        Binder.get(env).bind("lucky.im.logging", Bindable.ofInstance(props));
 
         if (props.getService() == null || props.getService().isBlank()) {
             props.setService(env.getProperty("spring.application.name", "unknown"));
@@ -64,4 +64,5 @@ public class ImLoggingAutoConfiguration {
         }
         return appender;
     }
+
 }

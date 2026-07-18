@@ -20,13 +20,15 @@
         <module>im-logging</module>
         <module>im-lbs</module>
         <module>im-quartz</module>
+        <module>im-push</module>
         <module>im-message</module>
         <module>im-business</module>
+        <module>im-system</module>
         <module>im-connect</module>
         <module>im-gateway</module>
         <module>im-ai</module>
         <module>im-analysis</module>
-        <module>im-meet</module>
+        <module>im-live</module>
         <!--        <module>im-wallet</module>-->
     </modules>
 
@@ -129,6 +131,7 @@
         <minio.version>8.6.0</minio.version>
         <aws.version>1.12.772</aws.version>
         <okhttp.version>4.12.0</okhttp.version>
+        <firebase-admin.version>9.10.0</firebase-admin.version>
         <kotlin.version>1.9.25</kotlin.version>
         <snakeyaml.version>2.2</snakeyaml.version>
         <javax.annotation.api.version>1.3.2</javax.annotation.api.version>
@@ -629,6 +632,13 @@
                 <version>${revision}</version>
             </dependency>
 
+            <!-- 敏感词过滤 Starter (DFA + 词源 SPI) -->
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-starter-sensitive</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
             <!-- 非common模块-->
             <dependency>
                 <groupId>com.xy.lucky</groupId>
@@ -833,6 +843,25 @@
                 <version>${revision}</version>
             </dependency>
 
+            <!-- 离线推送模块 -->
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-push</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-push-rpc-api</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-push-service</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
             <!-- 位置服务模块 -->
             <dependency>
                 <groupId>com.xy.lucky</groupId>
@@ -877,6 +906,7 @@
                     <include>**/*.yaml</include>
                     <include>**/*.properties</include>
                     <include>**/*.imports</include>
+                    <include>**/*.factories</include>
                     <include>**/*.xml</include>
                     <include>**/*.js</include>
                     <include>**/*.css</include>
@@ -913,6 +943,19 @@
                     <source>${java.version}</source>
                     <target>${java.version}</target>
                     <encoding>${project.build.sourceEncoding}</encoding>
+                    <!--
+                      保留方法参数名（javac -parameters）。必须在**根 pom 统一开**，不能靠各模块各自加。
+
+                      本工程没有用 spring-boot-starter-parent 作 parent，拿不到 Spring Boot 默认开启的
+                      -parameters；而 Spring 解析**未显式写名字**的 @RequestParam/@PathVariable 等参数时
+                      依赖它，缺了就在运行时抛 "Name for argument of type [X] not specified" —— 编译期毫无
+                      征兆，只有请求打到那个接口才炸。
+
+                      此前是各模块复制粘贴 <arg>-parameters</arg>：im-business 漏了、im-quartz 被注释掉、
+                      im-analysis 没配，im-business 的 /blacklist 因此 500。根上开一次全模块继承，
+                      新模块也不会再漏（子模块自带的 <compilerArgs> 与本项不冲突，可共存）。
+                    -->
+                    <parameters>true</parameters>
                     <annotationProcessorPaths>
                         <path>
                             <groupId>org.projectlombok</groupId>
@@ -990,8 +1033,8 @@
 
                 <!-- Nacos 服务发现配置 -->
                 <nacos.discovery.server-addr>localhost:8848</nacos.discovery.server-addr>
-                <nacos.discovery.username></nacos.discovery.username>
-                <nacos.discovery.password></nacos.discovery.password>
+                <nacos.discovery.username>nacos</nacos.discovery.username>
+                <nacos.discovery.password>nacos</nacos.discovery.password>
                 <nacos.discovery.namespace>public</nacos.discovery.namespace>
                 <nacos.discovery.group>DEFAULT_GROUP</nacos.discovery.group>
 

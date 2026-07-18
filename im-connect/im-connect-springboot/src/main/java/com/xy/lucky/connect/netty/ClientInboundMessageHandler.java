@@ -47,7 +47,6 @@ public class ClientInboundMessageHandler extends SimpleChannelInboundHandler<IMe
             IMessageType.ACK
     );
 
-    private final HeartbeatTimeoutWheel heartbeatTimeoutWheel;
     private final ClientUpstreamMessageProcessor upstreamProcessor;
     private final InboundMessageDispatcher inboundMessageDispatcher;
 
@@ -55,16 +54,19 @@ public class ClientInboundMessageHandler extends SimpleChannelInboundHandler<IMe
     private String brokerId;
 
     @Autowired
-    public ClientInboundMessageHandler(HeartbeatTimeoutWheel heartbeatTimeoutWheel,
-                                       ClientUpstreamMessageProcessor upstreamProcessor,
+    public ClientInboundMessageHandler(ClientUpstreamMessageProcessor upstreamProcessor,
                                        InboundMessageDispatcher inboundMessageDispatcher) {
-        this.heartbeatTimeoutWheel = heartbeatTimeoutWheel;
         this.upstreamProcessor = upstreamProcessor;
         this.inboundMessageDispatcher = inboundMessageDispatcher;
     }
 
+    ClientInboundMessageHandler(HeartbeatTimeoutWheel ignored,
+                                ClientUpstreamMessageProcessor upstreamProcessor,
+                                InboundMessageDispatcher inboundMessageDispatcher) {
+        this(upstreamProcessor, inboundMessageDispatcher);
+    }
+
     ClientInboundMessageHandler(RabbitMQService rabbitMQService, HeartbeatTimeoutWheel heartbeatTimeoutWheel) {
-        this.heartbeatTimeoutWheel = heartbeatTimeoutWheel;
         this.upstreamProcessor = new ClientUpstreamMessageProcessor(rabbitMQService);
         InboundDispatcherProperties properties = new InboundDispatcherProperties();
         properties.setEnabled(false);
@@ -73,8 +75,6 @@ public class ClientInboundMessageHandler extends SimpleChannelInboundHandler<IMe
 
     @Override
     protected void channelRead0(ChannelHandlerContext ctx, IMessageWrap<Object> message) {
-        heartbeatTimeoutWheel.renew(ctx.channel());
-
         if (message == null || message.getCode() == null) {
             log.warn("收到空消息或非法 code，忽略上行");
             return;

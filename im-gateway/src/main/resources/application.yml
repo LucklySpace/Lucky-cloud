@@ -1,3 +1,15 @@
+# 统一可观测端点：健康(含就绪/存活探针)、信息、Prometheus 指标
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+
 spring:
   profiles:
     active: @app.profiles.active@

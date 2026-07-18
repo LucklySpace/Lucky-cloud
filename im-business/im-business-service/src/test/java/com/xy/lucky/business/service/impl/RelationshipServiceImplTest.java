@@ -3,7 +3,15 @@ package com.xy.lucky.business.service.impl;
 import com.xy.lucky.business.api.dto.relationship.FriendAddDto;
 import com.xy.lucky.business.api.dto.relationship.FriendApproveDto;
 import com.xy.lucky.business.api.dto.relationship.FriendDeleteDto;
+import com.xy.lucky.business.api.dto.relationship.FriendDetailQueryDto;
 import com.xy.lucky.business.api.dto.relationship.FriendRemarkUpdateDto;
+import com.xy.lucky.business.api.dto.relationship.FriendBlockDto;
+import com.xy.lucky.core.enums.IMBlackSource;
+import com.xy.lucky.domain.po.ImFriendBlacklistPo;
+import com.xy.lucky.domain.po.ImUserDataPo;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import com.xy.lucky.business.common.LockExecutor;
 import com.xy.lucky.business.config.BusinessRpcClients;
 import com.xy.lucky.business.domain.mapper.RelationshipMapper;
@@ -12,7 +20,6 @@ import com.xy.lucky.business.exception.MessageException;
 import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
 import com.xy.lucky.business.notification.NotificationCenter;
 import com.xy.lucky.business.notification.NotificationEventType;
-import com.xy.lucky.business.service.FriendAliasService;
 import com.xy.lucky.business.service.GroupViewAssembler;
 import com.xy.lucky.domain.po.ImFriendshipPo;
 import com.xy.lucky.domain.po.ImFriendshipRequestPo;
@@ -34,6 +41,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -50,8 +58,6 @@ class RelationshipServiceImplTest {
     private GroupViewAssembler groupViewAssembler;
     @Mock
     private FriendshipRelationRepository friendshipRelationRepository;
-    @Mock
-    private FriendAliasService friendAliasService;
     @Mock
     private NotificationCenter notificationCenter;
     @Mock
@@ -70,7 +76,6 @@ class RelationshipServiceImplTest {
                 relationshipMapper,
                 groupViewAssembler,
                 friendshipRelationRepository,
-                friendAliasService,
                 notificationCenter,
                 businessRpcClients
         );
@@ -188,27 +193,200 @@ class RelationshipServiceImplTest {
         verify(friendshipRelationRepository, never()).createFriendship(any());
     }
 
+    /** 备注必须落到关系行上（而非只写缓存），否则 Redis 一丢用户备注就没了。 */
     @Test
-    void updateFriendRemarkShouldPersistAliasForFriend() {
+    void updateFriendRemarkShouldPersistRemarkForFriend() {
         FriendRemarkUpdateDto request = new FriendRemarkUpdateDto();
         request.setFromId(1L);
         request.setToId(2L);
         request.setRemark("同事");
         when(friendshipRelationRepository.findFriendship(1L, 2L)).thenReturn(new ImFriendshipPo());
+        when(friendshipRelationRepository.updateFriendRemark(1L, 2L, "同事")).thenReturn(true);
 
         assertTrue(relationshipService.updateFriendRemark(request).isSuccess());
-        verify(friendAliasService).saveAlias(1L, 2L, "同事");
+        verify(friendshipRelationRepository).updateFriendRemark(1L, 2L, "同事");
+    }
+
+    /** 传空白 = 清空备注：必须落库为 null，不能被当作「没传」而静默忽略。 */
+    @Test
+    void updateFriendRemarkShouldClearRemarkWhenBlank() {
+        FriendRemarkUpdateDto request = new FriendRemarkUpdateDto();
+        request.setFromId(1L);
+        request.setToId(2L);
+        request.setRemark("   ");
+        when(friendshipRelationRepository.findFriendship(1L, 2L)).thenReturn(new ImFriendshipPo());
+        when(friendshipRelationRepository.updateFriendRemark(1L, 2L, null)).thenReturn(true);
+
+        assertTrue(relationshipService.updateFriendRemark(request).isSuccess());
+        verify(friendshipRelationRepository).updateFriendRemark(1L, 2L, null);
+    }
+
+    /** 备注私有：只广播给本人多端，绝不能通知被备注的一方。 */
+    @Test
+    void updateFriendRemarkShouldNotifyOwnerOnly() {
+        FriendRemarkUpdateDto request = new FriendRemarkUpdateDto();
+        request.setFromId(1L);
+        request.setToId(2L);
+        request.setRemark("同事");
+        when(friendshipRelationRepository.findFriendship(1L, 2L)).thenReturn(new ImFriendshipPo());
+        when(friendshipRelationRepository.updateFriendRemark(any(), any(), any())).thenReturn(true);
+
+        relationshipService.updateFriendRemark(request);
+
+        verify(notificationCenter, times(1)).notify(eq("1"), argThat(e ->
+                e.type() == NotificationEventType.FRIEND_REMARK_UPDATED));
+        // 被备注方（2）不应收到任何通知
+        verify(notificationCenter, never()).notify(eq("2"), any());
+    }
+
+    /** 非好友不能设备注，且不得写库。 */
+    @Test
+    void updateFriendRemarkShouldRejectNonFriend() {
+        FriendRemarkUpdateDto request = new FriendRemarkUpdateDto();
+        request.setFromId(1L);
+        request.setToId(2L);
+        request.setRemark("同事");
+        when(friendshipRelationRepository.findFriendship(1L, 2L)).thenReturn(null);
+
+        assertThrows(MessageException.class, () -> relationshipService.updateFriendRemark(request));
+        verify(friendshipRelationRepository, never()).updateFriendRemark(any(), any(), any());
     }
 
     @Test
-    void delFriendShouldRemoveAlias() {
+    void delFriendShouldRemoveBothDirections() {
         FriendDeleteDto request = new FriendDeleteDto();
         request.setFromId(1L);
         request.setToId(2L);
         relationshipService.delFriend(request);
-        verify(friendAliasService).removeAlias(1L, 2L);
+        // 备注随关系行软删一起失效，无需再单独清缓存
+        verify(friendshipRelationRepository).removeFriendship(1L, 2L);
+        verify(friendshipRelationRepository).removeFriendship(2L, 1L);
         verify(notificationCenter, times(2)).notify(anyString(), argThat(e ->
                 e.type() == NotificationEventType.FRIEND_RELATION_REMOVED
                         && "friendship".equals(e.entityType())));
+    }
+
+    // ==================== 黑名单 ====================
+
+    /** 拉黑是**单向**的：只写一条 (1→2)。若像删好友那样写双向，等于把对方也拉黑了。 */
+    @Test
+    void blockFriendShouldCreateSingleDirectionalRecord() {
+        when(bizIdService.nextFriendshipId()).thenReturn(100L);
+        when(friendshipRelationRepository.findBlacklist(1L, 2L)).thenReturn(null);
+        when(friendshipRelationRepository.createBlacklist(any())).thenReturn(true);
+
+        FriendBlockDto request = new FriendBlockDto();
+        request.setFromId(1L);
+        request.setToId(2L);
+        request.setReason("骚扰");
+
+        assertTrue(relationshipService.blockFriend(request).isSuccess());
+
+        ArgumentCaptor<ImFriendBlacklistPo> captor = ArgumentCaptor.forClass(ImFriendBlacklistPo.class);
+        verify(friendshipRelationRepository, times(1)).createBlacklist(captor.capture());
+        ImFriendBlacklistPo saved = captor.getValue();
+        assertEquals(1L, saved.getUserId());
+        assertEquals(2L, saved.getTargetId());
+        assertEquals("骚扰", saved.getBlackReason());
+        assertEquals(IMBlackSource.MANUAL.getCode(), saved.getBlackSource());
+        assertNull(saved.getBlackUntil(), "手动拉黑应为永久，不设截止时间");
+    }
+
+    /** 幂等：重复拉黑不应插入第二条。 */
+    @Test
+    void blockFriendShouldBeIdempotent() {
+        when(friendshipRelationRepository.findBlacklist(1L, 2L))
+                .thenReturn(new ImFriendBlacklistPo().setUserId(1L).setTargetId(2L));
+
+        FriendBlockDto request = new FriendBlockDto();
+        request.setFromId(1L);
+        request.setToId(2L);
+
+        assertTrue(relationshipService.blockFriend(request).isSuccess());
+        verify(friendshipRelationRepository, never()).createBlacklist(any());
+    }
+
+    @Test
+    void blockFriendShouldRejectSelf() {
+        FriendBlockDto request = new FriendBlockDto();
+        request.setFromId(1L);
+        request.setToId(1L);
+        assertThrows(MessageException.class, () -> relationshipService.blockFriend(request));
+    }
+
+    /** 拉黑只通知自己（多端同步），**绝不能通知对方**——对方不应感知被拉黑。 */
+    @Test
+    void blockFriendShouldNotifyOnlySelf() {
+        when(bizIdService.nextFriendshipId()).thenReturn(100L);
+        when(friendshipRelationRepository.createBlacklist(any())).thenReturn(true);
+
+        FriendBlockDto request = new FriendBlockDto();
+        request.setFromId(1L);
+        request.setToId(2L);
+        relationshipService.blockFriend(request);
+
+        verify(notificationCenter, times(1)).notify(eq("1"), argThat(e ->
+                e.type() == NotificationEventType.FRIEND_BLACKLIST_CHANGED));
+        verify(notificationCenter, never()).notify(eq("2"), any());
+    }
+
+    @Test
+    void unblockFriendShouldRemoveRecord() {
+        FriendBlockDto request = new FriendBlockDto();
+        request.setFromId(1L);
+        request.setToId(2L);
+
+        assertTrue(relationshipService.unblockFriend(request).isSuccess());
+        verify(friendshipRelationRepository).removeBlacklist(1L, 2L);
+    }
+
+    /** 被拉黑的人必须从联系人列表消失，否则拉黑形同虚设。 */
+    @Test
+    void contactsShouldExcludeBlockedFriends() {
+        when(friendshipRelationRepository.listFriendships(1L, null)).thenReturn(List.of(
+                new ImFriendshipPo().setUserId(1L).setFriendId(2L),
+                new ImFriendshipPo().setUserId(1L).setFriendId(3L)));
+        when(friendshipRelationRepository.listUserDataByIds(any())).thenReturn(List.of(
+                new ImUserDataPo().setUserId(2L), new ImUserDataPo().setUserId(3L)));
+        // 2 已被拉黑，3 正常
+        when(friendshipRelationRepository.listBlockedIds(eq(1L), any())).thenReturn(List.of(2L));
+
+        relationshipService.contacts(1L, null);
+
+        // 只为未被拉黑的 3 组装 VO
+        verify(relationshipMapper, times(1)).toFriendProfile(any(), any(), any(), any());
+        verify(relationshipMapper).toFriendProfile(
+                argThat(rel -> rel != null && Objects.equals(rel.getFriendId(), 3L)),
+                any(), any(), any());
+    }
+
+    /** 备注直接取自关系行，不再为此多打一次缓存/DB。 */
+    @Test
+    void contactsShouldTakeRemarkFromRelationRow() {
+        when(friendshipRelationRepository.listFriendships(1L, null)).thenReturn(List.of(
+                new ImFriendshipPo().setUserId(1L).setFriendId(2L).setRemark("老王")));
+        when(friendshipRelationRepository.listUserDataByIds(any()))
+                .thenReturn(List.of(new ImUserDataPo().setUserId(2L)));
+        when(friendshipRelationRepository.listBlockedIds(eq(1L), any())).thenReturn(List.of());
+
+        relationshipService.contacts(1L, null);
+
+        verify(relationshipMapper).toFriendProfile(any(), eq(1L), eq("老王"), any());
+    }
+
+    /** 好友资料页的备注同样来自关系行——判定 isFriend 已经查过这一行，不应再查第二次。 */
+    @Test
+    void getFriendInfoShouldTakeRemarkFromRelationRow() {
+        FriendDetailQueryDto request = new FriendDetailQueryDto();
+        request.setFromId(1L);
+        request.setToId(2L);
+        when(friendshipRelationRepository.findUserData(2L)).thenReturn(new ImUserDataPo().setUserId(2L));
+        when(friendshipRelationRepository.findFriendship(1L, 2L))
+                .thenReturn(new ImFriendshipPo().setUserId(1L).setFriendId(2L).setRemark("老王"));
+
+        relationshipService.getFriendInfo(request);
+
+        verify(relationshipMapper).toFriendProfile(eq(1L), eq(2L), eq(1), eq("老王"), any());
+        verify(friendshipRelationRepository, times(1)).findFriendship(1L, 2L);
     }
 }

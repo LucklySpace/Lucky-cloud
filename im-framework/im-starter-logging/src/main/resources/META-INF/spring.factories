@@ -1,0 +1,3 @@
+# Actuator 健康检查默认配置：为所有依赖本 starter 的服务注入 k8s 探针就绪的 management 默认值
+org.springframework.boot.env.EnvironmentPostProcessor=\
+  com.xy.lucky.logging.actuator.ActuatorDefaultsEnvironmentPostProcessor

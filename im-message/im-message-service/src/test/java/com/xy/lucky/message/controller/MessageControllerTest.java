@@ -1,6 +1,8 @@
 package com.xy.lucky.message.controller;
 
+import com.xy.lucky.core.model.IMSingleMessage;
 import com.xy.lucky.message.api.dto.MessageAckDto;
+import com.xy.lucky.message.api.dto.SingleMessageSendDto;
 import com.xy.lucky.message.exception.MessageException;
 import com.xy.lucky.message.service.MessageService;
 import org.junit.jupiter.api.Test;
@@ -29,6 +31,26 @@ class MessageControllerTest {
 
     @InjectMocks
     private MessageController controller;
+
+    @Test
+    void sendSingleShouldAllowWhenGatewayUserMatchesFromId() {
+        SingleMessageSendDto request = singleMessageRequest("10001", "10002");
+
+        controller.sendSingleMessage(request, "10001");
+
+        verify(messageService).sendSingleMessage(request.getMessage());
+    }
+
+    @Test
+    void sendSingleShouldRejectWhenGatewayUserDiffersFromFromId() {
+        SingleMessageSendDto request = singleMessageRequest("10002", "10001");
+
+        assertThatThrownBy(() -> controller.sendSingleMessage(request, "10001"))
+                .isInstanceOf(MessageException.class)
+                .hasMessageContaining("当前登录用户不一致");
+
+        verifyNoInteractions(messageService);
+    }
 
     @Test
     void replayShouldUseGatewayInjectedUserId() {
@@ -76,5 +98,18 @@ class MessageControllerTest {
     void ackDtoShouldNotExposeUserIdField() {
         assertThat(MessageAckDto.class.getDeclaredFields())
                 .noneMatch(f -> "userId".equals(f.getName()));
+    }
+
+    private static SingleMessageSendDto singleMessageRequest(String fromId, String toId) {
+        SingleMessageSendDto request = new SingleMessageSendDto();
+        IMSingleMessage message = new IMSingleMessage();
+        message.setToId(toId);
+        message.setFromId(fromId);
+        message.setMessageId("1");
+        message.setMessageTempId("tmp-1");
+        message.setMessageContentType(1);
+        message.setMessageBody(new com.xy.lucky.core.model.IMessage.TextMessageBody().setText("hello"));
+        request.setMessage(message);
+        return request;
     }
 }

@@ -61,26 +61,69 @@ public class GatewayAuthFilter implements GlobalFilter, Ordered {
             return ResponseUtil.writeJson(exchange, HttpStatus.UNAUTHORIZED, "INVALID_TOKEN_USER");
         }
 
+        // 撤销校验：键格式与 im-auth 写入口径共用 core 的 AuthTokenKeys（前缀 im:auth:token:blacklist: + sha256(token)）。
+        // 曾因两侧各自硬编码前缀(auth: vs im:auth:)+是否哈希不一致，网关命中空键空间→登出/撤销在网关不生效。
         Mono<Boolean> blacklistCheck = config.isCheckBlacklistEnabled()
-                ? reactiveStringRedisTemplate.hasKey(config.getBlacklistKeyPrefix() + token)
+                ? reactiveStringRedisTemplate.hasKey(com.xy.lucky.core.utils.AuthTokenKeys.blacklistKey(token))
                 : Mono.just(false);
 
         return blacklistCheck.flatMap(blacklisted -> {
             if (Boolean.TRUE.equals(blacklisted)) {
                 return ResponseUtil.writeJson(exchange, HttpStatus.UNAUTHORIZED, "TOKEN_REVOKED");
             }
-            exchange.getAttributes().put("userId", userId);
-            return enforceReplayProtection(exchange, userId)
-                    .flatMap(allowed -> Boolean.TRUE.equals(allowed) ? Mono.defer(() -> {
-                        ServerHttpRequest mutated = exchange.getRequest().mutate()
-                                .headers(headers -> headers.set(config.getUserHeader(), userId))
-                                .build();
-                        return chain.filter(exchange.mutate().request(mutated).build());
-                    }) : Mono.empty());
+            return checkTokenVersion(config, token, userId).flatMap(versionValid -> {
+                if (!Boolean.TRUE.equals(versionValid)) {
+                    return ResponseUtil.writeJson(exchange, HttpStatus.UNAUTHORIZED, "TOKEN_VERSION_INVALID");
+                }
+                exchange.getAttributes().put("userId", userId);
+                return enforceReplayProtection(exchange, userId)
+                        .flatMap(allowed -> Boolean.TRUE.equals(allowed) ? Mono.defer(() -> {
+                            ServerHttpRequest mutated = exchange.getRequest().mutate()
+                                    .headers(headers -> headers.set(config.getUserHeader(), userId))
+                                    .build();
+                            return chain.filter(exchange.mutate().request(mutated).build());
+                        }) : Mono.empty());
+            });
         }).onErrorResume(ex -> {
             log.error("网关认证异常: {}", ex.getMessage(), ex);
             return ResponseUtil.writeJson(exchange, HttpStatus.INTERNAL_SERVER_ERROR, "AUTH_SYSTEM_ERROR");
         });
+    }
+
+    /**
+     * 令牌版本校验：与 im-auth 的 {@code TokenVersionService.isVersionValid} 同口径，把「按版本批量失效」
+     * （改密码 / 强制全端登出 = {@code incrementVersion}）落到网关这个强制点。下游服务信任网关注入的
+     * X-User-Id，故版本校验必须在此做，否则版本落后的旧令牌会一直通行到自然过期（access 默认 30 分钟）。
+     *
+     * <p>Redis 权威版本键经 core {@link com.xy.lucky.core.utils.AuthTokenKeys#versionKey} 与 im-auth 写入口径
+     * 共用，避免像黑名单那样两侧各自硬编码前缀导致漂移。键缺失/非数字按版本 0 处理（= 从未失效过，
+     * 老部署平滑兼容）；令牌 {@code ver} < 当前版本即属于某次失效之前的签发，拒绝。
+     *
+     * <p>与黑名单一致：按请求实时读 Redis，换取撤销即时生效。若需削减读放大，可引入进程内极短 TTL 缓存
+     * （参考 im-auth {@code TokenVersionServiceImpl} 的 Caffeine 3s），但会带来同等长度的失效延迟窗口，
+     * 与本修复「即时失效」的目标相悖，故默认不加。
+     */
+    private Mono<Boolean> checkTokenVersion(GatewayAuthProperties.Auth config, String token, String userId) {
+        if (!config.isCheckTokenVersionEnabled()) {
+            return Mono.just(true);
+        }
+        long tokenVersion = JwtUtil.getTokenVersion(token);
+        return reactiveStringRedisTemplate.opsForValue()
+                .get(com.xy.lucky.core.utils.AuthTokenKeys.versionKey(userId))
+                .map(GatewayAuthFilter::parseVersion)
+                .defaultIfEmpty(0L)
+                .map(currentVersion -> tokenVersion >= currentVersion);
+    }
+
+    private static long parseVersion(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return 0L;
+        }
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException e) {
+            return 0L;
+        }
     }
 
     private Mono<Boolean> enforceReplayProtection(ServerWebExchange exchange, String userId) {

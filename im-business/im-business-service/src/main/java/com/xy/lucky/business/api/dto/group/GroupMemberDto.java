@@ -48,10 +48,10 @@ public class GroupMemberDto implements Serializable {
     private Long muteDuration;
 
     @Size(max = 50, message = "群内昵称长度不能超过50个字符")
-    @Schema(description = "群内昵称")
-    private String alias;
+    @Schema(description = "群内昵称（公开，全群可见）；不传=不改，空串=清空")
+    private String groupNickname;
 
     @Size(max = 200, message = "群备注长度不能超过200个字符")
-    @Schema(description = "群备注")
+    @Schema(description = "群备注（私有，仅本人可见）；不传=不改，空串=清空")
     private String remark;
 }

@@ -145,10 +145,21 @@ public interface MessageMapper {
         return time.toInstant(ZoneOffset.UTC).toEpochMilli();
     }
 
+    // PO → VO：库里的 LocalDateTime 装的是 UTC 值，出参一律转成 epoch 毫秒（理由见 MessageRecordVo 类注释）。
+    //
+    // 必须**显式指名**转换器：不指的话 MapStruct 会自己挑一条 LocalDateTime→Long 的路径，
+    // 而那条路默认按系统时区——服务器时区一改，时间就整体偏一个时区的偏移量，且悄无声息。
+
+    @Mapping(source = "messageTime", target = "messageTime", qualifiedByName = "localDateTimeToEpochMilli")
+    @Mapping(source = "createTime", target = "createTime", qualifiedByName = "localDateTimeToEpochMilli")
+    @Mapping(source = "updateTime", target = "updateTime", qualifiedByName = "localDateTimeToEpochMilli")
     MessageRecordVo toMessageRecord(ImPrivateMessagePo po);
 
     List<MessageRecordVo> toPrivateMessageRecordList(List<ImPrivateMessagePo> list);
 
+    @Mapping(source = "messageTime", target = "messageTime", qualifiedByName = "localDateTimeToEpochMilli")
+    @Mapping(source = "createTime", target = "createTime", qualifiedByName = "localDateTimeToEpochMilli")
+    @Mapping(source = "updateTime", target = "updateTime", qualifiedByName = "localDateTimeToEpochMilli")
     MessageRecordVo toMessageRecord(ImGroupMessagePo po);
 
     List<MessageRecordVo> toGroupMessageRecordList(List<ImGroupMessagePo> list);

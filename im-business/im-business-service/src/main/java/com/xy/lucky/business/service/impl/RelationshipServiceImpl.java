@@ -10,12 +10,13 @@ import com.xy.lucky.business.domain.mapper.RelationshipMapper;
 import com.xy.lucky.business.domain.mapper.UserMapper;
 import com.xy.lucky.business.exception.MessageException;
 import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
-import com.xy.lucky.business.service.FriendAliasService;
 import com.xy.lucky.business.notification.NotificationCenter;
 import com.xy.lucky.business.notification.NotificationEvent;
 import com.xy.lucky.business.notification.NotificationEventType;
 import com.xy.lucky.business.service.GroupViewAssembler;
 import com.xy.lucky.business.service.RelationshipService;
+import com.xy.lucky.core.enums.IMBlackSource;
+import com.xy.lucky.domain.po.ImFriendBlacklistPo;
 import com.xy.lucky.domain.po.ImFriendshipPo;
 import com.xy.lucky.domain.po.ImFriendshipRequestPo;
 import com.xy.lucky.domain.po.ImGroupPo;
@@ -25,14 +26,17 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -48,7 +52,6 @@ public class RelationshipServiceImpl implements RelationshipService {
     private final RelationshipMapper relationshipMapper;
     private final GroupViewAssembler groupViewAssembler;
     private final FriendshipRelationRepository friendshipRelationRepository;
-    private final FriendAliasService friendAliasService;
     private final NotificationCenter notificationCenter;
     private final BusinessRpcClients businessRpcClients;
 
@@ -71,15 +74,18 @@ public class RelationshipServiceImpl implements RelationshipService {
                 .stream()
                 .filter(Objects::nonNull)
                 .collect(Collectors.toMap(ImUserDataPo::getUserId, Function.identity(), (a, b) -> a));
-        Map<Long, String> aliasMap = friendAliasService.batchGetAliases(userId, friendIds);
+        // 已拉黑的不出现在联系人列表（一次批量查，不做 N 次判定）
+        Set<Long> blockedIds = new HashSet<>(friendshipRelationRepository.listBlockedIds(userId, friendIds));
 
         List<FriendProfileVo> list = relations.stream()
+                .filter(rel -> !blockedIds.contains(rel.getFriendId()))
                 .map(rel -> {
                     ImUserDataPo user = userMap.get(rel.getFriendId());
                     if (user == null) {
                         return null;
                     }
-                    return relationshipMapper.toFriendProfile(rel, userId, aliasMap.get(rel.getFriendId()), user);
+                    // 备注就在关系行上，无需再批量回源
+                    return relationshipMapper.toFriendProfile(rel, userId, rel.getRemark(), user);
                 })
                 .filter(Objects::nonNull)
                 .toList();
@@ -92,7 +98,8 @@ public class RelationshipServiceImpl implements RelationshipService {
         if (CollectionUtils.isEmpty(groups)) {
             return relationshipMapper.toGroupsListVo(Collections.emptyList());
         }
-        List<GroupSummaryVo> summaries = groupViewAssembler.toGroupSummaryVos(groups);
+        // 传 userId：群备注私有，只回填本人那一份
+        List<GroupSummaryVo> summaries = groupViewAssembler.toGroupSummaryVos(groups, userId);
         return relationshipMapper.toGroupsListVo(summaries);
     }
 
@@ -127,10 +134,12 @@ public class RelationshipServiceImpl implements RelationshipService {
         if (userData == null) {
             throw new MessageException(ResultCode.USER_NOT_FOUND, "用户不存在");
         }
-        boolean isFriend = friendshipRelationRepository.findFriendship(ownerId, toId) != null;
+        // 关系行本来就要查（判定 isFriend），备注顺带带出，不额外多一次回源
+        ImFriendshipPo relation = friendshipRelationRepository.findFriendship(ownerId, toId);
+        boolean isFriend = relation != null;
         Integer flag = isFriend ? 1 : 0;
-        String alias = isFriend ? friendAliasService.getAlias(ownerId, toId) : null;
-        return relationshipMapper.toFriendProfile(ownerId, toId, flag, alias, userData);
+        String remark = isFriend ? relation.getRemark() : null;
+        return relationshipMapper.toFriendProfile(ownerId, toId, flag, remark, userData);
     }
 
     @Override
@@ -220,25 +229,167 @@ public class RelationshipServiceImpl implements RelationshipService {
     public void delFriend(FriendDeleteDto request) {
         String lockKey = LOCK_PREFIX + "delete:" + request.getFromId() + ":" + request.getToId();
         lockExecutor.execute(lockKey, () -> {
+            // 备注就在关系行上，软删关系即连同备注一起失效；重新加好友会插入新行（备注不会「复活」）
             friendshipRelationRepository.removeFriendship(request.getFromId(), request.getToId());
             friendshipRelationRepository.removeFriendship(request.getToId(), request.getFromId());
-            friendAliasService.removeAlias(request.getFromId(), request.getToId());
             notifyFriendRemoved(request.getFromId(), request.getToId());
             notifyFriendRemoved(request.getToId(), request.getFromId());
         });
     }
 
+    /**
+     * 修改好友备注。备注私有——只写 fromId→toId 这一行，对方看不到也收不到通知。
+     *
+     * <p>本接口专职设备注，故沿用「传空即清空」语义：remark 为 null/空白都表示清空备注。
+     * （群成员那边的 /member/update 是多字段 PATCH，null 表示不改，两者语义不同是接口形态决定的。）
+     */
     @Override
     public BooleanResultVo updateFriendRemark(FriendRemarkUpdateDto request) {
         String lockKey = LOCK_PREFIX + "remark:" + request.getFromId() + ":" + request.getToId();
+        String remark = normalizeRemark(request.getRemark());
         Boolean ok = lockExecutor.execute(lockKey, () -> {
             if (friendshipRelationRepository.findFriendship(request.getFromId(), request.getToId()) == null) {
                 throw new MessageException(ResultCode.RELATION_NOT_FRIEND, "对方不是您的好友");
             }
-            friendAliasService.saveAlias(request.getFromId(), request.getToId(), request.getRemark());
+            if (!friendshipRelationRepository.updateFriendRemark(request.getFromId(), request.getToId(), remark)) {
+                throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "修改好友备注失败");
+            }
             return true;
         });
+        // 备注落在关系行上，update_time 已随之 bump → 其余端下次增量拉取 contacts 即可带出；
+        // 这里的广播只是让它们「立刻」去拉，与 blacklist 的处理一致。
+        notifyFriendRemarkUpdated(request.getFromId(), request.getToId(), remark);
         return new BooleanResultVo(Boolean.TRUE.equals(ok));
+    }
+
+    /** 备注归一化：null/空白 → null（清空），其余去除首尾空白。null 与 "" 不再是两种状态。 */
+    private static String normalizeRemark(String remark) {
+        if (!StringUtils.hasText(remark)) {
+            return null;
+        }
+        return remark.trim();
+    }
+
+    /**
+     * 好友备注变更只广播给操作者本人的多端：好友备注是私有数据，
+     * 被备注的一方既看不到也不应感知（与 FRIEND_BLACKLIST_CHANGED 同理）。
+     */
+    private void notifyFriendRemarkUpdated(Long ownerId, Long friendId, String remark) {
+        try {
+            notificationCenter.notify(String.valueOf(ownerId),
+                    NotificationEvent.of(NotificationEventType.FRIEND_REMARK_UPDATED)
+                            .requestId(ownerId + ":" + friendId + ":" + System.currentTimeMillis())
+                            .entity("friendship", ownerId + ":" + friendId)
+                            .actor(ownerId)
+                            .target(friendId)
+                            .attribute("friendId", friendId)
+                            // 携带新值，其余端可就地更新而不必立刻回源；清空时下发空串以示「已无备注」
+                            .attribute("remark", remark == null ? "" : remark)
+                            .build());
+        } catch (Exception e) {
+            // 广播失败不影响备注本身，最终一致由下次增量拉取兜底
+            log.warn("好友备注变更广播失败: ownerId={}, friendId={}, err={}", ownerId, friendId, e.getMessage());
+        }
+    }
+
+    // ==================== 黑名单（单向：fromId 拉黑 toId，对方无感知） ====================
+
+    @Override
+    public BlacklistVo blacklist(Long userId) {
+        List<ImFriendBlacklistPo> records = friendshipRelationRepository.listBlacklist(userId);
+        if (CollectionUtils.isEmpty(records)) {
+            return new BlacklistVo(Collections.emptyList());
+        }
+        List<Long> targetIds = records.stream()
+                .map(ImFriendBlacklistPo::getTargetId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        Map<Long, ImUserDataPo> userMap = Optional.ofNullable(friendshipRelationRepository.listUserDataByIds(targetIds))
+                .orElseGet(Collections::emptyList)
+                .stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toMap(ImUserDataPo::getUserId, Function.identity(), (a, b) -> a));
+        // 拉黑与好友关系解耦：被拉黑者未必是好友，故按 targetIds 批量取关系行拿备注（缺行即无备注）
+        Map<Long, String> remarkMap = Optional.ofNullable(
+                        friendshipRelationRepository.listFriendshipsByIds(userId, targetIds))
+                .orElseGet(Collections::emptyList)
+                .stream()
+                .filter(rel -> rel != null && rel.getFriendId() != null && rel.getRemark() != null)
+                .collect(Collectors.toMap(ImFriendshipPo::getFriendId, ImFriendshipPo::getRemark, (a, b) -> a));
+
+        List<FriendProfileVo> items = records.stream()
+                .map(record -> {
+                    ImUserDataPo user = userMap.get(record.getTargetId());
+                    if (user == null) {
+                        return null;
+                    }
+                    // 拉黑与好友关系解耦，这里未必存在 friendship 行（可拉黑非好友），故传 null 关系
+                    return relationshipMapper.toFriendProfile(
+                            null, userId, remarkMap.get(record.getTargetId()), user);
+                })
+                .filter(Objects::nonNull)
+                .toList();
+        return new BlacklistVo(items);
+    }
+
+    @Override
+    public BooleanResultVo blockFriend(FriendBlockDto request) {
+        if (Objects.equals(request.getFromId(), request.getToId())) {
+            throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "不能拉黑自己");
+        }
+        String lockKey = LOCK_PREFIX + "block:" + request.getFromId() + ":" + request.getToId();
+        Boolean ok = lockExecutor.execute(lockKey, () -> {
+            // 幂等：已拉黑再拉黑视为成功，不重复插入
+            if (friendshipRelationRepository.findBlacklist(request.getFromId(), request.getToId()) != null) {
+                return true;
+            }
+            ImFriendBlacklistPo po = new ImFriendBlacklistPo()
+                    .setId(businessRpcClients.getBizIdService().nextFriendshipId())
+                    .setUserId(request.getFromId())
+                    .setTargetId(request.getToId())
+                    .setBlackReason(request.getReason())
+                    .setBlackSource(IMBlackSource.MANUAL.getCode());
+            // blackUntil 留空 = 永久拉黑；临时拉黑由风控侧写入截止时间
+            if (!friendshipRelationRepository.createBlacklist(po)) {
+                throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "拉黑失败");
+            }
+            return true;
+        });
+        // 只通知自己（多端同步刷新联系人/黑名单）——拉黑单向，对方不应感知
+        notifyBlacklistChanged(request.getFromId(), request.getToId());
+        return new BooleanResultVo(Boolean.TRUE.equals(ok));
+    }
+
+    @Override
+    public BooleanResultVo unblockFriend(FriendBlockDto request) {
+        String lockKey = LOCK_PREFIX + "block:" + request.getFromId() + ":" + request.getToId();
+        Boolean ok = lockExecutor.execute(lockKey, () -> {
+            friendshipRelationRepository.removeBlacklist(request.getFromId(), request.getToId());
+            return true;
+        });
+        notifyBlacklistChanged(request.getFromId(), request.getToId());
+        return new BooleanResultVo(Boolean.TRUE.equals(ok));
+    }
+
+    /**
+     * 黑名单变更只广播给操作者自己的多端：其余端据此刷新联系人列表与黑名单页。
+     * 复用 friend.relation.* 事件族，客户端已有「收到即刷新联系人」的处理。
+     */
+    private void notifyBlacklistChanged(Long ownerId, Long targetId) {
+        try {
+            notificationCenter.notify(String.valueOf(ownerId),
+                    NotificationEvent.of(NotificationEventType.FRIEND_BLACKLIST_CHANGED)
+                            .requestId(ownerId + ":" + targetId + ":" + System.currentTimeMillis())
+                            .entity("blacklist", ownerId + ":" + targetId)
+                            .actor(ownerId)
+                            .target(targetId)
+                            .attribute("targetId", targetId)
+                            .build());
+        } catch (Exception e) {
+            // 广播失败不影响拉黑本身，最终一致由下次拉取兜底
+            log.warn("黑名单变更广播失败: ownerId={}, targetId={}, err={}", ownerId, targetId, e.getMessage());
+        }
     }
 
     private void createBidirectionalFriendship(Long userId, Long friendId) {

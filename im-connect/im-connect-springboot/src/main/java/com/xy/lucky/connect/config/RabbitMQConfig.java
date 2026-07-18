@@ -39,6 +39,13 @@ public class RabbitMQConfig {
     @Value("${lucky.im.connect.rabbitmq.errorQueue:im.error}")
     private String errorQueueName;
 
+    /**
+     * 业务队列空闲过期时间（ms）。队列在无消费者且无活动持续该时长后由 Broker 自动删除，
+     * 用于清理下线/缩容节点残留的孤儿队列；须显著大于一次重连窗口，避免抖动期间误删。默认 10min。
+     */
+    @Value("${lucky.im.connect.rabbitmq.queueExpiresMs:300000}")
+    private long queueExpiresMs;
+
     @Value("${spring.rabbitmq.listener.simple.auto-startup:true}")
     private boolean listenerAutoStartup;
 
@@ -141,12 +148,16 @@ public class RabbitMQConfig {
             return null;
         }
 
+        // 关键修复：不再用 exclusive()/autoDelete()。
+        // 二者会让队列随「声明连接断开」或「最后一个消费者离开」被删除——连接抖动/消费者重启的瞬间
+        // 队列+绑定即消失，而 Redis 中该用户 brokerId 仍在(在线)，im-message 照发 → 在线用户 NO_ROUTE。
+        // 改为持久命名队列：绑定常驻，抖动期间消息缓冲在队列、消费者重连后继续消费，不再 NO_ROUTE。
+        // x-expires 仅在「真正长时间无消费者且无活动」时清理孤儿队列（缩容/下线节点），不影响短暂抖动。
         Queue queue = QueueBuilder
                 .durable(brokerId)
-                .exclusive()
-                .autoDelete()
+                .withArgument("x-expires", queueExpiresMs)
                 .build();
-        log.info("声明队列: {}", brokerId);
+        log.info("声明队列: {}, x-expires={}ms", brokerId, queueExpiresMs);
         return queue;
     }
 

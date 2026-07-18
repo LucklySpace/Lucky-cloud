@@ -9,6 +9,11 @@ spring:
               predicates:
                 - Path=/im/**
 
+            - id: im-live # 音视频会议信令(WebSocket)  TODO 同 im-connect，分离 ws 网关时移除
+              uri: lb:ws://im-live
+              predicates:
+                - Path=/live/**
+
             - id: im-message # 消息服务
               uri: lb://im-message
               predicates:

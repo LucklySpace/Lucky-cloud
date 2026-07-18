@@ -90,6 +90,8 @@ lucky:
         ignore:
           - '/auth/**'
           - '/im/**'
+          # WebSocket 升级请求无法带 header，且中途 401 客户端难处理；/im 与 /live 的鉴权均下沉到各自 Netty 握手
+          - '/live/**'
           - '/actuator/**'
           - '/v3/api-docs/**'
           - '/swagger-ui/**'

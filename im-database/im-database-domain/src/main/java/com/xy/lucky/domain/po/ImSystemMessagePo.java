@@ -24,7 +24,7 @@ public class ImSystemMessagePo extends BasePo {
     @TableId(value = "message_id")
     private Long messageId;
 
-    @TableField(value = "to_user_id")
+    @TableField(value = "to_id")
     private Long toId;
 
     @TableField(value = "message_content_type")

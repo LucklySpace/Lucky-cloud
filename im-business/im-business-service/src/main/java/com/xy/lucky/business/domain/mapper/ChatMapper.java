@@ -33,7 +33,7 @@ public interface ChatMapper {
             @Mapping(target = "name", source = "peerName"),
             @Mapping(target = "avatar", source = "peerAvatar"),
             @Mapping(target = "messageContentType", source = "lastMessage.messageContentType", qualifiedByName = "shortToInteger"),
-            @Mapping(target = "messageTime", source = "lastMessage.messageTime", qualifiedByName = "localDateTimeToEpochMilliSystem"),
+            @Mapping(target = "messageTime", source = "lastMessage.messageTime", qualifiedByName = "localDateTimeToEpochMilli"),
             @Mapping(target = "unread", source = "chatPo.unreadCount", qualifiedByName = "longToUnreadInt")
     })
     ChatSessionVo toSessionVo(ImChatPo chatPo,

@@ -1,9 +1,11 @@
 package com.xy.lucky.business.repository.friendship;
 
+import com.xy.lucky.domain.po.ImFriendBlacklistPo;
 import com.xy.lucky.domain.po.ImFriendshipPo;
 import com.xy.lucky.domain.po.ImFriendshipRequestPo;
 import com.xy.lucky.domain.po.ImGroupPo;
 import com.xy.lucky.domain.po.ImUserDataPo;
+import com.xy.lucky.rpc.api.database.friend.ImFriendBlacklistDubboService;
 import com.xy.lucky.rpc.api.database.friend.ImFriendshipDubboService;
 import com.xy.lucky.rpc.api.database.friend.ImFriendshipRequestDubboService;
 import com.xy.lucky.rpc.api.database.group.ImGroupDubboService;
@@ -14,6 +16,7 @@ import org.springframework.util.CollectionUtils;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -25,6 +28,8 @@ public class FriendshipRelationRepositoryImpl implements FriendshipRelationRepos
 
     @DubboReference
     private ImFriendshipDubboService friendshipDubboService;
+    @DubboReference
+    private ImFriendBlacklistDubboService friendBlacklistDubboService;
     @DubboReference
     private ImFriendshipRequestDubboService friendshipRequestDubboService;
     @DubboReference
@@ -48,6 +53,19 @@ public class FriendshipRelationRepositoryImpl implements FriendshipRelationRepos
     }
 
     @Override
+    public List<ImFriendshipPo> listFriendshipsByIds(Long userId, List<Long> friendIds) {
+        if (CollectionUtils.isEmpty(friendIds)) {
+            return Collections.emptyList();
+        }
+        return friendshipDubboService.queryListByIds(userId, friendIds);
+    }
+
+    @Override
+    public boolean updateFriendRemark(Long userId, Long friendId, String remark) {
+        return Boolean.TRUE.equals(friendshipDubboService.updateRemark(userId, friendId, remark));
+    }
+
+    @Override
     public boolean removeFriendship(Long userId, Long friendId) {
         return Boolean.TRUE.equals(friendshipDubboService.removeOne(userId, friendId));
     }
@@ -55,6 +73,38 @@ public class FriendshipRelationRepositoryImpl implements FriendshipRelationRepos
     @Override
     public boolean createFriendship(ImFriendshipPo po) {
         return Boolean.TRUE.equals(friendshipDubboService.create(po));
+    }
+
+    // ==================== 黑名单 ====================
+
+    @Override
+    public List<ImFriendBlacklistPo> listBlacklist(Long userId) {
+        List<ImFriendBlacklistPo> list = friendBlacklistDubboService.queryList(userId);
+        return list == null ? List.of() : list;
+    }
+
+    @Override
+    public ImFriendBlacklistPo findBlacklist(Long userId, Long targetId) {
+        return friendBlacklistDubboService.queryOne(userId, targetId);
+    }
+
+    @Override
+    public List<Long> listBlockedIds(Long userId, List<Long> targetIds) {
+        if (CollectionUtils.isEmpty(targetIds)) {
+            return List.of();
+        }
+        List<Long> ids = friendBlacklistDubboService.queryBlockedIds(userId, targetIds);
+        return ids == null ? List.of() : ids;
+    }
+
+    @Override
+    public boolean createBlacklist(ImFriendBlacklistPo po) {
+        return Boolean.TRUE.equals(friendBlacklistDubboService.create(po));
+    }
+
+    @Override
+    public boolean removeBlacklist(Long userId, Long targetId) {
+        return Boolean.TRUE.equals(friendBlacklistDubboService.removeOne(userId, targetId));
     }
 
     @Override

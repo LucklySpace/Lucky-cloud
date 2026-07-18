@@ -26,4 +26,13 @@ public interface RelationshipService {
     void delFriend(FriendDeleteDto request);
 
     BooleanResultVo updateFriendRemark(FriendRemarkUpdateDto request);
+
+    /** 黑名单列表（仅自己可见）。 */
+    BlacklistVo blacklist(Long userId);
+
+    /** 拉黑：单向，对方无感知；被拉黑者会从自己的联系人列表中隐藏。 */
+    BooleanResultVo blockFriend(FriendBlockDto request);
+
+    /** 解除拉黑。 */
+    BooleanResultVo unblockFriend(FriendBlockDto request);
 }

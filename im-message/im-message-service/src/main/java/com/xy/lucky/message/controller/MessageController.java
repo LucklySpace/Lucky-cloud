@@ -8,6 +8,7 @@ import com.xy.lucky.message.api.validation.ValidationGroups;
 import com.xy.lucky.message.api.vo.GroupMessageSendVo;
 import com.xy.lucky.message.api.vo.MessageHistoryListVo;
 import com.xy.lucky.message.api.vo.SingleMessageSendVo;
+import com.xy.lucky.core.model.IMessage;
 import com.xy.lucky.message.exception.MessageException;
 import com.xy.lucky.message.service.MessageService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -48,7 +49,9 @@ public class MessageController {
     @Parameters({
             @Parameter(name = "body", description = "消息内容", required = true, in = ParameterIn.DEFAULT)
     })
-    public SingleMessageSendVo sendSingleMessage(@Valid @RequestBody SingleMessageSendDto request) {
+    public SingleMessageSendVo sendSingleMessage(@Valid @RequestBody SingleMessageSendDto request,
+                                                 @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
+        assertTrustedSender(userId, request.getMessage(), "单聊消息发送人");
         return messageService.sendSingleMessage(request.getMessage());
     }
 
@@ -61,7 +64,9 @@ public class MessageController {
     @Parameters({
             @Parameter(name = "body", description = "消息内容", required = true, in = ParameterIn.DEFAULT)
     })
-    public GroupMessageSendVo sendGroupMessage(@Valid @RequestBody GroupMessageSendDto request) {
+    public GroupMessageSendVo sendGroupMessage(@Valid @RequestBody GroupMessageSendDto request,
+                                               @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
+        assertTrustedSender(userId, request.getMessage(), "群聊消息发送人");
         return messageService.sendGroupMessage(request.getMessage());
     }
 
@@ -70,7 +75,9 @@ public class MessageController {
     @Parameters({
             @Parameter(name = "body", description = "视频消息", required = true, in = ParameterIn.DEFAULT)
     })
-    public Result<Void> sendVideoMessage(@Valid @RequestBody VideoMessageSendDto request) {
+    public Result<Void> sendVideoMessage(@Valid @RequestBody VideoMessageSendDto request,
+                                         @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
+        assertTrustedSender(userId, request.getMessage(), "视频消息发送人");
         messageService.sendVideoMessage(request.getMessage());
         return Result.success();
     }
@@ -80,7 +87,9 @@ public class MessageController {
     @Parameters({
             @Parameter(name = "body", description = "消息操作请求", required = true, in = ParameterIn.DEFAULT)
     })
-    public Result<Void> recallMessage(@Valid @RequestBody MessageActionDto request) {
+    public Result<Void> recallMessage(@Valid @RequestBody MessageActionDto request,
+                                      @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
+        assertTrustedSender(userId, request.getAction(), "消息操作者");
         messageService.recallMessage(request.getAction());
         return Result.success();
     }
@@ -139,5 +148,22 @@ public class MessageController {
             throw new MessageException(ResultCode.AUTH_AUTHENTICATION_FAILED, "缺少可信用户身份，请求须经网关鉴权");
         }
         return userId;
+    }
+
+    /**
+     * 对外 HTTP 入口在经过网关时必须保证请求体 fromId 与可信身份一致。
+     *
+     * <p>本地压测/直连 im-message 时可能不会带 {@code X-User-Id}，此时保持兼容不拦截；
+     * 一旦经过网关并带有可信身份，则禁止调用方通过请求体伪造发送人。</p>
+     */
+    private void assertTrustedSender(String trustedUserId, IMessage message, String fieldName) {
+        if (!StringUtils.hasText(trustedUserId) || message == null) {
+            return;
+        }
+        String fromId = message.getFromId();
+        if (!StringUtils.hasText(fromId) || !trustedUserId.equals(fromId)) {
+            throw new MessageException(ResultCode.AUTH_AUTHENTICATION_FAILED,
+                    fieldName + "与当前登录用户不一致");
+        }
     }
 }

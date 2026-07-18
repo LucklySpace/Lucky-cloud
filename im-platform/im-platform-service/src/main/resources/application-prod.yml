@@ -32,9 +32,9 @@ spring:
       max-request-size: 500MB
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: jdbc:postgresql://127.0.0.1:5432/im-core
-    username: postgres # 数据库账号
-    password: 123456 # 数据库密码
+    url: jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${DB_NAME:im-core}
+    username: ${DB_USER:postgres} # 数据库账号
+    password: ${DB_PASSWORD:123456} # 数据库密码（prod 走 env 注入真实口令）
   jpa:
     hibernate:
       ddl-auto: update
@@ -81,10 +81,10 @@ oss:
   providers:
     default:
       name: S3
-      endpoint: http://127.0.0.1:9000
-      region: us-east-1
-      access-key: admin
-      secret-key: admin123
+      endpoint: ${S3_ENDPOINT:http://127.0.0.1:9000}
+      region: ${S3_REGION:us-east-1}
+      access-key: ${S3_ACCESS_KEY:admin}
+      secret-key: ${S3_SECRET_KEY:admin123}
       path-style-access: true
   defaultProvider: default
 

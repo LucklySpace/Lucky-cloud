@@ -343,6 +343,7 @@ CREATE TABLE "public"."im_friend_relation" (
                                                "relation_status" int2 NOT NULL DEFAULT 1,
                                                "source_type" int2,
                                                "source_id" varchar(64) COLLATE "pg_catalog"."default",
+                                               "remark" varchar(64) COLLATE "pg_catalog"."default",
                                                "friend_since_time" timestamp(3),
                                                "last_chat_time" timestamp(3),
                                                "last_read_sequence" int8 NOT NULL DEFAULT 0,
@@ -1112,7 +1113,7 @@ CREATE TABLE "public"."im_sensitive_word" (
 COMMENT ON COLUMN "public"."im_sensitive_word"."id" IS '业务含义：主键ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_sensitive_word"."word" IS '业务含义：敏感词内容；取值范围：长度<=128；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_sensitive_word"."type_id" IS '业务含义：类型ID；取值范围：存在于 im_sensitive_word_type；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_sensitive_word"."match_type" IS '业务含义：匹配方式；取值范围：1精确/2包含/3正则；单位：无；必填：是；默认值：1';
+COMMENT ON COLUMN "public"."im_sensitive_word"."match_type" IS '业务含义：匹配方式；取值范围：1精确/2模糊反规避；单位：无；必填：是；默认值：1';
 COMMENT ON COLUMN "public"."im_sensitive_word"."replace_word" IS '业务含义：替换词（如 ***）；取值范围：长度<=128；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_sensitive_word"."status" IS '业务含义：状态；取值范围：0禁用/1启用；单位：无；必填：是；默认值：1';
 COMMENT ON COLUMN "public"."im_sensitive_word"."hit_count" IS '业务含义：命中次数（统计用）；取值范围：>=0；单位：次；必填：是；默认值：0';
@@ -1160,7 +1161,7 @@ CREATE TABLE "public"."im_sensitive_word_type" (
 COMMENT ON COLUMN "public"."im_sensitive_word_type"."id" IS '业务含义：主键ID（雪花ID）；取值范围：>0；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_sensitive_word_type"."type_code" IS '业务含义：类型编码（如 AD/PORN/POLITICS）；取值范围：长度<=32，唯一；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_sensitive_word_type"."type_name" IS '业务含义：类型名称；取值范围：长度<=64；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_sensitive_word_type"."action_type" IS '业务含义：处理策略；取值范围：1替换/2拦截/3审核；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_sensitive_word_type"."action_type" IS '业务含义：处理策略；取值范围：1拦截/2替换/3审核；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_sensitive_word_type"."level" IS '业务含义：风险等级；取值范围：1低/2中/3高；单位：无；必填：是；默认值：1';
 COMMENT ON COLUMN "public"."im_sensitive_word_type"."description" IS '业务含义：描述；取值范围：长度<=255；单位：无；必填：否；默认值：NULL';
 COMMENT ON COLUMN "public"."im_sensitive_word_type"."status" IS '业务含义：状态；取值范围：0禁用/1启用；单位：无；必填：是；默认值：1';
@@ -1374,8 +1375,8 @@ DROP TABLE IF EXISTS "public"."im_private_message" CASCADE;
 CREATE TABLE "public"."im_private_message" (
     "message_id" int8 NOT NULL,
     "session_id" int8 NOT NULL,
-    "from_user_id" int8 NOT NULL,
-    "to_user_id" int8 NOT NULL,
+    "from_id" int8 NOT NULL,
+    "to_id" int8 NOT NULL,
     "message_content_type" int2 NOT NULL,
     "message" text NOT NULL,
     "message_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -1396,8 +1397,8 @@ CREATE TABLE "public"."im_private_message" (
 
 COMMENT ON COLUMN "public"."im_private_message"."message_id" IS '消息ID';
 COMMENT ON COLUMN "public"."im_private_message"."session_id" IS '会话ID';
-COMMENT ON COLUMN "public"."im_private_message"."from_user_id" IS '发送者用户ID';
-COMMENT ON COLUMN "public"."im_private_message"."to_user_id" IS '接收者用户ID';
+COMMENT ON COLUMN "public"."im_private_message"."from_id" IS '发送者用户ID';
+COMMENT ON COLUMN "public"."im_private_message"."to_id" IS '接收者用户ID';
 COMMENT ON COLUMN "public"."im_private_message"."message_content_type" IS '消息内容类型';
 COMMENT ON COLUMN "public"."im_private_message"."message" IS '消息内容';
 COMMENT ON COLUMN "public"."im_private_message"."message_time" IS '发送时间';
@@ -1429,7 +1430,7 @@ DROP TABLE IF EXISTS "public"."im_group_message" CASCADE;
 CREATE TABLE "public"."im_group_message" (
     "message_id" int8 NOT NULL,
     "session_id" int8 NOT NULL,
-    "from_user_id" int8 NOT NULL,
+    "from_id" int8 NOT NULL,
     "group_id" int8 NOT NULL,
     "message_content_type" int2 NOT NULL,
     "message" text NOT NULL,
@@ -1451,7 +1452,7 @@ CREATE TABLE "public"."im_group_message" (
 
 COMMENT ON COLUMN "public"."im_group_message"."message_id" IS '消息ID';
 COMMENT ON COLUMN "public"."im_group_message"."session_id" IS '会话ID';
-COMMENT ON COLUMN "public"."im_group_message"."from_user_id" IS '发送者用户ID';
+COMMENT ON COLUMN "public"."im_group_message"."from_id" IS '发送者用户ID';
 COMMENT ON COLUMN "public"."im_group_message"."group_id" IS '群组ID';
 COMMENT ON COLUMN "public"."im_group_message"."message_content_type" IS '消息内容类型';
 COMMENT ON COLUMN "public"."im_group_message"."message" IS '消息内容';
@@ -1545,12 +1546,55 @@ COMMENT ON COLUMN "public"."im_sticker"."update_time" IS '更新时间';
 COMMENT ON TABLE "public"."im_sticker" IS '表情条目表';
 
 -- ----------------------------
+-- Table structure for im_user_sticker（用户收藏表情）
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."im_user_sticker";
+CREATE TABLE "public"."im_user_sticker" (
+    "id" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
+    "user_id" int8 NOT NULL,
+    "name" varchar(128) COLLATE "pg_catalog"."default",
+    "bucket" varchar(128) COLLATE "pg_catalog"."default",
+    "object_key" varchar(512) COLLATE "pg_catalog"."default",
+    "url" varchar(1024) COLLATE "pg_catalog"."default" NOT NULL,
+    "content_type" varchar(128) COLLATE "pg_catalog"."default",
+    "file_size" int8,
+    "sort" int4 NOT NULL DEFAULT 0,
+    "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    CONSTRAINT "im_user_sticker_pkey" PRIMARY KEY ("id")
+)
+;
+CREATE INDEX IF NOT EXISTS "idx_user_sticker_user" ON "public"."im_user_sticker" ("user_id", "sort");
+COMMENT ON COLUMN "public"."im_user_sticker"."id" IS '收藏ID';
+COMMENT ON COLUMN "public"."im_user_sticker"."user_id" IS '归属用户ID';
+COMMENT ON COLUMN "public"."im_user_sticker"."name" IS '表情名称';
+COMMENT ON COLUMN "public"."im_user_sticker"."url" IS '访问URL';
+COMMENT ON COLUMN "public"."im_user_sticker"."sort" IS '排序';
+COMMENT ON TABLE "public"."im_user_sticker" IS '用户收藏表情表';
+
+-- ----------------------------
+-- Table structure for im_user_sticker_pack（用户收藏的表情包）
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."im_user_sticker_pack";
+CREATE TABLE "public"."im_user_sticker_pack" (
+    "id" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
+    "user_id" int8 NOT NULL,
+    "pack_id" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
+    "sort" int4 NOT NULL DEFAULT 0,
+    "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    CONSTRAINT "im_user_sticker_pack_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "uk_user_sticker_pack" UNIQUE ("user_id", "pack_id")
+)
+;
+CREATE INDEX IF NOT EXISTS "idx_user_sticker_pack_user" ON "public"."im_user_sticker_pack" ("user_id", "sort");
+COMMENT ON TABLE "public"."im_user_sticker_pack" IS '用户收藏的表情包表';
+
+-- ----------------------------
 -- Table structure for im_system_message
 -- ----------------------------
 DROP TABLE IF EXISTS "public"."im_system_message" CASCADE;
 CREATE TABLE "public"."im_system_message" (
     "message_id" int8 NOT NULL,
-    "to_user_id" int8 NOT NULL,
+    "to_id" int8 NOT NULL,
     "message_content_type" int2 NOT NULL,
     "message" text NOT NULL,
     "message_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
@@ -1569,7 +1613,7 @@ CREATE TABLE "public"."im_system_message" (
 ;
 
 COMMENT ON COLUMN "public"."im_system_message"."message_id" IS '消息ID';
-COMMENT ON COLUMN "public"."im_system_message"."to_user_id" IS '接收用户ID';
+COMMENT ON COLUMN "public"."im_system_message"."to_id" IS '接收用户ID';
 COMMENT ON COLUMN "public"."im_system_message"."message_content_type" IS '消息内容类型';
 COMMENT ON COLUMN "public"."im_system_message"."message" IS '消息内容';
 COMMENT ON COLUMN "public"."im_system_message"."message_time" IS '发送时间';
@@ -2371,6 +2415,7 @@ CREATE TRIGGER "trg_im_sensitive_word_set_update_time" BEFORE UPDATE ON "public"
 -- Primary Key structure for table im_sensitive_word
 -- ----------------------------
 ALTER TABLE "public"."im_sensitive_word" ADD CONSTRAINT "pk_im_sensitive_word" PRIMARY KEY ("id");
+ALTER TABLE "public"."im_sensitive_word" ADD CONSTRAINT "ck_im_sensitive_word_match_type" CHECK ("match_type" BETWEEN 1 AND 2);
 
 -- ----------------------------
 -- Triggers structure for table im_sensitive_word_type
@@ -2388,6 +2433,7 @@ ALTER TABLE "public"."im_sensitive_word_type" ADD CONSTRAINT "uk_im_sensitive_wo
 -- Primary Key structure for table im_sensitive_word_type
 -- ----------------------------
 ALTER TABLE "public"."im_sensitive_word_type" ADD CONSTRAINT "pk_im_sensitive_word_type" PRIMARY KEY ("id");
+ALTER TABLE "public"."im_sensitive_word_type" ADD CONSTRAINT "ck_im_sensitive_word_type_action_type" CHECK ("action_type" BETWEEN 1 AND 3);
 
 -- ----------------------------
 -- Indexes structure for table im_session
@@ -2740,14 +2786,14 @@ ALTER TABLE "public"."im_offline_message" ADD CONSTRAINT "fk_im_offline_message_
 -- ----------------------------
 -- Foreign Keys structure for table im_private_message
 -- ----------------------------
-ALTER TABLE "public"."im_private_message" ADD CONSTRAINT "fk_im_private_message_from_user" FOREIGN KEY ("from_user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
-ALTER TABLE "public"."im_private_message" ADD CONSTRAINT "fk_im_private_message_to_user" FOREIGN KEY ("to_user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+ALTER TABLE "public"."im_private_message" ADD CONSTRAINT "fk_im_private_message_from_user" FOREIGN KEY ("from_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+ALTER TABLE "public"."im_private_message" ADD CONSTRAINT "fk_im_private_message_to_user" FOREIGN KEY ("to_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 ALTER TABLE "public"."im_private_message" ADD CONSTRAINT "fk_im_private_message_session" FOREIGN KEY ("session_id") REFERENCES "public"."im_session" ("session_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 
 -- ----------------------------
 -- Foreign Keys structure for table im_group_message
 -- ----------------------------
-ALTER TABLE "public"."im_group_message" ADD CONSTRAINT "fk_im_group_message_from_user" FOREIGN KEY ("from_user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+ALTER TABLE "public"."im_group_message" ADD CONSTRAINT "fk_im_group_message_from_user" FOREIGN KEY ("from_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 ALTER TABLE "public"."im_group_message" ADD CONSTRAINT "fk_im_group_message_group" FOREIGN KEY ("group_id") REFERENCES "public"."im_group_base" ("group_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 ALTER TABLE "public"."im_group_message" ADD CONSTRAINT "fk_im_group_message_session" FOREIGN KEY ("session_id") REFERENCES "public"."im_session" ("session_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 

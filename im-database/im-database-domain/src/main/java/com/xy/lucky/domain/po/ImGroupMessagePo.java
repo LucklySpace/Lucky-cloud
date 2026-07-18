@@ -27,7 +27,7 @@ public class ImGroupMessagePo extends BasePo {
     @TableField(value = "session_id")
     private Long sessionId;
 
-    @TableField(value = "from_user_id")
+    @TableField(value = "from_id")
     private Long fromId;
 
     @TableField(value = "group_id")

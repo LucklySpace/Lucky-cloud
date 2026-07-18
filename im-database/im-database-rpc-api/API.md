@@ -47,12 +47,12 @@ public class BasePo {
 |----|-----|--------|------------|
 | `ImPrivateMessagePo` | `im_private_message` | `session_id` | `ImPrivateMessageDubboService` |
 | `ImGroupMessagePo` | `im_group_message` | `session_id` | `ImGroupMessageDubboService` |
-| `ImSystemMessagePo` | `im_system_message` | `to_user_id` | `ImSystemMessageDubboService` |
+| `ImSystemMessagePo` | `im_system_message` | `to_id` | `ImSystemMessageDubboService` |
 
 说明：
 
 - 已废弃统一消息表 `im_message` 及 `ImMessagePo`；会话内私聊/群聊消息均按 `sessionId + sequence` 分页
-- 系统消息按接收用户 `to_user_id` 分片，无 `session_id` / `sequence`
+- 系统消息按接收用户 `to_id` 分片，无 `session_id` / `sequence`
 - 跨表会话摘要等内存视图使用 `SessionMessageHead`（domain 层，非持久化 PO）
 
 ## 服务清单

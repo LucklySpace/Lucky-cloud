@@ -8,6 +8,7 @@ import org.springframework.util.StringUtils;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Redis 通用操作封装。
@@ -89,5 +90,74 @@ public class RedisUtil {
         long ttl = Math.max(1L, expireSeconds);
         Boolean result = redisTemplate.opsForValue().setIfAbsent(key, value, Duration.ofSeconds(ttl));
         return result != null && result;
+    }
+
+    // ==================== Hash 操作（按用户聚合的多设备 token 等） ====================
+
+    /**
+     * 写入 Hash 字段。
+     *
+     * @param key   Hash 键
+     * @param field 字段
+     * @param value 值
+     */
+    public void hset(String key, String field, Object value) {
+        if (!StringUtils.hasText(key) || !StringUtils.hasText(field)) {
+            return;
+        }
+        redisTemplate.opsForHash().put(key, field, value);
+    }
+
+    /**
+     * 读取 Hash 单个字段。
+     *
+     * @param key   Hash 键
+     * @param field 字段
+     * @return 值，不存在返回 null
+     */
+    public Object hget(String key, String field) {
+        if (!StringUtils.hasText(key) || !StringUtils.hasText(field)) {
+            return null;
+        }
+        return redisTemplate.opsForHash().get(key, field);
+    }
+
+    /**
+     * 读取 Hash 全部字段。
+     *
+     * @param key Hash 键
+     * @return field → value 映射，不存在返回空 Map
+     */
+    public Map<Object, Object> hgetAll(String key) {
+        if (!StringUtils.hasText(key)) {
+            return Collections.emptyMap();
+        }
+        return redisTemplate.opsForHash().entries(key);
+    }
+
+    /**
+     * 删除 Hash 字段。
+     *
+     * @param key    Hash 键
+     * @param fields 字段
+     */
+    public void hdel(String key, Object... fields) {
+        if (!StringUtils.hasText(key) || fields == null || fields.length == 0) {
+            return;
+        }
+        redisTemplate.opsForHash().delete(key, fields);
+    }
+
+    /**
+     * 设置键的过期时间（用于 token 续期）。
+     *
+     * @param key           键
+     * @param expireSeconds 过期时间（秒）
+     */
+    public void expire(String key, long expireSeconds) {
+        if (!StringUtils.hasText(key)) {
+            return;
+        }
+        redisTemplate.expire(key, Duration.ofSeconds(Math.max(1L, expireSeconds)));
     }
 }

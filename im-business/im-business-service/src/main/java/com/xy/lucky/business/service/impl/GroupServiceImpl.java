@@ -8,6 +8,7 @@ import com.xy.lucky.business.common.LockExecutor;
 import com.xy.lucky.business.config.BusinessRpcClients;
 import com.xy.lucky.business.domain.mapper.GroupMapper;
 import com.xy.lucky.business.exception.GroupException;
+import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
 import com.xy.lucky.business.repository.group.GroupDomainRepository;
 import com.xy.lucky.business.notification.NotificationCenter;
 import com.xy.lucky.business.notification.NotificationEvent;
@@ -20,6 +21,7 @@ import com.xy.lucky.core.model.IMGroupAction;
 import com.xy.lucky.core.model.IMGroupMessage;
 import com.xy.lucky.core.model.IMSingleMessage;
 import com.xy.lucky.core.model.IMessage;
+import com.xy.lucky.domain.po.ImFriendshipPo;
 import com.xy.lucky.domain.po.ImGroupExtPo;
 import com.xy.lucky.domain.po.ImGroupInviteRequestPo;
 import com.xy.lucky.domain.po.ImGroupMemberPo;
@@ -98,6 +100,9 @@ public class GroupServiceImpl implements GroupService {
             new ThreadPoolExecutor.DiscardPolicy());
 
     private final GroupDomainRepository groupDomainRepository;
+
+    /** 跨域只读：群成员要显示「我给他起的好友备注」（好友备注 > 群昵称 > 用户昵称）。 */
+    private final FriendshipRelationRepository friendshipRelationRepository;
     private final BusinessRpcClients businessRpcClients;
 
     private final LockExecutor lockExecutor;
@@ -126,6 +131,8 @@ public class GroupServiceImpl implements GroupService {
 
         List<Long> memberIds = members.stream().map(ImGroupMemberPo::getUserId).filter(Objects::nonNull).toList();
         Map<Long, ImUserDataPo> userMap = getUserMap(memberIds);
+        // 「我给他起的备注」逐个请求者不同，故按 dto.userId 一次批量取，绝不能跨请求者缓存复用
+        Map<Long, String> friendRemarks = getFriendRemarks(dto.getUserId(), memberIds);
 
         Map<Long, GroupMemberItemVo> result = new HashMap<>(members.size());
         for (ImGroupMemberPo member : members) {
@@ -136,6 +143,7 @@ public class GroupServiceImpl implements GroupService {
             GroupMemberItemVo vo = user != null
                     ? buildGroupMemberVo(member, user)
                     : buildGroupMemberVoWithoutProfile(member);
+            vo.setFriendRemark(friendRemarks.get(member.getUserId()));
             result.put(member.getUserId(), vo);
         }
         return groupMapper.toMembersMapVo(result);
@@ -341,10 +349,11 @@ public class GroupServiceImpl implements GroupService {
      */
     @Override
     public GroupDetailVo groupInfo(GroupDto dto) {
-        validateGroupMembership(dto.getGroupId(), dto.getUserId());
+        ImGroupMemberPo self = validateGroupMembership(dto.getGroupId(), dto.getUserId());
         ImGroupPo group = Optional.ofNullable(groupDomainRepository.queryGroup(dto.getGroupId()))
                 .orElseThrow(() -> new GroupException(ResultCode.GROUP_NOT_FOUND, "群组不存在"));
-        return groupViewAssembler.toGroupDetailVo(group);
+        // 群备注私有：只回填「请求者自己」那一行的备注，成员行已在membership校验时取到，不额外查库
+        return groupViewAssembler.toGroupDetailVo(group).setRemark(self.getRemark());
     }
 
     /**
@@ -396,27 +405,97 @@ public class GroupServiceImpl implements GroupService {
     }
 
     /**
-     * 更新群成员信息
+     * 更新群成员自己的群内昵称 / 群备注——任何成员都能改自己这一份，无需管理员权限
+     * （与「改群名称」相对：那是全群共享的资料，见 {@link #updateGroupInfo}，仅群主/管理员可改）。
+     *
+     * <p>两个字段性质不同，通知方式也不同：
+     * <ul>
+     *   <li>群内昵称（nickname_ingroup）——<b>公开</b>，全群可见；</li>
+     *   <li>群备注（remark）——<b>私有</b>，每人一份、只有本人可见，故只同步本人多端，
+     *       绝不能走全群扇出。</li>
+     * </ul>
+     *
+     * <p>PATCH 语义：字段为 null 表示本次不改，传空白表示清空该字段。
      *
      * @param dto 成员信息（已在 Controller 层校验）
      * @return 是否成功
      */
     @Override
     public BooleanResultVo updateGroupMember(GroupMemberDto dto) {
-        ImGroupMemberPo member = Optional.ofNullable(groupDomainRepository.findGroupMember(dto.getGroupId(), dto.getUserId()))
-                .orElseThrow(() -> new GroupException(ResultCode.GROUP_MEMBER_NOT_IN, "用户不在群聊中"));
+        // 已退群/被踢的成员行仍在表里（queryOne 不筛 member_status），故须校验「仍是正常成员」
+        validateGroupMembership(dto.getGroupId(), dto.getUserId());
 
-        ImGroupMemberPo update = new ImGroupMemberPo().setId(member.getId());
-        if (StringUtils.hasText(dto.getAlias())) {
-            update.setGroupNickname(dto.getAlias());
+        boolean touchNickname = dto.getGroupNickname() != null;
+        boolean touchRemark = dto.getRemark() != null;
+        if (!touchNickname && !touchRemark) {
+            // 两个字段都没传：不产生一次空 UPDATE，也不广播（幂等空操作）
+            return groupMapper.toBooleanResult(true);
         }
 
-        if (!groupDomainRepository.modifyGroupMember(update)) {
+        // 走 updateMemberProfile 而非 modifyGroupMember：后者按非空合并，「清空昵称/备注」会被静默丢弃
+        if (!groupDomainRepository.updateGroupMemberProfile(
+                dto.getGroupId(), dto.getUserId(), dto.getGroupNickname(), dto.getRemark())) {
             throw new GroupException(ResultCode.GROUP_OPERATION_FAILED, "更新群成员信息失败");
         }
 
-        log.info("更新群成员信息成功: groupId={}, userId={}", dto.getGroupId(), dto.getUserId());
+        // 两个字段性质不同，通知也必须分开走：昵称公开 → 全群广播；备注私有 → 只给本人多端。
+        if (touchNickname) {
+            broadcastNicknameUpdated(dto.getGroupId(), dto.getUserId(), dto.getGroupNickname());
+        }
+        if (touchRemark) {
+            notifyGroupRemarkUpdated(dto.getGroupId(), dto.getUserId(), dto.getRemark());
+        }
+
+        log.info("更新群成员信息成功: groupId={}, userId={}, 昵称={}, 备注={}",
+                dto.getGroupId(), dto.getUserId(), touchNickname, touchRemark);
         return groupMapper.toBooleanResult(true);
+    }
+
+    /**
+     * 群内昵称是全群可见的公开字段，故全群广播；但**不经 1005**：1005 会落库成一条真实群消息、
+     * 占会话 sequence，还经 updateChatView 顶掉会话摘要并给每个接收方未读 +1——
+     * 「别人改了个昵称」不该让群冒红点、点进去又没有新消息。此即双轨约定里「1005 无法覆盖」的情形，
+     * 故走业务通知轨：不产生消息、不占 sequence、不动未读。
+     *
+     * <p>复用既有 group.member.updated 词汇——三端本就按 group.member.* 前缀刷成员列表，无需新契约。
+     * 代价是收到后重拉成员列表（而非就地打补丁），换取聊天界面干净。
+     *
+     * <p>只带昵称——<b>群备注是私有的，绝不能进这条全群扇出</b>。
+     */
+    private void broadcastNicknameUpdated(Long groupId, Long userId, String nickname) {
+        String normalized = StringUtils.hasText(nickname) ? nickname.trim() : "";
+        try {
+            notificationCenter.notifyGroupMembers(groupId, NotificationEventType.GROUP_MEMBER_UPDATED,
+                    userId, userId,
+                    // 带上新值，客户端可先就地更新再按需重拉；空串 = 已清空、回退显示用户昵称
+                    Map.of("userId", String.valueOf(userId), "nickname", normalized));
+        } catch (Exception e) {
+            // 广播失败不影响昵称本身，最终一致由下次拉取成员列表兜底（与备注广播同处理）
+            log.warn("群昵称变更广播失败: groupId={}, userId={}, err={}", groupId, userId, e.getMessage());
+        }
+    }
+
+    /**
+     * 群备注变更只广播给本人多端：备注私有，其他群成员既看不到也不应感知，
+     * 故不能走 1005 全群扇出（与 FRIEND_REMARK_UPDATED 同理）。
+     */
+    private void notifyGroupRemarkUpdated(Long groupId, Long userId, String remark) {
+        String normalized = StringUtils.hasText(remark) ? remark.trim() : "";
+        try {
+            notificationCenter.notify(String.valueOf(userId),
+                    NotificationEvent.of(NotificationEventType.GROUP_REMARK_UPDATED)
+                            .requestId(groupId + ":" + userId + ":" + System.currentTimeMillis())
+                            .entity("group_member", groupId + ":" + userId)
+                            .actor(userId)
+                            .target(userId)
+                            .attribute("groupId", groupId)
+                            // 携带新值，其余端可就地更新；清空时下发空串以示「已无备注」
+                            .attribute("remark", normalized)
+                            .build());
+        } catch (Exception e) {
+            // 广播失败不影响备注本身，最终一致由下次拉取群资料兜底
+            log.warn("群备注变更广播失败: groupId={}, userId={}, err={}", groupId, userId, e.getMessage());
+        }
     }
 
     // ==================== 私有方法 ====================
@@ -636,6 +715,25 @@ public class GroupServiceImpl implements GroupService {
     // ==================== 辅助方法 ====================
 
     /**
+     * 取「请求者 → 各成员」的好友备注（私有：只是 ownerId 本人那一份）。
+     *
+     * <p>返回的行即有效好友：删好友走逻辑删除（{@code deleted=true}），已被 MyBatis-Plus 自动过滤，
+     * 故不必再筛关系状态（{@code relation_status} 全库只写过 1，是退化字段）。
+     * 非好友/未设备注的成员不会出现在结果里，取到 null 即「没有备注」。
+     */
+    private Map<Long, String> getFriendRemarks(Long ownerId, List<Long> memberIds) {
+        if (ownerId == null || CollectionUtils.isEmpty(memberIds)) {
+            return Collections.emptyMap();
+        }
+        return Optional.ofNullable(friendshipRelationRepository.listFriendshipsByIds(ownerId, memberIds))
+                .orElseGet(Collections::emptyList)
+                .stream()
+                .filter(Objects::nonNull)
+                .filter(f -> f.getFriendId() != null && StringUtils.hasText(f.getRemark()))
+                .collect(Collectors.toMap(ImFriendshipPo::getFriendId, ImFriendshipPo::getRemark, (a, b) -> a));
+    }
+
+    /**
      * 获取用户信息映射
      */
     private Map<Long, ImUserDataPo> getUserMap(List<Long> userIds) {
@@ -662,16 +760,16 @@ public class GroupServiceImpl implements GroupService {
      */
     private GroupMemberItemVo buildGroupMemberVoWithoutProfile(ImGroupMemberPo member) {
         Integer mute = Boolean.TRUE.equals(isMuted(member)) ? IMStatus.NO.getCode() : IMStatus.YES.getCode();
-        String alias = member.getGroupNickname();
-        String displayName = (alias != null && !alias.isBlank())
-                ? alias
+        String groupNickname = member.getGroupNickname();
+        String displayName = (groupNickname != null && !groupNickname.isBlank())
+                ? groupNickname
                 : "用户" + member.getUserId();
         return new GroupMemberItemVo()
                 .setUserId(member.getUserId())
                 .setName(displayName)
                 .setAvatar("")
                 .setMute(mute)
-                .setAlias(alias)
+                .setGroupNickname(groupNickname)
                 .setRole(toBusinessRole(member.getGroupRole()))
                 .setJoinType(member.getJoinSource());
     }
@@ -1291,8 +1389,10 @@ public class GroupServiceImpl implements GroupService {
 
     /**
      * 校验用户为群成员（查询群资料、成员列表等只读操作）。
+     *
+     * @return 校验通过的成员行——调用方若还需要该行（如取本人的群备注），直接复用即可，不必再查一次
      */
-    private void validateGroupMembership(Long groupId, Long userId) {
+    private ImGroupMemberPo validateGroupMembership(Long groupId, Long userId) {
         if (groupId == null || userId == null) {
             throw new GroupException(ResultCode.PARAM_ERROR, "群组或用户参数无效");
         }
@@ -1300,6 +1400,7 @@ public class GroupServiceImpl implements GroupService {
         if (member == null || !isNormalMember(member)) {
             throw new GroupException(ResultCode.GROUP_MEMBER_NOT_IN, "用户不在群聊中");
         }
+        return member;
     }
 
     /**

@@ -1,0 +1,112 @@
+package com.xy.lucky.connect.netty.service;
+
+import com.xy.lucky.core.constants.IMConstant;
+import com.xy.lucky.core.enums.IMessageType;
+import com.xy.lucky.core.model.IMRegisterUser;
+import com.xy.lucky.core.model.IMessageWrap;
+import com.xy.lucky.connect.utils.JacksonUtil;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/**
+ * 「本人在线设备变化」实时通知：某端登录接入 / 断开后，告知<b>本人其余在线端</b>重拉设备列表。
+ *
+ * <p><b>为什么由连接层发</b>：只有 im-connect 知道谁连上/断开了，im-business 无从感知；
+ * 而连接层手上正好有注册表（谁在哪个 broker）和 MQ 发布能力，绕道业务服务只会给登录热路径
+ * 平添一次同步 RPC。
+ *
+ * <p><b>为什么不持久化</b>：这是纯刷新触发器。离线期间攒下的「某端上线了」重放出来毫无意义，
+ * 只会让设备列表抖动——故直接发 903，不经 outbox / 离线存储。
+ *
+ * <p>投递到该用户<b>所有</b> broker（含本节点）：多端可能分连不同节点，
+ * {@code BusinessNotificationProcess} 在每个节点只推本地通道，不会重复投递。
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class DeviceChangeNotifier {
+
+    private final StringRedisTemplate stringRedisTemplate;
+    private final RabbitTemplate rabbitTemplate;
+
+    /**
+     * 广播「设备列表变了」。
+     *
+     * <p>失败只记日志、绝不外抛：它是<b>锦上添花</b>的实时刷新——登录/断线清理是主流程，
+     * 不能因为一条通知发不出去就让用户登不上或连接清理中断。丢了这条，用户手动刷新即可恢复。
+     *
+     * @param userId 发生变化的用户
+     * @param reason 变化原因（login / logout），仅用于日志与客户端调试，不参与路由
+     */
+    public void notifyDeviceChanged(String userId, String reason) {
+        if (!StringUtils.hasText(userId)) {
+            return;
+        }
+        try {
+            Set<String> brokers = loadBrokers(userId);
+            if (brokers.isEmpty()) {
+                // 最后一端刚断开：已无人可通知，正常情况
+                log.debug("用户 {} 已无在线端，跳过设备变更通知: reason={}", userId, reason);
+                return;
+            }
+            // 必须是 toPlainJSONString（纯 JSON）：消费端 MessageHandler 用 parsePlainObject 解析。
+            // 用类型化的 toJSONString 会带上 default typing 的 WRAPPER_ARRAY，消费端直接解析失败 →
+            // 通知被静默丢弃（发送方毫无感知）。与 im-message 发 MQ 的口径一致。
+            String payload = JacksonUtil.toPlainJSONString(new IMessageWrap<>()
+                    .setCode(IMessageType.BUSINESS_NOTIFICATION.getCode())
+                    .setIds(java.util.List.of(userId))
+                    .setData(buildEvent(userId, reason)));
+            for (String broker : brokers) {
+                rabbitTemplate.convertAndSend(IMConstant.MQ_EXCHANGE_NAME, broker, payload);
+            }
+            log.debug("设备变更通知已投递: userId={}, reason={}, brokers={}", userId, reason, brokers);
+        } catch (Exception e) {
+            log.warn("设备变更通知投递失败（不影响登录/清理主流程）: userId={}, reason={}, err={}",
+                    userId, reason, e.getMessage());
+        }
+    }
+
+    /**
+     * 事件体与 im-business 经 NotificationDubboService 下发的 BusinessNotificationEvent 同形，
+     * 客户端一套解析逻辑通吃。此处不引 im-message-rpc-api（连接层不该依赖业务 RPC 契约），
+     * 故用同名字段的 Map——字段名变更时两侧都要动，靠 DeviceChangeNotifierTest 钉住。
+     */
+    private Map<String, Object> buildEvent(String userId, String reason) {
+        Map<String, Object> event = new HashMap<>();
+        event.put("eventId", UUID.randomUUID().toString());
+        event.put("version", 1);
+        event.put("eventType", IMConstant.EVENT_DEVICE_ONLINE_CHANGED);
+        event.put("entityType", "device");
+        event.put("entityId", userId);
+        event.put("actorId", userId);
+        event.put("recipientId", userId);
+        event.put("targetId", userId);
+        event.put("occurredAt", System.currentTimeMillis());
+        event.put("attributes", Map.of("reason", reason == null ? "" : reason));
+        return event;
+    }
+
+    /**
+     * 取该用户当前所有在线 broker。
+     *
+     * <p>必须用 {@link IMRegisterUser#allBrokerIds()} 而非用户级 {@code brokerId}：
+     * 后者是单值、会被后登录端覆盖，多端分连不同节点时只能通知到最后登录的那个。
+     */
+    private Set<String> loadBrokers(String userId) {
+        String json = stringRedisTemplate.opsForValue().get(IMConstant.USER_CACHE_PREFIX + userId);
+        return Optional.ofNullable(json)
+                .map(value -> JacksonUtil.parseObject(value, IMRegisterUser.class))
+                .map(IMRegisterUser::allBrokerIds)
+                .orElseGet(Set::of);
+    }
+}

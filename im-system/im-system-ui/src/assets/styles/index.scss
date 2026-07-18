@@ -1,0 +1,610 @@
+:root {
+  --app-bg: #f0f2f5;
+  --app-panel-bg: #ffffff;
+  --app-border: #e4e7ed;
+  --app-border-light: #ebeef5;
+  --app-text: #303133;
+  --app-text-secondary: #606266;
+  --app-text-tertiary: #909399;
+  --app-primary: #409eff;
+  --app-primary-soft: #ecf5ff;
+  --app-sidebar-bg: #ffffff;
+  --app-sidebar-active: #ecf5ff;
+  --app-header-height: 52px;
+  --app-sidebar-width: 220px;
+  --app-sidebar-collapse-width: 64px;
+  --app-radius-lg: 4px;
+  --app-radius-md: 4px;
+  --app-shadow: 0 1px 4px rgba(0, 21, 41, 0.08);
+  --app-content-padding: 6px;
+  --admin-dialog-margin: 24px;
+  --el-color-primary: #409eff;
+  --el-border-radius-base: 4px;
+  --el-border-radius-small: 4px;
+  --el-border-color: #dcdfe6;
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: #f0f2f5;
+  --el-text-color-primary: #303133;
+  --el-text-color-regular: #606266;
+  --el-text-color-secondary: #909399;
+  --el-text-color-placeholder: #a8abb2;
+  --el-fill-color-blank: #ffffff;
+  --el-fill-color-light: #f5f7fa;
+  --el-fill-color: #f0f2f5;
+  --el-color-info-light-9: #f4f4f5;
+  --wf-node-body-fill: #ffffff;
+  --wf-node-body-stroke: #dcdfe6;
+  --wf-node-label-fill: #303133;
+  --wf-exec-body-text: #334155;
+  --wf-canvas-grid: rgba(110, 130, 160, 0.07);
+  --app-login-bg: linear-gradient(145deg, #e8f0ff 0%, #f8fafc 38%, #eef2ff 68%, #f0f9ff 100%);
+}
+
+:root[data-theme="dark"],
+html.dark {
+  --app-bg: #141414;
+  --app-panel-bg: #1d1d1d;
+  --app-border: #303030;
+  --app-border-light: #262626;
+  --app-text: #e5e5e5;
+  --app-text-secondary: #a3a3a3;
+  --app-text-tertiary: #737373;
+  --app-primary-soft: rgba(64, 158, 255, 0.15);
+  --app-sidebar-bg: #1d1d1d;
+  --app-sidebar-active: rgba(64, 158, 255, 0.12);
+  --app-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  --el-bg-color: #1d1d1d;
+  --el-bg-color-page: #141414;
+  --el-text-color-primary: #e5e5e5;
+  --el-text-color-regular: #cfcfcf;
+  --el-text-color-secondary: #a3a3a3;
+  --el-text-color-placeholder: #737373;
+  --el-fill-color-blank: #1d1d1d;
+  --el-fill-color-light: #262626;
+  --el-fill-color: #262626;
+  --el-mask-color: rgba(0, 0, 0, 0.65);
+  --el-border-color: #434343;
+  --el-border-color-light: #363636;
+  --el-border-color-lighter: #2e2e2e;
+  --el-color-info-light-9: #262626;
+  --wf-node-body-fill: #2a2a2a;
+  --wf-node-body-stroke: #434343;
+  --wf-node-label-fill: #e5e5e5;
+  --wf-exec-body-text: #cbd5e1;
+  --wf-canvas-grid: rgba(255, 255, 255, 0.06);
+  --app-login-bg: linear-gradient(145deg, #0a0e17 0%, #141414 42%, #12182a 72%, #0d1520 100%);
+}
+
+/* 亮暗主题切换：View Transition 圆形扩散 + 默认淡入淡出 */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.6s;
+  animation-timing-function: ease;
+}
+
+html.theme-transition-circle::view-transition-old(root) {
+  z-index: 1;
+}
+
+html.theme-transition-circle::view-transition-new(root) {
+  z-index: 9999;
+  animation: theme-circle-reveal 0.48s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+@keyframes theme-circle-reveal {
+  from {
+    clip-path: circle(0 at var(--theme-transition-x) var(--theme-transition-y));
+  }
+
+  to {
+    clip-path: circle(var(--theme-transition-r) at var(--theme-transition-x) var(--theme-transition-y));
+  }
+}
+
+// * {
+//   box-sizing: border-box;
+// }
+
+html,
+body,
+#app {
+  font-family: var(--font-family);
+  height: 100%;
+  width: 100%;
+  max-width: 100vw;
+  padding: 0;
+  margin: 0;
+  border-radius: var(--main-border-radius);
+  background-repeat: no-repeat;
+  background-color: var(--main-bg-color);
+
+  overflow-x: hidden;
+}
+
+// .el-header {
+//   padding: 0px !important
+// }
+#app {
+  font-family: Avenir, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  //color: #172533;
+  overflow: hidden;
+}
+
+/* —— 管理页通用 —— */
+
+.admin-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  height: 100%;
+  min-height: 0;
+}
+
+.admin-page .page-toolbar {
+  flex-shrink: 0;
+}
+
+/* 列表表格区域（替代 el-card） */
+.admin-table-section {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 16px 16px;
+  border: 1px solid var(--app-border-light);
+  border-radius: var(--app-radius-lg);
+  background: var(--app-panel-bg);
+}
+
+.admin-table-section--fill {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.page-card {
+  border: 1px solid var(--app-border-light);
+  border-radius: var(--app-radius-lg);
+  background: var(--app-panel-bg);
+}
+
+.admin-table-panel--fill {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.admin-table-footer {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+/* —— 管理后台弹窗/抽屉统一基线 —— */
+.el-overlay-dialog:has(.el-dialog:not(.is-fullscreen)) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: var(--admin-dialog-margin, 24px);
+}
+
+.el-dialog:not(.is-fullscreen) {
+  display: flex;
+  flex-direction: column;
+  width: min(var(--el-dialog-width, 640px), calc(100vw - 32px)) !important;
+  max-height: min(90vh, calc(100dvh - var(--admin-dialog-margin, 24px) * 2));
+  margin: 0 auto !important;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--app-radius-lg);
+  background: var(--app-panel-bg);
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+}
+
+.el-dialog:not(.is-fullscreen) .el-dialog__header {
+  flex-shrink: 0;
+  margin-right: 0;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--app-border-light);
+}
+
+.el-dialog:not(.is-fullscreen) .el-dialog__title {
+  color: var(--el-text-color-primary);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.el-dialog:not(.is-fullscreen) .el-dialog__headerbtn {
+  top: 14px;
+  right: 16px;
+  width: 28px;
+  height: 28px;
+}
+
+.el-dialog:not(.is-fullscreen):not(.admin-form-dialog) .el-dialog__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 16px 20px;
+  overflow: auto;
+}
+
+.el-dialog:not(.is-fullscreen) .el-dialog__footer {
+  flex-shrink: 0;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--app-border-light);
+}
+
+.el-dialog:not(.is-fullscreen) .dialog-footer,
+.el-dialog:not(.is-fullscreen) .admin-form-dialog__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.el-drawer {
+  background: var(--app-panel-bg);
+}
+
+.el-drawer__header {
+  flex-shrink: 0;
+  align-items: flex-start;
+  margin-bottom: 0;
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--app-border-light);
+  color: var(--el-text-color-primary);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.el-drawer__body {
+  min-height: 0;
+  padding: 16px 20px;
+  overflow: auto;
+}
+
+.el-drawer__footer {
+  flex-shrink: 0;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--app-border-light);
+}
+
+@media (max-width: 768px) {
+  .el-overlay-dialog:has(.el-dialog:not(.is-fullscreen)) {
+    padding: 12px;
+  }
+
+  .el-dialog:not(.is-fullscreen) {
+    width: calc(100vw - 24px) !important;
+    max-height: min(92vh, calc(100dvh - 24px));
+  }
+
+  .el-drawer {
+    max-width: calc(100vw - 12px);
+  }
+}
+
+.admin-page .el-tabs {
+  --el-tabs-header-height: 44px;
+}
+
+.admin-page .el-tabs__header {
+  flex-shrink: 0;
+  margin-bottom: 16px;
+}
+
+.admin-page .el-tabs__nav-wrap::after {
+  height: 1px;
+  background-color: var(--app-border-light);
+}
+
+.admin-page .el-tabs__item {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--el-text-color-secondary);
+}
+
+.admin-page .el-tabs__item.is-active {
+  color: var(--el-color-primary);
+}
+
+.admin-page .el-tabs__active-bar {
+  height: 3px;
+  border-radius: 3px;
+  background-color: var(--el-color-primary);
+}
+
+.admin-page .el-tabs__content {
+  min-height: 0;
+}
+
+.admin-scroll-page {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+}
+
+.admin-content__viewport > .dashboard-page {
+  height: 100%;
+  min-height: 0;
+}
+
+.admin-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+
+.admin-form-grid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* grid 列使用 minmax(0,1fr) 时子项默认 min-width:auto，会撑破或挤压控件 */
+.admin-form-grid > .el-form-item,
+.admin-form-grid--3 > .el-form-item {
+  min-width: 0;
+}
+
+.page-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.page-title {
+  min-width: 0;
+}
+
+.page-title__row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.page-title h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--app-text);
+}
+
+.form-label-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.page-title__help {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--el-text-color-placeholder);
+  cursor: help;
+  line-height: 1;
+}
+
+.page-title__help:hover {
+  color: var(--el-color-primary);
+}
+
+.page-title__tooltip {
+  max-width: min(420px, calc(100vw - 32px));
+  line-height: 1.6;
+}
+
+.page-toolbar__actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.code-font {
+  font-family: Consolas, "Courier New", monospace;
+}
+
+.admin-dialog-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.admin-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+
+.admin-action-bar--between {
+  justify-content: space-between;
+}
+
+.admin-action-bar--start {
+  justify-content: flex-start;
+}
+
+.admin-action-bar .el-button {
+  min-height: 32px;
+  min-width: 72px;
+  padding-right: 15px;
+  padding-left: 15px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.admin-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-detail-item {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--app-border-light);
+  border-radius: var(--app-radius-md);
+  background: var(--el-fill-color-light);
+}
+
+.admin-detail-item__label {
+  margin-bottom: 6px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.admin-detail-item__value {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--el-text-color-primary);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 通用绑定面板 */
+.admin-bind-section {
+  margin-top: 4px;
+}
+
+.admin-bind-section__title {
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-text-secondary);
+}
+
+.admin-bind-panels {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.admin-bind-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--app-border-light);
+  border-radius: var(--app-radius-md);
+  background: var(--app-bg);
+}
+
+.admin-bind-panel__head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--app-border-light);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.admin-bind-panel__count {
+  font-size: 12px;
+  font-weight: normal;
+  color: var(--app-text-tertiary);
+}
+
+.admin-bind-panel__body {
+  flex: 1;
+  min-height: 100px;
+  max-height: 240px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 8px 12px 10px;
+  overscroll-behavior: contain;
+}
+
+.admin-bind-checklist {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+}
+
+.admin-bind-checklist .el-checkbox {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  height: auto;
+  margin-right: 0;
+  white-space: normal;
+}
+
+.admin-bind-checklist .el-checkbox__label {
+  line-height: 1.45;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.admin-bind-panel__body .el-empty {
+  padding: 12px 0;
+}
+
+@media (max-width: 900px) {
+  .admin-bind-panels {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-bind-panel__body {
+    max-height: 200px;
+  }
+}
+
+.not-found {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 420px;
+}
+
+.not-found .el-result__title {
+  font-size: 48px;
+  font-weight: 600;
+}
+
+@media (max-width: 768px) {
+  :root {
+    --admin-dialog-margin: 12px;
+  }
+
+  .page-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .page-toolbar__actions {
+    justify-content: flex-end;
+  }
+
+  .admin-action-bar {
+    justify-content: flex-start;
+  }
+
+  .admin-form-grid,
+  .admin-form-grid--3,
+  .admin-detail-grid {
+    grid-template-columns: 1fr;
+  }
+}

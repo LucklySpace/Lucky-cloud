@@ -7,8 +7,10 @@ import com.xy.lucky.domain.po.StickerPackPo;
 import com.xy.lucky.rpc.api.database.sticker.ImStickerPackDubboService;
 import lombok.RequiredArgsConstructor;
 import org.apache.dubbo.config.annotation.DubboService;
+import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -45,6 +47,11 @@ public class ImStickerPackService extends ServiceImpl<ImStickerPackMapper, Stick
     @Override
     public List<StickerPackPo> findAllOrderByHeatDesc() {
         return list(Wrappers.<StickerPackPo>lambdaQuery().orderByDesc(StickerPackPo::getHeat));
+    }
+
+    @Override
+    public List<StickerPackPo> findByIds(Collection<String> ids) {
+        return CollectionUtils.isEmpty(ids) ? List.of() : listByIds(ids);
     }
 
     @Override

@@ -1,5 +1,8 @@
 package com.xy.lucky.message.rpc;
 
+import com.xy.lucky.core.model.IMOnlineDevice;
+
+import java.util.List;
 import com.xy.lucky.core.model.IMGroupAction;
 import com.xy.lucky.core.model.IMGroupMessage;
 import com.xy.lucky.core.model.IMSingleMessage;
@@ -52,5 +55,15 @@ public class MessageDubboServiceImpl implements MessageDubboService {
     @Override
     public void pushRealtimeToUser(Integer code, Object data, String userId) {
         messageService.pushRealtimeToUser(code, data, userId);
+    }
+
+    @Override
+    public List<IMOnlineDevice> queryOnlineDevices(String userId, String currentDevice) {
+        return messageService.queryOnlineDevices(userId, currentDevice);
+    }
+
+    @Override
+    public void forceLogoutDevice(String userId, String deviceType) {
+        messageService.forceLogoutDevice(userId, deviceType);
     }
 }

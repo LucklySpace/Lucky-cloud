@@ -3,7 +3,6 @@ package com.xy.lucky.connect.channel;
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.config.properties.NettyProperties;
 import com.xy.lucky.connect.domain.IMUserChannel;
-import com.xy.lucky.connect.domain.IMUserChannel.UserChannel;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMDeviceType;
 import com.xy.lucky.core.enums.IMessageType;
@@ -18,9 +17,9 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.LongAdder;
 
 
 /**
@@ -37,6 +36,7 @@ public class UserChannelMap {
 
     // 用户 -> 多设备映射
     private final ConcurrentHashMap<String, IMUserChannel> userChannels = new ConcurrentHashMap<>();
+    private final LongAdder totalConnections = new LongAdder();
 
     @Resource
     private NettyProperties nettyProperties;
@@ -64,9 +64,6 @@ public class UserChannelMap {
         ch.attr(DEVICE_ATTR).set(dt.getType());
 
         final boolean singleDevice = Boolean.FALSE.equals(nettyProperties.getMultiDeviceEnabled());
-        // 直接持有 Channel，按引用身份比较（一条连接 = 一个稳定 Channel 对象）：
-        // 省去每连接一个 ~64 字符 asLongText() 字符串的分配与存储，仅存引用。
-        final UserChannel newUc = new UserChannel(dt, group, ch);
         // 被顶替、需要踢下线的旧连接。仅在原子区内收集，网络写在原子区外执行，避免占用桶锁。
         final List<KickTarget> toKick = new ArrayList<>();
 
@@ -75,32 +72,33 @@ public class UserChannelMap {
         //    杜绝“新连接被写入已被移除的 IMUserChannel（孤儿）导致用户误判离线”的竞态。
         userChannels.compute(userId, (k, im) -> {
             if (im == null) {
-                im = new IMUserChannel(userId, new ConcurrentHashMap<>());
+                im = new IMUserChannel();
             }
-            Map<IMDeviceType.DeviceGroup, UserChannel> map = im.getUserChannelMap();
+            int before = im.size();
 
-            UserChannel existing = map.get(group);
-            if (existing != null && existing.getChannel() != ch) {
-                toKick.add(new KickTarget(existing, "同类型设备登录，您已被强制下线"));
+            Channel existing = im.get(group);
+            if (existing != null && existing != ch) {
+                toKick.add(new KickTarget(existing, group, "同类型设备登录，您已被强制下线"));
             }
 
             if (singleDevice) {
-                map.forEach((g, uc) -> {
-                    if (g != group && uc.getChannel() != ch) {
-                        toKick.add(new KickTarget(uc, "账号在其他端登录，您已被强制下线"));
+                im.removeOtherGroups(group, (removedGroup, removedChannel) -> {
+                    if (removedChannel != ch) {
+                        toKick.add(new KickTarget(removedChannel, removedGroup,
+                                "账号在其他端登录，您已被强制下线"));
                     }
                 });
-                map.keySet().removeIf(g -> g != group);
             }
 
-            map.put(group, newUc);
+            im.put(group, ch);
+            totalConnections.add(im.size() - before);
             return im;
         });
 
         // 3. 在锁外优雅踢下线被顶替的旧连接
         for (KickTarget target : toKick) {
-            log.debug("触发互斥踢人: userId={}, group={}", userId, target.uc().getGroup());
-            safeKickAndClose(userId, target.uc(), target.reason());
+            log.debug("触发互斥踢人: userId={}, group={}", userId, target.group());
+            safeKickAndClose(userId, target.channel(), target.group(), target.reason());
         }
 
         // 4. 注册资源回收监听
@@ -114,7 +112,7 @@ public class UserChannelMap {
     /**
      * 待踢下线目标（旧连接 + 原因），仅用于把网络写移出原子区。
      */
-    private record KickTarget(UserChannel uc, String reason) {
+    private record KickTarget(Channel channel, IMDeviceType.DeviceGroup group, String reason) {
     }
 
     /**
@@ -124,8 +122,7 @@ public class UserChannelMap {
         if (userId == null || deviceType == null) return null;
         IMUserChannel im = userChannels.get(userId);
         if (im == null) return null;
-        UserChannel uc = im.getUserChannelMap().get(deviceType.getGroup());
-        return uc != null ? uc.getChannel() : null;
+        return im.get(deviceType.getGroup());
     }
 
     /**
@@ -136,10 +133,7 @@ public class UserChannelMap {
         IMUserChannel im = userChannels.get(userId);
         if (im == null) return Collections.emptyList();
 
-        return im.getUserChannelMap().values().stream()
-                .map(UserChannel::getChannel)
-                .filter(Objects::nonNull)
-                .toList();
+        return im.snapshot();
     }
 
     /**
@@ -149,17 +143,20 @@ public class UserChannelMap {
         if (userId == null || deviceTypeStr == null) return;
 
         IMDeviceType dt = IMDeviceType.ofOrDefault(deviceTypeStr, IMDeviceType.WEB);
-        UserChannel[] removedHolder = new UserChannel[1];
+        Channel[] removedHolder = new Channel[1];
 
         // 原子移除本组连接，并在为空时同锁内清除用户键，避免与 addChannel 的孤儿竞态
         userChannels.compute(userId, (k, im) -> {
             if (im == null) return null;
-            removedHolder[0] = im.getUserChannelMap().remove(dt.getGroup());
-            return im.getUserChannelMap().isEmpty() ? null : im;
+            removedHolder[0] = im.remove(dt.getGroup());
+            if (removedHolder[0] != null) {
+                totalConnections.decrement();
+            }
+            return im.isEmpty() ? null : im;
         });
 
-        if (removedHolder[0] != null && close && removedHolder[0].getChannel() != null) {
-            removedHolder[0].getChannel().close();
+        if (removedHolder[0] != null && close) {
+            removedHolder[0].close();
         }
     }
 
@@ -177,12 +174,11 @@ public class UserChannelMap {
             // 与 addChannel 的 compute 互斥，避免误删新连接或产生孤儿映射
             userChannels.compute(userId, (k, im) -> {
                 if (im == null) return null;
-                UserChannel uc = im.getUserChannelMap().get(group);
                 // 只有 Map 中的 Channel 就是当前关闭的这条时才移除，防止误删新连接
-                if (uc != null && uc.getChannel() == channel) {
-                    im.getUserChannelMap().remove(group);
+                if (im.removeIfSame(group, channel) != null) {
+                    totalConnections.decrement();
                 }
-                return im.getUserChannelMap().isEmpty() ? null : im;
+                return im.isEmpty() ? null : im;
             });
             if (log.isDebugEnabled()) {
                 log.debug("已清理离线通道: userId={}, type={}, group={}", userId, type, group);
@@ -193,9 +189,8 @@ public class UserChannelMap {
     /**
      * 优雅地向旧连接发送踢人指令并关闭
      */
-    private void safeKickAndClose(String userId, UserChannel oldUc, String reason) {
-        Channel ch = oldUc.getChannel();
-        if (ch == null || !ch.isActive()) return;
+    private void safeKickAndClose(String userId, Channel ch, IMDeviceType.DeviceGroup group, String reason) {
+        if (!ch.isActive()) return;
 
         try {
             IMessageWrap<Object> kickMsg = new IMessageWrap<>()
@@ -204,11 +199,11 @@ public class UserChannelMap {
 
             // 发送消息并添加监听器，消息发送完成后关闭连接
             ch.writeAndFlush(kickMsg).addListener(future -> {
-                log.debug("踢人指令已送达，关闭旧连接: userId={}, group={}", userId, oldUc.getGroup());
+                log.debug("踢人指令已送达，关闭旧连接: userId={}, group={}", userId, group);
                 ch.close();
             });
         } catch (Exception e) {
-            log.error("发送踢人消息异常 userId={}, group={}", userId, oldUc.getGroup(), e);
+            log.error("发送踢人消息异常 userId={}, group={}", userId, group, e);
             ch.close();
         }
     }
@@ -220,7 +215,6 @@ public class UserChannelMap {
 // --- 统计相关的简易方法---
 
     public int getTotalConnectionCount() {
-        return userChannels.values().stream().mapToInt(im -> im.getUserChannelMap().size()).sum();
+        return totalConnections.intValue();
     }
 }
-

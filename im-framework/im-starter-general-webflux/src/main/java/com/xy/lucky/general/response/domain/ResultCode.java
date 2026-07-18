@@ -138,11 +138,13 @@ public enum ResultCode implements IResult {
     MSG_RECALL_NOT_BELONG(402424, "msg.recall_not_belong"),           // 待撤回消息不属于当前会话
     MSG_EDIT_AFTER_RECALL(402425, "msg.edit_after_recall"),           // 已撤回消息不支持编辑
     MSG_EDIT_OPERATOR_MISMATCH(402426, "msg.edit_operator_mismatch"), // 编辑者与操作者不一致
+    MSG_CONTENT_HAS_SENSITIVE(402427, "msg.content_has_sensitive"),   // 消息包含违禁内容，拒绝发送
     MSG_OPERATION_FAILED(402500, "msg.operation_failed"),             // 消息操作失败
     // ---- BB=03 群聊消息 ----
     MSG_GROUP_FORBIDDEN(403403, "msg.group.forbidden"),               // 无权限撤回群成员消息
     MSG_GROUP_NOT_FOUND(403404, "msg.group.not_found"),               // 群组不存在或无有效成员
     MSG_GROUP_MUTED(403423, "msg.group.muted"),                       // 当前群聊已被禁言
+    MSG_GROUP_CONTENT_RESTRICTED(403424, "msg.group.content_restricted"), // 成员策略限制该类型内容发送
     MSG_GROUP_OPERATION_FAILED(403500, "msg.group.operation_failed"), // 群聊消息操作失败
 
     // ==================== 05 对象存储 im-oss（BB=01 文件） ====================
@@ -203,6 +205,7 @@ public enum ResultCode implements IResult {
 
     // ==================== 08 社交业务 im-business ====================
     // ---- BB=01 用户 ----
+    USER_DISABLED(801403, "business.user.disabled"),                  // 账号已被禁用
     USER_NOT_FOUND(801404, "business.user.not_found"),                // 用户不存在
     USER_OPERATION_FAILED(801500, "business.user.operation_failed"),  // 用户操作失败
     // ---- BB=02 群组 ----
@@ -268,6 +271,7 @@ public enum ResultCode implements IResult {
     LEAF_SEGMENT_EXHAUSTED(121503, "leaf.segment_exhausted"),       // 号段耗尽且预取未就绪
     LEAF_WORKER_ID_UNAVAILABLE(121504, "leaf.worker_id_unavailable"), // 无可用机器号(workerId)
     LEAF_REGISTRY_UNAVAILABLE(121505, "leaf.registry_unavailable"), // 发号依赖(Nacos/Redis)均不可用
+    LEAF_WORKER_ID_FENCED(121506, "leaf.worker_id_fenced"),  // workerId 租约丢失，发号已熔断待重分配
     LEAF_ERROR(121500, "leaf.error"),                       // 发号服务处理失败(兜底)
 
     // ==================== 13 数据访问 im-database ====================

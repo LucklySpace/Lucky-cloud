@@ -41,17 +41,20 @@ public class MappingConverters {
         }
     }
 
+    /**
+     * 库里的 {@link LocalDateTime} 一律装 **UTC** 值，故转回 epoch 必须按 {@link ZoneOffset#UTC}。
+     *
+     * <p>写入侧是 {@code MessageMapper.epochMilliToLocalDateTime}，用的就是
+     * {@code ZoneOffset.UTC}——读写口径必须成对，否则偏差就是服务器时区的偏移量。</p>
+     *
+     * <p><b>不要再加一个「按系统时区」的版本</b>：曾经有过 {@code localDateTimeToEpochMilliSystem}
+     * （{@code ZoneId.systemDefault()}），被 {@code ChatMapper.messageTime} 用着。它只在
+     * 「服务器恰好跑在 UTC」时碰巧正确——本仓库没有任何地方固定 JVM 时区，所以那是把正确性
+     * 押在部署环境上：一旦容器时区是 UTC+8，会话列表时间就偏 -8 小时。</p>
+     */
     @Named("localDateTimeToEpochMilli")
     public Long localDateTimeToEpochMilli(LocalDateTime value) {
         return value == null ? null : value.atZone(ZoneOffset.UTC).toInstant().toEpochMilli();
-    }
-
-    @Named("localDateTimeToEpochMilliSystem")
-    public Long localDateTimeToEpochMilliSystem(LocalDateTime value) {
-        if (value == null) {
-            return null;
-        }
-        return value.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
     }
 
     @Named("longToUnreadInt")

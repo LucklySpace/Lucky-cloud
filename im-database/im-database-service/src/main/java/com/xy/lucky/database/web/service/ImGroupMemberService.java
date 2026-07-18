@@ -4,7 +4,9 @@ import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.xy.lucky.database.web.mapper.ImGroupMemberMapper;
+import com.xy.lucky.database.web.utils.DateTimeUtils;
 import com.xy.lucky.database.web.utils.EntityMergeUtils;
+import com.xy.lucky.domain.BasePo;
 import com.xy.lucky.domain.po.ImGroupMemberPo;
 import com.xy.lucky.rpc.api.database.group.ImGroupMemberDubboService;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +48,17 @@ public class ImGroupMemberService extends ServiceImpl<ImGroupMemberMapper, ImGro
     }
 
     @Override
+    public List<ImGroupMemberPo> queryByUserAndGroups(Long userId, List<Long> groupIds) {
+        if (userId == null || groupIds == null || groupIds.isEmpty()) {
+            return List.of();
+        }
+        Wrapper<ImGroupMemberPo> queryWrapper = Wrappers.<ImGroupMemberPo>lambdaQuery()
+                .eq(ImGroupMemberPo::getUserId, userId)
+                .in(ImGroupMemberPo::getGroupId, groupIds);
+        return super.list(queryWrapper);
+    }
+
+    @Override
     public Boolean create(ImGroupMemberPo groupMember) {
         return super.save(groupMember);
     }
@@ -64,6 +77,37 @@ public class ImGroupMemberService extends ServiceImpl<ImGroupMemberMapper, ImGro
             existing.setVersion(0);
         }
         return super.updateById(existing);
+    }
+
+    @Override
+    public Boolean updateMemberProfile(Long groupId, Long userId, String groupNickname, String remark) {
+        if (groupId == null || userId == null) {
+            return false;
+        }
+        boolean touchNickname = groupNickname != null;
+        boolean touchRemark = remark != null;
+        if (!touchNickname && !touchRemark) {
+            // 两个字段都没传 = 无事可做，不产生一次空 UPDATE（也就不会白白 bump update_time）
+            return true;
+        }
+        // 显式 set 而非 modify()：copyNonNullProperties + field-strategy=NOT_EMPTY 会跳过 null/""，
+        // 清空昵称/备注将静默失效。空白串在此归一为 NULL，与「未设置」同为一种表示。
+        var updateWrapper = Wrappers.<ImGroupMemberPo>lambdaUpdate()
+                .eq(ImGroupMemberPo::getGroupId, groupId)
+                .eq(ImGroupMemberPo::getUserId, userId)
+                .set(touchNickname, ImGroupMemberPo::getGroupNickname, blankToNull(groupNickname))
+                .set(touchRemark, ImGroupMemberPo::getRemark, blankToNull(remark))
+                // update(Wrapper) 不带实体 → MetaObjectHandler.updateFill 不触发，需显式 bump
+                .set(BasePo::getUpdateTime, DateTimeUtils.getUtcLocalDateTime());
+        return super.update(updateWrapper);
+    }
+
+    private static String blankToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     @Override

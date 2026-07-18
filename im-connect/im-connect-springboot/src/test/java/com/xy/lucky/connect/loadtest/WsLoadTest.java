@@ -28,6 +28,7 @@ class WsLoadTest {
         c.port = Integer.getInteger("lt.port", c.port);
         c.ports = Integer.getInteger("lt.ports", c.ports);
         c.path = System.getProperty("lt.path", c.path);
+        c.protocol = System.getProperty("lt.protocol", c.protocol);
         c.deviceType = System.getProperty("lt.deviceType", c.deviceType);
         c.userPrefix = System.getProperty("lt.userPrefix", c.userPrefix);
         c.userBase = Long.getLong("lt.userBase", c.userBase);
@@ -35,8 +36,16 @@ class WsLoadTest {
         c.connections = Integer.getInteger("lt.connections", c.connections);
         c.rampSeconds = Integer.getInteger("lt.rampSeconds", c.rampSeconds);
         c.holdSeconds = Integer.getInteger("lt.holdSeconds", c.holdSeconds);
+        c.heartbeatIntervalMs = Integer.getInteger("lt.heartbeatIntervalMs", c.heartbeatIntervalMs);
+        c.sendRegister = Boolean.parseBoolean(System.getProperty("lt.sendRegister", Boolean.toString(c.sendRegister)));
         c.msgIntervalMs = Integer.getInteger("lt.msgIntervalMs", c.msgIntervalMs);
         c.ioThreads = Integer.getInteger("lt.ioThreads", c.ioThreads);
+        c.handshakeWaitSeconds = Integer.getInteger("lt.handshakeWaitSeconds", c.handshakeWaitSeconds);
+        c.strict = Boolean.parseBoolean(System.getProperty("lt.strict", Boolean.toString(c.strict)));
+        c.minHandshakeSuccessRate = Double.parseDouble(
+                System.getProperty("lt.minHandshakeSuccessRate", Double.toString(c.minHandshakeSuccessRate)));
+        c.maxUnexpectedDisconnectRate = Double.parseDouble(
+                System.getProperty("lt.maxUnexpectedDisconnectRate", Double.toString(c.maxUnexpectedDisconnectRate)));
 
         new WsLoadClient().run(c);
     }

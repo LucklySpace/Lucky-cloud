@@ -106,6 +106,26 @@ public class ImOutboxService extends ServiceImpl<ImOutboxPoMapper, ImOutboxPo> i
     }
 
     @Override
+    public boolean claimForRecovery(Long id, Long shardKey, Short status, Long dueBeforeEpochMs, Long leaseUntilEpochMs) {
+        if (id == null || leaseUntilEpochMs == null) {
+            return false;
+        }
+        LocalDateTime dueBefore = dueBeforeEpochMs == null
+                ? LocalDateTime.now(ZoneOffset.UTC)
+                : LocalDateTime.ofInstant(Instant.ofEpochMilli(dueBeforeEpochMs), ZoneOffset.UTC);
+        LocalDateTime leaseUntil = LocalDateTime.ofInstant(Instant.ofEpochMilli(leaseUntilEpochMs), ZoneOffset.UTC);
+        // 条件更新：状态匹配 + next_try_time 仍陈旧(或为空) 才领取；命中即把 next_try_time 续租到 leaseUntil。
+        // 并发下第一条 UPDATE 命中后，其余实例的 WHERE(next_try_time<=dueBefore) 因已被推进而不成立 → 只领一次。
+        Wrapper<ImOutboxPo> wrapper = Wrappers.<ImOutboxPo>lambdaUpdate()
+                .eq(ImOutboxPo::getId, id)
+                .eq(shardKey != null, ImOutboxPo::getShardKey, shardKey)
+                .eq(status != null, ImOutboxPo::getOutboxStatus, status)
+                .and(w -> w.le(ImOutboxPo::getNextTryTime, dueBefore).or().isNull(ImOutboxPo::getNextTryTime))
+                .set(ImOutboxPo::getNextTryTime, leaseUntil);
+        return super.update(wrapper);
+    }
+
+    @Override
     public List<ImOutboxPo> queryRecoverable(Short status, Long dueBeforeEpochMs, Integer limit) {
         int lim = limit == null ? 100 : limit;
         lim = Math.max(1, Math.min(lim, 1000));

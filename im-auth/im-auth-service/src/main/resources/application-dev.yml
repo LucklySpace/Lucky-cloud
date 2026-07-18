@@ -137,6 +137,7 @@ lucky:
           - '/api/v1/auth/qrcode'
           - '/api/v1/auth/qrcode/status'
           - '/api/v1/auth/refresh/token'
+          - '/api/v1/auth/slider/challenge'
           - '/api/v1/auth/sms'
           - '/api/*/oauth2/token'
           - '/doc.html'
@@ -158,6 +159,16 @@ lucky:
       code:
         ttl: 5m
         maxRetry: 3
+        sliderCaptcha:
+          enabled: true
+          ttl: 2m
+          minDurationMs: 300
+          maxDurationMs: 15000
+          minTrackPoints: 4
+          minDistance: 120
+          maxDistance: 1000
+          distanceTolerance: 6
+          maxTrackPayloadLength: 1500
         rateLimit:
           window: 1m
           phoneLimit: 3

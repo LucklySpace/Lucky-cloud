@@ -65,14 +65,16 @@ public interface GroupMapper {
             @Mapping(target = "birthday", source = "user.birthday", qualifiedByName = "localDateToString"),
             @Mapping(target = "role", source = "member.groupRole", qualifiedByName = "schemaRoleToBusinessRole"),
             @Mapping(target = "mute", source = "mute"),
-            @Mapping(target = "alias", source = "member.groupNickname"),
+            @Mapping(target = "groupNickname", source = "member.groupNickname"),
+            // 好友备注由调用方按「请求者」回填：逐个请求者各不相同且私有，无法由 member/user 映射得出
+            @Mapping(target = "friendRemark", ignore = true),
             @Mapping(target = "joinType", source = "member.joinSource")
     })
     GroupMemberItemVo toMemberItem(ImGroupMemberPo member, ImUserDataPo user, Integer mute);
 
     @Mappings({
             @Mapping(source = "targetUserId", target = "userId"),
-            @Mapping(source = "alias", target = "groupNickname"),
+            @Mapping(source = "groupNickname", target = "groupNickname"),
             @Mapping(source = "role", target = "groupRole", qualifiedByName = "businessRoleToSchemaRole")
     })
     ImGroupMemberPo toImGroupMemberPo(GroupMemberDto request);

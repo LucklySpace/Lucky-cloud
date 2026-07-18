@@ -2,6 +2,7 @@ package com.xy.lucky.rpc.api.database.sticker;
 
 import com.xy.lucky.domain.po.StickerPo;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -21,6 +22,9 @@ public interface ImStickerDubboService {
 
     /** 按主键查询，不存在返回 null */
     StickerPo findById(String id);
+
+    /** 按主键批量查询（高并发下合并多条表情消息的解析），入参为空返回空列表 */
+    List<StickerPo> findByIds(Collection<String> ids);
 
     /** 新增或更新（id 为空则插入并生成 UUID），返回保存后的 PO。命名避开 MyBatis-Plus ServiceImpl.save(T) */
     StickerPo persist(StickerPo po);

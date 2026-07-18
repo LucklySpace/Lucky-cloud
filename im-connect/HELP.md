@@ -1,5 +1,7 @@
 # im-connect 开发文档
 
+百万连接的容量模型、Linux/JVM 基线、分布式压测命令与硬性验收标准见 [CAPACITY_TEST.md](CAPACITY_TEST.md)。
+
 ## 目录
 
 - [模块概述](#模块概述)

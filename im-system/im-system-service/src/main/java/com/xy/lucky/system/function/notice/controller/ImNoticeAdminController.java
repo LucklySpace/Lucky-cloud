@@ -1,0 +1,84 @@
+package com.xy.lucky.system.function.notice.controller;
+
+import com.xy.lucky.system.framework.auth.RequirePermission;
+
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.xy.lucky.system.framework.common.dto.AdminStatusRequest;
+import com.xy.lucky.system.function.notice.convert.NoticeAdminConvert;
+import com.xy.lucky.system.function.notice.dto.NoticeAdminRequest;
+import com.xy.lucky.system.function.notice.dto.NoticeAdminVo;
+import com.xy.lucky.system.function.notice.dto.NoticeQuery;
+import com.xy.lucky.system.function.notice.service.ImNoticeAdminService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import lombok.RequiredArgsConstructor;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@Validated
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/{version}/im-admin/notices")
+@Tag(name = "ImNoticeAdmin", description = "系统通知、站内信和送达回执后台管理")
+@RequirePermission("im:notice")
+public class ImNoticeAdminController {
+
+    private final ImNoticeAdminService noticeAdminService;
+    private final NoticeAdminConvert noticeAdminConvert;
+
+    @PostMapping("/page")
+    @Operation(summary = "分页查询系统通知")
+    public Page<NoticeAdminVo.Notice> pageNotices(@Valid @RequestBody NoticeQuery query) {
+        return noticeAdminConvert.toNoticePage(noticeAdminService.pageNotices(query));
+    }
+
+    @PutMapping
+    @Operation(summary = "创建或更新系统通知")
+    public Boolean saveNotice(@Valid @RequestBody NoticeAdminRequest.SaveNotice request) {
+        return noticeAdminService.saveNotice(noticeAdminConvert.toPo(request));
+    }
+
+    @PutMapping("/status")
+    @Operation(summary = "发布、下线或关闭系统通知")
+    public Boolean updateNoticeStatus(@Valid @RequestBody AdminStatusRequest request) {
+        return noticeAdminService.updateNoticeStatus(request);
+    }
+
+    @DeleteMapping("/{noticeId}")
+    @Operation(summary = "删除系统通知")
+    public Boolean deleteNotice(@PathVariable @NotNull Long noticeId) {
+        return noticeAdminService.deleteNotice(noticeId);
+    }
+
+    @PostMapping("/receipts/page")
+    @Operation(summary = "分页查询系统通知用户回执")
+    public Page<NoticeAdminVo.Receipt> pageNoticeReceipts(@Valid @RequestBody NoticeQuery query) {
+        return noticeAdminConvert.toReceiptPage(noticeAdminService.pageNoticeReceipts(query));
+    }
+
+    @PostMapping("/system-messages/page")
+    @Operation(summary = "分页查询系统消息")
+    public Page<NoticeAdminVo.SystemMessage> pageSystemMessages(@Valid @RequestBody NoticeQuery query) {
+        return noticeAdminConvert.toSystemMessagePage(noticeAdminService.pageSystemMessages(query));
+    }
+
+    @PutMapping("/system-messages")
+    @Operation(summary = "新增或更新系统消息")
+    public Boolean saveSystemMessage(@Valid @RequestBody NoticeAdminRequest.SaveSystemMessage request) {
+        return noticeAdminService.saveSystemMessage(noticeAdminConvert.toPo(request));
+    }
+
+    @DeleteMapping("/system-messages/{messageId}")
+    @Operation(summary = "删除系统消息")
+    public Boolean deleteSystemMessage(@PathVariable @NotNull Long messageId) {
+        return noticeAdminService.deleteSystemMessage(messageId);
+    }
+}

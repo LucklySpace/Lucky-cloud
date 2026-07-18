@@ -3,12 +3,17 @@ package com.xy.lucky.business.service.impl;
 import com.xy.lucky.business.api.dto.group.GroupDto;
 import com.xy.lucky.business.api.dto.group.GroupCreateDto;
 import com.xy.lucky.business.api.dto.group.GroupInviteMembersDto;
+import com.xy.lucky.business.api.dto.group.GroupMemberDto;
+import com.xy.lucky.business.api.vo.common.BooleanResultVo;
+import com.xy.lucky.business.api.vo.group.GroupMemberItemVo;
 import com.xy.lucky.business.api.vo.group.GroupTextResultVo;
+import com.xy.lucky.business.exception.GroupException;
 import com.xy.lucky.business.common.LockExecutor;
 import com.xy.lucky.business.config.BusinessRpcClients;
 import com.xy.lucky.business.domain.mapper.GroupMapper;
 import com.xy.lucky.core.enums.IMApproveStatus;
 import com.xy.lucky.core.enums.IMessageContentType;
+import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
 import com.xy.lucky.business.repository.group.GroupDomainRepository;
 import com.xy.lucky.business.notification.NotificationCenter;
 import com.xy.lucky.business.notification.NotificationEventType;
@@ -18,6 +23,7 @@ import com.xy.lucky.core.model.IMGroupAction;
 import com.xy.lucky.core.model.IMGroupMessage;
 import com.xy.lucky.core.model.IMSingleMessage;
 import com.xy.lucky.core.model.IMessage;
+import com.xy.lucky.domain.po.ImFriendshipPo;
 import com.xy.lucky.domain.po.ImGroupExtPo;
 import com.xy.lucky.domain.po.ImGroupInviteRequestPo;
 import com.xy.lucky.domain.po.ImGroupPo;
@@ -38,6 +44,7 @@ import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
@@ -62,6 +69,8 @@ class GroupServiceImplTest {
     private GroupViewAssembler groupViewAssembler;
     @Mock
     private GroupMapper groupMapper;
+    @Mock
+    private FriendshipRelationRepository friendshipRelationRepository;
 
     private GroupServiceImpl groupService;
 
@@ -70,6 +79,7 @@ class GroupServiceImplTest {
         when(businessRpcClients.getBizIdService()).thenReturn(bizIdService);
         groupService = new GroupServiceImpl(
                 groupDomainRepository,
+                friendshipRelationRepository,
                 businessRpcClients,
                 lockExecutor,
                 muteService,
@@ -257,5 +267,224 @@ class GroupServiceImplTest {
                 .containsEntry("announcement", "release tonight");
         verify(notificationCenter, never()).notifyGroupMembers(
                 any(), eq(NotificationEventType.GROUP_ANNOUNCEMENT_UPDATED), any(), any(), any());
+    }
+
+    // ==================== 群昵称 / 群备注（成员自助修改） ====================
+
+    private void givenNormalMember(long groupId, long userId) {
+        when(groupDomainRepository.findGroupMember(groupId, userId)).thenReturn(
+                ImGroupMemberPo.builder().groupId(groupId).userId(userId)
+                        .memberStatus((short) 1).groupRole((short) 0).build());
+        when(groupMapper.toBooleanResult(true)).thenReturn(new BooleanResultVo(true));
+    }
+
+    /**
+     * 群备注曾被 updateGroupMember 静默丢弃（DTO 收了、库里有列、就是不写），接口还返回成功。
+     * 这里钉住：备注必须真的落库。
+     */
+    @Test
+    void updateGroupMemberShouldPersistRemark() {
+        givenNormalMember(1000L, 1L);
+        when(groupDomainRepository.updateGroupMemberProfile(any(), any(), any(), any())).thenReturn(true);
+
+        GroupMemberDto dto = new GroupMemberDto();
+        dto.setGroupId(1000L);
+        dto.setUserId(1L);
+        dto.setRemark("产品群");
+
+        assertThat(groupService.updateGroupMember(dto).isSuccess()).isTrue();
+        verify(groupDomainRepository).updateGroupMemberProfile(1000L, 1L, null, "产品群");
+    }
+
+    /** 传空串 = 清空：必须原样透到仓储（由其显式 set 写 NULL），不能被当成「没传」而忽略。 */
+    @Test
+    void updateGroupMemberShouldPassBlankThroughToClearRemark() {
+        givenNormalMember(1000L, 1L);
+        when(groupDomainRepository.updateGroupMemberProfile(any(), any(), any(), any())).thenReturn(true);
+
+        GroupMemberDto dto = new GroupMemberDto();
+        dto.setGroupId(1000L);
+        dto.setUserId(1L);
+        dto.setRemark("");
+
+        groupService.updateGroupMember(dto);
+        verify(groupDomainRepository).updateGroupMemberProfile(1000L, 1L, null, "");
+    }
+
+    /**
+     * 群成员列表要带上「我给他起的好友备注」——显示口径 好友备注 > 群昵称 > 用户昵称 的数据来源。
+     * 它按<b>请求者</b>回填：换个请求者查同一个群，这份备注就该不一样。
+     */
+    @Test
+    void getGroupMembersShouldBackfillRequesterOwnFriendRemark() {
+        ImGroupMemberPo self = new ImGroupMemberPo().setGroupId(1000L).setUserId(1L)
+                .setMemberStatus((short) 1).setGroupRole((short) 0);
+        ImGroupMemberPo other = new ImGroupMemberPo().setGroupId(1000L).setUserId(2L)
+                .setMemberStatus((short) 1).setGroupRole((short) 0).setGroupNickname("群里的老王");
+        when(groupDomainRepository.findGroupMember(1000L, 1L)).thenReturn(self);
+        when(groupDomainRepository.listGroupMembers(1000L)).thenReturn(List.of(self, other));
+        when(groupDomainRepository.listUsersByIds(any())).thenReturn(List.of());
+        // 请求者 1 给成员 2 起了备注「老王」
+        when(friendshipRelationRepository.listFriendshipsByIds(eq(1L), any()))
+                .thenReturn(List.of(new ImFriendshipPo().setUserId(1L).setFriendId(2L).setRemark("老王")));
+
+        GroupDto dto = new GroupDto();
+        dto.setGroupId(1000L);
+        dto.setUserId(1L);
+        groupService.getGroupMembers(dto);
+
+        // 必须按请求者本人（1L）查——拿群主/别人的备注就是串号泄露
+        verify(friendshipRelationRepository).listFriendshipsByIds(eq(1L), argThat(ids ->
+                ids.containsAll(List.of(1L, 2L))));
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<Long, GroupMemberItemVo>> captor = ArgumentCaptor.forClass(Map.class);
+        verify(groupMapper).toMembersMapVo(captor.capture());
+        Map<Long, GroupMemberItemVo> vos = captor.getValue();
+        // 成员 2：我的备注「老王」与他的群昵称「群里的老王」并存，由客户端按优先级取舍
+        assertThat(vos.get(2L).getFriendRemark()).isEqualTo("老王");
+        assertThat(vos.get(2L).getGroupNickname()).isEqualTo("群里的老王");
+        // 自己没给自己设备注 → 不回填
+        assertThat(vos.get(1L).getFriendRemark()).isNull();
+    }
+
+    /** 群备注是私有的：只广播本人多端，绝不能走全群扇出（notifyGroupMembers 或 1005）。 */
+    @Test
+    void updateGroupRemarkShouldNotifyOwnerOnlyAndNeverFanOutToGroup() {
+        givenNormalMember(1000L, 1L);
+        when(groupDomainRepository.updateGroupMemberProfile(any(), any(), any(), any())).thenReturn(true);
+
+        GroupMemberDto dto = new GroupMemberDto();
+        dto.setGroupId(1000L);
+        dto.setUserId(1L);
+        dto.setRemark("产品群");
+
+        groupService.updateGroupMember(dto);
+
+        verify(notificationCenter).notify(eq("1"), argThat(e ->
+                e.type() == NotificationEventType.GROUP_REMARK_UPDATED));
+        verify(notificationCenter, never()).notifyGroupMembers(any(), any(), any(), any(), any());
+        verify(groupDomainRepository, never()).sendGroupAction(any());
+    }
+
+    /** 只改群昵称时不发备注通知（昵称公开、备注私有，不同轨）。 */
+    @Test
+    void updateGroupMemberNicknameOnlyShouldNotEmitRemarkEvent() {
+        givenNormalMember(1000L, 1L);
+        when(groupDomainRepository.updateGroupMemberProfile(any(), any(), any(), any())).thenReturn(true);
+
+        GroupMemberDto dto = new GroupMemberDto();
+        dto.setGroupId(1000L);
+        dto.setUserId(1L);
+        dto.setGroupNickname("小明");
+
+        groupService.updateGroupMember(dto);
+
+        verify(groupDomainRepository).updateGroupMemberProfile(1000L, 1L, "小明", null);
+        verify(notificationCenter, never()).notify(any(), argThat(e ->
+                e.type() == NotificationEventType.GROUP_REMARK_UPDATED));
+    }
+
+    /**
+     * 群昵称公开：全群广播，但走业务通知轨而非 1005——1005 会落库成真实群消息，
+     * 给全群未读 +1 并顶掉会话摘要（改个昵称不该冒红点）。
+     */
+    @Test
+    void updateGroupNicknameShouldBroadcastToGroupWithoutEmittingGroupMessage() {
+        givenNormalMember(1000L, 1L);
+        when(groupDomainRepository.updateGroupMemberProfile(any(), any(), any(), any())).thenReturn(true);
+
+        GroupMemberDto dto = new GroupMemberDto();
+        dto.setGroupId(1000L);
+        dto.setUserId(1L);
+        dto.setGroupNickname("小明");
+
+        groupService.updateGroupMember(dto);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> extra = ArgumentCaptor.forClass(Map.class);
+        verify(notificationCenter).notifyGroupMembers(eq(1000L),
+                eq(NotificationEventType.GROUP_MEMBER_UPDATED), eq(1L), eq(1L), extra.capture());
+        assertThat(extra.getValue()).containsEntry("nickname", "小明");
+        // 关键：不得产生群消息——否则全群未读 +1、会话摘要被顶掉，即「不留灰条」的诉求破功
+        verify(groupDomainRepository, never()).sendGroupAction(any());
+    }
+
+    /** 清空群昵称同样要广播，extra.nickname 为空串 → 客户端回退显示用户昵称。 */
+    @Test
+    void clearGroupNicknameShouldBroadcastEmptyNickname() {
+        givenNormalMember(1000L, 1L);
+        when(groupDomainRepository.updateGroupMemberProfile(any(), any(), any(), any())).thenReturn(true);
+
+        GroupMemberDto dto = new GroupMemberDto();
+        dto.setGroupId(1000L);
+        dto.setUserId(1L);
+        dto.setGroupNickname("");
+
+        groupService.updateGroupMember(dto);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> extra = ArgumentCaptor.forClass(Map.class);
+        verify(notificationCenter).notifyGroupMembers(eq(1000L),
+                eq(NotificationEventType.GROUP_MEMBER_UPDATED), eq(1L), eq(1L), extra.capture());
+        assertThat(extra.getValue()).containsEntry("nickname", "");
+    }
+
+    /**
+     * 隐私红线：同时改昵称+备注时，全群扇出里**只能**有昵称。
+     * 备注一旦混进全群广播，等于把私有备注公开给整个群。
+     */
+    @Test
+    void updatingBothShouldNeverLeakRemarkIntoGroupBroadcast() {
+        givenNormalMember(1000L, 1L);
+        when(groupDomainRepository.updateGroupMemberProfile(any(), any(), any(), any())).thenReturn(true);
+
+        GroupMemberDto dto = new GroupMemberDto();
+        dto.setGroupId(1000L);
+        dto.setUserId(1L);
+        dto.setGroupNickname("小明");
+        dto.setRemark("私密备注");
+
+        groupService.updateGroupMember(dto);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> extra = ArgumentCaptor.forClass(Map.class);
+        verify(notificationCenter).notifyGroupMembers(eq(1000L),
+                eq(NotificationEventType.GROUP_MEMBER_UPDATED), eq(1L), eq(1L), extra.capture());
+        assertThat(extra.getValue()).doesNotContainKey("remark");
+        assertThat(extra.getValue().toString()).doesNotContain("私密备注");
+        // 备注仍应单独通知本人多端
+        verify(notificationCenter).notify(eq("1"), argThat(e ->
+                e.type() == NotificationEventType.GROUP_REMARK_UPDATED));
+    }
+
+    /** 两个字段都不传 = 空操作：不写库、不广播（避免白白 bump update_time）。 */
+    @Test
+    void updateGroupMemberWithNoFieldsShouldBeNoOp() {
+        givenNormalMember(1000L, 1L);
+
+        GroupMemberDto dto = new GroupMemberDto();
+        dto.setGroupId(1000L);
+        dto.setUserId(1L);
+
+        assertThat(groupService.updateGroupMember(dto).isSuccess()).isTrue();
+        verify(groupDomainRepository, never()).updateGroupMemberProfile(any(), any(), any(), any());
+        verify(notificationCenter, never()).notify(any(), any());
+    }
+
+    /** 已退群的人不能再改自己的群昵称/备注——成员行仍在表里（queryOne 不筛 status），只是状态变了。 */
+    @Test
+    void updateGroupMemberShouldRejectExitedMember() {
+        when(groupDomainRepository.findGroupMember(1000L, 1L)).thenReturn(
+                ImGroupMemberPo.builder().groupId(1000L).userId(1L)
+                        .memberStatus((short) 2).groupRole((short) 0).build());
+
+        GroupMemberDto dto = new GroupMemberDto();
+        dto.setGroupId(1000L);
+        dto.setUserId(1L);
+        dto.setRemark("产品群");
+
+        assertThrows(GroupException.class, () -> groupService.updateGroupMember(dto));
+        verify(groupDomainRepository, never()).updateGroupMemberProfile(any(), any(), any(), any());
     }
 }

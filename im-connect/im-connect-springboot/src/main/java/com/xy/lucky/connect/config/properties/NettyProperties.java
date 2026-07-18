@@ -57,6 +57,36 @@ public class NettyProperties {
      */
     private int workThreadSize = 16;
 
+    /** EventLoop 每轮可用于 IO 的比例，剩余时间处理普通任务。 */
+    private int eventLoopIoRatio = 80;
+
+    /** 同时执行的登录任务上限；虚拟线程也必须有 admission control，避免登录风暴压垮 Redis。 */
+    private int maxConcurrentLogins = 2048;
+
+    /** Redis 路由清理固定工作线程数。 */
+    private int routeCleanupThreads = Math.min(16, Math.max(4, Runtime.getRuntime().availableProcessors()));
+
+    /** Redis 路由清理等待队列；满时依赖短 TTL 最终清理，绝不反压 Netty EventLoop。 */
+    private int routeCleanupQueueCapacity = 32768;
+
+    /** Redis 用户路由 TTL（秒）。必须覆盖心跳批处理延迟及短暂 Redis 故障窗口。 */
+    private int routeTtlSeconds = 120;
+
+    /** 心跳路由续期的非阻塞等待队列容量。 */
+    private int heartbeatRefreshQueueCapacity = 262_144;
+
+    /** 单次 Redis pipeline 的 EXPIRE 命令数。 */
+    private int heartbeatRefreshBatchSize = 5_000;
+
+    /** 低流量下 pipeline 的最长等待时间（毫秒）。 */
+    private int heartbeatRefreshFlushIntervalMs = 50;
+
+    /** Netty 自适应读缓冲的初始值。 */
+    private int receiveAllocatorInitialBytes = 1024;
+
+    /** Netty 自适应读缓冲上限。 */
+    private int receiveAllocatorMaxBytes = 64 * 1024;
+
     /**
      * 是否启用多设备登录
      */
@@ -85,6 +115,18 @@ public class NettyProperties {
      * 保护节点不因过载 OOM/fd 耗尽而整体不可用（雪崩自保）。
      */
     private int maxConnections = 0;
+
+    /** 启动时强校验单机 fd、堆内存和 epoll；生产百万连接必须开启。 */
+    private boolean capacityPreflightEnabled = false;
+
+    /** 除客户端连接外，为监听端口、Redis/MQ、日志及诊断保留的 fd。 */
+    private long capacityReservedFileDescriptors = 65_536L;
+
+    /** 容量预检采用的保守堆内存预算（每条在线连接）。 */
+    private long estimatedHeapBytesPerConnection = 4_096L;
+
+    /** 非连接对象、框架、突发消息和 GC 安全余量。 */
+    private long capacityReservedHeapBytes = 2L * 1024 * 1024 * 1024;
 
     /**
      * 服务端 accept 队列长度。最大在线/突发建连时，过小会导致握手排队和连接失败。

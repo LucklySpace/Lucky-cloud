@@ -91,6 +91,7 @@ lucky:
           - '/api/v1/auth/publickey'
           - '/api/v1/auth/qrcode'
           - '/api/v1/auth/qrcode/status'
+          - '/api/v1/auth/slider/challenge'
           - '/api/v1/auth/sms'
           - '/api/*/oauth2/token'
 

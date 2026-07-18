@@ -104,9 +104,8 @@ public class DubboOutboxRecordService implements OutboxRecordService {
     }
 
     /**
-     * 根据业务消息 ID 标记已投递完成。
-     *
-     * @param messageId 业务消息 ID
+     * 送达确认（A 档）：把该业务消息仍处 SENT 的 outbox 记录推进到 DELIVERED。
+     * 群聊可能有多条 broker 记录，逐条推进；1:1 通常 1~2 条。幂等：无 SENT 记录即空操作。
      */
     @Override
     public boolean markDeliveredByMessageId(String messageId) {
@@ -114,21 +113,33 @@ public class DubboOutboxRecordService implements OutboxRecordService {
         if (businessMessageId == null) {
             return false;
         }
-        OutboxStatus target = stateMachine.transit(OutboxStatus.SENT, OutboxEvent.CLIENT_ACK);
         List<ImOutboxPo> records = outboxDubboService.queryByMessageIdAndStatus(
-                businessMessageId,
-                OutboxStatus.SENT.value(),
-                1
-        );
+                businessMessageId, OutboxStatus.SENT.value(), 100);
         if (records == null || records.isEmpty()) {
             return false;
         }
-        ImOutboxPo record = records.get(0);
-        return Boolean.TRUE.equals(outboxDubboService.modifyStatus(
-                record.getId(),
-                target.value(),
-                record.getAttempts()
-        ));
+        OutboxStatus target = stateMachine.transit(OutboxStatus.SENT, OutboxEvent.CLIENT_ACK);
+        boolean any = false;
+        for (ImOutboxPo record : records) {
+            if (record == null || record.getId() == null) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(outboxDubboService.modifyStatus(record.getId(), target.value(), record.getAttempts()))) {
+                any = true;
+            }
+        }
+        return any;
+    }
+
+    @Override
+    public boolean claimForRecovery(Long outboxId, Long shardKey, long dueBeforeEpochMs, long leaseUntilEpochMs) {
+        if (outboxId == null) {
+            return false;
+        }
+        // DB 侧条件更新原子领取：仅 PENDING 且 next_try_time 仍陈旧才领到并续租。
+        // 并发多实例只有一个能领到同一条记录，跨实例彻底消除重复投递。
+        return outboxDubboService.claimForRecovery(
+                outboxId, shardKey, OutboxStatus.PENDING.value(), dueBeforeEpochMs, leaseUntilEpochMs);
     }
 
     @Override

@@ -7,8 +7,14 @@ import com.xy.lucky.core.model.IMGroupAction;
 import com.xy.lucky.core.model.IMGroupMessage;
 import com.xy.lucky.core.model.IMSingleMessage;
 import com.xy.lucky.core.model.IMVideoMessage;
+import com.xy.lucky.core.model.IMOnlineDevice;
 import com.xy.lucky.core.model.IMessage;
 import com.xy.lucky.core.model.IMessageAction;
+import com.xy.lucky.message.group.GroupMemberPolicyGuard;
+import com.xy.lucky.message.sensitive.BlockSensitiveWordFilter;
+import com.xy.lucky.message.sensitive.SensitiveWordHitRecorder;
+import com.xy.lucky.message.user.UserStateGuard;
+import com.xy.lucky.sensitive.SensitiveWordFilter;
 import com.xy.lucky.domain.po.*;
 import com.xy.lucky.domain.support.ImChatViewSupport;
 import com.xy.lucky.domain.support.SessionMessageHead;
@@ -28,9 +34,9 @@ import com.xy.lucky.message.sequence.SessionSequenceAllocator;
 import com.xy.lucky.message.repository.MessageDataRepository;
 import com.xy.lucky.message.service.MessageService;
 import com.xy.lucky.message.service.MuteService;
+import com.xy.lucky.message.service.support.SingleSessionCache;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
@@ -45,8 +51,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
+import java.util.Set;
 
 /**
  * 消息服务实现。
@@ -70,7 +75,8 @@ public class MessageServiceImpl implements MessageService {
     private static final int CONTENT_TYPE_RECALL = 453;
     /** 编辑消息内容类型常量，替代魔法数字 451 */
     private static final int CONTENT_TYPE_EDIT = 451;
-    private static final long DEFAULT_SESSION_CACHE_TTL_MS = Duration.ofMinutes(10).toMillis();
+    /** 「正在输入」内容类型常量，替代魔法数字 457 */
+    private static final int CONTENT_TYPE_TYPING = 457;
 
     private final MessageLifecycleOrchestrator messageLifecycleOrchestrator;
     private final MessageMapper messageMapper;
@@ -80,20 +86,23 @@ public class MessageServiceImpl implements MessageService {
     private final MessageMappingConverters messageMappingConverters;
     private final OfflineMessageMapper offlineMessageMapper;
     private final SessionSequenceAllocator sessionSequenceAllocator;
-    private final ConcurrentMap<SingleSessionKey, CachedSession> singleSessionCache = new ConcurrentHashMap<>();
-
-    @Value("${lucky.im.message.session-cache.single-ttl-ms:600000}")
-    private long singleSessionCacheTtlMs;
-
-    @Value("${lucky.im.message.session-cache.single-max-size:100000}")
-    private int singleSessionCacheMaxSize;
+    /** 脱敏库（@Primary）：命中替换为掩码。 */
+    private final SensitiveWordFilter sensitiveWordFilter;
+    /** 拦截库（按 bean 名注入）：命中即拒发。 */
+    private final BlockSensitiveWordFilter blockSensitiveWordFilter;
+    private final SensitiveWordHitRecorder sensitiveWordHitRecorder;
+    private final UserStateGuard userStateGuard;
+    private final GroupMemberPolicyGuard groupMemberPolicyGuard;
+    private final SingleSessionCache singleSessionCache;
 
     @Override
     public SingleMessageSendVo sendSingleMessage(IMSingleMessage singleMessageDto) {
         validateSingleMessage(singleMessageDto);
+        userStateGuard.assertActive(singleMessageDto.getFromId());
         if (muteService.isMutedInPrivate(singleMessageDto.getFromId(), singleMessageDto.getToId())) {
             throw new MessageException(ResultCode.MSG_CHAT_MUTED, "当前会话已被禁言");
         }
+        maskSensitiveContent(singleMessageDto);
 
         Long fromUserId = parseRequiredLong(singleMessageDto.getFromId(), "fromId");
         Long toUserId = parseRequiredLong(singleMessageDto.getToId(), "toId");
@@ -128,9 +137,12 @@ public class MessageServiceImpl implements MessageService {
     @Override
     public GroupMessageSendVo sendGroupMessage(IMGroupMessage groupMessageDto) {
         validateGroupMessage(groupMessageDto);
+        userStateGuard.assertActive(groupMessageDto.getFromId());
         if (muteService.isMutedInGroup(groupMessageDto.getGroupId(), groupMessageDto.getFromId())) {
             throw new GroupException(ResultCode.MSG_GROUP_MUTED, "当前群聊已被禁言");
         }
+        groupMemberPolicyGuard.enforce(groupMessageDto);
+        maskSensitiveContent(groupMessageDto);
 
         Long groupId = parseRequiredLong(groupMessageDto.getGroupId(), "groupId");
         Long fromUserId = parseRequiredLong(groupMessageDto.getFromId(), "fromId");
@@ -176,10 +188,20 @@ public class MessageServiceImpl implements MessageService {
         if (!StringUtils.hasText(videoMessageDto.getFromId()) || !StringUtils.hasText(videoMessageDto.getToId())) {
             throw new MessageException(ResultCode.PARAM_ERROR, "视频消息发送人或接收人不能为空");
         }
+        // 与单聊/群聊一致：封禁账号、禁言用户不得发起通话
+        userStateGuard.assertActive(videoMessageDto.getFromId());
+        if (muteService.isMutedInPrivate(videoMessageDto.getFromId(), videoMessageDto.getToId())) {
+            throw new MessageException(ResultCode.MSG_CHAT_MUTED, "当前会话已被禁言，无法发起通话");
+        }
         String messageId = StringUtils.hasText(videoMessageDto.getMessageId())
                 ? videoMessageDto.getMessageId()
                 : messageRpcClients.getBizIdService().nextVideoMessageId();
         videoMessageDto.setMessageId(messageId);
+        // 邀请统一携带房间号：主被叫据此加入同一 im-meet 房间拿媒体会话。
+        // 缺省时按 1:1 确定性口径补全（须与客户端 buildP2PLiveKitRoomId 一致：p2p-<两 id 字典序 join '-'>）。
+        if (!StringUtils.hasText(videoMessageDto.getRoomId())) {
+            videoMessageDto.setRoomId(p2pRoomId(videoMessageDto.getFromId(), videoMessageDto.getToId()));
+        }
         // 视频信令无会话 → sessionId 传 null，outbox 层按 messageId 兜底分片
         messageLifecycleOrchestrator.dispatch(IMessageType.VIDEO_MESSAGE.getCode(), videoMessageDto,
                 distinctUsers(List.of(videoMessageDto.getFromId(), videoMessageDto.getToId())), messageId, null);
@@ -189,6 +211,16 @@ public class MessageServiceImpl implements MessageService {
     @Override
     public void pushRealtimeToUser(Integer code, Object data, String userId) {
         messageLifecycleOrchestrator.pushRealtimeToUser(code, data, userId);
+    }
+
+    @Override
+    public List<IMOnlineDevice> queryOnlineDevices(String userId, String currentDevice) {
+        return messageLifecycleOrchestrator.queryOnlineDevices(userId, currentDevice);
+    }
+
+    @Override
+    public void forceLogoutDevice(String userId, String deviceType) {
+        messageLifecycleOrchestrator.forceLogoutDevice(userId, deviceType);
     }
 
     @Override
@@ -255,6 +287,35 @@ public class MessageServiceImpl implements MessageService {
             case CONTENT_TYPE_RECALL -> handleRecallAction(dto);
             case CONTENT_TYPE_EDIT -> handleEditAction(dto);
             default -> throw new MessageException(ResultCode.MSG_UNSUPPORTED_OPERATION, "暂不支持的消息操作类型: " + messageContentType);
+        }
+    }
+
+    @Override
+    public void handleMessageAction(IMessageAction dto) {
+        if (dto != null && Integer.valueOf(CONTENT_TYPE_TYPING).equals(dto.getMessageContentType())) {
+            handleTypingAction(dto);
+            return;
+        }
+        recallMessage(dto);
+    }
+
+    /**
+     * 「正在输入」：瞬时控制信号，仅在线直推给对端，不落库、不补发、离线忽略。
+     * <p>
+     * 内部吞掉异常——typing 是尽力而为，不应触发上行失败回执(SEND_FAILED)去打扰发送方；
+     * 群聊 typing 暂不转发（避免大群风暴），需要时可扩展为发给群在线成员。
+     */
+    private void handleTypingAction(IMessageAction dto) {
+        try {
+            String toId = dto.getToId();
+            if (!StringUtils.hasText(toId)) {
+                log.debug("typing 缺少 toId，忽略: fromId={}", dto.getFromId());
+                return;
+            }
+            messageLifecycleOrchestrator.pushRealtimeToUser(
+                    IMessageType.MESSAGE_OPERATION.getCode(), dto, toId);
+        } catch (Exception e) {
+            log.debug("typing 转发异常(忽略): err={}", e.getMessage());
         }
     }
 
@@ -440,15 +501,59 @@ public class MessageServiceImpl implements MessageService {
         }
     }
 
+    /**
+     * 文本消息敏感词处置（仅文本正文，图片/文件不涉及）：
+     * <ol>
+     *   <li>命中「拦截」词 → 抛出 {@link ResultCode#MSG_CONTENT_HAS_SENSITIVE} 拒绝发送；</li>
+     *   <li>否则命中「替换」词 → 掩码脱敏后继续落库/分发。</li>
+     * </ol>
+     * 过滤器自身异常放行原文、不阻断主流程；但业务拒绝异常需向上抛出，故与过滤异常分开处理。
+     */
+    private void maskSensitiveContent(IMessage message) {
+        if (message == null || !(message.getMessageBody() instanceof IMessage.TextMessageBody body)
+                || !StringUtils.hasText(body.getText())) {
+            return;
+        }
+        String text = body.getText();
+        Set<String> blockedWords;
+        try {
+            blockedWords = blockSensitiveWordFilter.matchedWords(text);
+        } catch (Exception e) {
+            log.warn("敏感词拦截判定异常，跳过拦截: {}", e.getMessage());
+            blockedWords = Set.of();
+        }
+        if (!blockedWords.isEmpty()) {
+            recordSensitiveHits(blockedWords);
+            throw new MessageException(ResultCode.MSG_CONTENT_HAS_SENSITIVE, "消息包含违禁内容，发送失败");
+        }
+        try {
+            Set<String> maskedWords = sensitiveWordFilter.matchedWords(text);
+            if (!maskedWords.isEmpty()) {
+                recordSensitiveHits(maskedWords);
+                body.setText(sensitiveWordFilter.filter(text));
+            }
+        } catch (Exception e) {
+            log.warn("敏感词脱敏异常，放行原文: {}", e.getMessage());
+        }
+    }
+
+    private void recordSensitiveHits(Set<String> words) {
+        try {
+            sensitiveWordHitRecorder.record(words);
+        } catch (RuntimeException failure) {
+            // 统计永远不能改变拦截/替换结果。
+            log.warn("记录敏感词命中统计失败: {}", failure.getMessage());
+        }
+    }
+
     private ImSessionPo resolveOrCreateSingleSession(Long fromUserId, Long toUserId) {
-        SingleSessionKey key = SingleSessionKey.of(fromUserId, toUserId);
-        ImSessionPo cached = getCachedSingleSession(key);
+        ImSessionPo cached = singleSessionCache.get(fromUserId, toUserId);
         if (cached != null) {
             return cached;
         }
         ImSessionPo session = messageDataRepository.findSessionBySingleUsers(fromUserId, toUserId);
         if (session != null) {
-            cacheSingleSession(key, session);
+            singleSessionCache.put(fromUserId, toUserId, session);
             return session;
         }
         Long sessionId = messageRpcClients.getBizIdService().nextSessionId();
@@ -463,35 +568,11 @@ public class MessageServiceImpl implements MessageService {
             if (raced == null) {
                 throw new MessageException(ResultCode.MSG_CHAT_OPERATION_FAILED, "创建单聊会话失败");
             }
-            cacheSingleSession(key, raced);
+            singleSessionCache.put(fromUserId, toUserId, raced);
             return raced;
         }
-        cacheSingleSession(key, created);
+        singleSessionCache.put(fromUserId, toUserId, created);
         return created;
-    }
-
-    private ImSessionPo getCachedSingleSession(SingleSessionKey key) {
-        CachedSession cached = singleSessionCache.get(key);
-        if (cached == null) {
-            return null;
-        }
-        long ttlMs = singleSessionCacheTtlMs > 0 ? singleSessionCacheTtlMs : DEFAULT_SESSION_CACHE_TTL_MS;
-        if (System.currentTimeMillis() - cached.cachedAtMs > ttlMs) {
-            singleSessionCache.remove(key, cached);
-            return null;
-        }
-        return cached.session;
-    }
-
-    private void cacheSingleSession(SingleSessionKey key, ImSessionPo session) {
-        if (session == null || singleSessionCacheMaxSize == 0) {
-            return;
-        }
-        int maxSize = singleSessionCacheMaxSize > 0 ? singleSessionCacheMaxSize : 100000;
-        if (singleSessionCache.size() >= maxSize) {
-            singleSessionCache.clear();
-        }
-        singleSessionCache.put(key, new CachedSession(session, System.currentTimeMillis()));
     }
 
     private ImSessionPo resolveOrCreateGroupSession(Long groupId) {
@@ -557,16 +638,6 @@ public class MessageServiceImpl implements MessageService {
         }
     }
 
-    private record SingleSessionKey(Long userAId, Long userBId) {
-
-        private static SingleSessionKey of(Long fromUserId, Long toUserId) {
-            return new SingleSessionKey(Math.min(fromUserId, toUserId), Math.max(fromUserId, toUserId));
-        }
-    }
-
-    private record CachedSession(ImSessionPo session, long cachedAtMs) {
-    }
-
     private List<String> resolveActionTargets(IMessageAction action) {
         if (StringUtils.hasText(action.getGroupId())) {
             Long groupId = parseRequiredLong(action.getGroupId(), "groupId");
@@ -629,6 +700,16 @@ public class MessageServiceImpl implements MessageService {
         return new ArrayList<>(new LinkedHashSet<>(userIds.stream()
                 .filter(StringUtils::hasText)
                 .toList()));
+    }
+
+    /**
+     * 1:1 通话确定性房间号。与客户端 {@code buildP2PLiveKitRoomId} 逐字对齐：
+     * {@code p2p-<两 id 字典序升序 join '-'>}，保证主被叫无需协商即算出同一房间。
+     */
+    private String p2pRoomId(String a, String b) {
+        String x = a == null ? "" : a;
+        String y = b == null ? "" : b;
+        return x.compareTo(y) <= 0 ? "p2p-" + x + "-" + y : "p2p-" + y + "-" + x;
     }
 
     private IMessage.RecallMessageBody extractRecallBody(IMessageAction action) {
@@ -850,10 +931,6 @@ public class MessageServiceImpl implements MessageService {
 
     private boolean isRecalled(SessionMessageHead messageHead) {
         return messageHead != null && Objects.equals(messageHead.messageContentType(), IMessageContentType.RECALL_MESSAGE.getCode());
-    }
-
-    private Short toShort(Integer value) {
-        return value == null ? null : value.shortValue();
     }
 
     private Long parseRequiredLong(String value, String fieldName) {

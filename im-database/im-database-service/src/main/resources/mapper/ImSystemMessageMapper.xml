@@ -6,7 +6,7 @@
 
     <select id="selectByToUser" resultType="com.xy.lucky.domain.po.ImSystemMessagePo">
         SELECT message_id,
-               to_user_id,
+               to_id,
                message_type,
                message,
                message_time,
@@ -22,7 +22,7 @@
                deleter,
                version
         FROM im_system_message
-        WHERE to_user_id = #{toUserId}
+        WHERE to_id = #{toUserId}
           AND deleted = false
           AND message_id &gt; COALESCE(#{minSequence}, 0)
         ORDER BY message_id ASC
@@ -39,7 +39,7 @@
     <select id="selectMaxSequenceByToUser" resultType="java.lang.Long">
         SELECT COALESCE(MAX(message_id), 0)
         FROM im_system_message
-        WHERE to_user_id = #{toUserId}
+        WHERE to_id = #{toUserId}
           AND deleted = false
     </select>
 

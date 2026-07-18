@@ -38,9 +38,18 @@ public interface GroupDomainRepository {
 
     ImGroupMemberPo findGroupMember(Long groupId, Long userId);
 
+    /** 批量查某用户在多个群中的成员行（「我的群列表」取本人群备注用，一次查完不做 N 次回源）。 */
+    List<ImGroupMemberPo> listMemberRowsOfUser(Long userId, List<Long> groupIds);
+
     Boolean removeGroupMemberByPk(Long memberPk);
 
     boolean modifyGroupMember(ImGroupMemberPo po);
+
+    /**
+     * 成员自助更新群内昵称（公开）/ 群备注（私有）。PATCH 语义：null 不改，空白清空。
+     * 与 {@link #modifyGroupMember} 分开：后者跳过 null/""，清空写不进去。
+     */
+    boolean updateGroupMemberProfile(Long groupId, Long userId, String groupNickname, String remark);
 
     Boolean createGroupMembersBatch(List<ImGroupMemberPo> members);
 

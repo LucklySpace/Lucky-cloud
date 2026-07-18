@@ -50,19 +50,75 @@ public class FileTypeDetector {
     }
 
     /**
+     * 基于对象头部字节的魔数检测（用于分片合并后无法拿到 MultipartFile 的场景）。
+     *
+     * @param headBytes 对象头部字节（足以覆盖魔数即可，无需完整文件）
+     * @return 检测结果
+     */
+    public DetectedFileType detect(byte[] headBytes) {
+        if (headBytes == null || headBytes.length == 0) {
+            throw new FileException(ResultCode.PARAM_ERROR, "上传文件不能为空");
+        }
+        String mimeType = normalizeMimeType(tika.detect(headBytes));
+        StorageBucketEnum bucketEnum = StorageBucketEnum.fromMimeType(mimeType).orElse(StorageBucketEnum.OTHER);
+        String extension = resolveExtensionByMimeType(mimeType);
+        return new DetectedFileType(mimeType, extension, bucketEnum.getCode());
+    }
+
+    /**
+     * 解析客户端声明的 MIME 类型（用于分片初始化阶段的快速失败校验）。
+     * <p>
+     * 优先使用客户端提供的 contentType；缺失时按文件名后缀推断。注意：这只是初始化阶段的
+     * 声明式门槛，真正的可信校验发生在合并后对象头部字节的魔数探测。
+     *
+     * @param contentType 客户端声明的 Content-Type
+     * @param fileName    客户端提供的文件名
+     * @return 归一化后的声明 MIME 类型
+     */
+    public String resolveDeclaredMimeType(String contentType, String fileName) {
+        String normalized = normalizeMimeType(contentType);
+        if (!DEFAULT_MIME_TYPE.equals(normalized)) {
+            return normalized;
+        }
+        if (fileName != null && !fileName.isBlank()) {
+            return normalizeMimeType(tika.detect(fileName));
+        }
+        return DEFAULT_MIME_TYPE;
+    }
+
+    /**
      * 按场景执行上传白名单校验。
      *
      * @param detectedFileType 已检测的文件类型
      * @param scene            上传场景
      */
     public void validateByScene(DetectedFileType detectedFileType, UploadScene scene) {
-        Set<String> whitelist = switch (scene) {
+        validateWhitelist(detectedFileType.mimeType(), resolveWhitelist(scene), scene.getLabel());
+    }
+
+    /**
+     * 按场景对给定 MIME 执行上传白名单校验。
+     *
+     * @param mimeType MIME 类型
+     * @param scene    上传场景
+     */
+    public void validateByScene(String mimeType, UploadScene scene) {
+        validateWhitelist(mimeType, resolveWhitelist(scene), scene.getLabel());
+    }
+
+    /**
+     * 解析场景对应的白名单集合。
+     *
+     * @param scene 上传场景
+     * @return 白名单（MIME 集合）
+     */
+    private Set<String> resolveWhitelist(UploadScene scene) {
+        return switch (scene) {
             case FILE -> uploadWhitelistProperties.getFile();
             case IMAGE -> uploadWhitelistProperties.getImage();
             case AVATAR -> uploadWhitelistProperties.getAvatar();
             case AUDIO -> uploadWhitelistProperties.getAudio();
         };
-        validateWhitelist(detectedFileType.mimeType(), whitelist, scene.getLabel());
     }
 
     /**

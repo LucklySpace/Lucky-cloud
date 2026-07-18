@@ -104,7 +104,9 @@ public class GroupController {
     }
 
     @PostMapping("/member/update")
-    @Operation(summary = "修改群成员信息", description = "修改群成员的群昵称和备注")
+    @Operation(summary = "修改我的群昵称/群备注",
+            description = "任何成员都可改自己的群内昵称（公开，全群可见）与群备注（私有，仅自己可见）；"
+                    + "字段不传表示不改，传空串表示清空。改群名称请用 /update（仅群主/管理员）")
     public Mono<BooleanResultVo> updateGroupMember(@RequestBody @Valid GroupMemberDto request) {
         return Mono.fromCallable(() -> groupService.updateGroupMember(request)).subscribeOn(getScheduler());
     }

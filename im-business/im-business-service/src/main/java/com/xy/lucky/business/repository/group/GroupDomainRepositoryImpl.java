@@ -73,6 +73,11 @@ public class GroupDomainRepositoryImpl implements GroupDomainRepository {
     }
 
     @Override
+    public List<ImGroupMemberPo> listMemberRowsOfUser(Long userId, List<Long> groupIds) {
+        return groupMemberDubboService.queryByUserAndGroups(userId, groupIds);
+    }
+
+    @Override
     public Boolean removeGroupMemberByPk(Long memberPk) {
         return groupMemberDubboService.removeOne(memberPk);
     }
@@ -80,6 +85,12 @@ public class GroupDomainRepositoryImpl implements GroupDomainRepository {
     @Override
     public boolean modifyGroupMember(ImGroupMemberPo po) {
         return groupMemberDubboService.modify(po);
+    }
+
+    @Override
+    public boolean updateGroupMemberProfile(Long groupId, Long userId, String groupNickname, String remark) {
+        return Boolean.TRUE.equals(
+                groupMemberDubboService.updateMemberProfile(groupId, userId, groupNickname, remark));
     }
 
     @Override

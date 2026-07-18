@@ -10,6 +10,7 @@ import com.xy.lucky.auth.api.dto.SmsSendQueryDto;
 import com.xy.lucky.auth.api.vo.AuthRefreshTokenVo;
 import com.xy.lucky.auth.api.vo.LoginVo;
 import com.xy.lucky.auth.api.vo.QRCodeVo;
+import com.xy.lucky.auth.api.vo.SliderCaptchaChallengeVo;
 import com.xy.lucky.auth.api.vo.UserVo;
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -98,6 +99,16 @@ public interface AuthService {
     Map<String, String> getPublicKey();
 
     /**
+     * 签发短信发送前置滑动验证码 challenge。
+     *
+     * @param phone    手机号
+     * @param clientIp 客户端 IP
+     * @param deviceId 设备 ID
+     * @return challenge ID、一次性 token 和过期时间
+     */
+    SliderCaptchaChallengeVo issueSliderCaptcha(String phone, String clientIp, String deviceId);
+
+    /**
      * 发送登录短信验证码
      *
      * <p>先执行频率限制校验，通过后生成验证码并异步发送短信。
@@ -105,9 +116,24 @@ public interface AuthService {
      * @param phone    手机号
      * @param clientIp 客户端 IP
      * @param deviceId 设备 ID
+     * @param captchaChallengeId 滑动验证码 challenge ID
+     * @param captchaToken       滑动验证码一次性 token
+     * @param captchaDurationMs  滑动耗时
+     * @param captchaDistance    滑动距离
+     * @param captchaTrack       滑动轨迹
+     * @param captchaSignature   滑动签名
      * @return true 表示发送成功
      */
-    Boolean sendSms(String phone, String clientIp, String deviceId);
+    Boolean sendSms(
+            String phone,
+            String clientIp,
+            String deviceId,
+            String captchaChallengeId,
+            String captchaToken,
+            long captchaDurationMs,
+            int captchaDistance,
+            String captchaTrack,
+            String captchaSignature);
 
     /**
      * 修改用户密码

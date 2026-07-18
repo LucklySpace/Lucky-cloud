@@ -2,7 +2,12 @@ package com.xy.lucky.connect.netty.service;
 
 import com.xy.lucky.connect.channel.UserChannelMap;
 import com.xy.lucky.connect.config.LogConstant;
+import com.xy.lucky.connect.config.properties.NettyProperties;
+import com.xy.lucky.connect.redis.UserRouteLock;
+import com.xy.lucky.connect.utils.JacksonUtil;
 import com.xy.lucky.core.constants.IMConstant;
+import com.xy.lucky.core.enums.IMDeviceType;
+import com.xy.lucky.core.model.IMRegisterUser;
 import com.xy.lucky.core.utils.StringUtils;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
@@ -14,6 +19,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicLong;
+
 /**
  * Channel 清理工具
  * 统一处理连接断开时的内存映射与 Redis 状态清理
@@ -24,6 +34,12 @@ public class ChannelCleanupHelper {
 
     private static final AttributeKey<String> USER_ID_ATTR = AttributeKey.valueOf(IMConstant.IM_USER);
     private static final AttributeKey<String> DEVICE_TYPE_ATTR = AttributeKey.valueOf(IMConstant.IM_DEVICE_TYPE);
+    private static final AttributeKey<Boolean> CLEANUP_STARTED_ATTR =
+            AttributeKey.valueOf("im_channel_cleanup_started");
+    private static final AtomicLong REJECTED_ROUTE_CLEANUPS = new AtomicLong();
+
+    @Autowired
+    private DeviceChangeNotifier deviceChangeNotifier;
 
     @Value("${brokerId}")
     private String brokerId;
@@ -31,8 +47,18 @@ public class ChannelCleanupHelper {
     @Resource
     private UserChannelMap userChannelMap;
 
+    @Resource
+    private NettyProperties nettyProperties;
+
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
+
+    @Autowired
+    private UserRouteLock userRouteLock;
+
+    /** 测试默认同步执行；Spring 运行时注入有界线程池。 */
+    @Resource(name = "routeCleanupExecutor")
+    private Executor routeCleanupExecutor = Runnable::run;
 
     /**
      * 完整清理连接关联的所有资源
@@ -56,52 +82,147 @@ public class ChannelCleanupHelper {
     public void cleanup(Channel channel, String reason, boolean closeChannel) {
         if (channel == null) return;
 
+        // timeout、exceptionCaught、handlerRemoved、closeFuture 可能同时到达；Redis 清理只允许触发一次。
+        if (!channel.attr(CLEANUP_STARTED_ATTR).compareAndSet(null, Boolean.TRUE)) {
+            if (closeChannel && channel.isActive()) {
+                channel.close();
+            }
+            return;
+        }
+
         String userId = channel.attr(USER_ID_ATTR).get();
         String deviceType = channel.attr(DEVICE_TYPE_ATTR).get();
-        String channelId = channel.id().asLongText();
 
         // 1. 清理本地内存映射
         userChannelMap.removeByChannel(channel);
 
-        // 2. 清理 Redis 全局路由（仅当用户所有设备都离线时）
-        if (StringUtils.hasText(userId)) {
-            cleanupRedisRouteIfOrphan(userId);
-        }
-
-        // 3. 关闭连接
+        // 2. I/O 路径不等待 Redis；先关闭连接。
         if (closeChannel && channel.isActive()) {
             channel.close();
         }
 
-        log.info("连接资源已清理: userId={}, device={}, channelId={}, reason={}", userId, deviceType, channelId, reason);
+        // 3. Redis 清理下放到有界执行器。队列过载时由登录路由的短 TTL 最终兜底。
+        if (StringUtils.hasText(userId)) {
+            cleanupRouteAsync(userId, deviceType);
+        }
+
+        if (log.isDebugEnabled()) {
+            log.debug("连接资源已清理: userId={}, device={}, channelId={}, reason={}",
+                    userId, deviceType, channel.id().asShortText(), reason);
+        }
     }
 
     /**
-     * 仅当用户在本 Broker 上没有任何活跃连接时，才清理 Redis 路由
+     * 提交一次按当前本地连接状态判定的路由清理。登录与断连交叉时，登录完成后的补偿也调用此入口，
+     * 保证“清理先读到空键、登录随后写入”的竞态最终仍会被第二次清理收敛。
      */
-    private void cleanupRedisRouteIfOrphan(String userId) {
-        String routeKey = IMConstant.USER_CACHE_PREFIX + userId;
-
-        // 检查用户在本地是否还有活跃连接
-        if (!userChannelMap.getChannelsByUser(userId).isEmpty()) {
-            log.debug("用户 {} 仍有活跃连接，保留 Redis 路由", userId);
+    public void cleanupRouteAsync(String userId, String deviceType) {
+        if (!StringUtils.hasText(userId)) {
             return;
         }
+        try {
+            routeCleanupExecutor.execute(() -> cleanupRedisRouteSafely(userId, deviceType));
+        } catch (RejectedExecutionException rejected) {
+            long total = REJECTED_ROUTE_CLEANUPS.incrementAndGet();
+            if (total <= 10 || total % 1000 == 0) {
+                log.warn("Redis 路由清理队列已满，交由 TTL 兜底: rejected={}, userId={}", total, userId);
+            }
+        }
+    }
 
-        // 检查 Redis 中的 brokerId 是否属于当前节点（避免误删其他节点的路由）
+    private void cleanupRedisRouteSafely(String userId, String deviceType) {
+        try {
+            cleanupRedisRoute(userId, deviceType);
+        } catch (RuntimeException e) {
+            log.warn("异步清理 Redis 路由失败，交由 TTL 兜底: userId={}, error={}", userId, e.getMessage());
+        }
+    }
+
+    /**
+     * 清理 Redis 全局路由（按分组精细化）。
+     *
+     * <p>同账号多端在线场景下，某一端断开必须只剔除<b>该端自己</b>的 driver，否则下游据残留 driver
+     * 误判该端在线 → 消息投递到已死端点而丢失；反之若清理过度，又会把其他端的路由一并抹掉。规则：
+     * <ol>
+     *   <li>断开端所属<b>分组仍有活跃连接</b>（如同端顶替登录/重连，LoginProcess 已写入新 driver）→ 不动。</li>
+     *   <li>该分组的 driver 属于<b>其他 Broker</b>（该端连在别的节点上）→ 不动，绝不跨节点清理。</li>
+     *   <li>否则剔除该分组 driver；剔除后已无任何 driver → 整键删除，仍有其他端 → 写回并保留 TTL。</li>
+     * </ol>
+     * <b>注意</b>：不能用「本节点已无该用户连接」就整键删除——多端可能分连不同节点，那样会误删其他
+     * 节点上仍在线端的路由。同理 brokerId 守卫不能用 {@code json.contains(brokerId)} 粗匹配：driver
+     * 携带 brokerId 后，多节点的 id 会同时出现在同一份 json 里，粗匹配必然误判。
+     */
+    private void cleanupRedisRoute(String userId, String deviceType) {
+        // per-user 锁串行化清理时的「GET→改 drivers→SET/DEL」，与登录写入互斥，避免并发丢/错删 driver
+        userRouteLock.runExclusive(userId, () -> cleanupRedisRouteLocked(userId, deviceType));
+    }
+
+    private void cleanupRedisRouteLocked(String userId, String deviceType) {
+        String routeKey = IMConstant.USER_CACHE_PREFIX + userId;
+
         String json = stringRedisTemplate.opsForValue().get(routeKey);
         if (!StringUtils.hasText(json)) {
             return; // 已不存在，无需处理
         }
 
-        // 简单字符串匹配检查 brokerId（比完整反序列化更高效）
-        if (StringUtils.hasText(brokerId) && !json.contains(brokerId)) {
-            log.debug("Redis 路由属于其他 Broker，跳过清理 userId={}", userId);
+        // 断开端所属分组：若该分组仍有活跃连接（顶替登录/重连已注册新 driver），保持不动
+        IMDeviceType dt = IMDeviceType.ofOrDefault(deviceType, IMDeviceType.WEB);
+        IMDeviceType.DeviceGroup group = dt.getGroup();
+        if (userChannelMap.getChannel(userId, dt) != null) {
+            log.debug("分组 {} 仍有活跃连接，保留其 Redis driver: userId={}", group, userId);
             return;
         }
 
-        stringRedisTemplate.delete(routeKey);
-        log.debug("已清理 Redis 路由: key={}", routeKey);
+        IMRegisterUser registerUser = JacksonUtil.parseObject(json, IMRegisterUser.class);
+        if (registerUser == null || registerUser.getDrivers() == null) {
+            return;
+        }
+        IMRegisterUser.Driver driver = registerUser.getDrivers().get(group.name());
+        if (driver == null) {
+            return; // 无该分组 driver，无需写回
+        }
+        // brokerId 守卫：该端连在其他节点上，与本次断开无关，绝不代其清理
+        if (StringUtils.hasText(driver.brokerId()) && StringUtils.hasText(brokerId)
+                && !brokerId.equals(driver.brokerId())) {
+            log.debug("分组 {} 的 driver 属于其他 Broker({})，跳过清理: userId={}",
+                    group, driver.brokerId(), userId);
+            return;
+        }
+
+        registerUser.getDrivers().remove(group.name());
+
+        if (registerUser.getDrivers().isEmpty()) {
+            // 剔除后已无任何在线端 driver：直接删除
+            stringRedisTemplate.delete(routeKey);
+            log.debug("剔除末个分组 driver 后无在线端，删除 Redis 路由: key={}", routeKey);
+            return;
+        }
+
+        // 用户级 brokerId 是兼容字段；若它指向本节点而本节点已无 driver，改指向任一存活端所在节点，
+        // 避免旧数据回退路径（allBrokerIds 的 fallback）指向死节点。
+        if (StringUtils.hasText(brokerId) && brokerId.equals(registerUser.getBrokerId())) {
+            registerUser.getDrivers().values().stream()
+                    .map(IMRegisterUser.Driver::brokerId)
+                    .filter(StringUtils::hasText)
+                    .findFirst()
+                    .ifPresent(registerUser::setBrokerId);
+        }
+
+        // 保留原 TTL 写回；取不到有效剩余 TTL 时以心跳周期兜底，杜绝写成永不过期的僵尸键
+        Long remain = stringRedisTemplate.getExpire(routeKey);
+        long ttlSeconds = (remain != null && remain > 0) ? remain : defaultRouteTtlSeconds();
+        stringRedisTemplate.opsForValue().set(routeKey, JacksonUtil.toJSONString(registerUser), Duration.ofSeconds(ttlSeconds));
+        log.debug("已剔除断开端分组 driver: userId={}, group={}, 剩余端={}", userId, group, registerUser.getDrivers().keySet());
+
+        // 必须在写回之后：通知器要读到「已剔除该端」的注册表，否则其余端拉到的还是旧列表。
+        // 上面所有 early return（分组仍活跃/属其他节点/无 driver）都不该通知——设备构成压根没变。
+        // 「剔除后已无任何端」那支已提前 return：没人可通知了。
+        deviceChangeNotifier.notifyDeviceChanged(userId, "logout");
+    }
+
+    /** 路由键兜底 TTL（与 LoginProcess 写入口径一致，覆盖批处理和 Redis 短暂故障窗口）。 */
+    private long defaultRouteTtlSeconds() {
+        return Math.max(1L, nettyProperties.getRouteTtlSeconds());
     }
 
     /**
@@ -118,4 +239,3 @@ public class ChannelCleanupHelper {
         return ctx != null ? ctx.channel().attr(DEVICE_TYPE_ATTR).get() : null;
     }
 }
-

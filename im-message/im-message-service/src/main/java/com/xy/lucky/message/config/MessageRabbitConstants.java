@@ -16,4 +16,9 @@ public final class MessageRabbitConstants {
 
     public static final String MUTE_RELEASE_QUEUE = "im.message.mute.release.queue";
     public static final String MUTE_RELEASE_ROUTING_KEY = "IM-MUTE-RELEASE";
+
+    public static final String PUSH_OFFLINE_QUEUE = "im.push.offline.queue";
+    public static final String PUSH_OFFLINE_ROUTING_KEY = "IM-PUSH-OFFLINE";
+    public static final String PUSH_OFFLINE_DLQ = "im.push.offline.dlq";
+    public static final String PUSH_OFFLINE_DLX_ROUTING_KEY = "IM-PUSH-OFFLINE-DLQ";
 }

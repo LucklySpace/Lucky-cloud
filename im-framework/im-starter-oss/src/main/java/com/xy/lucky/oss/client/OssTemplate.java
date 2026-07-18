@@ -69,4 +69,16 @@ public interface OssTemplate {
     void abortMultipartUpload(String bucketName, String objectName, String uploadId);
 
     ObjectMetadata getObjectMetadata(String bucketName, String objectName);
+
+    /**
+     * 重写已存在对象的 Content-Type（服务端同键拷贝，不下载文件内容）。
+     * <p>
+     * 用于在服务端探测出真实文件类型后，将存储的 Content-Type 锁定为可信值，
+     * 避免客户端声明的 Content-Type（如 text/html）在直链访问时被浏览器渲染导致存储型 XSS。
+     *
+     * @param bucketName  存储桶名称
+     * @param objectName  对象名称
+     * @param contentType 目标 Content-Type
+     */
+    void setObjectContentType(String bucketName, String objectName, String contentType);
 }

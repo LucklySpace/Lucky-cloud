@@ -17,6 +17,10 @@
         </dependency>
         <dependency>
             <groupId>com.xy.lucky</groupId>
+            <artifactId>im-push-rpc-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
             <artifactId>im-starter-logging</artifactId>
         </dependency>
         <dependency>
@@ -45,7 +49,7 @@
         </dependency>
         <dependency>
             <groupId>com.xy.lucky</groupId>
-            <artifactId>im-starter-general</artifactId>
+            <artifactId>im-starter-general-webflux</artifactId>
         </dependency>
         <dependency>
             <groupId>org.mapstruct</groupId>
@@ -87,6 +91,11 @@
         <dependency>
             <groupId>com.xy.lucky</groupId>
             <artifactId>im-starter-redis</artifactId>
+        </dependency>
+        <!-- 敏感词过滤（DFA 引擎 + 词源 SPI），词源由本模块从 Redis 词库快照提供 -->
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-sensitive</artifactId>
         </dependency>
         <dependency>
             <groupId>org.redisson</groupId>

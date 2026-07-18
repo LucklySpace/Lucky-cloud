@@ -4,6 +4,7 @@ import com.xy.lucky.core.shard.PartitionAssignor;
 import com.xy.lucky.core.shard.SessionPartitionResolver;
 import com.xy.lucky.message.config.MessageRabbitConstants;
 import com.xy.lucky.message.listener.ClientUpstreamMessageListener;
+import com.xy.lucky.message.sequence.SessionSequenceAllocator;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
@@ -57,6 +58,7 @@ public class UpstreamPartitionCoordinator {
     private final RedissonClient redissonClient;
     private final PartitionMembership membership;
     private final ClientUpstreamMessageListener upstreamListener;
+    private final SessionSequenceAllocator sequenceAllocator;
 
     @Value("${lucky.im.message.rabbit.upstream.queue:" + MessageRabbitConstants.UPSTREAM_QUEUE + "}")
     private String upstreamQueueName;
@@ -164,6 +166,15 @@ public class UpstreamPartitionCoordinator {
         }
     }
 
+    /**
+     * 释放一个分区的归属：停消费 → 作废发号段 → 放租约。三步的<b>顺序是语义的一部分</b>。
+     *
+     * <p>作废发号段必须在 {@code shutdown()} 之后：{@link SessionSequenceAllocator} 的缓存段只在
+     * 「本实例持续拥有该会话」期间有效，归属交出后接管实例会预留更高的块；本实例若在归属回来时复用旧段，
+     * 会发出比已发出的更小的序号——序号倒退是不可恢复的永久乱序（客户端游标已越过，补拉也拿不回）。
+     * {@code shutdown()} 已等待在途消息处理完毕，其后不会再有 handler 回填旧段；即便极端超时下有残留回填，
+     * 它也只会重新预留<b>更高</b>的块，最坏产生空洞而不会倒退。</p>
+     */
     private void release(int partition, boolean force) {
         SimpleMessageListenerContainer container = containers.remove(partition);
         if (container != null) {
@@ -173,6 +184,7 @@ public class UpstreamPartitionCoordinator {
                 log.warn("停止分区 {} 消费容器异常: {}", partition, e.getMessage());
             }
         }
+        sequenceAllocator.evictAll();
         RLock lock = leases.remove(partition);
         if (lock != null) {
             safeUnlock(lock, force);

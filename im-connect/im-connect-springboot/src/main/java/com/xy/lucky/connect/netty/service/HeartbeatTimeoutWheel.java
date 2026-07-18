@@ -13,14 +13,15 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
+import java.util.concurrent.atomic.AtomicLongFieldUpdater;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -33,16 +34,16 @@ public class HeartbeatTimeoutWheel {
 
     private static final int WHEEL_SIZE = 512;
     private static final int WHEEL_MASK = WHEEL_SIZE - 1;
-    private static final AttributeKey<Boolean> CLOSE_LISTENER_BOUND =
-            AttributeKey.valueOf("im_heartbeat_timeout_wheel_close_listener_bound");
+    private static final long EXPIRED = Long.MIN_VALUE;
+    private static final AttributeKey<TimeoutState> TIMEOUT_STATE =
+            AttributeKey.valueOf("im_heartbeat_timeout_wheel_state");
 
     private final NettyProperties nettyProperties;
     private final ChannelCleanupHelper cleanupHelper;
 
     private final AtomicLong currentTick = new AtomicLong();
-    private final ConcurrentHashMap<String, TimeoutTask> latestTaskMap = new ConcurrentHashMap<>();
-    private final Set<String> countedChannels = ConcurrentHashMap.newKeySet();
-    private final List<ConcurrentLinkedQueue<TimeoutTask>> buckets = new ArrayList<>(WHEEL_SIZE);
+    private final AtomicLong trackedConnections = new AtomicLong();
+    private final List<WheelBucket> buckets = new ArrayList<>(WHEEL_SIZE);
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     private ScheduledExecutorService scheduler;
@@ -57,7 +58,7 @@ public class HeartbeatTimeoutWheel {
 
         if (buckets.isEmpty()) {
             for (int i = 0; i < WHEEL_SIZE; i++) {
-                buckets.add(new ConcurrentLinkedQueue<>());
+                buckets.add(new WheelBucket());
             }
         }
 
@@ -81,9 +82,7 @@ public class HeartbeatTimeoutWheel {
         if (scheduler != null) {
             scheduler.shutdownNow();
         }
-        latestTaskMap.clear();
-        countedChannels.clear();
-        buckets.forEach(ConcurrentLinkedQueue::clear);
+        buckets.forEach(WheelBucket::clear);
         log.info("心跳时间轮已关闭");
     }
 
@@ -91,12 +90,19 @@ public class HeartbeatTimeoutWheel {
         if (channel == null || !channel.isActive()) {
             return;
         }
-        String channelId = channel.id().asLongText();
-        if (countedChannels.add(channelId)) {
-            PortConnectionCounterTemplate.increment(channel);
+
+        long expireTick = currentTick.get() + timeoutTicks;
+        TimeoutState created = new TimeoutState(channel, expireTick);
+        TimeoutState existing = channel.attr(TIMEOUT_STATE).setIfAbsent(created);
+        if (existing != null) {
+            renewState(existing, expireTick);
+            return;
         }
-        renew(channel);
-        bindCloseListener(channel);
+
+        PortConnectionCounterTemplate.increment(channel);
+        trackedConnections.incrementAndGet();
+        scheduleState(created, currentTick.get());
+        channel.closeFuture().addListener(ignored -> unregister(channel));
     }
 
     public void renew(Channel channel) {
@@ -104,30 +110,37 @@ public class HeartbeatTimeoutWheel {
             return;
         }
 
-        long expireTick = currentTick.get() + timeoutTicks;
-        TimeoutTask task = new TimeoutTask(channel, expireTick);
-        latestTaskMap.put(channel.id().asLongText(), task);
-        scheduleTask(task, currentTick.get());
+        TimeoutState state = channel.attr(TIMEOUT_STATE).get();
+        if (state != null) {
+            renewState(state, currentTick.get() + timeoutTicks);
+        }
     }
 
     public void unregister(Channel channel) {
         if (channel == null) {
             return;
         }
-        String channelId = channel.id().asLongText();
-        latestTaskMap.remove(channelId);
-        if (countedChannels.remove(channelId)) {
+        TimeoutState state = channel.attr(TIMEOUT_STATE).getAndSet(null);
+        if (state == null) {
+            return;
+        }
+        TimeoutState.DEADLINE_UPDATER.set(state, EXPIRED);
+        if (TimeoutState.COUNTED_UPDATER.getAndSet(state, 0) == 1) {
             PortConnectionCounterTemplate.decrement(channel);
+            trackedConnections.updateAndGet(value -> Math.max(0L, value - 1L));
         }
     }
 
-    private void bindCloseListener(Channel channel) {
-        Boolean bound = channel.attr(CLOSE_LISTENER_BOUND).get();
-        if (Boolean.TRUE.equals(bound)) {
-            return;
+    private void renewState(TimeoutState state, long newDeadline) {
+        for (;;) {
+            long oldDeadline = state.deadlineTick;
+            if (oldDeadline == EXPIRED || oldDeadline >= newDeadline) {
+                return;
+            }
+            if (TimeoutState.DEADLINE_UPDATER.compareAndSet(state, oldDeadline, newDeadline)) {
+                return;
+            }
         }
-        channel.attr(CLOSE_LISTENER_BOUND).set(Boolean.TRUE);
-        channel.closeFuture().addListener(ignored -> unregister(channel));
     }
 
     private void onTick() {
@@ -137,39 +150,42 @@ public class HeartbeatTimeoutWheel {
         try {
             long tick = currentTick.incrementAndGet();
             int slot = (int) (tick & WHEEL_MASK);
-            ConcurrentLinkedQueue<TimeoutTask> bucket = buckets.get(slot);
+            WheelBucket bucket = buckets.get(slot);
 
             int batch = bucket.size();
             for (int i = 0; i < batch; i++) {
-                TimeoutTask task = bucket.poll();
-                if (task == null) {
+                TimeoutState state = bucket.poll();
+                if (state == null) {
                     continue;
                 }
 
-                String channelId = task.channel.id().asLongText();
-                TimeoutTask latest = latestTaskMap.get(channelId);
-                if (latest != task) {
+                long deadline = state.deadlineTick;
+                if (deadline == EXPIRED) {
                     continue;
                 }
 
-                if (task.remainingRounds > 0) {
-                    task.remainingRounds--;
-                    bucket.offer(task);
+                if (state.remainingRounds > 0) {
+                    state.remainingRounds--;
+                    bucket.offer(state);
                     continue;
                 }
 
-                if (task.expireTick > tick) {
-                    scheduleTask(task, tick);
+                if (deadline > tick) {
+                    scheduleState(state, tick);
                     continue;
                 }
 
-                if (!task.channel.isActive()) {
-                    unregister(task.channel);
+                if (!state.channel.isActive()) {
+                    unregister(state.channel);
                     continue;
                 }
 
-                if (latestTaskMap.remove(channelId, task)) {
-                    fireTimeout(task.channel);
+                // 与 renew 使用同一个 deadline CAS：边界时刻若心跳先续期，超时 CAS 会失败并按新期限重排；
+                // 若超时先成功，后续 renew 看到 EXPIRED 不会把已判死连接复活。
+                if (TimeoutState.DEADLINE_UPDATER.compareAndSet(state, deadline, EXPIRED)) {
+                    fireTimeout(state.channel);
+                } else if (state.deadlineTick != EXPIRED) {
+                    scheduleState(state, tick);
                 }
             }
         } catch (Throwable t) {
@@ -177,11 +193,15 @@ public class HeartbeatTimeoutWheel {
         }
     }
 
-    private void scheduleTask(TimeoutTask task, long baseTick) {
-        long delayTicks = Math.max(1L, task.expireTick - baseTick);
-        task.remainingRounds = (delayTicks - 1L) / WHEEL_SIZE;
-        int slot = (int) (task.expireTick & WHEEL_MASK);
-        buckets.get(slot).offer(task);
+    private void scheduleState(TimeoutState state, long baseTick) {
+        long deadline = state.deadlineTick;
+        if (deadline == EXPIRED) {
+            return;
+        }
+        long delayTicks = Math.max(1L, deadline - baseTick);
+        state.remainingRounds = (delayTicks - 1L) / WHEEL_SIZE;
+        int slot = (int) (deadline & WHEEL_MASK);
+        buckets.get(slot).offer(state);
     }
 
     private void fireTimeout(Channel channel) {
@@ -200,14 +220,61 @@ public class HeartbeatTimeoutWheel {
         return Math.max(200L, Math.min(1000L, adaptiveTick));
     }
 
-    private static class TimeoutTask {
+    public long getTrackedConnections() {
+        return trackedConnections.get();
+    }
+
+    int getPendingTaskCount() {
+        return buckets.stream().mapToInt(WheelBucket::size).sum();
+    }
+
+    /**
+     * 每条连接仅创建一次，后续心跳只 CAS 更新 deadline，不再创建 TimeoutTask/ChannelId String，
+     * 从而把百万连接心跳时的分配速率从 O(心跳数) 降为 O(建连数)。
+     */
+    private static final class TimeoutState {
+        private static final AtomicLongFieldUpdater<TimeoutState> DEADLINE_UPDATER =
+                AtomicLongFieldUpdater.newUpdater(TimeoutState.class, "deadlineTick");
+        private static final AtomicIntegerFieldUpdater<TimeoutState> COUNTED_UPDATER =
+                AtomicIntegerFieldUpdater.newUpdater(TimeoutState.class, "counted");
+
         private final Channel channel;
-        private final long expireTick;
+        private volatile long deadlineTick;
+        @SuppressWarnings("unused")
+        private volatile int counted = 1;
         private long remainingRounds;
 
-        private TimeoutTask(Channel channel, long expireTick) {
+        private TimeoutState(Channel channel, long expireTick) {
             this.channel = channel;
-            this.expireTick = expireTick;
+            this.deadlineTick = expireTick;
+        }
+    }
+
+    /** ConcurrentLinkedQueue.size() 是 O(n)，单桶十万连接时会白扫一次；单独计数保持 tick 为 O(到期项)。 */
+    private static final class WheelBucket {
+        private final ConcurrentLinkedQueue<TimeoutState> queue = new ConcurrentLinkedQueue<>();
+        private final AtomicInteger size = new AtomicInteger();
+
+        void offer(TimeoutState state) {
+            queue.offer(state);
+            size.incrementAndGet();
+        }
+
+        TimeoutState poll() {
+            TimeoutState state = queue.poll();
+            if (state != null) {
+                size.decrementAndGet();
+            }
+            return state;
+        }
+
+        int size() {
+            return size.get();
+        }
+
+        void clear() {
+            queue.clear();
+            size.set(0);
         }
     }
 }

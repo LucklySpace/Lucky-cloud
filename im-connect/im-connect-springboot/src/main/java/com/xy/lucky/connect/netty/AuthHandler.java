@@ -7,6 +7,7 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.domain.proto.IMessageProto;
 import com.xy.lucky.connect.netty.service.HeartbeatTimeoutWheel;
+import com.xy.lucky.connect.netty.service.ConnectionHeartbeatState;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.model.IMessageWrap;
 import com.xy.lucky.core.utils.JwtUtil;
@@ -21,7 +22,6 @@ import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.QueryStringDecoder;
 import io.netty.handler.codec.http.cookie.ClientCookieDecoder;
 import io.netty.handler.codec.http.cookie.Cookie;
-import io.netty.handler.timeout.IdleStateHandler;
 import io.netty.util.AttributeKey;
 import io.netty.util.ReferenceCountUtil;
 import lombok.extern.slf4j.Slf4j;
@@ -32,7 +32,6 @@ import org.springframework.stereotype.Component;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.NoSuchElementException;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 高性能鉴权处理器
@@ -51,6 +50,8 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
     public static final AttributeKey<String> USER_ID_ATTR = AttributeKey.valueOf(IMConstant.IM_USER);
     public static final AttributeKey<String> DEVICE_TYPE_ATTR = AttributeKey.valueOf(IMConstant.IM_DEVICE_TYPE);
     public static final AttributeKey<String> CLIENT_IP_ATTR = AttributeKey.valueOf(IMConstant.IM_CLIENT_IP);
+    public static final AttributeKey<ConnectionHeartbeatState> HEARTBEAT_STATE_ATTR =
+            AttributeKey.valueOf("im_heartbeat_state");
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String BEARER_PREFIX = "bearer ";
@@ -118,7 +119,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         bindClientIp(ctx, request);
 
         // 重写 URI 为标准 WebSocket 路径
-        request.setUri("/im");
+        request.setUri(nettyProperties.getWebsocket().getPath());
 
         // 绑定用户信息到 Channel
         bindUserAttributes(ctx, result);
@@ -187,7 +188,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
 
         log.debug("TCP POJO 鉴权成功: userId={}, device={}", userId, pojo.getDeviceType());
 
-        bindUserAttributes(ctx, new AuthResult(userId, pojo.getDeviceType()));
+        bindUserAttributes(ctx, new AuthResult(userId, pojo.getDeviceType(), pojo.getToken()));
         ensurePostAuthPipeline(ctx);
         ctx.fireChannelRead(pojo);
     }
@@ -201,7 +202,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         String token = extractTokenFromHttp(req);
         String userId = validateToken(token);
         String deviceType = extractDeviceTypeFromHttp(req);
-        return new AuthResult(userId, deviceType);
+        return new AuthResult(userId, deviceType, token);
     }
 
     /**
@@ -245,7 +246,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         }
 
         String userId = validateToken(token);
-        return new AuthResult(userId, deviceType);
+        return new AuthResult(userId, deviceType, token);
     }
 
     /**
@@ -284,7 +285,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         }
 
         String userId = validateToken(token);
-        return new AuthResult(userId, deviceType);
+        return new AuthResult(userId, deviceType, token);
     }
 
     // ==================== HTTP 提取方法 ====================
@@ -415,6 +416,18 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
     private void bindUserAttributes(ChannelHandlerContext ctx, AuthResult result) {
         ctx.channel().attr(USER_ID_ATTR).set(result.userId);
         ctx.channel().attr(DEVICE_TYPE_ATTR).set(result.deviceType);
+        // 心跳复用预编码 key，避免百万连接每轮心跳产生百万个临时 String/byte[]。
+        long expiresAtMillis = 0L;
+        if (StringUtils.hasText(result.token)) {
+            try {
+                java.util.Date expiresAt = JwtUtil.getExpiresAt(result.token);
+                expiresAtMillis = expiresAt == null ? 0L : expiresAt.getTime();
+            } catch (Exception ignored) {
+            }
+        }
+        ctx.channel().attr(HEARTBEAT_STATE_ATTR).set(new ConnectionHeartbeatState(
+                (IMConstant.USER_CACHE_PREFIX + result.userId).getBytes(StandardCharsets.UTF_8),
+                expiresAtMillis));
     }
 
     /**
@@ -450,13 +463,10 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
     private void ensurePostAuthPipeline(ChannelHandlerContext ctx) {
         ChannelPipeline pipeline = ctx.pipeline();
 
-        // 鉴权已完成，移除握手阶段的读超时，之后由心跳(IdleStateHandler+HeartBeatHandler)治理空闲
+        // 鉴权已完成，移除握手阶段的读超时。后续只由全局 HeartbeatTimeoutWheel 治理空闲；
+        // 不再为每条连接创建 IdleStateHandler/定时任务，避免百万连接下重复的百万级定时对象。
         if (pipeline.get("handshake-timeout") != null) {
             pipeline.remove("handshake-timeout");
-        }
-
-        if (pipeline.get("idle") == null) {
-            pipeline.addLast("idle", new IdleStateHandler(0, 0, nettyProperties.getHeartBeatTime(), TimeUnit.MILLISECONDS));
         }
         if (pipeline.get(HeartBeatHandler.class) == null) {
             pipeline.addLast("heartBeat", heartBeatHandler);
@@ -494,8 +504,8 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
     /**
      * 鉴权结果封装
      */
-    private record AuthResult(String userId, String deviceType) {
-        static final AuthResult INVALID = new AuthResult(null, null);
+    private record AuthResult(String userId, String deviceType, String token) {
+        static final AuthResult INVALID = new AuthResult(null, null, null);
 
         boolean isValid() {
             return StringUtils.hasText(userId);

@@ -52,6 +52,7 @@ public class StickerService {
     private final StickerVoMapper stickerVoMapper;
     private final OssTemplate ossTemplate;
     private final OssProperties ossProperties;
+    private final StickerCacheEvictor cacheEvictor;
 
     /**
      * 创建或更新表情包
@@ -70,6 +71,7 @@ public class StickerService {
         po.setDescription(request.getDescription());
         po.setEnabled(Optional.ofNullable(request.getEnabled()).orElse(Boolean.TRUE));
         StickerPackPo saved = packRepository.save(po);
+        cacheEvictor.evictPacks(); // 包列表变更
         return stickerVoMapper.toVo(saved);
     }
 
@@ -160,6 +162,7 @@ public class StickerService {
                 .build();
 
         StickerPo saved = stickerRepository.save(emo);
+        cacheEvictor.evictSticker(saved.getId(), pack.getId()); // 新增表情 → 失效条目 + 包内列表
         return stickerVoMapper.toVo(saved);
     }
 
@@ -247,6 +250,7 @@ public class StickerService {
                 log.error("上传失败 name={} err={}", objectName, e.getMessage());
             }
         }
+        cacheEvictor.evictPackItems(pack.getId()); // 批量新增 → 失效包内列表
         return result;
     }
 
@@ -319,6 +323,7 @@ public class StickerService {
         pack.setUrl(url);
 
         StickerPackPo saved = packRepository.save(pack);
+        cacheEvictor.evictPacks(); // 封面变更 → 包列表
         return stickerVoMapper.toVo(saved);
     }
 
@@ -331,6 +336,8 @@ public class StickerService {
                 .orElseThrow(() -> new StickerException(ResultCode.STICKER_NOT_FOUND, "表情包不存在"));
         pack.setEnabled(enabled);
         StickerPackPo saved = packRepository.save(pack);
+        cacheEvictor.evictPacks();              // 启用/禁用影响可见性
+        cacheEvictor.evictPackItems(packId);
         return stickerVoMapper.toVo(saved);
     }
 
@@ -361,6 +368,7 @@ public class StickerService {
     public void deleteSticker(String emojiId, boolean removeObject) {
         StickerPo emo = stickerRepository.findById(emojiId)
                 .orElseThrow(() -> new StickerException(ResultCode.STICKER_ITEM_NOT_FOUND, "表情不存在"));
+        String packId = emo.getPack() != null ? emo.getPack().getId() : null;
         if (removeObject) {
             try {
                 ossTemplate.deleteObject(emo.getBucket(), emo.getObjectKey());
@@ -368,6 +376,7 @@ public class StickerService {
             }
         }
         stickerRepository.deleteById(emojiId);
+        cacheEvictor.evictSticker(emojiId, packId); // 删除 → 失效条目 + 包内列表
     }
 
     /**

@@ -31,6 +31,7 @@ class ConnectionLimitHandlerTest {
         assertThat(c2.isActive()).isTrue();
         assertThat(c3.isActive()).as("超限连接应被拒绝关闭").isFalse();
         assertThat(h.getCurrentConnections()).as("计数应回到上限值").isEqualTo(2);
+        assertThat(c1.pipeline().context(h)).as("连接建立后限流 context 应释放").isNull();
     }
 
     @Test

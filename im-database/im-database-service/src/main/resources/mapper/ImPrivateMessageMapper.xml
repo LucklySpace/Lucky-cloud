@@ -8,8 +8,8 @@
         INSERT INTO im_private_message (
             message_id,
             session_id,
-            from_user_id,
-            to_user_id,
+            from_id,
+            to_id,
             message_content_type,
             message,
             message_time,
@@ -51,8 +51,8 @@
     <select id="selectBySession" resultType="com.xy.lucky.domain.po.ImPrivateMessagePo">
         SELECT message_id,
                session_id,
-               from_user_id,
-               to_user_id,
+               from_id,
+               to_id,
                message_content_type,
                message,
                message_time,

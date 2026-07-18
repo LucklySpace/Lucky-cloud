@@ -198,6 +198,15 @@ public final class JwtUtil {
         return DEFAULT_SECRET_KEY;
     }
 
+    /**
+     * 是否仍在使用内置默认签名密钥（既未配 {@code -Dim.jwt.secret} 也未配 {@code IM_JWT_SECRET}）。
+     * <p>默认密钥是仓库里的公开常量——生产用它等于签名密钥人人可见、可伪造任意用户令牌。
+     * 生产启动应据此 fail-fast（见 im-auth 的 JwtSecretGuard）。
+     */
+    public static boolean isUsingDefaultSecret() {
+        return DEFAULT_SECRET_KEY.equals(resolveSecret());
+    }
+
     private static Long toLongClaim(Object value) {
         if (value == null) {
             return null;

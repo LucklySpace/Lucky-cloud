@@ -251,5 +251,10 @@ public class OssAutoConfiguration {
         public com.amazonaws.services.s3.model.ObjectMetadata getObjectMetadata(String bucketName, String objectName) {
             return selectByBucket(bucketName).getObjectMetadata(bucketName, objectName);
         }
+
+        @Override
+        public void setObjectContentType(String bucketName, String objectName, String contentType) {
+            selectByBucket(bucketName).setObjectContentType(bucketName, objectName, contentType);
+        }
     }
 }

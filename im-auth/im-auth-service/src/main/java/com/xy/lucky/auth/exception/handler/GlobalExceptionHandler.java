@@ -7,6 +7,7 @@ import com.xy.lucky.security.exception.AuthenticationFailException;
 import com.xy.lucky.utils.json.JacksonUtils;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.MessageSource;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -17,6 +18,7 @@ import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.BindException;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
@@ -39,6 +41,12 @@ import java.rmi.ServerException;
 @RestControllerAdvice(basePackages = "com.xy.lucky.auth")
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
+
+    private final MessageSource messageSource;
+
+    public GlobalExceptionHandler(MessageSource messageSource) {
+        this.messageSource = messageSource;
+    }
 
     /**
      * 处理业务认证异常（预期内的认证失败，如密码错误、Token 过期等）
@@ -64,8 +72,17 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
     @ExceptionHandler(BindException.class)
     public Result<?> handleBindException(BindException ex) {
         String message = ex.getBindingResult().getAllErrors().get(0).getDefaultMessage();
+        message = resolveMessage(message);
         log.warn("参数校验失败: {}", message);
         return Result.failed(ResultCode.BAD_REQUEST.getCode(), message);
+    }
+
+    private String resolveMessage(String message) {
+        if (message == null || !message.startsWith("{") || !message.endsWith("}")) {
+            return message;
+        }
+        String code = message.substring(1, message.length() - 1);
+        return messageSource.getMessage(code, null, message, LocaleContextHolder.getLocale());
     }
 
     /**

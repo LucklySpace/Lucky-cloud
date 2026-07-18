@@ -1,5 +1,6 @@
 package com.xy.lucky.business.api.vo.sticker;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
@@ -36,5 +37,6 @@ public class StickerVo {
     private Integer sort;
 
     @Schema(description = "上传文件")
+    @JsonIgnore
     private FilePart file;
 }

@@ -7,7 +7,7 @@
 #   bj_rw = bj_write(写) + bj_read_local(同城读) + bj_read_remote(天津读)
 #
 # 分片维度（4 类）：
-#   1. 用户维度 — user_id / owner_id / to_user_id
+#   1. 用户维度 — user_id / owner_id / to_id
 #      · 核心表 1024 分表：im_user, im_user_data, im_user_device
 #      · 辅助表  256 分表：im_auth_token, im_chat, im_friend_*, im_offline_message 等
 #   2. 群组维度 — group_id
@@ -36,42 +36,42 @@ dataSources:
     driverClassName: org.postgresql.Driver
     jdbcUrl: jdbc:postgresql://sh-primary:5432/lucky_cloud?reWriteBatchedInserts=true
     username: postgres
-    password: "123456"
+    password: $${env::IM_SHARDING_DB_PASSWORD::123456}
     maximumPoolSize: 50
   sh_read_local:
     dataSourceClassName: com.zaxxer.hikari.HikariDataSource
     driverClassName: org.postgresql.Driver
     jdbcUrl: jdbc:postgresql://sh-replica:5432/lucky_cloud?reWriteBatchedInserts=true
     username: postgres
-    password: "123456"
+    password: $${env::IM_SHARDING_DB_PASSWORD::123456}
     maximumPoolSize: 50
   sh_read_remote:
     dataSourceClassName: com.zaxxer.hikari.HikariDataSource
     driverClassName: org.postgresql.Driver
     jdbcUrl: jdbc:postgresql://hz-replica:5432/lucky_cloud?reWriteBatchedInserts=true
     username: postgres
-    password: "123456"
+    password: $${env::IM_SHARDING_DB_PASSWORD::123456}
     maximumPoolSize: 20
   bj_write:
     dataSourceClassName: com.zaxxer.hikari.HikariDataSource
     driverClassName: org.postgresql.Driver
     jdbcUrl: jdbc:postgresql://bj-primary:5432/lucky_cloud?reWriteBatchedInserts=true
     username: postgres
-    password: "123456"
+    password: $${env::IM_SHARDING_DB_PASSWORD::123456}
     maximumPoolSize: 50
   bj_read_local:
     dataSourceClassName: com.zaxxer.hikari.HikariDataSource
     driverClassName: org.postgresql.Driver
     jdbcUrl: jdbc:postgresql://bj-replica:5432/lucky_cloud?reWriteBatchedInserts=true
     username: postgres
-    password: "123456"
+    password: $${env::IM_SHARDING_DB_PASSWORD::123456}
     maximumPoolSize: 50
   bj_read_remote:
     dataSourceClassName: com.zaxxer.hikari.HikariDataSource
     driverClassName: org.postgresql.Driver
     jdbcUrl: jdbc:postgresql://tj-replica:5432/lucky_cloud?reWriteBatchedInserts=true
     username: postgres
-    password: "123456"
+    password: $${env::IM_SHARDING_DB_PASSWORD::123456}
     maximumPoolSize: 20
 
 rules:
@@ -255,17 +255,17 @@ rules:
             shardingAlgorithmName: tbl_im_chat
 
       # ────────────────────────────────────────────────
-      # 用户维度 · to_user_id 路由（256 分表）
+      # 用户维度 · to_id 路由（256 分表）
       # ────────────────────────────────────────────────
       im_system_message:
         actualDataNodes: sh_rw.im_system_message_$->{0..255}, bj_rw.im_system_message_$->{0..255}
         databaseStrategy:
           complex:
-            shardingColumns: to_user_id
-            shardingAlgorithmName: db_by_to_user_id
+            shardingColumns: to_id
+            shardingAlgorithmName: db_by_to_id
         tableStrategy:
           standard:
-            shardingColumn: to_user_id
+            shardingColumn: to_id
             shardingAlgorithmName: tbl_im_system_message
 
       # ────────────────────────────────────────────────
@@ -437,11 +437,11 @@ rules:
           sharding-columns: owner_id
           algorithm-expression: "owner_id % 2048 < 1024 ? 'sh_rw' : 'bj_rw'"
 
-      db_by_to_user_id:
+      db_by_to_id:
         type: COMPLEX_INLINE
         props:
-          sharding-columns: to_user_id
-          algorithm-expression: "to_user_id % 2048 < 1024 ? 'sh_rw' : 'bj_rw'"
+          sharding-columns: to_id
+          algorithm-expression: "to_id % 2048 < 1024 ? 'sh_rw' : 'bj_rw'"
 
       db_by_group_id:
         type: COMPLEX_INLINE
@@ -514,7 +514,7 @@ rules:
         props:
           algorithm-expression: im_system_notice_user_${user_id % 256}
 
-      # ===== 用户维度 · 分表算法（256 分表，owner_id / to_user_id）=====
+      # ===== 用户维度 · 分表算法（256 分表，owner_id / to_id）=====
       tbl_im_chat:
         type: INLINE
         props:
@@ -522,7 +522,7 @@ rules:
       tbl_im_system_message:
         type: INLINE
         props:
-          algorithm-expression: im_system_message_${to_user_id % 256}
+          algorithm-expression: im_system_message_${to_id % 256}
 
       # ===== 群组维度 · 分表算法（1024 分表）=====
       tbl_im_group_base:

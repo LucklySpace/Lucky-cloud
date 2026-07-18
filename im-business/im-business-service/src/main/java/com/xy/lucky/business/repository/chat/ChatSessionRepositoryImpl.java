@@ -2,7 +2,9 @@ package com.xy.lucky.business.repository.chat;
 
 import com.xy.lucky.domain.po.*;
 import com.xy.lucky.rpc.api.database.chat.ImChatDubboService;
+import com.xy.lucky.rpc.api.database.friend.ImFriendshipDubboService;
 import com.xy.lucky.rpc.api.database.group.ImGroupDubboService;
+import com.xy.lucky.rpc.api.database.group.ImGroupMemberDubboService;
 import com.xy.lucky.rpc.api.database.message.ImGroupMessageDubboService;
 import com.xy.lucky.rpc.api.database.message.ImPrivateMessageDubboService;
 import com.xy.lucky.rpc.api.database.session.ImSessionDubboService;
@@ -11,6 +13,9 @@ import com.xy.lucky.rpc.api.database.user.ImUserDataDubboService;
 import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.stereotype.Repository;
 
+import org.springframework.util.CollectionUtils;
+
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -33,6 +38,10 @@ public class ChatSessionRepositoryImpl implements ChatSessionRepository {
     private ImPrivateMessageDubboService privateMessageDubboService;
     @DubboReference
     private ImGroupMessageDubboService groupMessageDubboService;
+    @DubboReference
+    private ImFriendshipDubboService friendshipDubboService;
+    @DubboReference
+    private ImGroupMemberDubboService groupMemberDubboService;
 
     @Override
     public List<ImChatPo> listChatsByUserAndSequence(Long userId, Long sequence) {
@@ -113,5 +122,21 @@ public class ChatSessionRepositoryImpl implements ChatSessionRepository {
     public List<ImGroupMessagePo> listGroupMessages(Long sessionId, Long fromSequenceExclusive, int limit) {
         List<ImGroupMessagePo> list = groupMessageDubboService.queryList(sessionId, fromSequenceExclusive, limit);
         return list == null ? List.of() : list;
+    }
+
+    @Override
+    public List<ImFriendshipPo> listFriendships(Long userId, List<Long> friendIds) {
+        if (userId == null || CollectionUtils.isEmpty(friendIds)) {
+            return Collections.emptyList();
+        }
+        return friendshipDubboService.queryListByIds(userId, friendIds);
+    }
+
+    @Override
+    public List<ImGroupMemberPo> listMyMemberships(Long userId, List<Long> groupIds) {
+        if (userId == null || CollectionUtils.isEmpty(groupIds)) {
+            return Collections.emptyList();
+        }
+        return groupMemberDubboService.queryByUserAndGroups(userId, groupIds);
     }
 }

@@ -60,6 +60,12 @@ public class GatewayAuthProperties {
         private String blacklistKeyPrefix = "auth:token:blacklist:";
 
         /**
+         * 令牌版本校验（对接 Redis）：与 im-auth 的版本递增批量失效对齐——改密码/强制全端登出后，
+         * 版本落后的旧令牌应在网关这个强制点即时被拒，而非通行至自然过期。
+         */
+        private boolean checkTokenVersionEnabled = true;
+
+        /**
          * 防重放保护
          */
         private boolean replayProtectionEnabled = true;

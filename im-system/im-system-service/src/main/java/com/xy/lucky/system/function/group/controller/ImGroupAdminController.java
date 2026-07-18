@@ -1,0 +1,174 @@
+package com.xy.lucky.system.function.group.controller;
+
+import com.xy.lucky.system.framework.auth.RequirePermission;
+
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.xy.lucky.system.framework.common.dto.AdminStatusRequest;
+import com.xy.lucky.system.framework.common.dto.LookupOption;
+import com.xy.lucky.system.function.group.convert.GroupAdminConvert;
+import com.xy.lucky.system.function.group.dto.GroupAdminRequest;
+import com.xy.lucky.system.function.group.dto.GroupAdminVo;
+import com.xy.lucky.system.function.group.dto.GroupDetailVo;
+import com.xy.lucky.system.function.group.dto.GroupForbidQuery;
+import com.xy.lucky.system.function.group.dto.GroupMemberLogQuery;
+import com.xy.lucky.system.function.group.dto.GroupMemberPolicyQuery;
+import com.xy.lucky.system.function.group.dto.GroupMemberQuery;
+import com.xy.lucky.system.function.group.dto.GroupQuery;
+import com.xy.lucky.system.function.group.dto.GroupRequestQuery;
+import com.xy.lucky.system.function.group.service.ImGroupAdminService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import lombok.RequiredArgsConstructor;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+@Validated
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/{version}/im-admin/groups")
+@Tag(name = "ImGroupAdmin", description = "群、群成员、入群申请与群公告后台管理")
+@RequirePermission("im:group")
+public class ImGroupAdminController {
+
+    private final ImGroupAdminService groupAdminService;
+    private final GroupAdminConvert groupAdminConvert;
+
+    @PostMapping("/page")
+    @Operation(summary = "分页查询群")
+    public Page<GroupAdminVo.Group> pageGroups(@Valid @RequestBody GroupQuery query) {
+        return groupAdminConvert.toGroupPage(groupAdminService.pageGroups(query));
+    }
+
+    @GetMapping("/options")
+    @Operation(summary = "搜索群下拉选项")
+    public List<LookupOption> options(@RequestParam(required = false) String keyword) {
+        return groupAdminService.lookupGroups(keyword);
+    }
+
+    @GetMapping("/{groupId}")
+    @Operation(summary = "查询群详情")
+    public GroupDetailVo detail(@PathVariable @NotNull @Positive Long groupId) {
+        return groupAdminService.detail(groupId);
+    }
+
+    @PutMapping
+    @Operation(summary = "创建或更新群基础信息")
+    public Boolean saveGroup(@Valid @RequestBody GroupAdminRequest.SaveGroup request) {
+        return groupAdminService.saveGroup(groupAdminConvert.toPo(request));
+    }
+
+    @PutMapping("/status")
+    @Operation(summary = "封禁、恢复或删除群")
+    public Boolean updateStatus(@Valid @RequestBody AdminStatusRequest request) {
+        return groupAdminService.updateGroupStatus(request);
+    }
+
+    @PutMapping("/profile")
+    @Operation(summary = "更新群扩展资料")
+    public Boolean saveGroupProfile(@Valid @RequestBody GroupAdminRequest.SaveProfile request) {
+        return groupAdminService.saveGroupProfile(groupAdminConvert.toPo(request));
+    }
+
+    @PostMapping("/members/page")
+    @Operation(summary = "分页查询群成员")
+    public Page<GroupAdminVo.Member> pageMembers(@Valid @RequestBody GroupMemberQuery query) {
+        return groupAdminConvert.toMemberPage(groupAdminService.pageMembers(query));
+    }
+
+    @PutMapping("/members")
+    @Operation(summary = "新增或更新群成员")
+    public Boolean saveMember(@Valid @RequestBody GroupAdminRequest.SaveMember request) {
+        return groupAdminService.saveMember(groupAdminConvert.toPo(request));
+    }
+
+    @PutMapping("/members/status")
+    @Operation(summary = "禁言、封禁、踢出或恢复群成员")
+    public Boolean updateMemberStatus(@Valid @RequestBody AdminStatusRequest request) {
+        return groupAdminService.updateMemberStatus(request);
+    }
+
+    @PostMapping("/requests/page")
+    @Operation(summary = "分页查询入群申请")
+    public Page<GroupAdminVo.Request> pageGroupRequests(@Valid @RequestBody GroupRequestQuery query) {
+        return groupAdminConvert.toRequestPage(groupAdminService.pageGroupRequests(query));
+    }
+
+    @PutMapping("/requests/handle")
+    @Operation(summary = "后台处理入群申请")
+    public Boolean handleGroupRequest(@Valid @RequestBody AdminStatusRequest request) {
+        return groupAdminService.handleGroupRequest(request);
+    }
+
+    @PostMapping("/notices/page")
+    @Operation(summary = "分页查询群公告")
+    public Page<GroupAdminVo.Notice> pageGroupNotices(@Valid @RequestBody GroupRequestQuery query) {
+        return groupAdminConvert.toNoticePage(groupAdminService.pageGroupNotices(query));
+    }
+
+    @PutMapping("/notices")
+    @Operation(summary = "创建或更新群公告")
+    public Boolean saveGroupNotice(@Valid @RequestBody GroupAdminRequest.SaveNotice request) {
+        return groupAdminService.saveGroupNotice(groupAdminConvert.toPo(request));
+    }
+
+    @DeleteMapping("/notices/{id}")
+    @Operation(summary = "删除群公告")
+    public Boolean deleteGroupNotice(@PathVariable @NotNull Long id) {
+        return groupAdminService.deleteGroupNotice(id);
+    }
+
+    @PostMapping("/forbids/page")
+    @Operation(summary = "分页查询群禁言记录")
+    public Page<GroupAdminVo.Forbid> pageForbids(@Valid @RequestBody GroupForbidQuery query) {
+        return groupAdminConvert.toForbidPage(groupAdminService.pageForbids(query));
+    }
+
+    @PutMapping("/forbids")
+    @Operation(summary = "新增或更新群禁言记录")
+    public Boolean saveForbid(@Valid @RequestBody GroupAdminRequest.SaveForbid request) {
+        return groupAdminService.saveForbid(groupAdminConvert.toPo(request));
+    }
+
+    @DeleteMapping("/forbids/{id}")
+    @Operation(summary = "解除群禁言")
+    public Boolean deleteForbid(@PathVariable @NotNull Long id) {
+        return groupAdminService.deleteForbid(id);
+    }
+
+    @PostMapping("/member-logs/page")
+    @Operation(summary = "分页查询群成员变更日志")
+    public Page<GroupAdminVo.MemberLog> pageMemberLogs(@Valid @RequestBody GroupMemberLogQuery query) {
+        return groupAdminConvert.toMemberLogPage(groupAdminService.pageMemberLogs(query));
+    }
+
+    @PostMapping("/member-policies/page")
+    @Operation(summary = "分页查询群成员策略")
+    public Page<GroupAdminVo.MemberPolicy> pageMemberPolicies(@Valid @RequestBody GroupMemberPolicyQuery query) {
+        return groupAdminConvert.toMemberPolicyPage(groupAdminService.pageMemberPolicies(query));
+    }
+
+    @PutMapping("/member-policies")
+    @Operation(summary = "新增或更新群成员策略")
+    public Boolean saveMemberPolicy(@Valid @RequestBody GroupAdminRequest.SaveMemberPolicy request) {
+        return groupAdminService.saveMemberPolicy(groupAdminConvert.toPo(request));
+    }
+
+    @DeleteMapping("/member-policies/{id}")
+    @Operation(summary = "删除群成员策略")
+    public Boolean deleteMemberPolicy(@PathVariable @NotNull Long id) {
+        return groupAdminService.deleteMemberPolicy(id);
+    }
+}

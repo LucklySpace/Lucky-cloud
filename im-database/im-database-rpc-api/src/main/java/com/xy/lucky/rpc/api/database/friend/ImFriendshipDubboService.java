@@ -48,10 +48,29 @@ public interface ImFriendshipDubboService {
     /**
      * 更新好友关系
      *
+     * <p>注意：走 {@code updateById}，在全局 {@code field-strategy: NOT_EMPTY} 下
+     * null/"" 字段会被跳过，只能用于「设值」不能用于「清空」。清空语义见
+     * {@link #updateRemark(Long, Long, String)}。
+     *
      * @param friendship 好友关系信息
      * @return 是否保存成功
      */
     Boolean modify(ImFriendshipPo friendship);
+
+    /**
+     * 更新好友备注（私有，仅 userId 本人可见）。
+     *
+     * <p>单独成方法而非复用 {@link #modify}：全局 {@code field-strategy: NOT_EMPTY} 会让
+     * {@code updateById} 跳过 null/"" 字段，导致「清空备注」写不进去。本方法用显式
+     * {@code lambdaUpdate().set(...)} 绕过 field-strategy，null 会真正落库为 NULL；
+     * 同时只触碰 remark 一列，不会误伤并发写入的其它字段。
+     *
+     * @param userId   用户ID
+     * @param friendId 好友ID
+     * @param remark   备注内容；null 表示清空备注
+     * @return 是否更新成功（关系不存在时为 false）
+     */
+    Boolean updateRemark(Long userId, Long friendId, String remark);
 
     /**
      * 删除好友关系

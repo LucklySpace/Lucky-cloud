@@ -1,0 +1,42 @@
+package com.xy.lucky.message.sensitive;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.connection.RedisConnection;
+import org.springframework.data.redis.connection.RedisHashCommands;
+import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.core.StringRedisTemplate;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.AdditionalMatchers.aryEq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class SensitiveWordHitRecorderTest {
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void aggregatesHitsBeforeWritingRedisPipeline() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        RedisConnection connection = mock(RedisConnection.class);
+        RedisHashCommands hashes = mock(RedisHashCommands.class);
+        when(connection.hashCommands()).thenReturn(hashes);
+        when(redis.executePipelined(any(RedisCallback.class))).thenAnswer(invocation -> {
+            RedisCallback<Object> callback = invocation.getArgument(0);
+            callback.doInRedis(connection);
+            return List.of();
+        });
+        SensitiveWordHitRecorder recorder = new SensitiveWordHitRecorder(redis);
+
+        recorder.record(List.of("广告词", "广告词", "拦截词"));
+        recorder.flush();
+
+        byte[] key = SensitiveWordHitRecorder.HIT_COUNT_KEY.getBytes(StandardCharsets.UTF_8);
+        verify(hashes).hIncrBy(aryEq(key), aryEq("广告词".getBytes(StandardCharsets.UTF_8)), eq(2L));
+        verify(hashes).hIncrBy(aryEq(key), aryEq("拦截词".getBytes(StandardCharsets.UTF_8)), eq(1L));
+    }
+}

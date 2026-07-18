@@ -1,0 +1,49 @@
+spring:
+  main:
+    web-application-type: servlet
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    system:
+      driver-class-name: org.postgresql.Driver
+      url: ${IM_SYSTEM_DB_URL:jdbc:postgresql://127.0.0.1:5432/im-system}
+      username: ${DB_USERNAME:lucky}
+      password: ${DB_PASSWORD:lucky}
+    im:
+      driver-class-name: org.postgresql.Driver
+      url: ${IM_CORE_DB_URL:jdbc:postgresql://127.0.0.1:5432/im-core}
+      username: ${DB_USERNAME:lucky}
+      password: ${DB_PASSWORD:lucky}
+
+mybatis-plus:
+  global-config:
+    banner: false
+    db-config:
+      id-type: assign_id
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+  configuration:
+    map-underscore-to-camel-case: true
+
+lucky:
+  im:
+    system:
+      security:
+        jwt-secret: ${JWT_SECRET:lucky-im-system-jwt-secret-change-in-production-32bytes}
+        allow-unsigned-user-header: false
+      cors:
+        allowed-origin-patterns: ${IM_SYSTEM_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:5173,http://127.0.0.1:5173}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs

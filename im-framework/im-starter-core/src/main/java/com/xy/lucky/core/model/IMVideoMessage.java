@@ -31,7 +31,14 @@ public class IMVideoMessage extends IMessage implements Serializable {
     private String toId;
 
     /**
-     * 信令/媒体地址（SDP、candidate 或媒体 URL 等）
+     * 通话房间号。主被叫据此加入同一 im-meet 房间并拿到媒体会话（provider + token/URL）。
+     * 1:1 缺省由服务端按 {@code p2p-<两 id 字典序>} 补全（与客户端 buildP2PLiveKitRoomId 一致）；群聊为 groupId。
+     */
+    private String roomId;
+
+    /**
+     * 信令/媒体地址（SDP、candidate 或媒体 URL 等）。
+     * 注：provider 模式下媒体由 SRS/LiveKit 直连，SDP/candidate 不再经此中转，仅保留兼容字段。
      */
     private String url;
 

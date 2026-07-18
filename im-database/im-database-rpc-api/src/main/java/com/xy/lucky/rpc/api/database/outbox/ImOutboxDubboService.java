@@ -43,6 +43,19 @@ public interface ImOutboxDubboService {
     Boolean modifyByShard(ImOutboxPo fields, Long id, Long shardKey);
 
     /**
+     * 原子领取一条待补投记录（防多实例重复领取）：仅当记录仍为指定状态且 next_try_time 仍陈旧时，
+     * 把 next_try_time 续租到 leaseUntil；命中(更新 1 行)返回 true，未命中(已被他人领取/状态已变)返回 false。
+     *
+     * @param id                outbox 主键
+     * @param shardKey          分片键
+     * @param status            期望状态(通常 PENDING)
+     * @param dueBeforeEpochMs   仅领取 next_try_time <= 此刻(或为 null)的陈旧记录
+     * @param leaseUntilEpochMs  领取成功后把 next_try_time 推进到此刻
+     * @return 是否由本次调用成功领取
+     */
+    boolean claimForRecovery(Long id, Long shardKey, Short status, Long dueBeforeEpochMs, Long leaseUntilEpochMs);
+
+    /**
      * 保存消息
      *
      * @param outboxPo 消息信息

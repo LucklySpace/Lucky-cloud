@@ -6,10 +6,12 @@ import com.xy.lucky.auth.api.dto.LoginDto;
 import com.xy.lucky.auth.api.dto.PasswordEncodeQueryDto;
 import com.xy.lucky.auth.api.dto.QrCodeQueryDto;
 import com.xy.lucky.auth.api.dto.QrCodeScanDto;
+import com.xy.lucky.auth.api.dto.SliderCaptchaChallengeQueryDto;
 import com.xy.lucky.auth.api.dto.SmsSendQueryDto;
 import com.xy.lucky.auth.api.vo.AuthRefreshTokenVo;
 import com.xy.lucky.auth.api.vo.LoginVo;
 import com.xy.lucky.auth.api.vo.QRCodeVo;
+import com.xy.lucky.auth.api.vo.SliderCaptchaChallengeVo;
 import com.xy.lucky.auth.api.vo.UserVo;
 import com.xy.lucky.auth.security.config.RSAKeyProperties;
 import com.xy.lucky.auth.service.AuthService;
@@ -98,14 +100,42 @@ public class AuthController {
     }
 
     @GetMapping("/sms")
-    @Operation(summary = "发送登录验证码", description = "校验手机号合法性并发送 6 位数字验证码（含频率限制）")
+    @Operation(summary = "发送登录验证码", description = "校验滑动验证码、手机号合法性并发送 6 位数字验证码（含频率限制）")
     @Parameters({
-            @Parameter(name = "phone", description = "手机号码", required = true, in = ParameterIn.QUERY)
+            @Parameter(name = "phone", description = "手机号码", required = true, in = ParameterIn.QUERY),
+            @Parameter(name = "captchaChallengeId", description = "滑动验证码 challenge ID", required = true, in = ParameterIn.QUERY),
+            @Parameter(name = "captchaToken", description = "滑动验证码一次性 token", required = true, in = ParameterIn.QUERY),
+            @Parameter(name = "captchaDurationMs", description = "滑动耗时，毫秒", required = true, in = ParameterIn.QUERY),
+            @Parameter(name = "captchaDistance", description = "滑动距离，像素", required = true, in = ParameterIn.QUERY),
+            @Parameter(name = "captchaTrack", description = "滑动轨迹采样", required = true, in = ParameterIn.QUERY),
+            @Parameter(name = "captchaSignature", description = "滑动轨迹签名", required = true, in = ParameterIn.QUERY)
     })
     public Boolean sms(@Valid @ModelAttribute SmsSendQueryDto query, HttpServletRequest request) {
         String clientIp = RequestContextUtil.resolveClientIp(request);
         String deviceId = RequestContextUtil.resolveDeviceId(request, clientIp);
-        return authService.sendSms(query.getPhone(), clientIp, deviceId);
+        return authService.sendSms(
+                query.getPhone(),
+                clientIp,
+                deviceId,
+                query.getCaptchaChallengeId(),
+                query.getCaptchaToken(),
+                query.getCaptchaDurationMs(),
+                query.getCaptchaDistance(),
+                query.getCaptchaTrack(),
+                query.getCaptchaSignature());
+    }
+
+    @GetMapping("/slider/challenge")
+    @Operation(summary = "签发滑动验证码 challenge", description = "签发短信发送前置的一次性滑动验证码 token")
+    @Parameters({
+            @Parameter(name = "phone", description = "手机号码", required = true, in = ParameterIn.QUERY)
+    })
+    public SliderCaptchaChallengeVo sliderChallenge(
+            @Valid @ModelAttribute SliderCaptchaChallengeQueryDto query,
+            HttpServletRequest request) {
+        String clientIp = RequestContextUtil.resolveClientIp(request);
+        String deviceId = RequestContextUtil.resolveDeviceId(request, clientIp);
+        return authService.issueSliderCaptcha(query.getPhone(), clientIp, deviceId);
     }
 
     @GetMapping("/publickey")
@@ -147,7 +177,7 @@ public class AuthController {
     @Parameters({
             @Parameter(name = "password", description = "密码原文", required = true, in = ParameterIn.QUERY)
     })
-    public String passwordEncode(@Valid @ModelAttribute PasswordEncodeQueryDto query) throws Exception {
+    public String passwordEncode(@Valid @RequestBody PasswordEncodeQueryDto query) throws Exception {
         return RSAUtil.encrypt(query.getPassword(), rsaKeyProperties.getPublicKeyStr());
     }
 }

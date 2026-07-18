@@ -7,6 +7,7 @@ import com.xy.lucky.auth.api.vo.AuthRefreshTokenVo;
 import com.xy.lucky.auth.api.vo.ConnectEndpointVo;
 import com.xy.lucky.auth.api.vo.LoginVo;
 import com.xy.lucky.auth.api.vo.QRCodeVo;
+import com.xy.lucky.auth.api.vo.SliderCaptchaChallengeVo;
 import com.xy.lucky.auth.api.vo.UserVo;
 import com.xy.lucky.auth.domain.dto.AuthTokenPair;
 import com.xy.lucky.auth.domain.mapper.AuthTokenMapper;
@@ -25,6 +26,7 @@ import com.xy.lucky.auth.security.token.UserAuthenticationToken;
 import com.xy.lucky.auth.service.AuthService;
 import com.xy.lucky.auth.service.AuthTokenService;
 import com.xy.lucky.auth.service.RateLimitService;
+import com.xy.lucky.auth.service.SliderCaptchaService;
 import com.xy.lucky.auth.service.SmsService;
 import com.xy.lucky.auth.service.TokenVersionService;
 import com.xy.lucky.auth.utils.QRCodeUtil;
@@ -113,6 +115,7 @@ public class AuthServiceImpl implements AuthService {
     private final TokenVersionService tokenVersionService;
     private final DiscoveryClient discoveryClient;
     private final SmsService smsService;
+    private final SliderCaptchaService sliderCaptchaService;
     private final CryptoHelper cryptoHelper;
     private final PasswordEncoder passwordEncoder;
     private final TaskExecutor taskExecutor;
@@ -673,8 +676,46 @@ public class AuthServiceImpl implements AuthService {
      * @return true 表示发送成功
      */
     @Override
-    public Boolean sendSms(String phone, String clientIp, String deviceId) {
+    public SliderCaptchaChallengeVo issueSliderCaptcha(String phone, String clientIp, String deviceId) {
+        return sliderCaptchaService.issue(phone, clientIp, deviceId);
+    }
+
+    /**
+     * 发送短信验证码
+     *
+     * @param phone              手机号
+     * @param clientIp           客户端 IP
+     * @param deviceId           设备 ID
+     * @param captchaChallengeId 滑动验证码 challenge ID
+     * @param captchaToken       滑动验证码一次性 token
+     * @param captchaDurationMs  滑动耗时
+     * @param captchaDistance    滑动距离
+     * @param captchaTrack       滑动轨迹
+     * @param captchaSignature   滑动签名
+     * @return true 表示发送成功
+     */
+    @Override
+    public Boolean sendSms(
+            String phone,
+            String clientIp,
+            String deviceId,
+            String captchaChallengeId,
+            String captchaToken,
+            long captchaDurationMs,
+            int captchaDistance,
+            String captchaTrack,
+            String captchaSignature) {
         try {
+            sliderCaptchaService.verifyAndConsume(
+                    captchaChallengeId,
+                    captchaToken,
+                    phone,
+                    clientIp,
+                    deviceId,
+                    captchaDurationMs,
+                    captchaDistance,
+                    captchaTrack,
+                    captchaSignature);
             return smsService.sendMessage(phone, clientIp, deviceId);
         } catch (AuthenticationFailException ex) {
             throw ex;

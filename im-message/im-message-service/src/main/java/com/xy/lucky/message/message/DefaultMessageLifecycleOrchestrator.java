@@ -2,6 +2,8 @@ package com.xy.lucky.message.message;
 
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.domain.po.ImOutboxPo;
+import com.xy.lucky.core.enums.IMessageType;
+import com.xy.lucky.core.model.IMOnlineDevice;
 import com.xy.lucky.core.model.IMRegisterUser;
 import com.xy.lucky.core.model.IMessageWrap;
 import com.xy.lucky.message.message.dispatch.LightweightTimeWheel;
@@ -12,7 +14,7 @@ import com.xy.lucky.message.message.offline.OfflineMessageRecord;
 import com.xy.lucky.message.message.offline.OfflineMessageService;
 import com.xy.lucky.message.message.offline.PendingOfflineMessage;
 import com.xy.lucky.message.message.outbox.OutboxRecordService;
-import com.xy.lucky.message.message.status.MessageStatusService;
+import com.xy.lucky.message.push.OfflinePushTrigger;
 import com.xy.lucky.message.utils.RedisUtil;
 import com.xy.lucky.mq.rabbit.core.RabbitTemplateFactory;
 import com.xy.lucky.utils.json.JacksonUtils;
@@ -30,11 +32,13 @@ import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -45,7 +49,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 默认消息生命周期编排器。
- * 统一承接消息实时分发、在线推送、离线存储补发、状态同步确认、重试失败处理。
+ * 统一承接消息实时分发、在线推送、离线存储补发、确认(ACK)与重试失败处理。
  */
 @Slf4j
 @Component
@@ -53,16 +57,18 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
 
     private static final String OUTBOX_MARK_KEY_PREFIX = "im:outbox:delivered:";
     private static final int OFFLINE_REPLAY_BATCH_SIZE = 200;
+    /** 单次补投最多循环几批（200×20=4000），防超大 backlog 单次调用长时间占用线程。 */
+    private static final int OFFLINE_REPLAY_MAX_BATCHES = 20;
     private static final String QUEUE_FULL_REASON = "dispatch queue full";
 
     private final RedisUtil redisUtil;
     private final RabbitTemplateFactory rabbitTemplateFactory;
-    private final MessageStatusService messageStatusService;
     private final OfflineMessageService offlineMessageService;
     private final OutboxRecordService outboxRecordService;
     private final MessageMetricsRecorder messageMetricsRecorder;
     private final ExecutorService messagePushExecutor;
     private final ScheduledExecutorService scheduledExecutor;
+    private final OfflinePushTrigger offlinePushTrigger;
 
     private volatile List<BlockingQueue<MessageDispatchTask>> dispatchQueues = List.of();
     private final AtomicLong notificationSeq = new AtomicLong();
@@ -116,20 +122,20 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     public DefaultMessageLifecycleOrchestrator(
             RedisUtil redisUtil,
             RabbitTemplateFactory rabbitTemplateFactory,
-            MessageStatusService messageStatusService,
             OfflineMessageService offlineMessageService,
             OutboxRecordService outboxRecordService,
             MessageMetricsRecorder messageMetricsRecorder,
             @Qualifier("messagePushExecutor") ExecutorService messagePushExecutor,
-            @Qualifier("scheduledExecutor") ScheduledExecutorService scheduledExecutor) {
+            @Qualifier("scheduledExecutor") ScheduledExecutorService scheduledExecutor,
+            OfflinePushTrigger offlinePushTrigger) {
         this.redisUtil = redisUtil;
         this.rabbitTemplateFactory = rabbitTemplateFactory;
-        this.messageStatusService = messageStatusService;
         this.offlineMessageService = offlineMessageService;
         this.outboxRecordService = outboxRecordService;
         this.messageMetricsRecorder = messageMetricsRecorder;
         this.messagePushExecutor = messagePushExecutor;
         this.scheduledExecutor = scheduledExecutor;
+        this.offlinePushTrigger = offlinePushTrigger;
     }
 
     /**
@@ -185,7 +191,6 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         if (CollectionUtils.isEmpty(deduplicatedUserIds)) {
             return;
         }
-        messageStatusService.markPending(messageId, deduplicatedUserIds);
         RoutingPlan plan = resolveRoutingPlan(deduplicatedUserIds);
         for (Map.Entry<String, List<String>> entry : plan.onlineBrokerUsers.entrySet()) {
             enqueueOnlineDispatch(messageType, payload, messageId, sessionId, entry.getKey(), entry.getValue());
@@ -213,6 +218,9 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                     .build()));
         }
         offlineMessageService.storeBatch(items);
+        // 离线库已落，重连补投有保障；同时触发系统推送唤起 App（被杀/后台时的唯一触达）。
+        // 异步 + 不抛异常，绝不影响上面的离线补投主链路。
+        offlinePushTrigger.onOffline(offlineUsers, messageType, payload, messageId);
     }
 
     /**
@@ -270,7 +278,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     }
 
     /**
-     * 记录客户端 ACK，驱动消息状态从投递完成推进到已确认。
+     * 记录客户端 ACK：从该用户离线队列移除已确认消息，避免重连后重复补投。
      *
      * @param messageId 消息 ID
      * @param userId    用户 ID
@@ -280,12 +288,17 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         if (!StringUtils.hasText(messageId) || !StringUtils.hasText(userId)) {
             return;
         }
-        messageStatusService.acknowledge(messageId, userId);
         offlineMessageService.acknowledgeDelivered(userId, messageId);
-        // 群消息有多个 broker 的 outbox 记录，不能在单个用户 ACK 时
-        // 通过 markDeliveredByMessageId 批量标记所有 broker 的 outbox 为 delivered。
-        // outbox 的投递追踪由 onConfirm → markSent 按单个 outboxId 粒度管理，
-        // 此处仅更新用户维度的消息状态即可。
+        // 送达确认(A 档)：客户端 ACK 把该 messageId 仍处 SENT 的 outbox 记录推进到 DELIVERED。
+        // 1:1 精确；群聊为粗粒度——任一成员 ACK 即标记（不逐成员，逐成员需回执表）。幂等，重复 ACK 空操作。
+        // 推进失败不能影响离线清理主链路，故吞异常。
+        try {
+            if (outboxRecordService.markDeliveredByMessageId(messageId)) {
+                messageMetricsRecorder.onDelivered();
+            }
+        } catch (Exception e) {
+            log.warn("标记送达(DELIVERED)失败(忽略): messageId={}, userId={}, err={}", messageId, userId, e.getMessage());
+        }
     }
 
     /**
@@ -299,13 +312,30 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
             return;
         }
         IMRegisterUser onlineUser = getOnlineUser(userId);
-        if (onlineUser == null || !StringUtils.hasText(onlineUser.getBrokerId())) {
+        Set<String> brokers = onlineUser == null ? Set.of() : onlineUser.allBrokerIds();
+        if (brokers.isEmpty()) {
             return;
         }
-        List<OfflineMessageRecord> records = offlineMessageService.pull(userId, OFFLINE_REPLAY_BATCH_SIZE);
-        for (OfflineMessageRecord record : records) {
-            // 离线记录不带 sessionId → 传 null，outbox 层按 messageId 兜底分片
-            enqueueDispatch(String.valueOf(record.messageId()), null, onlineUser.getBrokerId(), List.of(userId), record.payload(), 0, System.currentTimeMillis());
+        // 分页补投：循环拉取直到拉空，避免大 backlog(>单批)被静默漏补；硬上限防单次调用长时间占用线程。
+        for (int batch = 0; batch < OFFLINE_REPLAY_MAX_BATCHES; batch++) {
+            List<OfflineMessageRecord> records = offlineMessageService.pull(userId, OFFLINE_REPLAY_BATCH_SIZE);
+            if (CollectionUtils.isEmpty(records)) {
+                break;
+            }
+            for (OfflineMessageRecord record : records) {
+                // 补投同样要覆盖该用户的全部在线端所在节点，否则只有一个端能收到补发
+                for (String broker : brokers) {
+                    // 离线记录不带 sessionId → 传 null，outbox 层按 messageId 兜底分片
+                    enqueueDispatch(String.valueOf(record.messageId()), null, broker, List.of(userId),
+                            record.payload(), 0, System.currentTimeMillis());
+                }
+            }
+            // 已持久化入 outbox（createPending 阻塞到落库）→ 释放 DB claim，消除 5min claim 过期后的重复下发。
+            // Redis 兜底记录无 offlineId/lockToken，ack 天然过滤（Redis pull 本就是破坏性 LTRIM）。
+            offlineMessageService.ack(userId, records);
+            if (records.size() < OFFLINE_REPLAY_BATCH_SIZE) {
+                break;
+            }
         }
     }
 
@@ -357,12 +387,14 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         // mandatory=true 时无匹配队列：Broker 先 return 再 ack，只看 ack 会把丢弃的消息误判为投递成功
         ReturnedMessage returned = correlationData.getReturned();
         if (returned != null) {
-            scheduleRetry(task, returned.getReplyText());
+            // NO_ROUTE = 接收方当前无可路由队列(离线/未连某节点)。直接转离线，不走 broker 重试：
+            // 对离线用户反复重投同一路由键是徒劳的「重复投递」，且把老消息推后重发会打乱时序；
+            // 离线消息由接收方重连时按 sequence 有序拉取，既不丢也不乱序。
+            handleUnroutable(task, returned.getReplyText());
             return;
         }
         if (confirm != null && confirm.isAck()) {
             outboxRecordService.markSent(task.outboxId(), shardKeyOf(task), task.attempt() + 1);
-            messageStatusService.markDelivered(task.messageId(), task.userIds());
             messageMetricsRecorder.onDispatchSuccess(java.time.Duration.ofMillis(System.currentTimeMillis() - task.firstEnqueueAt()));
             return;
         }
@@ -381,9 +413,19 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                 returnedMessage.getExchange(), returnedMessage.getRoutingKey(), returnedMessage.getReplyText());
     }
 
+    /**
+     * 处理无法路由(NO_ROUTE)：接收方当前无可路由队列(离线/未连)。
+     * 置 DLX 终态并转离线存储——不再 broker 重试，从根上消除对离线用户的重复投递与时序错乱。
+     */
+    private void handleUnroutable(MessageDispatchTask task, String reason) {
+        outboxRecordService.markDlx(task.outboxId(), shardKeyOf(task), task.attempt() + 1, reason);
+        storeOfflinePayloadForUsers(task.userIds(), task.messageId(), task.payload());
+    }
+
     private void scheduleRetry(MessageDispatchTask task, String reason) {
         if (task.attempt() + 1 > maxRetry) {
-            messageStatusService.markFailed(task.messageId(), task.userIds(), reason);
+            log.warn("消息投递重试耗尽，转离线补投: messageId={}, users={}, reason={}",
+                    task.messageId(), task.userIds() == null ? 0 : task.userIds().size(), reason);
             outboxRecordService.markDlx(task.outboxId(), shardKeyOf(task), task.attempt() + 1, reason);
             messageMetricsRecorder.onDispatchFailed(java.time.Duration.ofMillis(System.currentTimeMillis() - task.firstEnqueueAt()));
             storeOfflinePayloadForUsers(task.userIds(), task.messageId(), task.payload());
@@ -548,10 +590,18 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
             if (CollectionUtils.isEmpty(records)) {
                 return;
             }
+            // 领取即续租：把本批记录的 next_try_time 推进一个陈旧窗口，使其在重投落定前对下一轮扫描不可见，
+            // 消除「同一条记录被连续多轮扫描重复领取 → 重复发布」的放大（重复投递根因）。
+            long leaseUntil = now + Math.max(1000L, outboxRecoveryStaleMs);
             int recovered = 0;
             for (ImOutboxPo record : records) {
                 if (record == null || record.getId() == null || record.getMessageId() == null
                         || !StringUtils.hasText(record.getRoutingKey()) || record.getPayload() == null) {
+                    continue;
+                }
+                // 原子领取：DB 条件更新，仅 PENDING 且 next_try_time 仍陈旧才领到并续租。
+                // 并发多实例只有一个能领到该记录，未领到(已被他人领/状态已变)则跳过 → 跨实例杜绝重复投递。
+                if (!outboxRecordService.claimForRecovery(record.getId(), record.getShardKey(), dueBefore, leaseUntil)) {
                     continue;
                 }
                 String payload = payloadToString(record.getPayload());
@@ -605,8 +655,9 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
      * 将离线用户消息落库到 Redis，供后续上线补发。
      */
     private void storeOfflineMessage(String userId, String messageId, Integer messageType, String payload) {
+        // 防御性解析：messageId 异常(非雪花)不应让 confirm 回调抛 NFE 中断投递
         offlineMessageService.store(userId, OfflineMessageRecord.builder()
-                .messageId(messageId != null ? Long.valueOf(messageId) : null)
+                .messageId(parseLongOrNull(messageId))
                 .messageType(messageType)
                 .payload(payload)
                 .build());
@@ -619,6 +670,86 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         for (String userId : userIds) {
             storeOfflineMessage(userId, messageId, null, payload);
         }
+        // 曾在线但投递重试耗尽，等价于离线：同样触发系统推送。dispatch 阶段该用户在线故未推过，
+        // 此处是唯一推送点；幂等键 messageId+userId 保证不与其它路径重复。
+        offlinePushTrigger.onOffline(userIds, null, payload, messageId);
+    }
+
+    /**
+     * 「已登录设备」列表：直接读在线注册表，不落库——它表达的是<b>此刻还连着的端</b>，
+     * 不是历史登录记录（用户杀进程/断网后该端即从列表消失）。
+     *
+     * <p>每组至多一台是注册表的键结构决定的（按 DeviceGroup 存），不是这里筛出来的。
+     */
+    @Override
+    public List<IMOnlineDevice> queryOnlineDevices(String userId, String currentDevice) {
+        if (!StringUtils.hasText(userId)) {
+            return List.of();
+        }
+        IMRegisterUser registerUser = getOnlineUser(userId);
+        if (registerUser == null || registerUser.getDrivers() == null) {
+            return List.of();
+        }
+        List<IMOnlineDevice> devices = new ArrayList<>(registerUser.getDrivers().size());
+        for (Map.Entry<String, IMRegisterUser.Driver> entry : registerUser.getDrivers().entrySet()) {
+            IMRegisterUser.Driver driver = entry.getValue();
+            if (driver == null) {
+                continue;
+            }
+            // 「本机」按 deviceType 判定：同组只可能有一台，故 type 相同即同一端
+            boolean current = StringUtils.hasText(currentDevice)
+                    && currentDevice.equalsIgnoreCase(driver.deviceType());
+            // loginTime 在注册表里以 String 承载（Redis 双读兼容，见 IMRegisterUser.Driver），
+            // 出口转回 Long，让 API 给客户端的是数字；脏值/缺失一律当未知（null）
+            devices.add(new IMOnlineDevice(entry.getKey(), driver.deviceType(),
+                    parseLoginTime(driver.loginTime()), current));
+        }
+        // 登录时间倒序（新登录在前）；灰度期老记录无 loginTime，排最后而不是被丢掉
+        devices.sort(Comparator.comparing(IMOnlineDevice::loginTime,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+        return devices;
+    }
+
+    /** 注册表里的 loginTime 是字符串；转 Long 供展示与排序，非法/缺失一律 null（当作未知，不抛）。 */
+    private Long parseLoginTime(String loginTime) {
+        if (!StringUtils.hasText(loginTime)) {
+            return null;
+        }
+        try {
+            return Long.parseLong(loginTime.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    @Override
+    public void forceLogoutDevice(String userId, String deviceType) {
+        if (!StringUtils.hasText(userId) || !StringUtils.hasText(deviceType)) {
+            return;
+        }
+        IMRegisterUser registerUser = getOnlineUser(userId);
+        Set<String> brokers = registerUser == null ? Set.of() : registerUser.allBrokerIds();
+        if (brokers.isEmpty()) {
+            log.debug("用户 {} 无在线端，忽略踢出: deviceType={}", userId, deviceType);
+            return;
+        }
+        // 广播到该用户所有 broker：目标 channel 只在其中一个节点上，其余节点 removeChannel 找不到即空操作。
+        // 这样无需先定位节点，也不会因注册表与真实连接短暂不一致而踢空。
+        IMessageWrap<Object> wrap = new IMessageWrap<>()
+                .setCode(IMessageType.FORCE_LOGOUT.getCode())
+                .setIds(List.of(userId))
+                .setDeviceType(deviceType)
+                .setMessage("您的账号已在该设备退出登录");
+        String payload = JacksonUtils.toJSONString(wrap);
+        for (String broker : brokers) {
+            try {
+                rabbitTemplate.convertAndSend(IMConstant.MQ_EXCHANGE_NAME, broker, payload);
+            } catch (Exception e) {
+                log.warn("踢出指令投递失败: userId={}, deviceType={}, broker={}, err={}",
+                        userId, deviceType, broker, e.getMessage());
+            }
+        }
+        log.info("踢出指令已投递: userId={}, deviceType={}, brokers={}", userId, deviceType, brokers);
     }
 
     private IMRegisterUser getOnlineUser(String userId) {
@@ -656,14 +787,25 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         }
     }
 
+    /**
+     * 解析路由计划：把目标用户按其**全部在线端所在的 broker** 分组。
+     * <p>
+     * 多端可能分别连在不同 connect 节点，故一个用户可同时出现在多个 broker 分组下——每个节点只向
+     * 本地 channel 投递，不会重复。仅当用户所有端都不在线（无任何 broker）时才计入 offlineUsers。
+     */
     private RoutingPlan resolveRoutingPlan(List<String> userIds) {
         if (userIds.size() == 1) {
             String userId = userIds.getFirst();
             IMRegisterUser registerUser = getOnlineUser(userId);
-            if (registerUser == null || !StringUtils.hasText(registerUser.getBrokerId())) {
+            Set<String> brokers = registerUser == null ? Set.of() : registerUser.allBrokerIds();
+            if (brokers.isEmpty()) {
                 return new RoutingPlan(Map.of(), List.of(userId));
             }
-            return new RoutingPlan(Map.of(registerUser.getBrokerId(), List.of(userId)), List.of());
+            Map<String, List<String>> plan = new HashMap<>(brokers.size());
+            for (String broker : brokers) {
+                plan.put(broker, List.of(userId));
+            }
+            return new RoutingPlan(plan, List.of());
         }
         List<String> keys = new ArrayList<>(userIds.size());
         for (String userId : userIds) {
@@ -676,11 +818,14 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
             String userId = userIds.get(i);
             Object record = onlineRecords != null && onlineRecords.size() > i ? onlineRecords.get(i) : null;
             IMRegisterUser registerUser = toRegisterUser(record);
-            if (registerUser == null || !StringUtils.hasText(registerUser.getBrokerId())) {
+            Set<String> brokers = registerUser == null ? Set.of() : registerUser.allBrokerIds();
+            if (brokers.isEmpty()) {
                 offlineUsers.add(userId);
                 continue;
             }
-            onlineBrokerUsers.computeIfAbsent(registerUser.getBrokerId(), key -> new ArrayList<>()).add(userId);
+            for (String broker : brokers) {
+                onlineBrokerUsers.computeIfAbsent(broker, key -> new ArrayList<>()).add(userId);
+            }
         }
         return new RoutingPlan(onlineBrokerUsers, offlineUsers);
     }

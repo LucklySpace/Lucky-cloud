@@ -19,8 +19,6 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public class NettyVirtualThreadFactory extends DefaultThreadFactory {
 
-    private static final boolean VIRTUAL_THREADS_SUPPORTED = false;
-
     private final String prefix;
     private final boolean daemon;
     private final int priority;
@@ -33,7 +31,7 @@ public class NettyVirtualThreadFactory extends DefaultThreadFactory {
      * @param priority 线程优先级
      */
     public NettyVirtualThreadFactory(Class<?> poolType, int priority) {
-        this(poolType, priority, "im-connect-virtual-thread-", false);
+        this(poolType, priority, "im-connect-io-", false);
     }
 
     /**
@@ -46,7 +44,7 @@ public class NettyVirtualThreadFactory extends DefaultThreadFactory {
      */
     public NettyVirtualThreadFactory(Class<?> poolType, int priority, String prefix, boolean daemon) {
         super(poolType, priority);
-        this.prefix = prefix != null ? prefix : "im-connect-virtual-thread-";
+        this.prefix = prefix != null ? prefix : "im-connect-io-";
         this.daemon = daemon;
         this.priority = priority;
     }

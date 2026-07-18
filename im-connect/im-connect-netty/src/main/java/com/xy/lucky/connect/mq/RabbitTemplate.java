@@ -187,11 +187,16 @@ public class RabbitTemplate {
                 publishChannel = connection.createChannel();
                 consumerChannel.exchangeDeclare(exchangeName, BuiltinExchangeType.DIRECT, true);
 
+                // 关键修复：autoDelete 必须为 false。
+                // autoDelete=true 会在「最后一个消费者离开」时删除队列——连接抖动/消费者重启的瞬间
+                // 队列+绑定即消失，而 Redis 中该用户 brokerId 仍在(在线) → im-message 照发 → 在线用户 NO_ROUTE。
+                // durable + 非独占 + 非自动删除：绑定常驻，抖动期间消息缓冲、消费者重连后继续消费；
+                // 孤儿队列(下线/缩容节点)由 x-expires 在「长时间无消费者且无活动」后清理。
                 consumerChannel.queueDeclare(
                         queueName,
-                        true,
-                        false,
-                        true,
+                        true,   // durable
+                        false,  // exclusive
+                        false,  // autoDelete —— 原为 true，是在线用户 NO_ROUTE 的根因
                         Map.of(
                                 "x-expires", 1000 * 60 * 5
                         )

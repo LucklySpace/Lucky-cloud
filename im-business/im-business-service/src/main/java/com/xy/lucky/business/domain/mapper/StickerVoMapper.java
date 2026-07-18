@@ -3,6 +3,8 @@ package com.xy.lucky.business.domain.mapper;
 import com.xy.lucky.business.api.vo.sticker.StickerPackVo;
 import com.xy.lucky.business.api.vo.sticker.StickerRespVo;
 import com.xy.lucky.business.api.vo.sticker.StickerVo;
+import com.xy.lucky.business.api.vo.sticker.UserStickerVo;
+import com.xy.lucky.domain.po.ImUserStickerPo;
 import com.xy.lucky.domain.po.StickerPackPo;
 import com.xy.lucky.domain.po.StickerPo;
 import org.mapstruct.Mapper;
@@ -22,4 +24,6 @@ public interface StickerVoMapper {
 
     @Mapping(target = "stickerId", source = "id")
     StickerVo toVo(StickerPo entity);
+
+    UserStickerVo toVo(ImUserStickerPo entity);
 }

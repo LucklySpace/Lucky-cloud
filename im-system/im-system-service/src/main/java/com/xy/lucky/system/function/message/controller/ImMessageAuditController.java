@@ -1,0 +1,95 @@
+package com.xy.lucky.system.function.message.controller;
+
+import com.xy.lucky.system.framework.auth.RequirePermission;
+
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.xy.lucky.system.function.message.convert.MessageAdminConvert;
+import com.xy.lucky.system.function.message.dto.MessageAdminVo;
+import com.xy.lucky.system.function.message.dto.MessageAuditQuery;
+import com.xy.lucky.system.function.message.dto.SessionQuery;
+import com.xy.lucky.system.function.message.service.ImMessageAuditService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import lombok.RequiredArgsConstructor;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@Validated
+@RestController
+@RequiredArgsConstructor
+@RequestMapping("/api/{version}/im-admin/messages")
+@Tag(name = "ImMessageAudit", description = "消息审计、会话和离线消息后台管理")
+@RequirePermission("im:message")
+public class ImMessageAuditController {
+
+    private final ImMessageAuditService messageAuditService;
+    private final MessageAdminConvert messageAdminConvert;
+
+    @PostMapping("/private/page")
+    @Operation(summary = "分页审计私聊消息")
+    public Page<MessageAdminVo.PrivateMessage> pagePrivateMessages(@Valid @RequestBody MessageAuditQuery query) {
+        return messageAdminConvert.toPrivatePage(messageAuditService.pagePrivateMessages(query));
+    }
+
+    @DeleteMapping("/private/{messageId}")
+    @Operation(summary = "删除私聊消息")
+    public Boolean deletePrivateMessage(@PathVariable @NotNull @Positive Long messageId) {
+        return messageAuditService.deletePrivateMessage(messageId);
+    }
+
+    @PostMapping("/group/page")
+    @Operation(summary = "分页审计群聊消息")
+    public Page<MessageAdminVo.GroupMessage> pageGroupMessages(@Valid @RequestBody MessageAuditQuery query) {
+        return messageAdminConvert.toGroupPage(messageAuditService.pageGroupMessages(query));
+    }
+
+    @DeleteMapping("/group/{messageId}")
+    @Operation(summary = "删除群聊消息")
+    public Boolean deleteGroupMessage(@PathVariable @NotNull @Positive Long messageId) {
+        return messageAuditService.deleteGroupMessage(messageId);
+    }
+
+    @PostMapping("/sessions/page")
+    @Operation(summary = "分页查询会话")
+    public Page<MessageAdminVo.Session> pageSessions(@Valid @RequestBody SessionQuery query) {
+        return messageAdminConvert.toSessionPage(messageAuditService.pageSessions(query));
+    }
+
+    @DeleteMapping("/sessions/{sessionId}")
+    @Operation(summary = "删除会话")
+    public Boolean deleteSession(@PathVariable @NotNull @Positive Long sessionId) {
+        return messageAuditService.deleteSession(sessionId);
+    }
+
+    @PostMapping("/offline/page")
+    @Operation(summary = "分页查询离线消息")
+    public Page<MessageAdminVo.OfflineMessage> pageOfflineMessages(@Valid @RequestBody MessageAuditQuery query) {
+        return messageAdminConvert.toOfflinePage(messageAuditService.pageOfflineMessages(query));
+    }
+
+    @DeleteMapping("/offline/{id}")
+    @Operation(summary = "删除离线消息")
+    public Boolean deleteOfflineMessage(@PathVariable @NotNull @Positive Long id) {
+        return messageAuditService.deleteOfflineMessage(id);
+    }
+
+    @PostMapping("/outbox/page")
+    @Operation(summary = "分页查询消息出站事件")
+    public Page<MessageAdminVo.Outbox> pageOutbox(@Valid @RequestBody MessageAuditQuery query) {
+        return messageAdminConvert.toOutboxPage(messageAuditService.pageOutbox(query));
+    }
+
+    @DeleteMapping("/outbox/{id}")
+    @Operation(summary = "删除消息出站事件")
+    public Boolean deleteOutbox(@PathVariable @NotNull @Positive Long id) {
+        return messageAuditService.deleteOutbox(id);
+    }
+}

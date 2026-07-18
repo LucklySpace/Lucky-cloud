@@ -185,12 +185,14 @@ public class DatabaseOfflineMessageService implements OfflineMessageService {
         if (targetUserId == null) {
             return;
         }
+        // 仅处理 DB claim 记录（含 offlineId + lockToken）；Redis 兜底记录无此二字段，天然过滤。
         List<OfflineMessageRecord> databaseRecords = records.stream()
                 .filter(record -> record != null && record.offlineId() != null && StringUtils.hasText(record.lockToken()))
                 .toList();
         if (databaseRecords.isEmpty()) {
             return;
         }
+        // 同一批 pull 共用一个 lockToken（claimByUserId 单次 claim），按 token 聚合后一次 ackByIds 释放。
         String lockToken = databaseRecords.get(0).lockToken();
         List<Long> ids = databaseRecords.stream()
                 .filter(record -> Objects.equals(record.lockToken(), lockToken))
@@ -199,10 +201,10 @@ public class DatabaseOfflineMessageService implements OfflineMessageService {
         try {
             Boolean acknowledged = offlineMessageDubboService.ackByIds(targetUserId, ids, lockToken);
             if (!Boolean.TRUE.equals(acknowledged)) {
-                log.warn("离线消息确认失败: userId={}, ids={}", userId, ids);
+                log.warn("离线消息 claim 释放失败: userId={}, ids={}", userId, ids);
             }
         } catch (Exception e) {
-            log.error("离线消息确认异常: userId={}, ids={}", userId, ids, e);
+            log.error("离线消息 claim 释放异常: userId={}, ids={}", userId, ids, e);
         }
     }
 

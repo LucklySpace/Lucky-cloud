@@ -1,6 +1,9 @@
 package com.xy.lucky.message.message;
 
+import com.xy.lucky.core.model.IMOnlineDevice;
+
 import java.util.Collection;
+import java.util.List;
 
 /**
  * 消息生命周期编排接口，负责统一组织消息从分发到状态更新的全链路流程。
@@ -28,6 +31,19 @@ public interface MessageLifecycleOrchestrator {
      * @param userId 目标用户 ID
      */
     void pushRealtimeToUser(Integer code, Object data, String userId);
+
+    /**
+     * 查询某用户此刻在线的设备（读在线注册表）。注册表按 DeviceGroup 为键、每组至多一台，故最多 3 条。
+     *
+     * @param currentDevice 发起查询那一端的 deviceType，用于标记「本机」；可为 null
+     */
+    List<IMOnlineDevice> queryOnlineDevices(String userId, String currentDevice);
+
+    /**
+     * 强制指定设备下线：向该用户所有 broker 广播 FORCE_LOGOUT（payload 带 deviceType），
+     * 只有真正持有该组 channel 的 connect 节点会执行踢出，其余为空操作。
+     */
+    void forceLogoutDevice(String userId, String deviceType);
 
     /**
      * 投递一条通知给单个收件人：在线直推；离线且 {@code persist} 为真时落离线库，重连后补投。

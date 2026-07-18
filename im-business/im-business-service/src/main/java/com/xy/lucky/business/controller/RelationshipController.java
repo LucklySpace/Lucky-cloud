@@ -117,4 +117,25 @@ public class RelationshipController {
         return Mono.fromCallable(() -> relationshipService.updateFriendRemark(request))
                 .subscribeOn(getScheduler());
     }
+
+    @GetMapping("/blacklist/list")
+    @Operation(summary = "黑名单列表", description = "查询自己拉黑的用户（不含已到期的临时拉黑）")
+    public Mono<BlacklistVo> blacklist(@RequestParam Long userId) {
+        return Mono.fromCallable(() -> relationshipService.blacklist(userId))
+                .subscribeOn(getScheduler());
+    }
+
+    @PostMapping("/blockFriend")
+    @Operation(summary = "拉黑", description = "单向拉黑：对方无感知，被拉黑者从自己的联系人列表隐藏")
+    public Mono<BooleanResultVo> blockFriend(@RequestBody @Validated FriendBlockDto request) {
+        return Mono.fromCallable(() -> relationshipService.blockFriend(request))
+                .subscribeOn(getScheduler());
+    }
+
+    @PostMapping("/unblockFriend")
+    @Operation(summary = "解除拉黑", description = "解除后对方恢复出现在联系人列表")
+    public Mono<BooleanResultVo> unblockFriend(@RequestBody @Validated FriendBlockDto request) {
+        return Mono.fromCallable(() -> relationshipService.unblockFriend(request))
+                .subscribeOn(getScheduler());
+    }
 }

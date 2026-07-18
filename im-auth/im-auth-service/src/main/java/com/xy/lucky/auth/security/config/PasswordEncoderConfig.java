@@ -26,12 +26,6 @@ import java.util.Map;
 @Configuration
 public class PasswordEncoderConfig {
 
-    private static final int SCRYPT_CPU_COST = 4;
-    private static final int SCRYPT_MEMORY_COST = 8;
-    private static final int SCRYPT_PARALLELIZATION = 1;
-    private static final int SCRYPT_KEY_LENGTH = 32;
-    private static final int SCRYPT_SALT_LENGTH = 16;
-
     /**
      * 默认编码算法 key，对应 encoders 中的注册名
      */
@@ -55,7 +49,8 @@ public class PasswordEncoderConfig {
         Map<String, PasswordEncoder> encoders = new HashMap<>();
         encoders.put("bcrypt", new BCryptPasswordEncoder());
         encoders.put("pbkdf2", Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8());
-        encoders.put("scrypt", new SCryptPasswordEncoder(SCRYPT_CPU_COST, SCRYPT_MEMORY_COST, SCRYPT_PARALLELIZATION, SCRYPT_KEY_LENGTH, SCRYPT_SALT_LENGTH));
+        // 原手写参数 cpuCost=4 远低于安全下限（近乎可秒破）；改用 Spring 官方安全默认(cpuCost=65536,...)
+        encoders.put("scrypt", SCryptPasswordEncoder.defaultsForSpringSecurity_v5_8());
 
         DelegatingPasswordEncoder delegating = new DelegatingPasswordEncoder(passwordEncodeKey, encoders);
         // 兼容历史遗留的无前缀 BCrypt 密码，避免迁移时验证失败

@@ -28,7 +28,7 @@ public interface RelationshipMapper {
             @Mapping(target = "userId", source = "ownerId"),
             @Mapping(target = "friendId", source = "relation.friendId"),
             @Mapping(target = "flag", constant = "1"),
-            @Mapping(target = "alias", source = "alias"),
+            @Mapping(target = "remark", source = "remark"),
             @Mapping(target = "name", source = "user.nickname"),
             @Mapping(target = "avatar", source = "user.avatar"),
             @Mapping(target = "gender", source = "user.gender", qualifiedByName = "shortToInteger"),
@@ -38,13 +38,13 @@ public interface RelationshipMapper {
             @Mapping(target = "isBlacklisted", ignore = true),
             @Mapping(target = "sequence", ignore = true)
     })
-    FriendProfileVo toFriendProfile(ImFriendshipPo relation, Long ownerId, String alias, ImUserDataPo user);
+    FriendProfileVo toFriendProfile(ImFriendshipPo relation, Long ownerId, String remark, ImUserDataPo user);
 
     @Mappings({
             @Mapping(target = "userId", source = "ownerId"),
             @Mapping(target = "friendId", source = "toId"),
             @Mapping(target = "flag", source = "flag"),
-            @Mapping(target = "alias", source = "alias"),
+            @Mapping(target = "remark", source = "remark"),
             @Mapping(target = "name", source = "user.nickname"),
             @Mapping(target = "avatar", source = "user.avatar"),
             @Mapping(target = "gender", source = "user.gender", qualifiedByName = "shortToInteger"),
@@ -54,7 +54,7 @@ public interface RelationshipMapper {
             @Mapping(target = "isBlacklisted", ignore = true),
             @Mapping(target = "sequence", ignore = true)
     })
-    FriendProfileVo toFriendProfile(Long ownerId, Long toId, Integer flag, String alias, ImUserDataPo user);
+    FriendProfileVo toFriendProfile(Long ownerId, Long toId, Integer flag, String remark, ImUserDataPo user);
 
     @Mappings({
             @Mapping(target = "id", source = "request.applyId"),

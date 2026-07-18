@@ -7,7 +7,7 @@ spring:
           predicates:
             - Path=/im/**
 
-        - id: im-meet # 会议服务
-          uri: lb:ws://im-meet
+        - id: im-live # 音视频会议信令服务
+          uri: lb:ws://im-live
           predicates:
-            - Path=/meet/**
+            - Path=/live/**

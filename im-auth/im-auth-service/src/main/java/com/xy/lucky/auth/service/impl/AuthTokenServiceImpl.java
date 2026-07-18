@@ -37,7 +37,6 @@ import java.util.concurrent.TimeUnit;
 public class AuthTokenServiceImpl implements AuthTokenService {
 
     private static final String USER_TOKEN_META_KEY = "im:auth:token:meta:";
-    private static final String BLACKLIST_KEY = "im:auth:token:blacklist:";
     private static final String REFRESH_TOKEN_HEADER = "X-Refresh-Token";
     private static final int DEFAULT_ACCESS_TTL_MINUTES = 30;
     private static final int DEFAULT_REFRESH_TTL_HOURS = 720;
@@ -148,7 +147,10 @@ public class AuthTokenServiceImpl implements AuthTokenService {
             throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_VERSION_INVALID);
         }
 
-        TokenMeta tokenMeta = readTokenMeta(userId);
+        String normalizedDeviceId = normalizeDeviceId(deviceId);
+        // 按 (userId, deviceId) 读该端专属 meta 槽：多端并发登录各占各槽、互不覆盖，
+        // 修复「后登录端覆盖 meta → 先登录端 refresh 误报 INVALID」的多端刷新缺陷。
+        TokenMeta tokenMeta = readTokenMeta(userId, normalizedDeviceId);
         if (tokenMeta == null) {
             log.warn("刷新令牌不存在或已过期：{}", maskToken(refreshToken));
             throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_EXPIRED);
@@ -159,7 +161,6 @@ public class AuthTokenServiceImpl implements AuthTokenService {
             throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_INVALID);
         }
 
-        String normalizedDeviceId = normalizeDeviceId(deviceId);
         String storedDeviceId = tokenMeta.deviceId();
         String boundDeviceId = StringUtils.hasText(normalizedDeviceId) ? normalizedDeviceId : storedDeviceId;
         if (StringUtils.hasText(storedDeviceId)
@@ -206,7 +207,8 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         } else {
             AuthTokenPair newPair = createTokenPair(userId, boundDeviceId, clientIp, null);
             blacklistToken(refreshToken, getRefreshTokenTtlSeconds());
-            redisCache.del(USER_TOKEN_META_KEY + userId);
+            // createTokenPair 已把新 meta 写入 (userId, boundDeviceId) 槽并覆盖旧值，旧 refresh 已入黑名单；
+            // 不再 del 整个用户键——旧逻辑会误删刚写入的新 meta，多端下还会波及其他端。
             log.info("令牌刷新成功：userId={}", userId);
             return newPair;
         }
@@ -224,36 +226,44 @@ public class AuthTokenServiceImpl implements AuthTokenService {
     }
 
     /**
-     * 撤销访问令牌
+     * 撤销访问令牌。
+     * <p>只拉黑（权威拦截）——单端登出不清 meta 槽：token 里没有 deviceId，无法定位本端槽；
+     * 清整用户键会误踢其他在线端。被撤 token 已入黑名单（{@code isAccessTokenValid}/网关校验会拦），
+     * 本端 meta 槽按 TTL 自然过期即可。
      */
     private void revokeAccessToken(String accessToken) {
         blacklistToken(accessToken, getAccessTokenTtlSeconds());
-        clearTokenMetaByToken(accessToken);
         log.debug("访问令牌已撤销：{}", maskToken(accessToken));
     }
 
     /**
-     * 撤销刷新令牌
+     * 撤销刷新令牌（同上：只拉黑，不清 meta 槽，避免误踢其他端；{@code refreshTokens} 首段黑名单校验会拦）。
      */
     private void revokeRefreshToken(String refreshToken) {
         blacklistToken(refreshToken, getRefreshTokenTtlSeconds());
-        clearTokenMetaByToken(refreshToken);
         log.debug("刷新令牌已撤销：{}", maskToken(refreshToken));
     }
 
     /**
-     * 将令牌加入黑名单
+     * 将令牌加入黑名单。
+     * <p>键用 token 的 SHA-256 而非原文：与 DB 侧 {@code accessTokenHash} 口径一致——避免把完整可用令牌
+     * 写进 Redis keyspace（一旦 Redis 被读取/落日志即等于令牌泄漏），且定长键更省内存。
      */
     private void blacklistToken(String token, long fallbackTtlSeconds) {
         long ttlSeconds = resolveTokenTtlSeconds(token, fallbackTtlSeconds);
-        redisCache.set(BLACKLIST_KEY + token, System.currentTimeMillis(), ttlSeconds, TimeUnit.SECONDS);
+        redisCache.set(blacklistKey(token), System.currentTimeMillis(), ttlSeconds, TimeUnit.SECONDS);
     }
 
     /**
      * 检查令牌是否在黑名单中
      */
     private boolean isTokenBlacklisted(String token) {
-        return redisCache.hasKey(BLACKLIST_KEY + token);
+        return redisCache.hasKey(blacklistKey(token));
+    }
+
+    private String blacklistKey(String token) {
+        // 单一真相：与 im-gateway 读取口径共用 core 的 AuthTokenKeys，杜绝前缀/哈希漂移导致撤销在网关失效
+        return com.xy.lucky.core.utils.AuthTokenKeys.blacklistKey(token);
     }
 
     @Override
@@ -330,7 +340,17 @@ public class AuthTokenServiceImpl implements AuthTokenService {
     }
 
     private void cacheUserTokenMeta(String userId, TokenMeta tokenMeta, long refreshExpiresIn) {
-        redisCache.set(USER_TOKEN_META_KEY + userId, tokenMeta.toCacheMap(), refreshExpiresIn, TimeUnit.SECONDS);
+        // 按 (userId, deviceId) 分槽存储，支撑多端并发在线各自独立刷新；deviceId 取自 meta（签发时的绑定端）
+        redisCache.set(tokenMetaKey(userId, tokenMeta.deviceId()), tokenMeta.toCacheMap(), refreshExpiresIn, TimeUnit.SECONDS);
+    }
+
+    /** 令牌 meta 槽键：{@code im:auth:token:meta:{userId}:{deviceId}}，无 deviceId 时回退单一默认槽。 */
+    private String tokenMetaKey(String userId, String deviceId) {
+        return USER_TOKEN_META_KEY + userId + ":" + deviceSlot(deviceId);
+    }
+
+    private static String deviceSlot(String deviceId) {
+        return StringUtils.hasText(deviceId) ? deviceId.trim() : "-";
     }
 
     private String maskToken(String token) {
@@ -340,16 +360,9 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         return token.substring(0, 4) + "****" + token.substring(token.length() - 4);
     }
 
-    private TokenMeta readTokenMeta(String userId) {
-        Map<String, Object> rawMeta = redisCache.get(USER_TOKEN_META_KEY + userId);
+    private TokenMeta readTokenMeta(String userId, String deviceId) {
+        Map<String, Object> rawMeta = redisCache.get(tokenMetaKey(userId, deviceId));
         return TokenMeta.fromCacheMap(rawMeta);
-    }
-
-    private void clearTokenMetaByToken(String token) {
-        String userId = JwtUtil.getUsername(token);
-        if (StringUtils.hasText(userId)) {
-            redisCache.del(USER_TOKEN_META_KEY + userId.trim());
-        }
     }
 
     private long resolveTokenTtlSeconds(String token, long fallbackTtlSeconds) {

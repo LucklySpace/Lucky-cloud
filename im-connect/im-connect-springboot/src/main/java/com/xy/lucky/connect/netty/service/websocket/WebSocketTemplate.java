@@ -4,9 +4,12 @@ import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.config.properties.NettyProperties;
 import com.xy.lucky.connect.nacos.NacosRegistrationService;
 import com.xy.lucky.connect.netty.AuthHandler;
+import com.xy.lucky.connect.netty.ConnectHealthHandler;
 import com.xy.lucky.connect.netty.ConnectionLimitHandler;
+import com.xy.lucky.connect.netty.WebSocketPostHandshakeHandler;
 import com.xy.lucky.connect.netty.factory.NettyEventLoopFactory;
 import com.xy.lucky.connect.netty.service.AbstractRemoteServer;
+import com.xy.lucky.connect.netty.service.CapacityPreflight;
 import com.xy.lucky.connect.netty.service.websocket.codec.json.JsonMessageHandler;
 import com.xy.lucky.connect.netty.service.websocket.codec.proto.ProtobufMessageHandler;
 import com.xy.lucky.connect.utils.IPAddressUtil;
@@ -16,7 +19,6 @@ import io.netty.channel.*;
 import io.netty.handler.codec.http.HttpObjectAggregator;
 import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
-import io.netty.handler.stream.ChunkedWriteHandler;
 import io.netty.handler.timeout.ReadTimeoutHandler;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
@@ -69,10 +71,16 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
     private ConnectionLimitHandler connectionLimitHandler;
 
     @Autowired
+    private ConnectHealthHandler connectHealthHandler;
+
+    @Autowired
     private NacosRegistrationService nacosRegistrationService;
 
     @Override
     public void run(ApplicationArguments args) throws Exception {
+        if (nettyProperties.getWebsocket().isEnable()) {
+            CapacityPreflight.validate(nettyProperties);
+        }
         // 异步启动，不阻塞主线程
         CompletableFuture.runAsync(this::startAsync)
                 .exceptionally(throwable -> {
@@ -112,9 +120,11 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
         // 初始化 Netty
         bootstrap = new ServerBootstrap();
 
-        bossGroup = NettyEventLoopFactory.eventLoopGroup(nettyProperties.getBossThreadSize());
+        bossGroup = NettyEventLoopFactory.eventLoopGroup(
+                nettyProperties.getBossThreadSize(), nettyProperties.getEventLoopIoRatio());
 
-        workerGroup = NettyEventLoopFactory.eventLoopGroup(nettyProperties.getWorkThreadSize());
+        workerGroup = NettyEventLoopFactory.eventLoopGroup(
+                nettyProperties.getWorkThreadSize(), nettyProperties.getEventLoopIoRatio());
 
         bootstrap.group(bossGroup, workerGroup)
                 // 设置服务端NIO通信类型
@@ -127,6 +137,7 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
                 .childOption(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
                 // 每连接接收缓冲区大小（childOption 才作用于已建立的连接）
                 .childOption(ChannelOption.SO_RCVBUF, nettyProperties.getReceiveBufferBytes())
+                .childOption(ChannelOption.RCVBUF_ALLOCATOR, receiveBufferAllocator())
                 // 是否开启 TCP 底层心跳机制 保持长连接状态，避免连接频繁断开重连
                 .childOption(ChannelOption.SO_KEEPALIVE, true)
                 // TCP 默认开启 Nagle 算法，该算法的作用是尽可能发送大数据块，减少网络传输。TCP_NODELAY 参数控制是否启用 Nagle 算法；禁用 Nagle 算法，减少延迟，提高实时性
@@ -152,7 +163,8 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
                         pipeline.addLast("http-codec", new HttpServerCodec());
                         pipeline.addLast("aggregator",
                                 new HttpObjectAggregator(nettyProperties.getHttpAggregatorMaxContentLength()));
-                        pipeline.addLast("chunked", new ChunkedWriteHandler());
+                        // 健康探测：命中 GET /health 直接短路应答（供 im-system 运维监控探活/取实时连接数），其余透传
+                        pipeline.addLast("health", connectHealthHandler);
 
                         // 权限/鉴权（自定义 handler）
                         pipeline.addLast("auth", authHandler);
@@ -160,6 +172,8 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
                         // WebSocket 协议处理
                         pipeline.addLast("ws-protocol", new WebSocketServerProtocolHandler(wsPath, protocolType, true,
                                 wsConfig.getMaxFramePayloadLength()));
+
+                        pipeline.addLast("post-handshake-pruner", WebSocketPostHandshakeHandler.INSTANCE);
 
                         // 协议编解码器
                         pipeline.addLast("protocol", protocolHandler);
@@ -181,6 +195,12 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
             log.error("WebSocket 服务器启动失败", ex);
             shutdown();
         }
+    }
+
+    private RecvByteBufAllocator receiveBufferAllocator() {
+        int max = Math.max(1024, nettyProperties.getReceiveAllocatorMaxBytes());
+        int initial = Math.min(max, Math.max(256, nettyProperties.getReceiveAllocatorInitialBytes()));
+        return new AdaptiveRecvByteBufAllocator(256, initial, max);
     }
 
     /**

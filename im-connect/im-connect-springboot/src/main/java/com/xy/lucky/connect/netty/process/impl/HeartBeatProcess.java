@@ -2,8 +2,10 @@ package com.xy.lucky.connect.netty.process.impl;
 
 
 import com.xy.lucky.connect.config.LogConstant;
-import com.xy.lucky.connect.config.properties.NettyProperties;
+import com.xy.lucky.connect.netty.AuthHandler;
 import com.xy.lucky.connect.netty.process.WebsocketProcess;
+import com.xy.lucky.connect.netty.service.RouteHeartbeatBatcher;
+import com.xy.lucky.connect.netty.service.ConnectionHeartbeatState;
 import com.xy.lucky.connect.utils.MessageUtils;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMDeviceType;
@@ -14,12 +16,11 @@ import com.xy.lucky.core.utils.StringUtils;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.util.AttributeKey;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
-import java.util.HashMap;
+import jakarta.annotation.PostConstruct;
+import java.util.EnumMap;
 import java.util.Map;
 
 @Slf4j(topic = LogConstant.HeartBeat)
@@ -32,15 +33,28 @@ public class HeartBeatProcess implements WebsocketProcess {
     @Value("${lucky.im.connect.auth.tokenExpired:3}")
     private Integer tokenExpired;
 
-    @Autowired
-    private NettyProperties nettyProperties;
-
-    @Autowired
-    private StringRedisTemplate stringRedisTemplate;
+    private final RouteHeartbeatBatcher routeHeartbeatBatcher;
+    private final Map<IMDeviceType, Map<String, String>> heartbeatMetadata = new EnumMap<>(IMDeviceType.class);
 
     @Value("${brokerId:}")
     private String brokerId;
 
+    public HeartBeatProcess(RouteHeartbeatBatcher routeHeartbeatBatcher) {
+        this.routeHeartbeatBatcher = routeHeartbeatBatcher;
+    }
+
+    @PostConstruct
+    void initializeMetadata() {
+        for (IMDeviceType deviceType : IMDeviceType.values()) {
+            Map<String, String> metadata = new java.util.HashMap<>(3);
+            metadata.put("platform", deviceType.getGroup().name());
+            metadata.put("deviceType", deviceType.getType());
+            if (StringUtils.hasText(brokerId)) {
+                metadata.put("brokerId", brokerId);
+            }
+            heartbeatMetadata.put(deviceType, Map.copyOf(metadata));
+        }
+    }
 
     @Override
     public void process(ChannelHandlerContext ctx, IMessageWrap sendInfo) {
@@ -58,29 +72,39 @@ public class HeartBeatProcess implements WebsocketProcess {
         IMDeviceType deviceType = IMDeviceType.ofOrDefault(deviceTypeStr, IMDeviceType.WEB);
         Integer code = IMessageType.HEART_BEAT_PONG.getCode();
         String message = "心跳成功";
-        if (StringUtils.hasText(token) && tokenExpired != null && tokenExpired > 0) {
-            try {
-                if (JwtUtil.getRemaining(token, java.util.concurrent.TimeUnit.MINUTES) <= tokenExpired) {
-                    code = IMessageType.REFRESH_TOKEN.getCode();
-                    message = "token 即将过期，请及时刷新";
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        Map<String, String> metadata = new HashMap<>();
-        metadata.put("platform", deviceType.getGroup().name());
-        metadata.put("deviceType", deviceType.getType());
-        if (StringUtils.hasText(brokerId)) {
-            metadata.put("brokerId", brokerId);
+        ConnectionHeartbeatState state = ctx.channel().attr(AuthHandler.HEARTBEAT_STATE_ATTR).get();
+        if (StringUtils.hasText(token) && tokenExpired != null && tokenExpired > 0
+                && tokenNeedsRefresh(state, token, tokenExpired)) {
+            code = IMessageType.REFRESH_TOKEN.getCode();
+            message = "token 即将过期，请及时刷新";
         }
         sendInfo.setCode(code)
                 .setMessage(message)
                 .setToken(null)
                 .setDeviceType(deviceType.getType())
-                .setMetadata(metadata);
+                .setMetadata(heartbeatMetadata.get(deviceType));
         MessageUtils.send(ctx, sendInfo);
-        long ttlSeconds = Math.max(1L, (nettyProperties.getHeartBeatTime() + nettyProperties.getTimeout() + 999L) / 1000L);
-        stringRedisTemplate.expire(IMConstant.USER_CACHE_PREFIX + userId, java.time.Duration.ofSeconds(ttlSeconds));
+        routeHeartbeatBatcher.refresh(state == null ? null : state.routeKey());
         log.debug("心跳成功: userId={}, group={}, type={}", userId, deviceType.getGroup(), deviceType.getType());
+    }
+
+    boolean tokenNeedsRefresh(ConnectionHeartbeatState state, String token, int thresholdMinutes) {
+        long now = System.currentTimeMillis();
+        long thresholdMillis = java.util.concurrent.TimeUnit.MINUTES.toMillis(thresholdMinutes);
+        long expiresAt = state == null ? 0L : state.tokenExpiresAtMillis();
+        // 绝大多数心跳只做两次 long 比较。仅首次或进入刷新窗口后才解析 JWT；若客户端已换新 token，
+        // 解析出的更晚过期时间会更新缓存，后续心跳重新回到常数时间路径。
+        if (expiresAt <= 0L || expiresAt - now <= thresholdMillis) {
+            try {
+                java.util.Date parsed = JwtUtil.getExpiresAt(token);
+                expiresAt = parsed == null ? 0L : parsed.getTime();
+                if (state != null && expiresAt > 0L) {
+                    state.tokenExpiresAtMillis(expiresAt);
+                }
+            } catch (Exception ignored) {
+                expiresAt = 0L;
+            }
+        }
+        return expiresAt <= 0L || expiresAt - now <= thresholdMillis;
     }
 }

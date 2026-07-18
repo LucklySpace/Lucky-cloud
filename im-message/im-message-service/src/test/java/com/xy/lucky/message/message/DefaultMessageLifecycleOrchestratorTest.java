@@ -1,6 +1,8 @@
 package com.xy.lucky.message.message;
 
 import com.xy.lucky.core.constants.IMConstant;
+import com.xy.lucky.core.enums.IMessageType;
+import com.xy.lucky.core.model.IMOnlineDevice;
 import com.xy.lucky.core.model.IMRegisterUser;
 import com.xy.lucky.domain.po.ImOutboxPo;
 import com.xy.lucky.message.message.dispatch.MessageDispatchTask;
@@ -9,9 +11,10 @@ import com.xy.lucky.message.message.offline.OfflineMessageRecord;
 import com.xy.lucky.message.message.offline.PendingOfflineMessage;
 import com.xy.lucky.message.message.offline.OfflineMessageService;
 import com.xy.lucky.message.message.outbox.OutboxRecordService;
-import com.xy.lucky.message.message.status.MessageStatusService;
+import com.xy.lucky.message.push.OfflinePushTrigger;
 import com.xy.lucky.message.utils.RedisUtil;
 import com.xy.lucky.mq.rabbit.core.RabbitTemplateFactory;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.ReturnedMessage;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
@@ -23,6 +26,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Arrays;
@@ -41,7 +45,9 @@ import org.mockito.ArgumentCaptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -53,13 +59,15 @@ class DefaultMessageLifecycleOrchestratorTest {
     @Mock
     private RabbitTemplateFactory rabbitTemplateFactory;
     @Mock
-    private MessageStatusService messageStatusService;
+    private RabbitTemplate rabbitTemplate;
     @Mock
     private OfflineMessageService offlineMessageService;
     @Mock
     private OutboxRecordService outboxRecordService;
     @Mock
     private MessageMetricsRecorder messageMetricsRecorder;
+    @Mock
+    private OfflinePushTrigger offlinePushTrigger;
     private DefaultMessageLifecycleOrchestrator orchestrator;
     private ExecutorService messagePushExecutor;
     private ScheduledExecutorService scheduledExecutor;
@@ -71,15 +79,19 @@ class DefaultMessageLifecycleOrchestratorTest {
         orchestrator = new DefaultMessageLifecycleOrchestrator(
                 redisUtil,
                 rabbitTemplateFactory,
-                messageStatusService,
                 offlineMessageService,
                 outboxRecordService,
                 messageMetricsRecorder,
                 messagePushExecutor,
-                scheduledExecutor
+                scheduledExecutor,
+                offlinePushTrigger
         );
         ReflectionTestUtils.setField(orchestrator, "workerSize", 4);
         ReflectionTestUtils.setField(orchestrator, "queueCapacity", 100);
+        // rabbitTemplate 只在 @PostConstruct init() 里由 factory 创建，而本测试不跑 init()
+        //（分发队列走 ensureDispatchQueues 懒加载绕开了它）。直发 broker 的路径
+        // （pushRealtimeToUser / forceLogoutDevice）用它，故这里直接注入。
+        ReflectionTestUtils.setField(orchestrator, "rabbitTemplate", rabbitTemplate);
     }
 
     @AfterEach
@@ -95,7 +107,6 @@ class DefaultMessageLifecycleOrchestratorTest {
 
         orchestrator.dispatch(1, Map.of("k", "v"), List.of("u1", "u2"), "100", "5000");
 
-        verify(messageStatusService).markPending(eq("100"), anyCollection());
         // 离线扇出改走批量入库（一次 storeBatch），逐条 store 不再被调用
         verify(offlineMessageService, never()).store(anyString(), any(OfflineMessageRecord.class));
         @SuppressWarnings("unchecked")
@@ -112,6 +123,122 @@ class DefaultMessageLifecycleOrchestratorTest {
         assertThat(queuedTasks()).hasSize(1);
     }
 
+    /**
+     * 跨节点多端：同一用户的手机连 broker-1、电脑连 broker-2，消息必须同时投到两个节点，
+     * 否则只有一个端能实时收到（用户级 brokerId 是单值，后登录端会覆盖先登录端）。
+     */
+    @Test
+    void dispatchShouldFanOutToAllBrokersOfMultiDeviceUser() {
+        Map<String, IMRegisterUser.Driver> drivers = new HashMap<>();
+        drivers.put("MOBILE", new IMRegisterUser.Driver("d-m", "android", "broker-1", "1"));
+        drivers.put("DESKTOP", new IMRegisterUser.Driver("d-d", "windows", "broker-2", "1"));
+        IMRegisterUser multiDevice = new IMRegisterUser()
+                .setUserId("u1")
+                .setBrokerId("broker-2") // 最后登录端覆盖后的值，不足以代表全部在线端
+                .setDrivers(drivers);
+        when(redisUtil.get(IMConstant.USER_CACHE_PREFIX + "u1")).thenReturn(multiDevice);
+
+        orchestrator.dispatch(1, Map.of("k", "v"), List.of("u1"), "100", "5000");
+
+        // 两个节点各一条投递任务，且都不落离线库
+        verify(offlineMessageService, never()).storeBatch(any());
+        List<MessageDispatchTask> tasks = queuedTasks();
+        assertThat(tasks).hasSize(2);
+        assertThat(tasks).extracting(MessageDispatchTask::brokerId)
+                .containsExactlyInAnyOrder("broker-1", "broker-2");
+    }
+
+    // ==================== 已登录设备 ====================
+
+    @Test
+    void queryOnlineDevicesShouldListEachGroupAndMarkCurrent() {
+        Map<String, IMRegisterUser.Driver> drivers = new HashMap<>();
+        drivers.put("MOBILE", new IMRegisterUser.Driver("d-m", "android", "broker-1", "100"));
+        drivers.put("DESKTOP", new IMRegisterUser.Driver("d-d", "mac", "broker-2", "200"));
+        when(redisUtil.get(IMConstant.USER_CACHE_PREFIX + "u1")).thenReturn(
+                new IMRegisterUser().setUserId("u1").setDrivers(drivers));
+
+        List<IMOnlineDevice> devices = orchestrator.queryOnlineDevices("u1", "mac");
+
+        // 登录时间倒序：mac(200) 在 android(100) 前
+        assertThat(devices).extracting(IMOnlineDevice::deviceType).containsExactly("mac", "android");
+        assertThat(devices).extracting(IMOnlineDevice::deviceGroup).containsExactly("DESKTOP", "MOBILE");
+        // 「本机」按 deviceType 判定
+        assertThat(devices.get(0).current()).isTrue();
+        assertThat(devices.get(1).current()).isFalse();
+    }
+
+    /** 灰度期老注册表记录没有 loginTime：必须排在最后而不是被丢掉，否则老连接会凭空消失。 */
+    @Test
+    void queryOnlineDevicesShouldKeepLegacyRecordsWithoutLoginTime() {
+        Map<String, IMRegisterUser.Driver> drivers = new HashMap<>();
+        drivers.put("MOBILE", new IMRegisterUser.Driver("d-m", "android", "broker-1", null));
+        drivers.put("DESKTOP", new IMRegisterUser.Driver("d-d", "mac", "broker-2", "200"));
+        when(redisUtil.get(IMConstant.USER_CACHE_PREFIX + "u1")).thenReturn(
+                new IMRegisterUser().setUserId("u1").setDrivers(drivers));
+
+        List<IMOnlineDevice> devices = orchestrator.queryOnlineDevices("u1", null);
+
+        assertThat(devices).extracting(IMOnlineDevice::deviceType).containsExactly("mac", "android");
+        assertThat(devices.get(1).loginTime()).isNull();
+        assertThat(devices).extracting(IMOnlineDevice::current).containsOnly(false);
+    }
+
+    @Test
+    void queryOnlineDevicesShouldReturnEmptyWhenOffline() {
+        when(redisUtil.get(IMConstant.USER_CACHE_PREFIX + "u1")).thenReturn(null);
+        assertThat(orchestrator.queryOnlineDevices("u1", "mac")).isEmpty();
+    }
+
+    /**
+     * 踢出必须广播到该用户**所有** broker：目标 channel 只在其中一个节点上，
+     * 只发「注册表里那个 broker」在多节点下会踢空。其余节点收到后找不到该组连接即空操作。
+     */
+    @Test
+    void forceLogoutDeviceShouldBroadcastToAllBrokersWithDeviceType() {
+        Map<String, IMRegisterUser.Driver> drivers = new HashMap<>();
+        drivers.put("MOBILE", new IMRegisterUser.Driver("d-m", "android", "broker-1", "100"));
+        drivers.put("DESKTOP", new IMRegisterUser.Driver("d-d", "mac", "broker-2", "200"));
+        when(redisUtil.get(IMConstant.USER_CACHE_PREFIX + "u1")).thenReturn(
+                new IMRegisterUser().setUserId("u1").setDrivers(drivers));
+
+        orchestrator.forceLogoutDevice("u1", "mac");
+
+        ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<String> routingKey = ArgumentCaptor.forClass(String.class);
+        verify(rabbitTemplate, times(2))
+                .convertAndSend(eq(IMConstant.MQ_EXCHANGE_NAME), routingKey.capture(), payload.capture());
+        assertThat(routingKey.getAllValues()).containsExactlyInAnyOrder("broker-1", "broker-2");
+        // payload 必须带 deviceType，否则 connect 侧的 removeChannel 不知道踢哪个端
+        assertThat(payload.getValue()).contains("\"deviceType\":\"mac\"");
+        assertThat(payload.getValue()).contains(String.valueOf(IMessageType.FORCE_LOGOUT.getCode()));
+    }
+
+    @Test
+    void forceLogoutDeviceShouldDoNothingWhenUserOffline() {
+        when(redisUtil.get(IMConstant.USER_CACHE_PREFIX + "u1")).thenReturn(null);
+        orchestrator.forceLogoutDevice("u1", "mac");
+        verify(rabbitTemplate, never()).convertAndSend(anyString(), anyString(), anyString());
+    }
+
+    /** 旧数据兼容：driver 未携带 brokerId 时，回退到用户级 brokerId（单端语义，与改造前一致）。 */
+    @Test
+    void dispatchShouldFallbackToUserLevelBrokerForLegacyRecord() {
+        Map<String, IMRegisterUser.Driver> drivers = new HashMap<>();
+        drivers.put("MOBILE", new IMRegisterUser.Driver("d-m", "android", null, "1"));
+        IMRegisterUser legacy = new IMRegisterUser()
+                .setUserId("u1")
+                .setBrokerId("broker-1")
+                .setDrivers(drivers);
+        when(redisUtil.get(IMConstant.USER_CACHE_PREFIX + "u1")).thenReturn(legacy);
+
+        orchestrator.dispatch(1, Map.of("k", "v"), List.of("u1"), "100", "5000");
+
+        List<MessageDispatchTask> tasks = queuedTasks();
+        assertThat(tasks).hasSize(1);
+        assertThat(tasks.getFirst().brokerId()).isEqualTo("broker-1");
+    }
+
     @Test
     void replayOfflineMessagesShouldEnqueueReplayTasks() {
         IMRegisterUser onlineUser = new IMRegisterUser().setUserId("u1").setBrokerId("broker-1");
@@ -124,18 +251,17 @@ class DefaultMessageLifecycleOrchestratorTest {
         orchestrator.replayOfflineMessages("u1");
 
         assertThat(queuedTasks()).hasSize(2);
-        verify(offlineMessageService, never()).ack(anyString(), anyList());
+        // 补投成功入 outbox 后须释放 DB claim，消除 5min claim 过期后的重复下发窗口
+        verify(offlineMessageService).ack(eq("u1"), anyList());
     }
 
     @Test
-    void acknowledgeShouldDelegateToStatusService() {
+    void acknowledgeShouldRemoveFromOfflineQueue() {
         orchestrator.acknowledge("m1", "u1");
 
-        verify(messageStatusService).acknowledge("m1", "u1");
         verify(offlineMessageService).acknowledgeDelivered("u1", "m1");
-        // 群消息在多个 broker 各有 outbox 记录，单个用户 ACK 不能通过 markDeliveredByMessageId
-        // 批量标记所有 broker 的 outbox 为 delivered；outbox 投递由 onConfirm 按 outboxId 粒度管理。
-        verify(outboxRecordService, never()).markDeliveredByMessageId(any());
+        // 送达确认(A 档)：客户端 ACK 把该 messageId 仍处 SENT 的 outbox 记录推进到 DELIVERED
+        verify(outboxRecordService).markDeliveredByMessageId("m1");
     }
 
     private MessageDispatchTask dispatchTask() {
@@ -164,9 +290,12 @@ class DefaultMessageLifecycleOrchestratorTest {
         verify(outboxRecordService).markPendingForRetry(eq(1L), eq(5000L), eq(1), anyLong(), contains("broker confirm timeout"));
     }
 
-    /** 无路由的消息 Broker 仍会 ack，必须按失败重试而不是标记已投递。 */
+    /**
+     * 无路由(NO_ROUTE)=接收方当前离线/无可路由队列：直接转离线 + DLX 终态，
+     * 不再走 broker 重试(否则对离线用户重复投递、且把老消息推后重发打乱时序)，也绝不误标已投递。
+     */
     @Test
-    void unroutableMessageSchedulesRetryAndNeverMarksSent() {
+    void unroutableMessageGoesOfflineAndNeverRetriesOrMarksSent() {
         ReflectionTestUtils.setField(orchestrator, "maxRetry", 3);
         ReflectionTestUtils.setField(orchestrator, "retryDelayMs", 100L);
 
@@ -177,9 +306,10 @@ class DefaultMessageLifecycleOrchestratorTest {
 
         orchestrator.onConfirm(dispatchTask(), cd, new CorrelationData.Confirm(true, null), null);
 
-        verify(outboxRecordService).markPendingForRetry(eq(1L), eq(5000L), eq(1), anyLong(), eq("NO_ROUTE"));
+        verify(outboxRecordService).markDlx(eq(1L), eq(5000L), eq(1), eq("NO_ROUTE"));
+        verify(offlineMessageService, atLeastOnce()).store(any(), any());
+        verify(outboxRecordService, never()).markPendingForRetry(anyLong(), anyLong(), anyInt(), anyLong(), anyString());
         verify(outboxRecordService, never()).markSent(anyLong(), anyLong(), anyInt());
-        verify(messageStatusService, never()).markDelivered(any(), any());
     }
 
     @Test
@@ -194,12 +324,11 @@ class DefaultMessageLifecycleOrchestratorTest {
     }
 
     @Test
-    void ackMarksSentAndDelivered() {
+    void ackMarksSent() {
         orchestrator.onConfirm(dispatchTask(), new CorrelationData("c1"),
                 new CorrelationData.Confirm(true, null), null);
 
         verify(outboxRecordService).markSent(eq(1L), eq(5000L), eq(1));
-        verify(messageStatusService).markDelivered(eq("m1"), eq(List.of("u1")));
     }
 
     @Test
@@ -211,6 +340,8 @@ class DefaultMessageLifecycleOrchestratorTest {
                 .setPayload("{\"code\":1,\"ids\":[\"u1\",\"u2\"],\"data\":{\"k\":\"v\"}}")
                 .setAttempts(1);
         when(outboxRecordService.recoverPending(anyLong(), anyInt())).thenReturn(List.of(record));
+        // 原子领取成功才会投递
+        when(outboxRecordService.claimForRecovery(eq(10L), isNull(), anyLong(), anyLong())).thenReturn(true);
 
         ReflectionTestUtils.invokeMethod(orchestrator, "recoverPendingOutbox");
 
@@ -220,6 +351,25 @@ class DefaultMessageLifecycleOrchestratorTest {
         assertThat(task.messageId()).isEqualTo("100");
         assertThat(task.outboxId()).isEqualTo(10L);
         assertThat(task.userIds()).containsExactly("u1", "u2");
+        // 治「多实例重复投递」：领取补投记录用 DB 侧原子领取(条件更新)，并发只有一个实例能领到、其余跳过。
+        verify(outboxRecordService).claimForRecovery(eq(10L), isNull(), anyLong(), anyLong());
+    }
+
+    /** 原子领取失败(记录已被其它实例领取)时，本实例必须跳过、绝不重复投递。 */
+    @Test
+    void recoverPendingOutboxSkipsRecordsClaimedByOtherInstances() {
+        ImOutboxPo record = new ImOutboxPo()
+                .setId(10L)
+                .setMessageId(100L)
+                .setRoutingKey("broker-1")
+                .setPayload("{\"code\":1,\"ids\":[\"u1\"],\"data\":{\"k\":\"v\"}}")
+                .setAttempts(1);
+        when(outboxRecordService.recoverPending(anyLong(), anyInt())).thenReturn(List.of(record));
+        when(outboxRecordService.claimForRecovery(eq(10L), isNull(), anyLong(), anyLong())).thenReturn(false);
+
+        ReflectionTestUtils.invokeMethod(orchestrator, "recoverPendingOutbox");
+
+        assertThat(queuedTasks()).isEmpty();
     }
 
     @Test

@@ -121,7 +121,7 @@ public class ClientUpstreamMessageListener {
         handlerMap.put(IMessageType.GROUP_MESSAGE, (wrap, fromId) -> decodeAndConsume(wrap, fromId, IMGroupMessage.class, messageService::sendGroupMessage));
         handlerMap.put(IMessageType.VIDEO_MESSAGE, (wrap, fromId) -> decodeAndConsume(wrap, fromId, IMVideoMessage.class, messageService::sendVideoMessage));
         handlerMap.put(IMessageType.GROUP_OPERATION, (wrap, fromId) -> decodeAndConsume(wrap, fromId, IMGroupAction.class, messageService::sendGroupAction));
-        handlerMap.put(IMessageType.MESSAGE_OPERATION, (wrap, fromId) -> decodeAndConsume(wrap, fromId, IMessageAction.class, messageService::recallMessage));
+        handlerMap.put(IMessageType.MESSAGE_OPERATION, (wrap, fromId) -> decodeAndConsume(wrap, fromId, IMessageAction.class, messageService::handleMessageAction));
         // 业务 ACK：客户端确认已收到消息（userId 取自上行 metadata/fromId，避免伪造）
         handlerMap.put(IMessageType.ACK, this::consumeAck);
     }

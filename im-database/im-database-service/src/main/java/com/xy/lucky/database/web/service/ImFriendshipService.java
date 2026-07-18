@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.xy.lucky.database.web.mapper.ImFriendshipMapper;
+import com.xy.lucky.database.web.utils.DateTimeUtils;
 import com.xy.lucky.domain.BasePo;
 import com.xy.lucky.domain.po.ImFriendshipPo;
 import com.xy.lucky.rpc.api.database.friend.ImFriendshipDubboService;
@@ -55,6 +56,19 @@ public class ImFriendshipService extends ServiceImpl<ImFriendshipMapper, ImFrien
     @Override
     public Boolean modify(ImFriendshipPo friendship) {
         return super.updateById(friendship);
+    }
+
+    @Override
+    public Boolean updateRemark(Long userId, Long friendId, String remark) {
+        // 用显式 set 而非 updateById：全局 field-strategy=NOT_EMPTY 会跳过 null/""，清空备注将写不进去。
+        // updateTime 也必须显式写——update(Wrapper) 不带实体时 MetaObjectHandler.updateFill 不触发，
+        // 而好友列表增量同步靠 update_time > cursor 拉取，漏 bump 就等于备注同步不到该用户的其它端。
+        Wrapper<ImFriendshipPo> updateWrapper = Wrappers.<ImFriendshipPo>lambdaUpdate()
+                .eq(ImFriendshipPo::getUserId, userId)
+                .eq(ImFriendshipPo::getFriendId, friendId)
+                .set(ImFriendshipPo::getRemark, remark)
+                .set(BasePo::getUpdateTime, DateTimeUtils.getUtcLocalDateTime());
+        return super.update(updateWrapper);
     }
 
     @Override

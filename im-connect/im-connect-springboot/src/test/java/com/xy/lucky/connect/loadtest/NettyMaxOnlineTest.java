@@ -2,6 +2,12 @@ package com.xy.lucky.connect.loadtest;
 
 import com.xy.lucky.connect.channel.UserChannelMap;
 import com.xy.lucky.connect.config.properties.NettyProperties;
+import com.xy.lucky.connect.netty.WebSocketPostHandshakeHandler;
+import com.xy.lucky.connect.netty.AuthHandler;
+import com.xy.lucky.core.constants.IMConstant;
+import com.xy.lucky.connect.netty.service.ChannelCleanupHelper;
+import com.xy.lucky.connect.netty.service.ConnectionHeartbeatState;
+import com.xy.lucky.connect.netty.service.HeartbeatTimeoutWheel;
 import com.xy.lucky.core.enums.IMDeviceType;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.bootstrap.ServerBootstrap;
@@ -33,17 +39,21 @@ import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.mockito.Mockito.mock;
 
 /**
  * 实测 Netty 接入层单机<b>最大同时在线</b>（自包含，进程内起真实 Netty WS 服务 + 客户端）。
  * <p>
  * 服务端复刻 {@code WebSocketTemplate} 的关键配置：childOption(WRITE_BUFFER_WATER_MARK/SO_RCVBUF/
  * ALLOCATOR/TCP_NODELAY) + 管线(HttpServerCodec→HttpObjectAggregator→WebSocketServerProtocolHandler)，
- * 握手完成后注册进<b>真实 {@link UserChannelMap}</b>，从而反映每连接的真实内存开销。
+ * 握手完成后注册进<b>真实 {@link UserChannelMap}</b>和复用式 {@link HeartbeatTimeoutWheel}，
+ * 从而反映连接注册表与心跳状态的真实常驻内存。
  * 略去 JWT/MQ（只影响每消息 CPU，不影响空闲最大在线）。
  * <p>
  * 为绕开本机临时端口上限(~16k)，服务端监听多个端口，客户端跨端口分摊连接。
@@ -72,6 +82,8 @@ class NettyMaxOnlineTest {
         NettyProperties props = new NettyProperties();
         ReflectionTestUtils.setField(props, "multiDeviceEnabled", true);
         ReflectionTestUtils.setField(registry, "nettyProperties", props);
+        HeartbeatTimeoutWheel heartbeatWheel = new HeartbeatTimeoutWheel(props, mock(ChannelCleanupHelper.class));
+        heartbeatWheel.start();
 
         EventLoopGroup sBoss = new NioEventLoopGroup(1);
         EventLoopGroup sWorker = new NioEventLoopGroup(workers);
@@ -87,7 +99,7 @@ class NettyMaxOnlineTest {
                     .option(ChannelOption.SO_BACKLOG, 4096)
                     .option(ChannelOption.SO_REUSEADDR, true)
                     .childOption(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
-                    .childOption(ChannelOption.SO_RCVBUF, 16 * 1024)
+                    .childOption(ChannelOption.SO_RCVBUF, 4 * 1024)
                     .childOption(ChannelOption.TCP_NODELAY, true)
                     .childOption(ChannelOption.WRITE_BUFFER_WATER_MARK, new WriteBufferWaterMark(32 * 1024, 64 * 1024))
                     .childHandler(new ChannelInitializer<SocketChannel>() {
@@ -95,8 +107,9 @@ class NettyMaxOnlineTest {
                         protected void initChannel(SocketChannel ch) {
                             ch.pipeline().addLast(new HttpServerCodec());
                             ch.pipeline().addLast(new HttpObjectAggregator(128 * 1024));
-                            ch.pipeline().addLast(new WebSocketServerProtocolHandler("/im", "json", true, 64 * 1024 * 10));
-                            ch.pipeline().addLast(new ServerBizHandler(registry));
+                            ch.pipeline().addLast(new WebSocketServerProtocolHandler("/im", "json", true, 64 * 1024));
+                            ch.pipeline().addLast(WebSocketPostHandshakeHandler.INSTANCE);
+                            ch.pipeline().addLast(new ServerBizHandler(registry, heartbeatWheel));
                         }
                     });
             for (int p = 0; p < ports; p++) {
@@ -181,7 +194,7 @@ class NettyMaxOnlineTest {
             System.out.println("(注: 客户端+服务端同 JVM, 每连接占 2 个 fd; 本机每进程 fd 上限 122880 → 约 61k 连接是本测试的天花板)");
             System.out.printf("服务端外推   : 堆维度 ≈%,d 连接/4GB堆; fd维度 ≈%,d 连接(本机每进程fd上限, 服务端每连接1个fd)%n",
                     heapBoundConnsPer4g, fdCapConns);
-            System.out.println("要测更高    : 服务端/客户端拆两个进程(各享 122880 fd, 服务端可达~12万)或多台压测机; 生产单节点空闲在线数十万~百万级(内存/直接内存/fd调优后)");
+            System.out.println("要测更高    : 服务端/客户端拆进程或使用多台压测机；本结果仅用于趋势，不能外推宣称生产百万达标");
             System.out.println("===================================================");
         } finally {
             for (Channel ch : clientChannels) if (ch.isActive()) ch.close();
@@ -189,6 +202,7 @@ class NettyMaxOnlineTest {
             cGroup.shutdownGracefully(0, 2, TimeUnit.SECONDS);
             sWorker.shutdownGracefully(0, 2, TimeUnit.SECONDS);
             sBoss.shutdownGracefully(0, 2, TimeUnit.SECONDS);
+            heartbeatWheel.shutdown();
         }
     }
 
@@ -239,17 +253,22 @@ class NettyMaxOnlineTest {
     /** 服务端：握手完成登记进注册表并计数。 */
     private final class ServerBizHandler extends ChannelInboundHandlerAdapter {
         private final UserChannelMap registry;
+        private final HeartbeatTimeoutWheel heartbeatWheel;
         private static final AtomicInteger SEQ = new AtomicInteger();
 
-        ServerBizHandler(UserChannelMap registry) {
+        ServerBizHandler(UserChannelMap registry, HeartbeatTimeoutWheel heartbeatWheel) {
             this.registry = registry;
+            this.heartbeatWheel = heartbeatWheel;
         }
 
         @Override
         public void userEventTriggered(ChannelHandlerContext ctx, Object evt) {
             if (evt instanceof WebSocketServerProtocolHandler.HandshakeComplete) {
                 String userId = "online-" + SEQ.incrementAndGet();
+                ctx.channel().attr(AuthHandler.HEARTBEAT_STATE_ATTR).set(new ConnectionHeartbeatState(
+                        (IMConstant.USER_CACHE_PREFIX + userId).getBytes(StandardCharsets.UTF_8), 0L));
                 registry.addChannel(userId, ctx.channel(), IMDeviceType.WEB);
+                heartbeatWheel.register(ctx.channel());
                 online.incrementAndGet();
                 serverHandshakes.incrementAndGet();
             }
@@ -257,6 +276,7 @@ class NettyMaxOnlineTest {
 
         @Override
         public void channelInactive(ChannelHandlerContext ctx) {
+            registry.removeByChannel(ctx.channel());
             online.decrementAndGet();
         }
 

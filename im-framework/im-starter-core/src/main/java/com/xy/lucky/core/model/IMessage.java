@@ -111,8 +111,10 @@ public abstract class IMessage implements Serializable {
             @JsonSubTypes.Type(value = GroupInviteMessageBody.class, name = "401"),// 群组邀请(INVITE_TO_GROUP=401)
             @JsonSubTypes.Type(value = RecallMessageBody.class, name = "453"),// 撤回消息
             @JsonSubTypes.Type(value = EditMessageBody.class, name = "451"),// 编辑消息
+            @JsonSubTypes.Type(value = TypingMessageBody.class, name = "457"),// 正在输入(TYPING=457)
             @JsonSubTypes.Type(value = MergeMessageBody.class, name = "459"),// 合并消息
             @JsonSubTypes.Type(value = ComplexMessageBody.class, name = "500"),// 混合消息
+            @JsonSubTypes.Type(value = CallRecordMessageBody.class, name = "600"),// 通话记录(CALL_RECORD=600)
     })
     private MessageBody messageBody;
 
@@ -169,15 +171,14 @@ public abstract class IMessage implements Serializable {
         private String text;
 
         /**
-         * 被 @ 的用户 ID 列表
+         * 被 @ 的用户 ID 列表。默认 null（而非空列表）：未 @ 任何人时不写进消息体，省存储/带宽。
          */
-
-        private List<String> mentionedUserIds = Collections.emptyList();
+        private List<String> mentionedUserIds;
 
         /**
-         * 是否 @ 所有人
+         * 是否 @ 所有人。默认 null（而非 false）：非 @全体时经 {@link JsonInclude.Include#NON_NULL} 省略。
          */
-        private Boolean mentionAll = false;
+        private Boolean mentionAll;
 
         /**
          * 当 mentionAll == false 且 mentionedUserIds 为空时返回 null
@@ -227,6 +228,15 @@ public abstract class IMessage implements Serializable {
     public static class StickerMessageBody extends ContentMessageBody implements Serializable {
         @NotBlank(message = "贴图id 不能为空")
         private String id;
+
+        /**
+         * 表情直链。随体下发后接收端可直接渲染，免二次解析；对「自定义收藏」尤为关键——
+         * 其 id 不在平台表情表、无法按 id 解析，只能靠随体 url。默认 null 经 NON_NULL 省略。
+         */
+        private String url;
+
+        /** 表情名称（可选）。 */
+        private String name;
     }
 
     /**
@@ -273,6 +283,9 @@ public abstract class IMessage implements Serializable {
 
         @PositiveOrZero(message = "音频大小不能为负数")
         private Integer size;
+
+        @PositiveOrZero(message = "是否已读不能为负数")
+        private Integer isRead;
     }
 
     /**
@@ -308,6 +321,38 @@ public abstract class IMessage implements Serializable {
     public static class SystemMessageBody extends MessageBody implements Serializable {
         @NotBlank(message = "系统消息不能为空")
         private String text;
+    }
+
+    /**
+     * 通话记录消息体（CALL_RECORD=600）。
+     *
+     * <p>通话结束后留在会话里的那条气泡，对标微信：接通过的显示"通话时长 03:21"，没接通的显示
+     * "已取消 / 已拒绝 / 对方无应答"。由 im-live 在房间关闭时组装（数据来自 CallSnapshot），
+     * 客户端据此渲染并支持一键回拨。</p>
+     */
+    @Getter
+    @Setter
+    @ToString(callSuper = true)
+    @Accessors(chain = true)
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class CallRecordMessageBody extends MessageBody implements Serializable {
+
+        /** 通话房间号（单聊为 p2p-<两 id 字典序>，群聊为 groupId）。 */
+        private String roomId;
+
+        /** 媒体类型：见 {@link com.xy.lucky.core.enums.IMCallMediaType}（1=视频，2=语音）。 */
+        private Integer callMediaType;
+
+        /** 通话结果：见 {@link com.xy.lucky.core.enums.IMCallResult}。 */
+        private Integer callResult;
+
+        /** 通话时长（秒）；未接通为 0。 */
+        private Integer durationSec;
+
+        /** 发起人 userId——决定客户端把"已取消/未接听"渲染成主叫视角还是被叫视角。 */
+        private String initiatorId;
     }
 
     /**
@@ -502,6 +547,30 @@ public abstract class IMessage implements Serializable {
              */
             private Map<String, Object> meta;
         }
+    }
+
+    /**
+     * 「正在输入」消息体（ Typing ）
+     * 约定：messageContentType == 457 (TYPING) 表示此体。
+     * <p>
+     * <b>必须在 {@link #messageBody} 的 @JsonSubTypes 中注册</b>——该字段用 messageContentType 做
+     * 多态类型 id（EXTERNAL_PROPERTY），未注册的 code 会让整条上行消息反序列化失败而被静默丢弃。
+     * <p>
+     * 瞬时信号：不落库、不补发，对端收到后短暂展示并自动过期。
+     */
+    @Getter
+    @Setter
+    @ToString(callSuper = true)
+    @Accessors(chain = true)
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class TypingMessageBody extends MessageBody implements Serializable {
+
+        private static final long serialVersionUID = 1L;
+
+        /** true=正在输入；预留 false 用于「停止输入」显式通知（当前依赖对端超时过期）。 */
+        private Boolean typing;
     }
 
     /**

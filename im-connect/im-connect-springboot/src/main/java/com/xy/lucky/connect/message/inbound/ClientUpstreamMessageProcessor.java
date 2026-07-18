@@ -10,6 +10,7 @@ import com.xy.lucky.core.shard.SessionPartitionResolver;
 import com.xy.lucky.core.utils.StringUtils;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
+import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -50,6 +51,18 @@ public class ClientUpstreamMessageProcessor {
     /** 必须与 im-message 侧 {@code lucky.im.message.upstream.partition-count} 一致，否则消息路由不到队列。 */
     @Value("${lucky.im.message.upstream.partition-count:64}")
     private int upstreamPartitionCount;
+
+    /**
+     * 启动回显生效的上行分区配置，便于运维与 im-message 侧对眼（防两侧配置漂移）。
+     * partition-count 须两侧一致；partition-enabled(路由) 与 im-message 的 affinity-enabled(独占消费) 须协调。
+     */
+    @PostConstruct
+    void logPartitionConfig() {
+        log.info("上行分区配置(connect侧): partition-enabled={}, partition-count={}。"
+                        + "须与 im-message 侧 partition-count 一致(否则分区消息落不到队列)；"
+                        + "affinity 开启时本侧须 enabled=true，否则会话保序静默降级。",
+                upstreamPartitionEnabled, upstreamPartitionCount);
+    }
 
     public void process(ChannelHandlerContext ctx, IMessageWrap<Object> message, String userId, IMessageType messageType) {
         String payload = JacksonUtil.toPlainJSONString(message);

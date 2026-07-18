@@ -10,6 +10,6 @@ public enum OutboxEvent {
     BROKER_NACK,
     // 重试超时
     RETRY_EXHAUSTED,
-    // 客户端确认
+    // 客户端确认（送达）
     CLIENT_ACK
 }

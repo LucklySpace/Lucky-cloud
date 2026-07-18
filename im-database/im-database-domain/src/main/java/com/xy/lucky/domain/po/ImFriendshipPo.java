@@ -57,6 +57,17 @@ public class ImFriendshipPo extends BasePo {
     private String sourceId;
 
     /**
+     * 好友备注（私有：仅 userId 本人可见，null 表示未设置）。
+     *
+     * <p>随关系行参与 {@code queryList(userId, minUpdateTimeMs)} 的增量同步，
+     * 故备注变更会自然下发到该用户的其它端。清空备注需写入 null——因
+     * im-database 全局 {@code field-strategy: NOT_EMPTY} 会跳过 null/""，
+     * 必须走 {@code updateRemark} 的显式 set，不能用 {@code modify}。
+     */
+    @TableField(value = "remark")
+    private String remark;
+
+    /**
      * 成为好友时间
      */
     @TableField(value = "friend_since_time")

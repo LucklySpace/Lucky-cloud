@@ -210,7 +210,7 @@ rules:
             shardingAlgorithmName: tbl_im_system_notice_user
 
       # ────────────────────────────────────────────────
-      # 用户维度 · owner_id / to_user_id 路由（256 分表）
+      # 用户维度 · owner_id / to_id 路由（256 分表）
       # ────────────────────────────────────────────────
       im_chat:
         actualDataNodes: sh_rw.im_chat_$->{0..3}, bj_rw.im_chat_$->{0..3}
@@ -227,11 +227,11 @@ rules:
         actualDataNodes: sh_rw.im_system_message_$->{0..3}, bj_rw.im_system_message_$->{0..3}
         databaseStrategy:
           complex:
-            shardingColumns: to_user_id
-            shardingAlgorithmName: db_by_to_user_id
+            shardingColumns: to_id
+            shardingAlgorithmName: db_by_to_id
         tableStrategy:
           standard:
-            shardingColumn: to_user_id
+            shardingColumn: to_id
             shardingAlgorithmName: tbl_im_system_message
 
       # ────────────────────────────────────────────────
@@ -400,11 +400,11 @@ rules:
         props:
           sharding-columns: owner_id
           algorithm-expression: "owner_id % 2048 < 1024 ? 'sh_rw' : 'bj_rw'"
-      db_by_to_user_id:
+      db_by_to_id:
         type: COMPLEX_INLINE
         props:
-          sharding-columns: to_user_id
-          algorithm-expression: "to_user_id % 2048 < 1024 ? 'sh_rw' : 'bj_rw'"
+          sharding-columns: to_id
+          algorithm-expression: "to_id % 2048 < 1024 ? 'sh_rw' : 'bj_rw'"
       db_by_group_id:
         type: COMPLEX_INLINE
         props:
@@ -479,7 +479,7 @@ rules:
       tbl_im_system_message:
         type: INLINE
         props:
-          algorithm-expression: im_system_message_${to_user_id % 4}
+          algorithm-expression: im_system_message_${to_id % 4}
 
       # ===== 群组维度 · 1024 分表 =====
       tbl_im_group_base:

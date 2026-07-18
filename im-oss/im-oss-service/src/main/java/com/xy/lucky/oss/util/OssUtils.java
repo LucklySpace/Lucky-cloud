@@ -94,8 +94,8 @@ public class OssUtils {
      * @return 上传配置信息（包含上传 URL 和 uploadId）
      */
     public FileChunkVo initUpload(OssFilePo req) {
-        String bucket = getOrCreateBucketByFileName(req.getFileName());
-        String object = getObjectName(generatePath(), req.getFileName());
+        String bucket = getOrCreateBucketByCode(req.getFileType());
+        String object = getObjectName(generatePath(), buildRandomObjectName(req.getSuffix()));
         String uploadId = nextUploadId();
         req.setObjectKey(object);
         req.setBucketName(bucket);
@@ -133,8 +133,8 @@ public class OssUtils {
         if (partNum == null || partNum < 1) {
             throw new FileException(ResultCode.PARAM_ERROR, "分片数量必须大于0");
         }
-        String bucket = getOrCreateBucketByFileName(req.getFileName());
-        String object = getObjectName(generatePath(), req.getFileName());
+        String bucket = getOrCreateBucketByCode(req.getFileType());
+        String object = getObjectName(generatePath(), buildRandomObjectName(req.getSuffix()));
         req.setObjectKey(object);
         req.setBucketName(bucket);
 
@@ -339,6 +339,50 @@ public class OssUtils {
     }
 
     /**
+     * 读取对象头部字节（用于魔数类型探测），只拉取前 maxBytes 字节，避免下载完整大文件。
+     *
+     * @param bucketName 存储桶名称
+     * @param objectName 对象名称
+     * @param maxBytes   最多读取的字节数
+     * @return 头部字节数组（可能短于 maxBytes）
+     */
+    public byte[] readObjectHead(String bucketName, String objectName, int maxBytes) {
+        if (maxBytes <= 0) {
+            return new byte[0];
+        }
+        try (S3Object s3Object = ossTemplate.getObject(bucketName, objectName);
+             InputStream is = s3Object.getObjectContent()) {
+            byte[] buffer = new byte[maxBytes];
+            int total = 0;
+            int read;
+            while (total < maxBytes && (read = is.read(buffer, total, maxBytes - total)) != -1) {
+                total += read;
+            }
+            return total == maxBytes ? buffer : Arrays.copyOf(buffer, total);
+        } catch (Exception e) {
+            log.error("读取对象头部失败 {}/{}", bucketName, objectName, e);
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "读取文件内容失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 将对象存储的 Content-Type 锁定为服务端可信值（失败即抛出，由上层做失败关闭处理）。
+     *
+     * @param bucketName  存储桶名称
+     * @param objectName  对象名称
+     * @param contentType 目标 Content-Type
+     */
+    public void setObjectContentType(String bucketName, String objectName, String contentType) {
+        try {
+            ossTemplate.setObjectContentType(bucketName, objectName, contentType);
+            log.info("锁定对象 Content-Type {}/{} -> {}", bucketName, objectName, contentType);
+        } catch (Exception e) {
+            log.error("锁定对象 Content-Type 失败 {}/{}", bucketName, objectName, e);
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "锁定文件类型失败: " + e.getMessage());
+        }
+    }
+
+    /**
      * 支持断点续传的下载
      * <p>
      * 支持 HTTP Range 请求，实现断点续传
@@ -484,6 +528,17 @@ public class OssUtils {
             return filename;
         }
         return StringUtils.endWith(path, StringUtils.C_SLASH) ? path + filename : path + StringUtils.C_SLASH + filename;
+    }
+
+    /**
+     * 生成服务端随机对象名（不使用客户端文件名，避免路径穿越与可预测键）。
+     *
+     * @param suffix 校验后的文件后缀（不含 "."，可为空）
+     * @return {token}.{suffix} 形式的随机对象名
+     */
+    private String buildRandomObjectName(String suffix) {
+        String token = nextObjectNameToken();
+        return StringUtils.isBlank(suffix) ? token : token + "." + suffix;
     }
 
     /**

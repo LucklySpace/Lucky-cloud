@@ -91,6 +91,14 @@ management:
   endpoint:
     health:
       show-details: when_authorized
+      # 开启 k8s liveness/readiness 探针端点：/actuator/health/liveness、/actuator/health/readiness
+      probes:
+        enabled: true
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
 
 #springdoc相关配置
 springdoc:

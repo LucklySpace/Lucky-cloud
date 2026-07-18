@@ -25,8 +25,8 @@ public class FriendProfileVo implements Serializable {
     @Schema(description = "昵称")
     private String name;
 
-    @Schema(description = "备注别名")
-    private String alias;
+    @Schema(description = "我给该好友设的备注（私有，仅本人可见；未设为空）。显示口径：remark > name")
+    private String remark;
 
     @Schema(description = "头像")
     private String avatar;

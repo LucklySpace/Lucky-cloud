@@ -40,6 +40,19 @@ public final class IMConstant {
      */
     public static final String USER_CACHE_PREFIX = "im:user:";
 
+    /**
+     * 「本人在线设备发生变化」的业务通知 eventType（登录接入 / 断开清理时下发）。
+     *
+     * <p>放在 core 而不是 im-business 的 {@code NotificationEventType}：**发射方是 im-connect**
+     * （只有连接层知道谁连上/断开了），而它够不到 im-business 的枚举。两处必须是同一个字符串，
+     * 故以此常量为准——`NotificationEventType.DEVICE_ONLINE_CHANGED` 直接引用它，
+     * 枚举那份仍是前后端共享词汇表的单一入口。
+     *
+     * <p>客户端按 {@code device.} 前缀路由（收到即重拉设备列表）。它是**纯实时刷新触发器**：
+     * 不持久化、不补发——离线期间攒下的「某端上线了」重放出来毫无意义，只会让列表抖动。
+     */
+    public static final String EVENT_DEVICE_ONLINE_CHANGED = "device.online.changed";
+
     // ------------------------------------------------------------------------
     // 用户缓存、消息队列相关
     // ------------------------------------------------------------------------

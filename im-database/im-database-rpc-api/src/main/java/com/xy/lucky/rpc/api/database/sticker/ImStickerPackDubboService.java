@@ -2,6 +2,7 @@ package com.xy.lucky.rpc.api.database.sticker;
 
 import com.xy.lucky.domain.po.StickerPackPo;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -21,6 +22,9 @@ public interface ImStickerPackDubboService {
 
     /** 全部表情包，按热度降序 */
     List<StickerPackPo> findAllOrderByHeatDesc();
+
+    /** 按主键批量查询（用户收藏包的批量取详情），空入参返回空列表 */
+    List<StickerPackPo> findByIds(Collection<String> ids);
 
     /** 热度自增 delta，返回受影响行数 */
     int incrementHeat(String id, long delta);

@@ -1,0 +1,208 @@
+# 统一可观测端点：健康(含就绪/存活探针)、信息、Prometheus 指标
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+
+server:
+  http2:
+    enabled: true
+  port: ${SERVER_PORT:18091}
+
+spring:
+  application:
+    name: im-push
+  profiles:
+    active: @app.profiles.active@
+  jackson:
+    default-property-inclusion: non_null
+  config:
+    import: optional:nacos:${spring.application.name}-${spring.profiles.active}.yml
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${IM_PUSH_DATASOURCE_URL:jdbc:postgresql://localhost:5432/lucky_im}
+    username: ${IM_PUSH_DATASOURCE_USERNAME:postgres}
+    password: ${IM_PUSH_DATASOURCE_PASSWORD:postgres}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+    virtual-host: ${RABBITMQ_VIRTUAL_HOST:/}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    listener:
+      simple:
+        concurrency: ${IM_PUSH_RABBIT_LISTENER_CONCURRENCY:2}
+        max-concurrency: ${IM_PUSH_RABBIT_LISTENER_MAX_CONCURRENCY:8}
+        prefetch: ${IM_PUSH_RABBIT_LISTENER_PREFETCH:50}
+        default-requeue-rejected: ${IM_PUSH_RABBIT_REQUEUE_REJECTED:false}
+        retry:
+          enabled: true
+          max-attempts: ${IM_PUSH_RABBIT_RETRY_MAX_ATTEMPTS:3}
+          initial-interval: ${IM_PUSH_RABBIT_RETRY_INITIAL_INTERVAL:1000}
+          multiplier: ${IM_PUSH_RABBIT_RETRY_MULTIPLIER:2}
+          max-interval: ${IM_PUSH_RABBIT_RETRY_MAX_INTERVAL:10000}
+  cloud:
+    sentinel:
+      eager: true
+      transport:
+        dashboard: @sentinel.dashboard.url@
+    nacos:
+      discovery:
+        server-addr: @nacos.config.server-addr@
+        username: @nacos.discovery.username@
+        password: @nacos.discovery.password@
+        namespace: @nacos.discovery.namespace@
+        group: @nacos.discovery.group@
+      config:
+        enabled: true
+        import-check:
+          enabled: false
+        server-addr: @nacos.config.server-addr@
+        namespace: @nacos.config.namespace@
+        group: @nacos.config.group@
+        file-extension: @nacos.config.file-extension@
+        preference: @nacos.config.preference@
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      logic-delete-field: deleted
+      logic-delete-value: true
+      logic-not-delete-value: false
+
+dubbo:
+  application:
+    serialize-check-status: WARN
+    register-mode: interface
+    service-discovery:
+      migration: FORCE_INTERFACE
+  protocol:
+    name: dubbo
+    port: -1
+  consumer:
+    # 写幂等：retries=0——Dubbo 同级下 consumer 优先于 provider，此为权威控制点。超时重试对非幂等写=重复副作用
+    # （Dubbo 超时≠未执行）；幂等读/发号的重试由上层兜底（客户端重发 + messageId 去重）。个别幂等操作可 @DubboReference 单独放开。
+    retries: 0
+    check: @dubbo.consumer.check@
+    timeout: 5000
+  provider:
+    delay: -1
+    timeout: 5000
+  registry:
+    address: nacos://@nacos.config.server-addr@
+    register-mode: interface
+    group: @nacos.discovery.group@
+    username: @nacos.discovery.username@
+    password: @nacos.discovery.password@
+    parameters:
+      namespace: @dubbo.registry.namespace@
+
+lucky:
+  im:
+    push:
+      enabled: ${IM_PUSH_ENABLED:false}
+      token-ttl-days: ${IM_PUSH_TOKEN_TTL_DAYS:45}
+      dedup-ttl-seconds: ${IM_PUSH_DEDUP_TTL_SECONDS:600}
+      worker-core-size: ${IM_PUSH_WORKER_CORE_SIZE:4}
+      worker-max-size: ${IM_PUSH_WORKER_MAX_SIZE:16}
+      worker-queue-capacity: ${IM_PUSH_WORKER_QUEUE_CAPACITY:10000}
+      max-attempts: ${IM_PUSH_MAX_ATTEMPTS:3}
+      retry-scan-limit: ${IM_PUSH_RETRY_SCAN_LIMIT:200}
+      retry-scan-interval-ms: ${IM_PUSH_RETRY_SCAN_INTERVAL_MS:30000}
+      dispatch-lease-seconds: ${IM_PUSH_DISPATCH_LEASE_SECONDS:120}
+      token-crypto-enabled: ${IM_PUSH_TOKEN_CRYPTO_ENABLED:true}
+      # 空缺省（对齐 im-auth 的密钥惯例）：推送启用且开启加密时必须注入，否则启动即失败
+      token-crypto-key: ${IM_PUSH_TOKEN_CRYPTO_KEY:}
+      token-crypto-prefix: ${IM_PUSH_TOKEN_CRYPTO_PREFIX:enc:v1:}
+      rabbit:
+        offline-queue: ${IM_PUSH_RABBIT_OFFLINE_QUEUE:im.push.offline.queue}
+        offline-routing-key: ${IM_PUSH_RABBIT_OFFLINE_ROUTING_KEY:IM-PUSH-OFFLINE}
+        offline-dlq: ${IM_PUSH_RABBIT_OFFLINE_DLQ:im.push.offline.dlq}
+        offline-dlq-routing-key: ${IM_PUSH_RABBIT_OFFLINE_DLQ_ROUTING_KEY:IM-PUSH-OFFLINE-DLQ}
+      apns:
+        enabled: ${IM_PUSH_APNS_ENABLED:false}
+        dry-run: ${IM_PUSH_APNS_DRY_RUN:false}
+        team-id: ${IM_PUSH_APNS_TEAM_ID:}
+        key-id: ${IM_PUSH_APNS_KEY_ID:}
+        bundle-id: ${IM_PUSH_APNS_BUNDLE_ID:}
+        topic: ${IM_PUSH_APNS_TOPIC:}
+        auth-key-path: ${IM_PUSH_APNS_AUTH_KEY_PATH:}
+        auth-key-content: ${IM_PUSH_APNS_AUTH_KEY_CONTENT:}
+        production: ${IM_PUSH_APNS_PRODUCTION:false}
+        sound: ${IM_PUSH_APNS_SOUND:default}
+        connect-timeout-ms: ${IM_PUSH_APNS_CONNECT_TIMEOUT_MS:3000}
+        read-timeout-ms: ${IM_PUSH_APNS_READ_TIMEOUT_MS:5000}
+      apns-voip:
+        enabled: ${IM_PUSH_APNS_VOIP_ENABLED:false}
+        dry-run: ${IM_PUSH_APNS_VOIP_DRY_RUN:false}
+        team-id: ${IM_PUSH_APNS_VOIP_TEAM_ID:${IM_PUSH_APNS_TEAM_ID:}}
+        key-id: ${IM_PUSH_APNS_VOIP_KEY_ID:${IM_PUSH_APNS_KEY_ID:}}
+        bundle-id: ${IM_PUSH_APNS_VOIP_BUNDLE_ID:${IM_PUSH_APNS_BUNDLE_ID:}}
+        topic: ${IM_PUSH_APNS_VOIP_TOPIC:}
+        auth-key-path: ${IM_PUSH_APNS_VOIP_AUTH_KEY_PATH:${IM_PUSH_APNS_AUTH_KEY_PATH:}}
+        auth-key-content: ${IM_PUSH_APNS_VOIP_AUTH_KEY_CONTENT:${IM_PUSH_APNS_AUTH_KEY_CONTENT:}}
+        production: ${IM_PUSH_APNS_VOIP_PRODUCTION:${IM_PUSH_APNS_PRODUCTION:false}}
+        connect-timeout-ms: ${IM_PUSH_APNS_VOIP_CONNECT_TIMEOUT_MS:3000}
+        read-timeout-ms: ${IM_PUSH_APNS_VOIP_READ_TIMEOUT_MS:5000}
+      fcm:
+        enabled: ${IM_PUSH_FCM_ENABLED:false}
+        dry-run: ${IM_PUSH_FCM_DRY_RUN:false}
+        project-id: ${IM_PUSH_FCM_PROJECT_ID:}
+        credentials-path: ${IM_PUSH_FCM_CREDENTIALS_PATH:}
+        credentials-json: ${IM_PUSH_FCM_CREDENTIALS_JSON:}
+      huawei:
+        enabled: ${IM_PUSH_HUAWEI_ENABLED:false}
+        dry-run: ${IM_PUSH_HUAWEI_DRY_RUN:false}
+        app-id: ${IM_PUSH_HUAWEI_APP_ID:}
+        app-secret: ${IM_PUSH_HUAWEI_APP_SECRET:}
+        auth-token-endpoint: ${IM_PUSH_HUAWEI_TOKEN_ENDPOINT:https://oauth-login.cloud.huawei.com/oauth2/v3/token}
+        endpoint: ${IM_PUSH_HUAWEI_ENDPOINT:https://push-api.cloud.huawei.com/v1/%s/messages:send}
+        connect-timeout-ms: ${IM_PUSH_HUAWEI_CONNECT_TIMEOUT_MS:3000}
+        read-timeout-ms: ${IM_PUSH_HUAWEI_READ_TIMEOUT_MS:5000}
+      xiaomi:
+        enabled: ${IM_PUSH_XIAOMI_ENABLED:false}
+        dry-run: ${IM_PUSH_XIAOMI_DRY_RUN:false}
+        app-secret: ${IM_PUSH_XIAOMI_APP_SECRET:}
+        package-name: ${IM_PUSH_XIAOMI_PACKAGE_NAME:}
+        region: ${IM_PUSH_XIAOMI_REGION:cn}
+        endpoint: ${IM_PUSH_XIAOMI_ENDPOINT:}
+        connect-timeout-ms: ${IM_PUSH_XIAOMI_CONNECT_TIMEOUT_MS:3000}
+        read-timeout-ms: ${IM_PUSH_XIAOMI_READ_TIMEOUT_MS:5000}
+      # 以下通道经**自建适配器网关**投递（非厂商直连）：endpoint 指向你的适配器，
+      # authorization 是你自己网关的鉴权。厂商凭据归适配器持有，本模块不下发。
+      # 契约见 AdapterHttpPushProvider 类注释。
+      oppo:
+        enabled: ${IM_PUSH_OPPO_ENABLED:false}
+        dry-run: ${IM_PUSH_OPPO_DRY_RUN:false}
+        endpoint: ${IM_PUSH_OPPO_ENDPOINT:}
+        authorization: ${IM_PUSH_OPPO_AUTHORIZATION:}
+      vivo:
+        enabled: ${IM_PUSH_VIVO_ENABLED:false}
+        dry-run: ${IM_PUSH_VIVO_DRY_RUN:false}
+        endpoint: ${IM_PUSH_VIVO_ENDPOINT:}
+        authorization: ${IM_PUSH_VIVO_AUTHORIZATION:}
+      honor:
+        enabled: ${IM_PUSH_HONOR_ENABLED:false}
+        dry-run: ${IM_PUSH_HONOR_DRY_RUN:false}
+        endpoint: ${IM_PUSH_HONOR_ENDPOINT:}
+        authorization: ${IM_PUSH_HONOR_AUTHORIZATION:}
+      meizu:
+        enabled: ${IM_PUSH_MEIZU_ENABLED:false}
+        dry-run: ${IM_PUSH_MEIZU_DRY_RUN:false}
+        endpoint: ${IM_PUSH_MEIZU_ENDPOINT:}
+        authorization: ${IM_PUSH_MEIZU_AUTHORIZATION:}
+      web-push:
+        enabled: ${IM_PUSH_WEB_PUSH_ENABLED:false}
+        dry-run: ${IM_PUSH_WEB_PUSH_DRY_RUN:false}
+        endpoint: ${IM_PUSH_WEB_PUSH_ENDPOINT:}
+        authorization: ${IM_PUSH_WEB_PUSH_AUTHORIZATION:}

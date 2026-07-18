@@ -26,6 +26,12 @@
             <artifactId>spring-boot-starter-webflux</artifactId>
         </dependency>
 
+        <!-- Actuator：统一暴露 /actuator/health（含 liveness/readiness 探针），供负载均衡与 k8s 探活 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
         <!--引入AOP依赖-->
         <dependency>
             <groupId>org.springframework.boot</groupId>

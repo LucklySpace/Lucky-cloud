@@ -3,6 +3,7 @@ package com.xy.lucky.auth.service.impl;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.xy.lucky.auth.service.TokenVersionService;
+import com.xy.lucky.core.utils.AuthTokenKeys;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -22,8 +23,6 @@ import java.util.Optional;
 @Service
 @RequiredArgsConstructor
 public class TokenVersionServiceImpl implements TokenVersionService {
-
-    private static final String VERSION_KEY_PREFIX = "im:auth:token:version:";
 
     /**
      * 极短窗口：仅合并同用户短时间内的重复读；{@link #incrementVersion} 会立即失效对应条目。
@@ -45,7 +44,7 @@ public class TokenVersionServiceImpl implements TokenVersionService {
     }
 
     private long loadVersionFromRedis(String userId) {
-        String raw = stringRedisTemplate.opsForValue().get(VERSION_KEY_PREFIX + userId);
+        String raw = stringRedisTemplate.opsForValue().get(AuthTokenKeys.versionKey(userId));
         if (!StringUtils.hasText(raw)) {
             return 0L;
         }
@@ -63,7 +62,7 @@ public class TokenVersionServiceImpl implements TokenVersionService {
             return 0L;
         }
         String key = userId.trim();
-        String redisKey = VERSION_KEY_PREFIX + key;
+        String redisKey = AuthTokenKeys.versionKey(key);
         Long next = stringRedisTemplate.opsForValue().increment(redisKey, 1);
         long newVersion = Optional.ofNullable(next).orElse(0L);
         localVersionCache.invalidate(key);

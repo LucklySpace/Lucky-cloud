@@ -2,7 +2,7 @@ package com.xy.lucky.message.message.offline;
 
 import com.xy.lucky.utils.json.JacksonUtils;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -36,12 +36,20 @@ public class RedisOfflineMessageService implements OfflineMessageService {
                     + "end\n"
                     + "local startIdx = size - cnt\n"
                     + "local values = redis.call('LRANGE', key, startIdx, size - 1)\n"
-                    + "redis.call('LTRIM', key, 0, startIdx - 1)\n"
+                    // 整批弹光（startIdx==0）时 LTRIM key 0 -1 表示保留整表 → 不删除；须显式清空，否则重连补投重复下发
+                    + "if startIdx <= 0 then\n"
+                    + "  redis.call('DEL', key)\n"
+                    + "else\n"
+                    + "  redis.call('LTRIM', key, 0, startIdx - 1)\n"
+                    + "end\n"
                     + "return values",
             List.class
     );
 
-    private final RedisTemplate<String, Object> redisTemplate;
+    // 必须用 StringRedisTemplate：脚本数值入参走 value 序列化器，GenericJackson2Json 会把 "500" 加引号，
+    // 导致 Lua tonumber(ARGV[1]) 返回 nil、脚本早退返回空 —— pull 永远拉不到消息也不删除。
+    // 与 SessionSequenceRedis 同款（全 String 序列化，入参原样传递）。
+    private final StringRedisTemplate redisTemplate;
 
     /**
      * 将离线消息写入用户对应的 Redis List，并刷新过期时间。

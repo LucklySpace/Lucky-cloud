@@ -48,6 +48,10 @@ public class ConnectionLimitHandler extends ChannelInboundHandlerAdapter {
             return;
         }
         ctx.fireChannelActive();
+        // 连接上限只在 channelActive 生效；监听器已挂到 closeFuture，移除 Pipeline context 可节省每连接常驻内存。
+        if (ctx.pipeline().context(this) != null) {
+            ctx.pipeline().remove(this);
+        }
     }
 
     /**
@@ -55,5 +59,9 @@ public class ConnectionLimitHandler extends ChannelInboundHandlerAdapter {
      */
     public int getCurrentConnections() {
         return current.get();
+    }
+
+    public long getRejectedConnections() {
+        return rejected.get();
     }
 }

@@ -380,6 +380,66 @@ public class OssTemplateImpl implements OssTemplate {
         }
     }
 
+    private static final long SIMPLE_COPY_MAX_BYTES = 5L * 1024 * 1024 * 1024; // S3 单次 CopyObject 上限 5GB
+    private static final long COPY_PART_SIZE_BYTES = 512L * 1024 * 1024;       // 大对象分片拷贝的分片大小 512MB
+
+    @Override
+    public void setObjectContentType(String bucketName, String objectName, String contentType) {
+        validateBucketAndObject(bucketName, objectName);
+        if (!StringUtils.hasText(contentType)) {
+            contentType = DEFAULT_CONTENT_TYPE;
+        }
+        try {
+            ObjectMetadata source = amazonS3.getObjectMetadata(bucketName, objectName);
+            ObjectMetadata metadata = source.clone();
+            metadata.setContentType(contentType);
+            long size = source.getContentLength();
+            if (size < SIMPLE_COPY_MAX_BYTES) {
+                // 同桶同键拷贝并携带新元数据，S3 自动使用 REPLACE 指令重写 Content-Type，无需下载对象内容
+                CopyObjectRequest request = new CopyObjectRequest(bucketName, objectName, bucketName, objectName)
+                        .withNewObjectMetadata(metadata);
+                amazonS3.copyObject(request);
+            } else {
+                // 超过 5GB 无法单次 CopyObject，改用分片拷贝重写元数据，避免大文件合并失败
+                multipartCopyReplacingMetadata(bucketName, objectName, metadata, size);
+            }
+        } catch (AmazonServiceException e) {
+            throw new OssException("重写对象 Content-Type 失败: " + e.getMessage(), e);
+        }
+    }
+
+    private void multipartCopyReplacingMetadata(String bucketName, String objectName, ObjectMetadata metadata, long size) {
+        InitiateMultipartUploadRequest initRequest =
+                new InitiateMultipartUploadRequest(bucketName, objectName, metadata);
+        String uploadId = amazonS3.initiateMultipartUpload(initRequest).getUploadId();
+        try {
+            List<PartETag> partETags = new ArrayList<>();
+            long position = 0;
+            int partNumber = 1;
+            while (position < size) {
+                long lastByte = Math.min(position + COPY_PART_SIZE_BYTES - 1, size - 1);
+                CopyPartRequest copyPartRequest = new CopyPartRequest()
+                        .withSourceBucketName(bucketName)
+                        .withSourceKey(objectName)
+                        .withDestinationBucketName(bucketName)
+                        .withDestinationKey(objectName)
+                        .withUploadId(uploadId)
+                        .withFirstByte(position)
+                        .withLastByte(lastByte)
+                        .withPartNumber(partNumber);
+                CopyPartResult copyPartResult = amazonS3.copyPart(copyPartRequest);
+                partETags.add(new PartETag(partNumber, copyPartResult.getETag()));
+                position += COPY_PART_SIZE_BYTES;
+                partNumber++;
+            }
+            amazonS3.completeMultipartUpload(
+                    new CompleteMultipartUploadRequest(bucketName, objectName, uploadId, partETags));
+        } catch (RuntimeException e) {
+            amazonS3.abortMultipartUpload(new AbortMultipartUploadRequest(bucketName, objectName, uploadId));
+            throw e;
+        }
+    }
+
     private Date calculateExpiration(int seconds) {
         Calendar calendar = new GregorianCalendar();
         calendar.add(Calendar.SECOND, seconds);

@@ -109,6 +109,54 @@ class SessionSequenceAllocatorTest {
         }
     }
 
+    /**
+     * 归属「被收走 → 他人发号 → 回到本实例」后，本实例不得复用旧段发出更小的序号。
+     *
+     * <p>这是段式发号最危险的失效模式：块内还有余量的存活实例（未重启，缓存尚在）重新获得归属时，
+     * 若不作废旧段就会发出比接管方已发出的<b>更小</b>的序号。序号是会话内唯一的顺序真相，
+     * 倒退即永久乱序且客户端补拉不回。作废由 {@code UpstreamPartitionCoordinator.release} 兑现。</p>
+     */
+    @Test
+    void regainedOwnershipMustNotEmitLowerSequence() {
+        FakeCounter shared = new FakeCounter();
+        SessionSequenceAllocator a = new SessionSequenceAllocator(shared, 256, 1000);
+        SessionSequenceAllocator b = new SessionSequenceAllocator(shared, 256, 1000);
+        long session = 55L;
+
+        // A 持有归属，块 [1..256] 只用掉 4 个，段内尚有余量
+        long lastFromA = 0L;
+        for (int i = 0; i < 4; i++) {
+            lastFromA = a.next(session, false);
+        }
+
+        // 归属被收走：A 必须作废缓存段（release 的语义），否则旧段幸存
+        a.evictAll();
+
+        // B 接管并发号，权威计数器推进到更高的块
+        long lastFromB = 0L;
+        for (int i = 0; i < 3; i++) {
+            lastFromB = b.next(session, false);
+        }
+        assertThat(lastFromB).isGreaterThan(lastFromA);
+
+        // 归属回到 A（进程未重启，缓存仍在）——此后发出的号必须严格高于 B 已发出的
+        long afterRegain = a.next(session, false);
+        assertThat(afterRegain)
+                .as("归属回来后复用了旧段，序号从 %s 倒退到 %s", lastFromB, afterRegain)
+                .isGreaterThan(lastFromB);
+    }
+
+    /** 作废是幂等的：重复作废 / 空缓存作废都不应影响后续发号的单调性。 */
+    @Test
+    void evictAllIsIdempotent() {
+        SessionSequenceAllocator alloc = new SessionSequenceAllocator(new FakeCounter(), 8, 1000);
+        alloc.evictAll();
+        long first = alloc.next(3L, false);
+        alloc.evictAll();
+        alloc.evictAll();
+        assertThat(alloc.next(3L, false)).isGreaterThan(first);
+    }
+
     @Test
     void evictionKeepsMonotonicPerSession() {
         // 极小缓存 + 大量会话制造淘汰；被淘汰会话再访问必须仍严格递增（新块在更高处）

@@ -7,7 +7,7 @@
     <sql id="groupMessageColumns">
         message_id,
         session_id,
-        from_user_id,
+        from_id,
         group_id,
         message_content_type,
         message,

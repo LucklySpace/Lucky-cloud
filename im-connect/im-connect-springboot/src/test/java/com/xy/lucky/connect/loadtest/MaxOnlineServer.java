@@ -2,6 +2,10 @@ package com.xy.lucky.connect.loadtest;
 
 import com.xy.lucky.connect.channel.UserChannelMap;
 import com.xy.lucky.connect.config.properties.NettyProperties;
+import com.xy.lucky.connect.netty.AuthHandler;
+import com.xy.lucky.connect.netty.WebSocketPostHandshakeHandler;
+import com.xy.lucky.connect.netty.service.ConnectionHeartbeatState;
+import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMDeviceType;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.PooledByteBufAllocator;
@@ -25,6 +29,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
@@ -77,7 +82,7 @@ public final class MaxOnlineServer {
                 .option(ChannelOption.SO_BACKLOG, 8192)
                 .option(ChannelOption.SO_REUSEADDR, true)
                 .childOption(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
-                .childOption(ChannelOption.SO_RCVBUF, 16 * 1024)
+                .childOption(ChannelOption.SO_RCVBUF, 4 * 1024)
                 .childOption(ChannelOption.TCP_NODELAY, true)
                 .childOption(ChannelOption.WRITE_BUFFER_WATER_MARK, new WriteBufferWaterMark(32 * 1024, 64 * 1024))
                 .childHandler(new ChannelInitializer<SocketChannel>() {
@@ -92,6 +97,7 @@ public final class MaxOnlineServer {
                         ch.pipeline().addLast(new HttpServerCodec());
                         ch.pipeline().addLast(new HttpObjectAggregator(128 * 1024));
                         ch.pipeline().addLast(new WebSocketServerProtocolHandler(cfg));
+                        ch.pipeline().addLast(WebSocketPostHandshakeHandler.INSTANCE);
                         ch.pipeline().addLast(new BizHandler(registry));
                     }
                 });
@@ -163,7 +169,10 @@ public final class MaxOnlineServer {
         @Override
         public void userEventTriggered(ChannelHandlerContext ctx, Object evt) {
             if (evt instanceof WebSocketServerProtocolHandler.HandshakeComplete) {
-                registry.addChannel("online-" + SEQ.incrementAndGet(), ctx.channel(), IMDeviceType.WEB);
+                String userId = "online-" + SEQ.incrementAndGet();
+                ctx.channel().attr(AuthHandler.HEARTBEAT_STATE_ATTR).set(new ConnectionHeartbeatState(
+                        (IMConstant.USER_CACHE_PREFIX + userId).getBytes(StandardCharsets.UTF_8), 0L));
+                registry.addChannel(userId, ctx.channel(), IMDeviceType.WEB);
                 ONLINE.incrementAndGet();
             }
         }
@@ -195,6 +204,7 @@ public final class MaxOnlineServer {
 
         @Override
         public void channelInactive(ChannelHandlerContext ctx) {
+            registry.removeByChannel(ctx.channel());
             ONLINE.decrementAndGet();
         }
 

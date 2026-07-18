@@ -22,6 +22,7 @@ public class MessageMetricsRecorder {
     private final Counter dispatchSuccessCounter;
     private final Counter dispatchRetryCounter;
     private final Counter dispatchFailureCounter;
+    private final Counter deliveredCounter;
     private final Timer dispatchLatencyTimer;
     private final AtomicInteger onlineConnectionCount = new AtomicInteger(0);
     private volatile Supplier<Integer> backlogSupplier = () -> 0;
@@ -39,6 +40,10 @@ public class MessageMetricsRecorder {
                 .register(meterRegistry);
         this.dispatchFailureCounter = Counter.builder("im_message_dispatch_failure_total")
                 .description("message dispatch failure count")
+                .register(meterRegistry);
+        // 送达确认：客户端 ACK 驱动 outbox SENT→DELIVERED 的计数，衡量端到端真实送达
+        this.deliveredCounter = Counter.builder("im_message_delivered_total")
+                .description("message delivered (client acked) count")
                 .register(meterRegistry);
         this.dispatchLatencyTimer = Timer.builder("im_message_dispatch_latency")
                 .description("message dispatch latency")
@@ -82,6 +87,11 @@ public class MessageMetricsRecorder {
         dispatchLatencyTimer.record(duration);
     }
 
+    /** 客户端 ACK 后消息进入 DELIVERED 终态时计数。 */
+    public void onDelivered() {
+        deliveredCounter.increment();
+    }
+
     public void setOnlineConnectionCount(int count) {
         onlineConnectionCount.set(Math.max(0, count));
     }
@@ -100,6 +110,10 @@ public class MessageMetricsRecorder {
 
     public double getDispatchFailure() {
         return dispatchFailureCounter.count();
+    }
+
+    public double getDelivered() {
+        return deliveredCounter.count();
     }
 
     public int getConsumerBacklog() {

@@ -1,6 +1,8 @@
 package com.xy.lucky.message.service;
 
 
+import java.util.List;
+import com.xy.lucky.core.model.IMOnlineDevice;
 import com.xy.lucky.core.model.IMSingleMessage;
 import com.xy.lucky.core.model.IMGroupMessage;
 import com.xy.lucky.core.model.IMVideoMessage;
@@ -48,6 +50,16 @@ public interface MessageService {
     void recallMessage(IMessageAction dto);
 
     /**
+     * 上行 {@code MESSAGE_OPERATION(1006)} 统一入口：按 {@code messageContentType} 分发。
+     * <p>
+     * 瞬时控制类（如「正在输入」457）走在线直推、不落库、离线忽略；撤回/编辑等持久化操作
+     * 委托 {@link #recallMessage(IMessageAction)}。
+     *
+     * @param dto 消息操作参数
+     */
+    void handleMessageAction(IMessageAction dto);
+
+    /**
      * 发送群组操作消息。
      *
      * @param groupActionDto 群组操作内容
@@ -77,6 +89,12 @@ public interface MessageService {
      * @param userId 目标用户 ID
      */
     void pushRealtimeToUser(Integer code, Object data, String userId);
+
+    /** 查询某用户此刻在线的设备（注册表按 DeviceGroup 存，每组至多一台，故最多 3 条）。 */
+    List<IMOnlineDevice> queryOnlineDevices(String userId, String currentDevice);
+
+    /** 强制指定设备下线（向该用户所有 broker 广播 FORCE_LOGOUT，只有持有该端 channel 的节点会执行）。 */
+    void forceLogoutDevice(String userId, String deviceType);
 
     /**
      * 投递一条通知给单个收件人：在线直推；离线且 {@code persist} 为真时落库补投。

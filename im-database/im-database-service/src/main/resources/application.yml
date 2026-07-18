@@ -47,12 +47,17 @@ dubbo: # dubbo
     name: dubbo
     port: -1
   consumer:
-    retries: 2
+    # 写幂等：retries=0——Dubbo 同级下 consumer 优先于 provider，此为权威控制点（provider.retries 会被消费者盖过）。
+    # 超时重试对非幂等写=重复副作用（Dubbo 超时≠未执行）；幂等读/发号的重试由上层兜底（客户端重发 + messageId 去重）。
+    retries: 0
     check: @dubbo.consumer.check@
     timeout: 5000
   provider:
     delay: -1
     timeout: 5000
+    # provider 侧再声明 retries=0 兜底：覆盖「未显式设 consumer.retries」的消费者（Dubbo 默认 2）。
+    # 但注意：显式设了 consumer.retries 的消费者会盖过本值，故真正的权威控制在各消费者 consumer.retries=0。
+    retries: 0
   registry: # Dubbo 专用注册中心（namespace 与 Spring Cloud Discovery 隔离）
     address: nacos://@nacos.config.server-addr@
     register-mode: interface

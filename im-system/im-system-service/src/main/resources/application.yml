@@ -1,0 +1,69 @@
+server:
+  http2:
+    enabled: true
+  port: ${SERVER_PORT:18088}
+
+spring:
+  application:
+    name: im-system
+  profiles:
+    active: @app.profiles.active@
+  jackson:
+    default-property-inclusion: non_null
+  servlet:
+    multipart:
+      max-file-size: ${IM_SYSTEM_UPLOAD_MAX_FILE_SIZE:10MB}
+      max-request-size: ${IM_SYSTEM_UPLOAD_MAX_REQUEST_SIZE:20MB}
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:lucky}
+      timeout: 2000
+  config:
+    import: optional:nacos:${spring.application.name}-${spring.profiles.active}.yml
+  cloud:
+    sentinel:
+      eager: true
+      transport:
+        dashboard: @sentinel.dashboard.url@
+    nacos:
+      discovery:
+        server-addr: @nacos.config.server-addr@
+        username: @nacos.discovery.username@
+        password: @nacos.discovery.password@
+        namespace: @nacos.discovery.namespace@
+        group: @nacos.discovery.group@
+      config:
+        enabled: true
+        import-check:
+          enabled: false
+        server-addr: @nacos.config.server-addr@
+        namespace: @nacos.config.namespace@
+        group: @nacos.config.group@
+        file-extension: @nacos.config.file-extension@
+        preference: @nacos.config.preference@
+
+lucky:
+  im:
+    # 对象存储（S3 兼容，供后台图片上传）。凭证等敏感项走环境变量，可被 Nacos 配置覆盖。
+    oss:
+      bucketName: ${IM_SYSTEM_UPLOAD_BUCKET:box-im}
+      providers:
+        default:
+          name: minio
+          endpoint: ${IM_OSS_ENDPOINT:http://192.168.31.166:9000}
+          region: ${IM_OSS_REGION:us-east-1}
+          access-key: ${IM_OSS_ACCESS_KEY:}
+          secret-key: ${IM_OSS_SECRET_KEY:}
+          path-style-access: true
+      defaultProvider: default
+    system:
+      upload:
+        # 对象公网访问基址；内网 endpoint / 私有桶时改成可直读地址（CDN 或网关）
+        public-base-url: ${IM_SYSTEM_UPLOAD_PUBLIC_BASE_URL:${IM_OSS_ENDPOINT:http://192.168.31.166:9000}}
+      security:
+        jwt-secret: ${JWT_SECRET:lucky-im-system-jwt-secret-change-in-production-32bytes}
+        allow-unsigned-user-header: ${IM_SYSTEM_ALLOW_UNSIGNED_USER_HEADER:false}
+      cors:
+        allowed-origin-patterns: ${IM_SYSTEM_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:5173,http://127.0.0.1:5173}

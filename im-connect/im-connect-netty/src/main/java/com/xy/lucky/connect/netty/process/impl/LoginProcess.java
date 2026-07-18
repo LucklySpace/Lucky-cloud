@@ -115,10 +115,14 @@ public class LoginProcess implements WebsocketProcess {
             registerUser.setDrivers(new HashMap<>());
         }
 
-        // 更新用户全局信息与当前设备驱动信息
+        // 更新用户全局信息与当前设备驱动信息。
+        // brokerId 必须记在 driver 上：用户级 brokerId 是单值，后登录端会覆盖先登录端，
+        // 跨节点多端只会保留最后一个 → 其余端收不到实时消息。路由取 allBrokerIds() 的并集。
         registerUser.setToken(token)
                 .setBrokerId(brokerId)
-                .getDrivers().put(deviceType.getGroup().name(), new IMRegisterUser.Driver(requestId, deviceType.getType()));
+                .getDrivers().put(deviceType.getGroup().name(),
+                        new IMRegisterUser.Driver(requestId, deviceType.getType(), brokerId,
+                                String.valueOf(System.currentTimeMillis())));
 
         redisTemplate.setEx(routeKey, JacksonUtil.toTypedJSONString(registerUser), ttlSeconds);
     }

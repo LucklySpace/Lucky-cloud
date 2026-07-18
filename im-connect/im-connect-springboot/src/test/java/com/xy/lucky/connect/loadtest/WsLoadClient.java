@@ -2,6 +2,7 @@ package com.xy.lucky.connect.loadtest;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.xy.lucky.connect.domain.proto.IMessageProto;
 import com.xy.lucky.core.utils.JwtUtil;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
@@ -25,6 +26,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 可复用的 WebSocket 压测客户端（im-connect 接入层）。
@@ -48,6 +50,7 @@ public final class WsLoadClient {
         public int port = 19000;
         public int ports = 1;              // 服务端连续端口数;连接在 [port, port+ports) 间轮转，缓解单端口临时端口约束
         public String path = "/im";
+        public String protocol = "json";
         public String deviceType = "web";
         public String userPrefix = "lt-";
         public long userBase = 0;          // >0 时使用数字用户池: userBase + (i % userPoolSize)
@@ -55,18 +58,27 @@ public final class WsLoadClient {
         public int connections = 1_000;
         public int rampSeconds = 10;
         public int holdSeconds = 30;
+        public int heartbeatIntervalMs = 20_000;
+        public boolean sendRegister = true;
         public int msgIntervalMs = 0;      // 0 = 只保活测最大在线
         public int ioThreads = Math.max(4, Runtime.getRuntime().availableProcessors());
         public int connectTimeoutMs = 10_000;
+        public int handshakeWaitSeconds = 30;
+        public boolean strict = true;
+        public double minHandshakeSuccessRate = 0.995;
+        public double maxUnexpectedDisconnectRate = 0.001;
     }
 
     // ---- 指标 ----
     private final AtomicLong connectOk = new AtomicLong();
     private final AtomicLong connectFail = new AtomicLong();
     private final AtomicLong handshakeOk = new AtomicLong();
+    private final AtomicLong handshakeFail = new AtomicLong();
     private final AtomicLong msgSent = new AtomicLong();
     private final AtomicLong ackRecv = new AtomicLong();
-    private final AtomicLong closed = new AtomicLong();
+    private final AtomicLong active = new AtomicLong();
+    private final AtomicLong unexpectedClosed = new AtomicLong();
+    private final AtomicBoolean teardown = new AtomicBoolean();
 
     // 时延直方图（毫秒桶，0..CAP，末桶为溢出）
     private static final int LAT_CAP_MS = 10_000;
@@ -75,9 +87,13 @@ public final class WsLoadClient {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     public void run(Config c) throws Exception {
+        if ("proto".equalsIgnoreCase(c.protocol) && c.msgIntervalMs > 0) {
+            throw new IllegalArgumentException("proto 当前支持建连/注册/心跳容量场景；消息吞吐场景请使用 json");
+        }
         EventLoopGroup group = new NioEventLoopGroup(c.ioThreads);
         List<Channel> channels = new ArrayList<>(c.connections);
         long t0 = System.currentTimeMillis();
+        long steadyOnline = 0L;
         try {
             Bootstrap b = new Bootstrap()
                     .group(group)
@@ -96,7 +112,7 @@ public final class WsLoadClient {
                         + "?token=" + token + "&deviceType=" + c.deviceType);
 
                 WebSocketClientHandshaker handshaker = WebSocketClientHandshakerFactory.newHandshaker(
-                        uri, WebSocketVersion.V13, "json", true, new DefaultHttpHeaders(), 1 << 20);
+                        uri, WebSocketVersion.V13, c.protocol, true, new DefaultHttpHeaders(), 1 << 20);
 
                 final int userNo = i;
                 b.handler(new ChannelInitializer<SocketChannel>() {
@@ -104,7 +120,7 @@ public final class WsLoadClient {
                     protected void initChannel(SocketChannel ch) {
                         ch.pipeline().addLast(new HttpClientCodec());
                         ch.pipeline().addLast(new HttpObjectAggregator(1 << 20));
-                        ch.pipeline().addLast(new WsConnectionHandler(handshaker, c, userId, userNo));
+                        ch.pipeline().addLast(new WsConnectionHandler(handshaker, c, userId, userNo, token));
                     }
                 });
 
@@ -117,37 +133,49 @@ public final class WsLoadClient {
                 }
 
                 if (rampDelayNanosPerConn > 0) {
-                    long until = System.nanoTime() + rampDelayNanosPerConn;
-                    while (System.nanoTime() < until) {
-                        Thread.onSpinWait();
-                    }
+                    java.util.concurrent.locks.LockSupport.parkNanos(rampDelayNanosPerConn);
                 }
             }
 
+            awaitHandshakes(c.handshakeWaitSeconds);
             long rampDoneMs = System.currentTimeMillis();
-            System.out.printf("[WS压测] 建连完成: 目标=%,d 成功=%,d 失败=%,d 握手成功=%,d 建连耗时=%,dms%n",
-                    c.connections, connectOk.get(), connectFail.get(), handshakeOk.get(), rampDoneMs - t0);
+            System.out.printf("[WS压测] 建连完成: 目标=%,d TCP成功=%,d TCP失败=%,d 握手成功=%,d 握手失败=%,d 建连耗时=%,dms%n",
+                    c.connections, connectOk.get(), connectFail.get(), handshakeOk.get(), handshakeFail.get(), rampDoneMs - t0);
 
             // 稳态保活/发送
             Thread.sleep(TimeUnit.SECONDS.toMillis(c.holdSeconds));
+            steadyOnline = active.get();
         } finally {
+            teardown.set(true);
             for (Channel ch : channels) {
                 if (ch.isActive()) {
                     ch.close();
-                    closed.incrementAndGet();
                 }
             }
-            group.shutdownGracefully(0, 2, TimeUnit.SECONDS);
+            group.shutdownGracefully(0, 5, TimeUnit.SECONDS).syncUninterruptibly();
         }
-        report(c, System.currentTimeMillis() - t0);
+        report(c, System.currentTimeMillis() - t0, steadyOnline);
+        assertAcceptance(c);
     }
 
-    private void report(Config c, long totalMs) {
+    private void awaitHandshakes(int waitSeconds) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(Math.max(1, waitSeconds));
+        while (System.nanoTime() < deadline) {
+            if (handshakeOk.get() + handshakeFail.get() >= connectOk.get()) {
+                return;
+            }
+            Thread.sleep(20L);
+        }
+    }
+
+    private void report(Config c, long totalMs, long steadyOnline) {
         long ack = ackRecv.get();
         System.out.println("======== WS 压测报告 ========");
         System.out.printf("目标连接      : %,d%n", c.connections);
         System.out.printf("建连成功/失败 : %,d / %,d%n", connectOk.get(), connectFail.get());
         System.out.printf("握手成功(在线): %,d%n", handshakeOk.get());
+        System.out.printf("稳态在线      : %,d%n", steadyOnline);
+        System.out.printf("握手失败/意外断开 : %,d / %,d%n", handshakeFail.get(), unexpectedClosed.get());
         System.out.printf("消息发送/ACK  : %,d / %,d%n", msgSent.get(), ack);
         if (ack > 0) {
             System.out.printf("ACK 时延(ms)  : p50=%d p95=%d p99=%d max=%d%n",
@@ -157,6 +185,22 @@ public final class WsLoadClient {
         }
         System.out.printf("总耗时        : %,dms%n", totalMs);
         System.out.println("=============================");
+    }
+
+    private void assertAcceptance(Config c) {
+        if (!c.strict) {
+            return;
+        }
+        double successRate = c.connections == 0 ? 1.0 : handshakeOk.get() / (double) c.connections;
+        if (successRate < c.minHandshakeSuccessRate) {
+            throw new AssertionError("握手成功率不达标: actual=" + successRate
+                    + ", required=" + c.minHandshakeSuccessRate);
+        }
+        double disconnectRate = handshakeOk.get() == 0 ? 0.0 : unexpectedClosed.get() / (double) handshakeOk.get();
+        if (disconnectRate > c.maxUnexpectedDisconnectRate) {
+            throw new AssertionError("稳态意外断开率不达标: actual=" + disconnectRate
+                    + ", allowed=" + c.maxUnexpectedDisconnectRate);
+        }
     }
 
     private long percentile(int p) {
@@ -185,14 +229,19 @@ public final class WsLoadClient {
         private final Config cfg;
         private final String userId;
         private final int userNo;
+        private final String token;
         private final java.util.concurrent.ConcurrentHashMap<String, Long> pending = new java.util.concurrent.ConcurrentHashMap<>();
         private io.netty.channel.ChannelPromise handshakeFuture;
 
-        WsConnectionHandler(WebSocketClientHandshaker handshaker, Config cfg, String userId, int userNo) {
+        private boolean established;
+        private boolean tcpActive;
+
+        WsConnectionHandler(WebSocketClientHandshaker handshaker, Config cfg, String userId, int userNo, String token) {
             this.handshaker = handshaker;
             this.cfg = cfg;
             this.userId = userId;
             this.userNo = userNo;
+            this.token = token;
         }
 
         @Override
@@ -202,12 +251,20 @@ public final class WsLoadClient {
 
         @Override
         public void channelActive(io.netty.channel.ChannelHandlerContext ctx) {
+            tcpActive = true;
             handshaker.handshake(ctx.channel());
         }
 
         @Override
         public void channelInactive(io.netty.channel.ChannelHandlerContext ctx) {
-            // 连接被服务端关闭（可能是握手超时/背压驱逐/踢人）
+            if (established) {
+                active.decrementAndGet();
+                if (!teardown.get()) {
+                    unexpectedClosed.incrementAndGet();
+                }
+            } else if (tcpActive) {
+                handshakeFail.incrementAndGet();
+            }
         }
 
         @Override
@@ -217,14 +274,66 @@ public final class WsLoadClient {
                 if (msg instanceof io.netty.handler.codec.http.FullHttpResponse resp) {
                     handshaker.finishHandshake(ch, resp);
                     handshakeFuture.setSuccess();
+                    established = true;
                     handshakeOk.incrementAndGet();
+                    active.incrementAndGet();
+                    if (cfg.sendRegister) {
+                        sendRegister(ch);
+                    }
+                    scheduleHeartbeat(ch);
                     scheduleSends(ch);
                 }
                 return;
             }
             if (msg instanceof io.netty.handler.codec.http.websocketx.TextWebSocketFrame text) {
                 onServerMessage(text.text());
+            } else if (msg instanceof io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame binary) {
+                onServerMessage(IMessageProto.IMessageWrap.parseFrom(binary.content().nioBuffer()));
             }
+        }
+
+        private void sendRegister(Channel ch) {
+            String requestId = "login-" + userId;
+            if ("proto".equalsIgnoreCase(cfg.protocol)) {
+                IMessageProto.IMessageWrap message = IMessageProto.IMessageWrap.newBuilder()
+                        .setCode(200)
+                        .setRequestId(requestId)
+                        .setToken(token)
+                        .setDeviceType(cfg.deviceType)
+                        .build();
+                ch.writeAndFlush(new io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame(
+                        io.netty.buffer.Unpooled.wrappedBuffer(message.toByteArray())));
+                return;
+            }
+            String payload = "{\"code\":200,\"requestId\":\"" + requestId + "\","
+                    + "\"token\":\"" + token + "\",\"deviceType\":\"" + cfg.deviceType + "\"}";
+            ch.writeAndFlush(new io.netty.handler.codec.http.websocketx.TextWebSocketFrame(payload));
+        }
+
+        private void scheduleHeartbeat(Channel ch) {
+            if (cfg.heartbeatIntervalMs <= 0) {
+                return;
+            }
+            long jitter = Math.max(1L, cfg.heartbeatIntervalMs / 10L);
+            long initialDelay = java.util.concurrent.ThreadLocalRandom.current().nextLong(
+                    Math.max(1L, cfg.heartbeatIntervalMs - jitter), cfg.heartbeatIntervalMs + jitter + 1L);
+            ch.eventLoop().scheduleAtFixedRate(() -> {
+                if (!ch.isActive()) return;
+                String requestId = "hb-" + userId + "-" + System.nanoTime();
+                if ("proto".equalsIgnoreCase(cfg.protocol)) {
+                    IMessageProto.IMessageWrap heartbeat = IMessageProto.IMessageWrap.newBuilder()
+                            .setCode(206)
+                            .setRequestId(requestId)
+                            .setTimestamp(System.currentTimeMillis())
+                            .build();
+                    ch.writeAndFlush(new io.netty.handler.codec.http.websocketx.BinaryWebSocketFrame(
+                            io.netty.buffer.Unpooled.wrappedBuffer(heartbeat.toByteArray())), ch.voidPromise());
+                } else {
+                    String payload = "{\"code\":206,\"requestId\":\"" + requestId
+                            + "\",\"timestamp\":" + System.currentTimeMillis() + "}";
+                    ch.writeAndFlush(new io.netty.handler.codec.http.websocketx.TextWebSocketFrame(payload), ch.voidPromise());
+                }
+            }, initialDelay, cfg.heartbeatIntervalMs, TimeUnit.MILLISECONDS);
         }
 
         private void scheduleSends(Channel ch) {
@@ -270,6 +379,18 @@ public final class WsLoadClient {
                 }
             } catch (Exception ignore) {
                 // 非 JSON / 解析失败忽略
+            }
+        }
+
+        private void onServerMessage(IMessageProto.IMessageWrap message) {
+            int code = message.getCode();
+            if (code != 301 && code != 304) {
+                return;
+            }
+            Long sent = pending.remove(message.getRequestId());
+            if (sent != null) {
+                ackRecv.incrementAndGet();
+                recordLatency(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - sent));
             }
         }
 

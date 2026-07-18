@@ -78,6 +78,9 @@ public enum IMessageContentType {
     SET_MEMBER_ROLE(419, "设置群成员角色"),
     REMOVE_GROUP(420, "解散/删除群组"),
     GROUP_OPERATION(421, "群组操作（通用）"),
+    // 群内昵称变更不设 1005 类型：1005 会落库为真实群消息、占会话 sequence，还经 updateChatView
+    // 顶掉会话摘要并给接收方未读 +1——对「改个昵称」而言是噪音（红点点进去却没有新消息）。
+    // 故它走业务通知轨 group.member.updated（不产生消息），详见 NotificationEventType 双轨约定。
 
     /**
      * 消息操作 (450-499)
@@ -97,6 +100,14 @@ public enum IMessageContentType {
      * 其它 / 保留
      */
     COMPLEX(500, "混合消息（多类型组合）"),
+
+    /**
+     * 音视频通话（600-699）
+     * 注：600 是通话<b>结束后</b>留在会话里的记录气泡（对标微信"通话时长 03:21 / 已取消"），
+     * 由 im-live 在房间关闭时经 MessageDubboService 下发；通话过程中的呼叫/接听/拒绝等
+     * 属于实时信令（CallType 701-708），不落会话历史，不在本枚举内。
+     */
+    CALL_RECORD(600, "通话记录"),
 
 
     /**

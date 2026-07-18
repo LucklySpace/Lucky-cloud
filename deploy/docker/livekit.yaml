@@ -1,0 +1,26 @@
+port: 7880
+bind_addresses:
+  - "0.0.0.0"
+log_level: info
+
+rtc:
+  tcp_port: 7881
+  # 单端口 UDP mux：Docker Desktop 发布 50000-50100 这样的大段 UDP 又慢又易漏，改为一个端口承载所有 ICE 流量
+  udp_port: 50000
+  use_external_ip: false
+  # 容器内网 IP（172.x）对宿主机浏览器不可路由，ICE 候选发出去就连不上（表现为 signal 连上但
+  # "could not establish pc connection"）。这里显式广告宿主机可达的地址。
+  # 局域网其它设备（手机/另一台电脑）要连时，改成本机局域网 IP。
+  node_ip: 127.0.0.1
+
+redis:
+  address: redis:6379
+  password: lucky
+
+keys:
+  # 必须与 im-meet 的 lucky.im.meet.livekit.api-secret 保持一致（LiveKit 验签用此密钥）
+  devkey: IqWwfyPWlpprnCKQ58HBLzG-Sf34HJkB
+
+turn:
+  enabled: true
+  udp_port: 3478

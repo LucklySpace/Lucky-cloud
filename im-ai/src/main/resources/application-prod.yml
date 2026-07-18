@@ -11,9 +11,9 @@ spring:
     show-sql: true
   #向量库
   datasource:
-    url: jdbc:postgresql://localhost:35432/postgres
-    username: postgres
-    password: postgres
+    url: jdbc:postgresql://${AI_DB_HOST:localhost}:${AI_DB_PORT:35432}/${AI_DB_NAME:postgres}
+    username: ${AI_DB_USER:postgres}
+    password: ${AI_DB_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
   ai:
     dashscope:

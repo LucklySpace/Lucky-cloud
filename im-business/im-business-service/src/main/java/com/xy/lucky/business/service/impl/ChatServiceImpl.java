@@ -7,10 +7,15 @@ import com.xy.lucky.business.api.vo.chat.ChatSessionVo;
 import com.xy.lucky.business.common.LockExecutor;
 import com.xy.lucky.business.config.BusinessRpcClients;
 import com.xy.lucky.business.domain.mapper.ChatMapper;
+import com.xy.lucky.business.notification.NotificationCenter;
+import com.xy.lucky.business.notification.NotificationEvent;
+import com.xy.lucky.business.notification.NotificationEventType;
 import com.xy.lucky.business.exception.ChatException;
 import com.xy.lucky.business.repository.chat.ChatSessionRepository;
 import com.xy.lucky.business.service.ChatService;
 import com.xy.lucky.core.enums.IMessageType;
+import com.xy.lucky.domain.po.ImFriendshipPo;
+import com.xy.lucky.domain.po.ImGroupMemberPo;
 import com.xy.lucky.domain.po.ImChatPo;
 import com.xy.lucky.domain.po.ImGroupPo;
 import com.xy.lucky.domain.po.ImGroupMessagePo;
@@ -26,6 +31,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -33,6 +39,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -49,6 +56,7 @@ public class ChatServiceImpl implements ChatService {
     private final ChatMapper chatMapper;
     private final ChatSessionRepository chatSessionRepository;
     private final BusinessRpcClients businessRpcClients;
+    private final NotificationCenter notificationCenter;
 
     /** 用于向用户全部在线设备推送控制消息（多端已读同步等） */
     @DubboReference
@@ -138,6 +146,29 @@ public class ChatServiceImpl implements ChatService {
         }
     }
 
+    /**
+     * 会话级多端同步：业主在某端改会话（设置/新建/清空）后，向该业主全部在线设备广播一条业务通知，
+     * 其余端据 {@code conversation.*} 前缀刷新本地会话列表（刷新式，与好友/群通知同一机制）。
+     * 广播失败仅告警——最终一致由下次拉取兜底。
+     */
+    private void broadcastConversationSync(Long ownerId, NotificationEventType type,
+                                           Long sessionId, Map<String, Object> extra) {
+        if (ownerId == null || type == null) {
+            return;
+        }
+        try {
+            notificationCenter.notify(String.valueOf(ownerId), NotificationEvent.of(type)
+                    .requestId(type.type() + ":" + sessionId + ":" + System.currentTimeMillis())
+                    .entity("conversation", sessionId)
+                    .attribute("sessionId", sessionId)
+                    .attributes(extra)
+                    .build());
+        } catch (Exception e) {
+            log.warn("会话多端同步广播失败: ownerId={}, sessionId={}, type={}, err={}",
+                    ownerId, sessionId, type, e.getMessage());
+        }
+    }
+
     @Override
     public ChatSessionVo create(ChatCreateDto request) {
         String lockKey = LOCK_PREFIX + "create:" + request.getOwnerId() + ":" + request.getToId() + ":" + request.getChatType();
@@ -150,8 +181,15 @@ public class ChatServiceImpl implements ChatService {
                 rejectSelfSingleChat(request.getOwnerId(), request.getToId());
             }
             Long sessionId = resolveOrCreateSessionId(request.getOwnerId(), request.getToId(), type);
-            ImChatPo chatPo = Optional.ofNullable(chatSessionRepository.findChat(request.getOwnerId(), sessionId))
-                    .orElseGet(() -> createNewChat(request.getOwnerId(), sessionId, request));
+            ImChatPo existing = chatSessionRepository.findChat(request.getOwnerId(), sessionId);
+            ImChatPo chatPo = existing != null
+                    ? existing
+                    : createNewChat(request.getOwnerId(), sessionId, request);
+            if (existing == null) {
+                // 仅真正新建时广播，避免「打开已存在会话」的重复噪声
+                broadcastConversationSync(request.getOwnerId(),
+                        NotificationEventType.CONVERSATION_CREATED, sessionId, null);
+            }
             return requireSessionVo(chatPo);
         });
     }
@@ -189,6 +227,11 @@ public class ChatServiceImpl implements ChatService {
             if (!chatSessionRepository.modifyChat(update)) {
                 throw new ChatException(ResultCode.CHAT_OPERATION_FAILED, "更新会话设置失败");
             }
+            Map<String, Object> attrs = new HashMap<>(4);
+            attrs.put("isTop", chatPo.getIsTop());
+            attrs.put("isMute", chatPo.getIsMute());
+            broadcastConversationSync(request.getOwnerId(),
+                    NotificationEventType.CONVERSATION_SETTING_UPDATED, sessionId, attrs);
             ImChatPo refreshed = chatSessionRepository.findChat(request.getOwnerId(), sessionId);
             return requireSessionVo(refreshed != null ? refreshed : chatPo);
         });
@@ -220,6 +263,8 @@ public class ChatServiceImpl implements ChatService {
                 throw new ChatException(ResultCode.CHAT_OPERATION_FAILED, "清空会话记录失败");
             }
             log.info("清空会话记录成功: userId={}, sessionId={}", request.getOwnerId(), sessionId);
+            broadcastConversationSync(request.getOwnerId(),
+                    NotificationEventType.CONVERSATION_CLEARED, sessionId, null);
             return null;
         });
     }
@@ -279,7 +324,9 @@ public class ChatServiceImpl implements ChatService {
                 IMessageType.SINGLE_MESSAGE.getCode(),
                 targetUserId,
                 user != null ? user.getUserId() : null,
-                user != null ? user.getNickname() : null,
+                // 会话标题按统一显示口径：我给他的备注 > 他的昵称
+                resolveDisplayName(loadFriendRemark(context, ownerId, targetUserId),
+                        user != null ? user.getNickname() : null),
                 user != null ? user.getAvatar() : null,
                 lastMessage
         );
@@ -294,10 +341,46 @@ public class ChatServiceImpl implements ChatService {
                 IMessageType.GROUP_MESSAGE.getCode(),
                 groupId,
                 group != null ? group.getGroupId() : null,
-                group != null ? group.getGroupName() : null,
+                // 会话标题按统一显示口径：我给这个群的私有备注 > 全群共享的群名称
+                resolveDisplayName(loadGroupRemark(context, chatPo.getOwnerId(), groupId),
+                        group != null ? group.getGroupName() : null),
                 group != null ? group.getGroupAvatar() : null,
                 lastMessage
         );
+    }
+
+    /**
+     * 会话标题的显示口径：<b>我的叫法压过公共叫法</b>——单聊「好友备注 > 昵称」、群聊「我的群备注 > 群名」。
+     * 与三端 resolveFriendName/resolveGroupName 同口径。空白视为未设置（清空写 NULL，但往返可能变空串）。
+     */
+    private String resolveDisplayName(String myRemark, String publicName) {
+        return StringUtils.hasText(myRemark) ? myRemark.trim() : publicName;
+    }
+
+    /** 取「我给该好友的备注」：列表路径走 context 里批量备好的表；单会话路径（context 为 null）才回源一次。 */
+    private String loadFriendRemark(ChatBuildContext context, Long ownerId, Long friendId) {
+        if (context != null) {
+            return context.friendRemarks().get(friendId);
+        }
+        return Optional.ofNullable(chatSessionRepository.listFriendships(ownerId, List.of(friendId)))
+                .orElseGet(Collections::emptyList).stream()
+                .filter(Objects::nonNull)
+                .map(ImFriendshipPo::getRemark)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** 取「我给该群的备注」：同上，列表路径零回源。群备注私有，故必须按 ownerId 取。 */
+    private String loadGroupRemark(ChatBuildContext context, Long ownerId, Long groupId) {
+        if (context != null) {
+            return context.groupRemarks().get(groupId);
+        }
+        return Optional.ofNullable(chatSessionRepository.listMyMemberships(ownerId, List.of(groupId)))
+                .orElseGet(Collections::emptyList).stream()
+                .filter(Objects::nonNull)
+                .map(ImGroupMemberPo::getRemark)
+                .findFirst()
+                .orElse(null);
     }
 
     private ImUserDataPo loadUser(ChatBuildContext context, Long userId) {
@@ -373,7 +456,21 @@ public class ChatServiceImpl implements ChatService {
                     .collect(Collectors.toMap(ImGroupPo::getGroupId, Function.identity(), (a, b) -> a));
         }
 
-        return new ChatBuildContext(sessionMap, userMap, groupMap);
+        // 会话标题按统一显示口径解析（好友备注 > 昵称 / 我的群备注 > 群名），故一次性批量取本人的备注
+        Map<Long, String> friendRemarks = CollectionUtils.isEmpty(userIds)
+                ? Collections.emptyMap()
+                : Optional.ofNullable(chatSessionRepository.listFriendships(ownerId, new ArrayList<>(userIds)))
+                .orElseGet(Collections::emptyList).stream()
+                .filter(f -> f != null && f.getFriendId() != null && StringUtils.hasText(f.getRemark()))
+                .collect(Collectors.toMap(ImFriendshipPo::getFriendId, ImFriendshipPo::getRemark, (a, b) -> a));
+        Map<Long, String> groupRemarks = CollectionUtils.isEmpty(groupIds)
+                ? Collections.emptyMap()
+                : Optional.ofNullable(chatSessionRepository.listMyMemberships(ownerId, new ArrayList<>(groupIds)))
+                .orElseGet(Collections::emptyList).stream()
+                .filter(m -> m != null && m.getGroupId() != null && StringUtils.hasText(m.getRemark()))
+                .collect(Collectors.toMap(ImGroupMemberPo::getGroupId, ImGroupMemberPo::getRemark, (a, b) -> a));
+
+        return new ChatBuildContext(sessionMap, userMap, groupMap, friendRemarks, groupRemarks);
     }
 
     private Long resolveSessionId(Long fromId, Long toId, IMessageType type) {
@@ -460,7 +557,18 @@ public class ChatServiceImpl implements ChatService {
         return vo;
     }
 
+    /**
+     * 会话列表组装上下文：按 owner 一次性备好，避免逐会话回源。
+     *
+     * <p>{@code friendRemarks}/{@code groupRemarks} 是<b>私有</b>数据（仅 owner 本人那份），
+     * 逐个请求者不同——绝不可跨 owner 缓存复用。
+     *
+     * @param friendRemarks 好友ID → 我给他的备注
+     * @param groupRemarks  群ID → 我给这个群的备注
+     */
     private record ChatBuildContext(Map<Long, ImSessionPo> sessions, Map<Long, ImUserDataPo> users,
-                                    Map<Long, ImGroupPo> groups) {
+                                    Map<Long, ImGroupPo> groups,
+                                    Map<Long, String> friendRemarks,
+                                    Map<Long, String> groupRemarks) {
     }
 }

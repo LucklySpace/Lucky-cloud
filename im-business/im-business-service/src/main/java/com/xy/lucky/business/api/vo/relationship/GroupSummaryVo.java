@@ -25,8 +25,15 @@ public class GroupSummaryVo implements Serializable {
     @Schema(description = "群类型")
     private Integer groupType;
 
-    @Schema(description = "群名称")
+    @Schema(description = "群名称（全群共享，仅群主/管理员可改）")
     private String groupName;
+
+    /**
+     * 群备注：<b>请求者本人</b>的私有备注，仅自己可见、任何成员都可改自己那份。
+     * 展示时优先于 groupName（与主流 IM 一致）。null 表示未设置。
+     */
+    @Schema(description = "我的群备注（私有，仅本人可见；展示优先于群名称）")
+    private String remark;
 
     @Schema(description = "群状态")
     private Integer groupStatus;

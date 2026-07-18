@@ -24,6 +24,8 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -54,6 +56,13 @@ public class NacosSnowflakeWorkerIdAllocator {
     private static final String WORKER_LEASE_KEY_PREFIX = "leaf:snowflake:worker:";
     private static final long WORKER_LEASE_SECONDS = 90L;
     private static final long WORKER_LEASE_RENEW_SECONDS = 30L;
+    /**
+     * 租约「安全裕度」：发号侧只在 now < 上次续租时刻 + (TTL - 裕度) 时才允许发号。
+     * 即在 Redis 真正过期（可能被他实例抢走）之前，本实例就提前 {@value} 秒停止发号，
+     * 用来吸收本机与 Redis 之间的时钟偏移、续租往返延迟与调度抖动。必须满足
+     * 裕度 &lt; TTL - 续租间隔，才能容忍偶发单次续租失败而不误 fence。
+     */
+    private static final long LEASE_SAFETY_MARGIN_SECONDS = 15L;
 
     // 最大 workerId 值（10 位，支持 0-1023）
     private static final long MAX_WORKER_ID = 1023L;
@@ -73,9 +82,18 @@ public class NacosSnowflakeWorkerIdAllocator {
         thread.setDaemon(true);
         return thread;
     });
-    // 分配到的 workerId（供 Snowflake / UID 使用）
+    // 确保维护任务只被 scheduleWithFixedDelay 注册一次（重分配会再次触达 startLeaseRenewal）
+    private final AtomicBoolean renewalScheduled = new AtomicBoolean(false);
+    // 时钟（可注入便于单测租约过期/续租时序，无需真实 sleep）
+    volatile LongSupplier clock = System::currentTimeMillis;
+    // 分配到的 workerId（供 Snowflake / UID 使用）；被 fence 时回落到 -1
     @Getter
     private volatile long workerId = -1L;
+    /**
+     * 本实例租约「保证有效」的截止时刻（wall-clock ms）：只有 now &lt; 此值才允许发号。
+     * 每次成功抢租/续租时前移；fence 时清零；无 Redis 的降级模式下为 {@link Long#MAX_VALUE}（无租约可失）。
+     */
+    private volatile long leaseGoodThroughMillis = 0L;
 
     @Autowired
     public NacosSnowflakeWorkerIdAllocator(ObjectProvider<NacosConfigManager> nacosConfigManagerProvider) {
@@ -355,15 +373,38 @@ public class NacosSnowflakeWorkerIdAllocator {
 
     private boolean acquireWorkerLease(long candidateWorkerId) {
         if (redissonClient == null) {
+            // 无 Redis 的降级模式：没有租约可失，发号永不 fence
+            leaseGoodThroughMillis = Long.MAX_VALUE;
             return true;
         }
         try {
+            // base 取在写 Redis 之前：保守估计有效期，宁可短算不可长算
+            long base = clock.getAsLong();
             RBucket<String> bucket = redissonClient.getBucket(workerLeaseKey(candidateWorkerId));
-            return Boolean.TRUE.equals(bucket.trySet(instanceId, WORKER_LEASE_SECONDS, TimeUnit.SECONDS));
+            boolean acquired = Boolean.TRUE.equals(bucket.trySet(instanceId, WORKER_LEASE_SECONDS, TimeUnit.SECONDS));
+            if (acquired) {
+                leaseGoodThroughMillis = base + (WORKER_LEASE_SECONDS - LEASE_SAFETY_MARGIN_SECONDS) * 1000L;
+            }
+            return acquired;
         } catch (Exception e) {
             log.warn("Acquire workerId lease failed, workerId={}", candidateWorkerId, e);
             return false;
         }
+    }
+
+    /**
+     * 发号闸门：仅当候选 workerId 正是本实例当前持有、且租约仍在「保证有效」窗口内时才允许发号。
+     * 由 {@link com.xy.lucky.leaf.core.impl.SnowflakeIDGenImpl} 在 {@code nextId()} 内逐次调用，
+     * 传入其已读到的当前时间戳，避免热路径重复读时钟。
+     *
+     * @param candidateWorkerId 发号器当前绑定的 workerId
+     * @param nowMillis         调用方已取得的 wall-clock 毫秒
+     * @return true 表示可发号；false 表示已被 fence（租约丢失/过期/被重分配），发号器应 fail-fast
+     */
+    public boolean isIssuable(long candidateWorkerId, long nowMillis) {
+        return candidateWorkerId >= 0
+                && candidateWorkerId == workerId
+                && nowMillis < leaseGoodThroughMillis;
     }
 
     private boolean hasActiveWorkerLease(long candidateWorkerId) {
@@ -380,29 +421,97 @@ public class NacosSnowflakeWorkerIdAllocator {
         if (redissonClient == null || workerId < 0) {
             return;
         }
+        // 重分配流程会再次调用本方法；维护任务只能注册一次，否则 scheduleWithFixedDelay 会叠加多份
+        if (!renewalScheduled.compareAndSet(false, true)) {
+            return;
+        }
         leaseRenewExecutor.scheduleWithFixedDelay(
-                this::renewWorkerLease,
+                this::maintainLease,
                 WORKER_LEASE_RENEW_SECONDS,
                 WORKER_LEASE_RENEW_SECONDS,
                 TimeUnit.SECONDS
         );
     }
 
-    private void renewWorkerLease() {
+    /**
+     * 周期性租约维护任务（30s 一次）：续租、丢租检测与自愈重分配的调度壳。
+     * <p>务必吞掉所有异常——{@code scheduleWithFixedDelay} 一旦任务抛出就会永久取消该任务，
+     * 那样 fence 后再无人自愈，反而更糟。
+     */
+    private void maintainLease() {
+        try {
+            if (!renewOrDetectLoss()) {
+                reacquireAfterFence();
+            }
+        } catch (Exception e) {
+            log.error("Unexpected error during workerId lease maintenance", e);
+        }
+    }
+
+    /**
+     * 续租，或检测到租约丢失时 fence。
+     *
+     * @return true 表示租约健康（或处于可容忍的瞬时抖动窗口内）；false 表示本轮已 fence，需触发重分配。
+     */
+    boolean renewOrDetectLoss() {
+        if (redissonClient == null) {
+            return workerId >= 0;
+        }
         long currentWorkerId = workerId;
-        if (currentWorkerId < 0 || redissonClient == null) {
-            return;
+        if (currentWorkerId < 0) {
+            return false; // 已被 fence，交由重分配自愈
         }
         try {
             RBucket<String> bucket = redissonClient.getBucket(workerLeaseKey(currentWorkerId));
+            long base = clock.getAsLong();
             String owner = bucket.get();
             if (instanceId.equals(owner)) {
                 bucket.set(instanceId, WORKER_LEASE_SECONDS, TimeUnit.SECONDS);
-            } else {
-                log.error("WorkerId lease ownership lost, workerId={}, owner={}", currentWorkerId, owner);
+                leaseGoodThroughMillis = base + (WORKER_LEASE_SECONDS - LEASE_SAFETY_MARGIN_SECONDS) * 1000L;
+                return true;
+            }
+            // owner 变更或键已过期(owner==null)：租约确已易主，立即 fence，绝不能再发号
+            log.error("WorkerId lease ownership lost, workerId={}, owner={} — fencing ID issuance and re-acquiring",
+                    currentWorkerId, owner);
+            fence();
+            return false;
+        } catch (Exception e) {
+            // Redis 不可达：不能续租也不能贸然 fence。若已越过「保证有效」窗口，则租约随时可能被抢，主动 fence；
+            // 否则容忍这次抖动，等下一周期再试（覆盖偶发单次续租失败）。
+            long now = clock.getAsLong();
+            if (now >= leaseGoodThroughMillis) {
+                log.error("WorkerId lease validity lapsed under renew failure, workerId={} — fencing ID issuance",
+                        currentWorkerId, e);
+                fence();
+                return false;
+            }
+            log.warn("Renew workerId lease failed within validity window, workerId={}; will retry next cycle",
+                    currentWorkerId, e);
+            return true;
+        }
+    }
+
+    /**
+     * 熔断发号：将 workerId 置回 -1 并清空有效期。此后 {@link #isIssuable} 恒为 false，
+     * 发号器 {@code nextId()} 立即 fail-fast，直至成功重分配。
+     */
+    private void fence() {
+        workerId = -1L;
+        leaseGoodThroughMillis = 0L;
+    }
+
+    /**
+     * fence 后自愈：复用整套分配流程重新抢一个 workerId（SET NX 保证与其他实例互斥，
+     * 抢到的要么是空闲号、要么是另一个不冲突的号）。best-effort，失败则等下一维护周期再试。
+     */
+    private void reacquireAfterFence() {
+        try {
+            allocateWorkerId();
+            if (workerId >= 0) {
+                log.info("Re-acquired workerId after fence: {}", workerId);
             }
         } catch (Exception e) {
-            log.warn("Renew workerId lease failed, workerId={}", currentWorkerId, e);
+            log.warn("Re-acquire workerId after fence failed; will retry next maintenance cycle", e);
         }
     }
 

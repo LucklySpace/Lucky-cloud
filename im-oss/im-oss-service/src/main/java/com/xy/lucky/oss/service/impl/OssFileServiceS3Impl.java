@@ -6,6 +6,7 @@ import com.xy.lucky.oss.domain.OssFileUploadProgress;
 import com.xy.lucky.oss.domain.mapper.FileVoMapper;
 import com.xy.lucky.oss.domain.po.OssFilePo;
 import com.xy.lucky.oss.enums.BoolEnum;
+import com.xy.lucky.oss.enums.StorageBucketEnum;
 import com.xy.lucky.oss.exception.FileException;
 import com.xy.lucky.oss.repository.OssFileRepository;
 import com.xy.lucky.oss.service.OssFileService;
@@ -39,6 +40,8 @@ public class OssFileServiceS3Impl implements OssFileService {
     private static final String EXPIRED_CLEANUP_LOCK_KEY = "im:oss:multipart:cleanup:lock";
     private static final int EXPIRED_CLEANUP_LOCK_SECONDS = 55;
     private static final int UPLOAD_LOCK_SECONDS = 60;
+    /** 合并后类型探测读取的头部字节数（足以覆盖魔数，无需完整文件）。 */
+    private static final int CONTENT_SNIFF_BYTES = 64 * 1024;
 
     @Resource
     private OssUtils ossUtils;
@@ -98,6 +101,8 @@ public class OssFileServiceS3Impl implements OssFileService {
                 throw new FileException(ResultCode.FILE_ALREADY_UPLOADING, "文件已在上传中 - identifier:" + identifier);
             }
 
+            applyDeclaredType(reqOssFilePo);
+
             FileChunkVo result;
             if (reqOssFilePo.getPartNum() == 1) {
                 result = ossUtils.initUpload(reqOssFilePo);
@@ -128,6 +133,7 @@ public class OssFileServiceS3Impl implements OssFileService {
         }
 
         String path = ossUtils.mergeOssFileUpload(ossFilePo);
+        enforceMergedContentType(ossFilePo);
         ossFilePo.setIsFinish(BoolEnum.YES);
         saveOssFileToRedis(ossFilePo);
         if (!tryPersist(ossFilePo)) {
@@ -252,6 +258,70 @@ public class OssFileServiceS3Impl implements OssFileService {
         }
         if (reqOssFilePo.getPartNum() == null || reqOssFilePo.getPartNum() < 1) {
             throw new FileException(ResultCode.PARAM_ERROR, "分片数量必须大于0");
+        }
+    }
+
+    /**
+     * 分片初始化阶段的声明式类型门槛。
+     * <p>
+     * 依据客户端声明的类型确定桶与对象后缀（对象键始终由服务端随机 token 生成，不含客户端文件名），
+     * 并在此做一次白名单快速失败校验。真正的可信校验发生在合并后对象头部字节的魔数探测。
+     *
+     * @param req 初始化请求
+     */
+    private void applyDeclaredType(OssFilePo req) {
+        String declaredMime = fileTypeDetector.resolveDeclaredMimeType(req.getContentType(), req.getFileName());
+        fileTypeDetector.validateByScene(declaredMime, FileTypeDetector.UploadScene.FILE);
+        StorageBucketEnum bucketEnum = StorageBucketEnum.fromMimeType(declaredMime).orElse(StorageBucketEnum.OTHER);
+        req.setContentType(declaredMime);
+        req.setFileType(bucketEnum.getCode());
+        req.setSuffix(fileTypeDetector.resolveExtensionByMimeType(declaredMime));
+    }
+
+    /**
+     * 合并完成后基于对象真实内容（魔数）复核类型：
+     * <ol>
+     *   <li>探测头部字节的真实 MIME，按场景白名单校验，非白名单则删除对象并拒绝；</li>
+     *   <li>将存储的 Content-Type 锁定为探测出的可信值，杜绝多态文件（polyglot）以
+     *       客户端声明的 text/html 等类型被直链渲染导致的存储型 XSS；</li>
+     *   <li>用真实类型回写元数据，保持记录与对象内容一致。</li>
+     * </ol>
+     *
+     * @param ossFilePo 已合并的文件记录
+     */
+    private void enforceMergedContentType(OssFilePo ossFilePo) {
+        String bucket = ossFilePo.getBucketName();
+        String object = ossFilePo.getObjectKey();
+        FileTypeDetector.DetectedFileType detected;
+        try {
+            byte[] head = ossUtils.readObjectHead(bucket, object, CONTENT_SNIFF_BYTES);
+            detected = fileTypeDetector.detect(head);
+            fileTypeDetector.validateByScene(detected, FileTypeDetector.UploadScene.FILE);
+            ossUtils.setObjectContentType(bucket, object, detected.mimeType());
+        } catch (FileException e) {
+            discardRejectedUpload(ossFilePo);
+            throw e;
+        } catch (Exception e) {
+            discardRejectedUpload(ossFilePo);
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "文件内容校验失败: " + e.getMessage());
+        }
+        ossFilePo.setContentType(detected.mimeType());
+        ossFilePo.setSuffix(detected.extension());
+        ossFilePo.setFileType(detected.bucketCode());
+    }
+
+    /**
+     * 丢弃未通过内容校验的上传：删除对象、清理缓存与元数据记录。
+     *
+     * @param ossFilePo 文件记录
+     */
+    private void discardRejectedUpload(OssFilePo ossFilePo) {
+        ossUtils.deleteObjectQuietly(ossFilePo.getBucketName(), ossFilePo.getObjectKey());
+        evictFileCache(ossFilePo.getIdentifier());
+        try {
+            ossFileRepository.deleteByIdentifier(ossFilePo.getIdentifier());
+        } catch (Exception e) {
+            log.warn("删除非法上传记录失败 - identifier:{}, error:{}", ossFilePo.getIdentifier(), e.getMessage());
         }
     }
 

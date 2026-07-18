@@ -40,14 +40,24 @@ public class NettyEventLoopFactory {
      * @return EventLoopGroup 实例
      */
     public static EventLoopGroup eventLoopGroup(int threads) {
+        return eventLoopGroup(threads, 80);
+    }
+
+    public static EventLoopGroup eventLoopGroup(int threads, int ioRatio) {
         // 使用自定义的 VirtualThreadFactory 来构造 EventLoopGroup
         ThreadFactory threadFactory = new NettyVirtualThreadFactory(
                 IS_EPOLL_ENABLED ? EpollEventLoopGroup.class : NioEventLoopGroup.class,
-                Thread.MAX_PRIORITY
+                Thread.NORM_PRIORITY
         );
-        return IS_EPOLL_ENABLED
-                ? new EpollEventLoopGroup(threads, threadFactory)
-                : new NioEventLoopGroup(threads, threadFactory);
+        int normalizedIoRatio = Math.max(50, Math.min(100, ioRatio));
+        if (IS_EPOLL_ENABLED) {
+            EpollEventLoopGroup group = new EpollEventLoopGroup(threads, threadFactory);
+            group.setIoRatio(normalizedIoRatio);
+            return group;
+        }
+        NioEventLoopGroup group = new NioEventLoopGroup(threads, threadFactory);
+        group.setIoRatio(normalizedIoRatio);
+        return group;
     }
 
 
@@ -58,5 +68,9 @@ public class NettyEventLoopFactory {
      */
     public static Class<? extends ServerSocketChannel> serverSocketChannelClass() {
         return IS_EPOLL_ENABLED ? EpollServerSocketChannel.class : NioServerSocketChannel.class;
+    }
+
+    public static boolean isEpollEnabled() {
+        return IS_EPOLL_ENABLED;
     }
 }

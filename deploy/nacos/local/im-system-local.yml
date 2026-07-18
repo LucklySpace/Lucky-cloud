@@ -1,0 +1,106 @@
+spring:
+  main:
+    web-application-type: servlet
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    # 管理后台库
+    system:
+      driver-class-name: org.postgresql.Driver
+      url: jdbc:postgresql://127.0.0.1:5432/${IM_SYSTEM_DB_NAME:im-system}
+      username: ${POSTGRES_USER:lucky}
+      password: ${POSTGRES_PASSWORD:lucky}
+      hikari:
+        maximum-pool-size: ${IM_SYSTEM_DB_POOL_MAX:20}
+        minimum-idle: ${IM_SYSTEM_DB_POOL_MIN:4}
+        connection-timeout: 3000
+        validation-timeout: 1000
+        idle-timeout: 600000
+        max-lifetime: 1800000
+    # IM 业务库（后台读写表情/群/用户等）
+    im:
+      driver-class-name: org.postgresql.Driver
+      url: jdbc:postgresql://127.0.0.1:5432/${POSTGRES_DB:im-core}
+      username: ${POSTGRES_USER:lucky}
+      password: ${POSTGRES_PASSWORD:lucky}
+      hikari:
+        maximum-pool-size: ${IM_CORE_DB_POOL_MAX:20}
+        minimum-idle: ${IM_CORE_DB_POOL_MIN:4}
+        connection-timeout: 3000
+        validation-timeout: 1000
+        idle-timeout: 600000
+        max-lifetime: 1800000
+  servlet:
+    multipart:
+      max-file-size: ${IM_SYSTEM_UPLOAD_MAX_FILE_SIZE:10MB}
+      max-request-size: ${IM_SYSTEM_UPLOAD_MAX_REQUEST_SIZE:20MB}
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:lucky}
+      timeout: 2000
+
+mybatis-plus:
+  global-config:
+    banner: false
+    db-config:
+      id-type: assign_id
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+  configuration:
+    map-underscore-to-camel-case: true
+
+lucky:
+  im:
+    # 对象存储（S3 兼容，后台图片上传）
+    oss:
+      bucketName: ${IM_SYSTEM_UPLOAD_BUCKET:box-im}
+      max-connections: ${IM_OSS_MAX_CONNECTIONS:512}
+      connection-timeout: ${IM_OSS_CONNECTION_TIMEOUT:3s}
+      socket-timeout: ${IM_OSS_SOCKET_TIMEOUT:30s}
+      max-error-retry: ${IM_OSS_MAX_ERROR_RETRY:2}
+      request-timeout-millis: ${IM_OSS_REQUEST_TIMEOUT_MS:60000}
+      client-execution-timeout-millis: ${IM_OSS_CLIENT_EXECUTION_TIMEOUT_MS:120000}
+      bucket-cache-seconds: ${IM_OSS_BUCKET_CACHE_SECONDS:300}
+      providers:
+        default:
+          name: minio
+          endpoint: ${IM_OSS_ENDPOINT:http://127.0.0.1:9000}
+          region: ${IM_OSS_REGION:us-east-1}
+          access-key: ${MINIO_ROOT_USER:lucky}
+          secret-key: ${MINIO_ROOT_PASSWORD:lucky_admin}
+          path-style-access: true
+      defaultProvider: default
+      bucketProviderByCode:
+        image: default
+        other: default
+    system:
+      upload:
+        bucket: ${IM_SYSTEM_UPLOAD_BUCKET:box-im}
+        # 对象公网访问基址；内网 endpoint / 私有桶时改成可直读地址（CDN 或网关）
+        public-base-url: ${IM_SYSTEM_UPLOAD_PUBLIC_BASE_URL:${IM_OSS_ENDPOINT:http://127.0.0.1:9000}}
+      security:
+        jwt-secret: ${JWT_SECRET:lucky-im-system-jwt-secret-change-in-production-32bytes}
+        allow-unsigned-user-header: ${IM_SYSTEM_ALLOW_UNSIGNED_USER_HEADER:false}
+      cors:
+        allowed-origin-patterns: ${IM_SYSTEM_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:5173,http://127.0.0.1:5173}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs

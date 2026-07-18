@@ -1,43 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-JAR_PATH="${ROOT_DIR}/im-connect-pressure/target/im-connect-pressure.jar"
-BUILD_FIRST="false"
+CLOUD_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 print_help() {
-  cat <<'EOF'
-用法:
-  ./scripts/ws_pressure_test.sh [--build] [压测参数...]
-
-说明:
-  - 默认直接运行已打包好的 jar
-  - 加 --build 会先执行 Maven 打包
-  - 除 --build 外，其它参数会原样透传给压测程序
-  - 可通过环境变量 JAVA_OPTS 覆盖 JVM 参数
-
-示例:
-  ./scripts/ws_pressure_test.sh --build \
-    --url=ws://127.0.0.1:19000/im \
-    --protocol=proto \
-    --authMode=url \
-    --token=YOUR_JWT \
-    --connections=200 \
-    --connectRate=50 \
-    --durationSeconds=180 \
-    --heartbeatIntervalMs=25000
-
-  ./scripts/ws_pressure_test.sh \
-    --protocol=json \
-    --authMode=header \
-    --tokenFile=/absolute/path/tokens.txt \
-    --connections=500 \
-    --connectRate=120 \
-    --durationSeconds=600
-
-  JAVA_OPTS="-Xms3g -Xmx3g -XX:+UseG1GC -XX:+AlwaysPreTouch" \
-  ./scripts/ws_pressure_test.sh --connections=30000 --connectRate=3000
-EOF
+  printf '%s\n' \
+    '用法: ./scripts/ws_pressure_test.sh [参数]' \
+    '' \
+    '容量场景示例（生产 proto，注册+心跳，严格验收）:' \
+    '  ./scripts/ws_pressure_test.sh --host=10.0.0.10 --port=19000 --ports=8 \' \
+    '    --protocol=proto --connections=100000 --rampSeconds=120 --holdSeconds=1800' \
+    '' \
+    '主要参数:' \
+    '  --host --port --ports --path --protocol=json|proto' \
+    '  --connections --rampSeconds --holdSeconds --heartbeatIntervalMs' \
+    '  --sendRegister=true|false --ioThreads --msgIntervalMs' \
+    '  --strict=true|false --minHandshakeSuccessRate=0.995' \
+    '  --maxUnexpectedDisconnectRate=0.001' \
+    '' \
+    '说明: 每台压测机应按 fd/内存实测分配连接；百万验收通常使用 10 台 x 10 万连接。' \
+    '      proto 当前覆盖连接/注册/心跳容量场景；消息吞吐场景使用 json。'
 }
 
 if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
@@ -45,24 +27,48 @@ if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   exit 0
 fi
 
-ARGS=()
+MAVEN_ARGS=(
+  -q
+  -f "${CLOUD_ROOT}/pom.xml"
+  -pl im-connect/im-connect-springboot
+  -am
+  test
+  -Dtest=WsLoadTest
+  -Dsurefire.failIfNoSpecifiedTests=false
+  -Dlt.enabled=true
+)
+
 for arg in "$@"; do
-  if [[ "$arg" == "--build" ]]; then
-    BUILD_FIRST="true"
-  else
-    ARGS+=("$arg")
-  fi
+  case "$arg" in
+    --host=*) MAVEN_ARGS+=("-Dlt.host=${arg#*=}") ;;
+    --port=*) MAVEN_ARGS+=("-Dlt.port=${arg#*=}") ;;
+    --ports=*) MAVEN_ARGS+=("-Dlt.ports=${arg#*=}") ;;
+    --path=*) MAVEN_ARGS+=("-Dlt.path=${arg#*=}") ;;
+    --protocol=*) MAVEN_ARGS+=("-Dlt.protocol=${arg#*=}") ;;
+    --connections=*) MAVEN_ARGS+=("-Dlt.connections=${arg#*=}") ;;
+    --rampSeconds=*) MAVEN_ARGS+=("-Dlt.rampSeconds=${arg#*=}") ;;
+    --holdSeconds=*) MAVEN_ARGS+=("-Dlt.holdSeconds=${arg#*=}") ;;
+    --heartbeatIntervalMs=*) MAVEN_ARGS+=("-Dlt.heartbeatIntervalMs=${arg#*=}") ;;
+    --sendRegister=*) MAVEN_ARGS+=("-Dlt.sendRegister=${arg#*=}") ;;
+    --ioThreads=*) MAVEN_ARGS+=("-Dlt.ioThreads=${arg#*=}") ;;
+    --msgIntervalMs=*) MAVEN_ARGS+=("-Dlt.msgIntervalMs=${arg#*=}") ;;
+    --handshakeWaitSeconds=*) MAVEN_ARGS+=("-Dlt.handshakeWaitSeconds=${arg#*=}") ;;
+    --strict=*) MAVEN_ARGS+=("-Dlt.strict=${arg#*=}") ;;
+    --minHandshakeSuccessRate=*) MAVEN_ARGS+=("-Dlt.minHandshakeSuccessRate=${arg#*=}") ;;
+    --maxUnexpectedDisconnectRate=*) MAVEN_ARGS+=("-Dlt.maxUnexpectedDisconnectRate=${arg#*=}") ;;
+    --userPrefix=*) MAVEN_ARGS+=("-Dlt.userPrefix=${arg#*=}") ;;
+    --userBase=*) MAVEN_ARGS+=("-Dlt.userBase=${arg#*=}") ;;
+    --userPoolSize=*) MAVEN_ARGS+=("-Dlt.userPoolSize=${arg#*=}") ;;
+    *)
+      printf '未知参数: %s\n' "$arg" >&2
+      print_help >&2
+      exit 2
+      ;;
+  esac
 done
 
-if [[ "$BUILD_FIRST" == "true" ]]; then
-  mvn -pl im-connect/im-connect-pressure -am -DskipTests package
+if [[ -n "${JAVA_OPTS:-}" ]]; then
+  MAVEN_ARGS+=("-DargLine=${JAVA_OPTS}")
 fi
 
-if [[ ! -f "$JAR_PATH" ]]; then
-  echo "未找到压测包: $JAR_PATH"
-  echo "请先执行: ./scripts/ws_pressure_test.sh --build [参数...]"
-  exit 1
-fi
-
-JAVA_OPTS_VALUE="${JAVA_OPTS:--Xms2g -Xmx2g -XX:+UseG1GC -XX:MaxGCPauseMillis=100 -XX:+AlwaysPreTouch}"
-java ${JAVA_OPTS_VALUE} -jar "$JAR_PATH" "${ARGS[@]}"
+exec mvn "${MAVEN_ARGS[@]}"

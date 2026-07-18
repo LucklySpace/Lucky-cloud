@@ -32,6 +32,11 @@ public class SmsCodeProperties {
     private RateLimit rateLimit = new RateLimit();
 
     /**
+     * 滑动验证码配置
+     */
+    private SliderCaptcha sliderCaptcha = new SliderCaptcha();
+
+    /**
      * 短信发送频率限制策略
      */
     @Data
@@ -51,5 +56,39 @@ public class SmsCodeProperties {
 
         /** 触发封禁后的封禁时长，默认 10 分钟 */
         private Duration blockDuration = Duration.ofMinutes(10);
+    }
+
+    /**
+     * 短信发送前置滑动验证码策略
+     */
+    @Data
+    public static class SliderCaptcha {
+
+        /** 是否启用滑动验证码校验，默认启用 */
+        private boolean enabled = true;
+
+        /** challenge 有效期，默认 2 分钟 */
+        private Duration ttl = Duration.ofMinutes(2);
+
+        /** 最短滑动耗时，默认 300ms */
+        private long minDurationMs = 300;
+
+        /** 最长滑动耗时，默认 15s */
+        private long maxDurationMs = 15_000;
+
+        /** 最小采样点数 */
+        private int minTrackPoints = 4;
+
+        /** 最小滑动距离，避免极短距离绕过 */
+        private int minDistance = 120;
+
+        /** 最大滑动距离，避免异常参数膨胀 */
+        private int maxDistance = 1_000;
+
+        /** 轨迹最终距离与上报距离允许误差 */
+        private int distanceTolerance = 6;
+
+        /** 轨迹参数最大长度 */
+        private int maxTrackPayloadLength = 1_500;
     }
 }

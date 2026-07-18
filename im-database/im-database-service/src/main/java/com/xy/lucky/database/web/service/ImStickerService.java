@@ -9,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.dubbo.config.annotation.DubboService;
 import org.springframework.util.StringUtils;
 
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 
@@ -50,6 +51,14 @@ public class ImStickerService extends ServiceImpl<ImStickerMapper, StickerPo>
     @Override
     public StickerPo findById(String id) {
         return StringUtils.hasText(id) ? getById(id) : null;
+    }
+
+    @Override
+    public List<StickerPo> findByIds(Collection<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return listByIds(ids);
     }
 
     @Override

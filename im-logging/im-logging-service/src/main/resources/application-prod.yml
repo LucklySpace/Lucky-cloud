@@ -36,9 +36,9 @@ spring:
       max-file-size: 10MB
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: jdbc:postgresql://127.0.0.1:5432/im-core
-    username: postgres # 数据库账号
-    password: 123456 # 数据库密码
+    url: jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${DB_NAME:im-core}
+    username: ${DB_USER:postgres} # 数据库账号
+    password: ${DB_PASSWORD:123456} # 数据库密码（prod 走 env 注入真实口令）
   jpa:
     hibernate:
       ddl-auto: update
@@ -87,6 +87,14 @@ management:
   endpoint:
     health:
       show-details: when_authorized
+      # 开启 k8s liveness/readiness 探针端点：/actuator/health/liveness、/actuator/health/readiness
+      probes:
+        enabled: true
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
 
 #springdoc相关配置
 springdoc:

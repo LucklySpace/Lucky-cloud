@@ -7,6 +7,7 @@ import com.xy.lucky.connect.netty.AuthHandler;
 import com.xy.lucky.connect.netty.ConnectionLimitHandler;
 import com.xy.lucky.connect.netty.factory.NettyEventLoopFactory;
 import com.xy.lucky.connect.netty.service.AbstractRemoteServer;
+import com.xy.lucky.connect.netty.service.CapacityPreflight;
 import com.xy.lucky.connect.netty.service.tcp.codec.json.TcpJsonMessageHandler;
 import com.xy.lucky.connect.netty.service.tcp.codec.proto.TcpProtobufMessageHandler;
 import com.xy.lucky.connect.utils.IPAddressUtil;
@@ -78,6 +79,9 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
 
     @Override
     public void run(ApplicationArguments args) throws Exception {
+        if (nettyProperties.getTcp().isEnable()) {
+            CapacityPreflight.validate(nettyProperties);
+        }
         // 异步启动，不阻塞主线程
         CompletableFuture.runAsync(this::startAsync)
                 .exceptionally(throwable -> {
@@ -110,8 +114,10 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
         // 初始化 Netty
         bootstrap = new ServerBootstrap();
 
-        bossGroup = NettyEventLoopFactory.eventLoopGroup(nettyProperties.getBossThreadSize());
-        workerGroup = NettyEventLoopFactory.eventLoopGroup(nettyProperties.getWorkThreadSize());
+        bossGroup = NettyEventLoopFactory.eventLoopGroup(
+                nettyProperties.getBossThreadSize(), nettyProperties.getEventLoopIoRatio());
+        workerGroup = NettyEventLoopFactory.eventLoopGroup(
+                nettyProperties.getWorkThreadSize(), nettyProperties.getEventLoopIoRatio());
 
         bootstrap.group(bossGroup, workerGroup)
                 // 设置服务端 NIO 通信类型
@@ -122,6 +128,7 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
                 // 子 Channel 配置（作用于已建立的连接）
                 .childOption(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
                 .childOption(ChannelOption.SO_RCVBUF, nettyProperties.getReceiveBufferBytes())
+                .childOption(ChannelOption.RCVBUF_ALLOCATOR, receiveBufferAllocator())
                 .childOption(ChannelOption.SO_KEEPALIVE, true)
                 .childOption(ChannelOption.TCP_NODELAY, true)
                 // 出站写缓冲高/低水位：超过高水位 channel 变不可写，推送侧据此背压，防止慢消费者堆积 OOM
@@ -175,6 +182,12 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
             log.error("TCP 服务器启动失败", ex);
             shutdown();
         }
+    }
+
+    private RecvByteBufAllocator receiveBufferAllocator() {
+        int max = Math.max(1024, nettyProperties.getReceiveAllocatorMaxBytes());
+        int initial = Math.min(max, Math.max(256, nettyProperties.getReceiveAllocatorInitialBytes()));
+        return new AdaptiveRecvByteBufAllocator(256, initial, max);
     }
 
     /**

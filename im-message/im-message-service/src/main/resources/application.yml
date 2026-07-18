@@ -66,7 +66,9 @@ dubbo: # dubbo
     name: dubbo
     port: -1
   consumer:
-    retries: 3
+    # 写幂等：retries=0——Dubbo 同级下 consumer 优先于 provider，此为权威控制点。超时重试对非幂等写=重复副作用
+    # （Dubbo 超时≠未执行）；幂等读/发号的重试由上层兜底（客户端重发 + messageId 去重）。个别幂等操作可 @DubboReference 单独放开。
+    retries: 0
     check: @dubbo.consumer.check@
     timeout: 5000
   provider:

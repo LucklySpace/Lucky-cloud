@@ -20,8 +20,21 @@ deploy/deploy.sh
 
 PostgreSQL 首次创建数据卷时，会自动执行：
 
-- `deploy/sql/init.sql`
-- `deploy/sql/seed.sql`
+按**文件名字母序**执行（数字前缀即执行序），业务与管理分开、每个业务域一个文件：
+
+| 序 | 文件 | 内容 |
+| --- | --- | --- |
+| 00 | `00-common-functions.sql` | 公共函数（update_time 自动维护），必须先于建表/触发器 |
+| 10–18 | `1x-business-*.sql` | **业务**（im-core 库）：user / friend / group / session / message / notice / sticker / file / call |
+| 30 | `30-admin-rbac.sql` | **管理**：后台 RBAC —— ⚠ 建的是**独立库 `im-system`**（含 `CREATE DATABASE` + `\c` 切库） |
+| 31–39 | `3x-admin-*.sql` | **管理**（im-core 库）：dict（枚举字典）/ sensitive-word / risk（风控）/ app-release（应用发布）/ content-review（内容审核）/ i18n（国际化）/ meta |
+| 50 | `50-foreign-keys.sql` | 外键约束（所有表建完后统一施加，消除跨域文件的建表顺序依赖） |
+| 90–91 | `9x-seed-*.sql` | 种子数据（admin 配置 / business 演示） |
+
+> **双库**：im-system 服务用两个数据源 —— 业务数据在 `im-core`（docker 的 `POSTGRES_DB`），后台 RBAC 在 `im-system`。`30-admin-rbac.sql` 负责创建后者。
+
+> `manual/`、`migration/` 为子目录，PostgreSQL **不自动执行**；手动运维脚本（如 `manual/clear-session-message.sql`）用 `psql -f` 单独调用。
+> 列注释统一格式：`业务含义[：码值][（单位…）]`；默认值/必填见 DDL 的 `DEFAULT` / `NOT NULL`。码值以 `31-admin-dict.sql` 的枚举字典为权威出处。
 
 ## 常用命令
 
@@ -71,7 +84,7 @@ docker compose -p lucky-cloud --env-file deploy/docker/.env \
 
 - Docker 基础设施变量：`deploy/docker/.env`
 - Redis 配置：`deploy/redis/redis.conf`
-- 数据库初始化：`deploy/sql/init.sql`、`deploy/sql/seed.sql`
+- 数据库初始化：`deploy/sql/*.sql`（按数字前缀序：00 函数 → 1x 业务 → 3x 管理 → 50 外键 → 9x 种子）
 - Nacos 配置发布：`deploy/nacos/deploy-nacos-config.sh`
 
 `deploy/nacos` 下的配置发布脚本仍保留，用于后续应用需要接入 Nacos 时手动发布配置；它不属于默认 Docker/数据库初始化的必要步骤。
@@ -86,7 +99,7 @@ PostgreSQL 官方镜像只会在数据目录为空时执行 `/docker-entrypoint-
 - 已经存在 `postgres_data` volume 时，不会重复执行 SQL。
 - 需要重建干净数据库时，使用 `down -v` 清空数据卷。
 
-`seed.sql` 使用 `ON CONFLICT DO NOTHING`，支持在手动导入时避免重复演示数据报错。
+`9x-seed-*.sql` 各自包在 `BEGIN/COMMIT` 中，且先清理本脚本管理的固定 demo 数据再插入，可重复导入。
 
 ## 排障
 

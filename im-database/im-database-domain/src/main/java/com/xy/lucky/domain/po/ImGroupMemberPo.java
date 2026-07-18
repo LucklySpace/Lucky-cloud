@@ -56,7 +56,7 @@ public class ImGroupMemberPo extends BasePo {
     private Short isVirtual;
 
     /**
-     * 群内昵称
+     * 群内昵称（公开：全群可见）
      */
     @TableField(value = "nickname_ingroup")
     private String groupNickname;
@@ -80,7 +80,15 @@ public class ImGroupMemberPo extends BasePo {
     private String logoColor;
 
     /**
-     * 群内备注
+     * 群内备注（私有：仅本行 userId 本人可见，null 表示未设置）。
+     *
+     * <p>与 {@code im_group_base.group_remark} 不是一回事——后者虽也注释为「群备注」，
+     * 实为全群共享的群简介（由 GroupDto.introduction 填充、按 introduction 广播）。
+     * 此处是每个成员各自一份的私有备注：任何成员都可改自己那份，故只同步本人多端、
+     * 不得随成员列表带给他人。
+     *
+     * <p>清空需写入 null，而 {@code ImGroupMemberService.modify} 走 copyNonNullProperties
+     * 合并会跳过 null，故清空必须走 {@code updateMemberProfile} 的显式 set。
      */
     @TableField(value = "remark")
     private String remark;

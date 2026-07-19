@@ -11,7 +11,7 @@ rtc:
   # 容器内网 IP（172.x）对宿主机浏览器不可路由，ICE 候选发出去就连不上（表现为 signal 连上但
   # "could not establish pc connection"）。这里显式广告宿主机可达的地址。
   # 局域网其它设备（手机/另一台电脑）要连时，改成本机局域网 IP。
-  node_ip: 127.0.0.1
+  node_ip: 192.168.8.15
 
 redis:
   address: redis:6379

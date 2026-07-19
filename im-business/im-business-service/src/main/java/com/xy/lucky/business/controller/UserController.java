@@ -66,18 +66,18 @@ public class UserController {
 
     @PostMapping("/update")
     @Operation(summary = "更新用户", description = "更新用户资料")
-    public Mono<BooleanResultVo> update(@RequestBody @Validated(ValidationGroups.Update.class) UserUpdateDto request) {
+    public Mono<BooleanResultVo> update(@com.xy.lucky.business.web.CurrentUserId Long currentUserId,
+                                        @RequestBody @Validated(ValidationGroups.Update.class) UserUpdateDto request) {
+        request.setUserId(currentUserId); // 只能改自己的资料，杜绝越权改他人
         return Mono.fromCallable(() -> new BooleanResultVo(Boolean.TRUE.equals(userService.update(request))))
                 .subscribeOn(getScheduler());
     }
 
     @DeleteMapping("/delete")
-    @Operation(summary = "删除用户", description = "根据用户ID删除用户资料")
-    @Parameters({
-            @Parameter(name = "userId", description = "用户ID", required = true, in = ParameterIn.QUERY)
-    })
-    public Mono<BooleanResultVo> delete(@Valid @ModelAttribute UserDeleteDto request) {
-        return Mono.fromCallable(() -> new BooleanResultVo(Boolean.TRUE.equals(userService.delete(request.getUserId()))))
+    @Operation(summary = "删除用户", description = "删除当前登录用户资料")
+    public Mono<BooleanResultVo> delete(@com.xy.lucky.business.web.CurrentUserId Long currentUserId) {
+        // 只能删自己：userId 恒取可信身份（原 request.getUserId() 可传他人 → 可删他人账号）
+        return Mono.fromCallable(() -> new BooleanResultVo(Boolean.TRUE.equals(userService.delete(currentUserId))))
                 .subscribeOn(getScheduler());
     }
 }

@@ -31,4 +31,11 @@ public class SensitiveWordProperties {
      * 定时刷新词库间隔；{@code <=0} 关闭定时刷新（仅启动时加载 + 手动 refresh）。
      */
     private Duration refreshInterval = Duration.ofMinutes(5);
+
+    /**
+     * 纯拉丁/数字短词的词边界保护：长度不超过该值的纯 ASCII 字母数字词（如 "SM"、"QQ"、"3P"）
+     * 命中时要求两侧不是 ASCII 字母数字，避免 "smoke" 被 "SM" 子串误杀。
+     * 较长的拉丁词（如 "fuck"）仍按子串匹配以覆盖 "fucking" 类变体。{@code <=0} 关闭该保护。
+     */
+    private int latinBoundaryMaxLength = 3;
 }

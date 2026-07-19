@@ -42,7 +42,7 @@ import java.util.Objects;
 
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/auth/api/v1/auth")
+@RequestMapping({"/auth/api/v1/auth", "/system/auth/api/v1/auth"})
 @Tag(name = "SystemAuth", description = "系统后台登录与会话")
 public class SystemAuthController {
 

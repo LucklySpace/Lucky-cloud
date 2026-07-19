@@ -4,6 +4,7 @@ import com.xy.lucky.business.api.vo.sticker.StickerPackVo;
 import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.business.api.vo.sticker.StickerRespVo;
 import com.xy.lucky.business.api.vo.sticker.StickerVo;
+import com.xy.lucky.business.common.LockExecutor;
 import com.xy.lucky.business.domain.mapper.StickerVoMapper;
 import com.xy.lucky.business.exception.StickerException;
 import com.xy.lucky.business.api.dto.sticker.FavoriteStickerDto;
@@ -58,6 +59,10 @@ public class StickerService {
 
     private final StickerRedisCache stickerCache;
 
+    private final LockExecutor lockExecutor;
+
+    /** 分布式锁前缀 */
+    private static final String LOCK_PREFIX = "lock:sticker:";
     /** 单用户收藏图片上限，防滥用。 */
     private static final long MAX_FAVORITES = 500L;
     /** 单用户收藏表情包上限。 */
@@ -200,20 +205,24 @@ public class StickerService {
         if (!StringUtils.hasText(dto.getUrl())) {
             throw new StickerException(ResultCode.PARAM_ERROR, "图片 URL 不能为空");
         }
-        if (userStickerDubboService.countByUser(userId) >= MAX_FAVORITES) {
-            throw new StickerException(ResultCode.STICKER_OPERATION_FAILED, "收藏已达上限（" + MAX_FAVORITES + "）");
-        }
-        ImUserStickerPo po = ImUserStickerPo.builder()
-                .userId(userId)
-                .name(dto.getName())
-                .bucket(dto.getBucket())
-                .objectKey(dto.getObjectKey())
-                .url(dto.getUrl())
-                .contentType(dto.getContentType())
-                .fileSize(dto.getFileSize())
-                .sort(userStickerDubboService.findMaxSortByUser(userId) + 1)
-                .build();
-        return stickerVoMapper.toVo(userStickerDubboService.persist(po));
+        // 按 userId 加锁：上限检查、maxSort 读取与写入必须在同一临界区，
+        // 否则并发收藏会突破 MAX_FAVORITES、且 sort=maxSort+1 会撞出重复 sort。
+        return lockExecutor.execute(LOCK_PREFIX + "fav:" + userId, () -> {
+            if (userStickerDubboService.countByUser(userId) >= MAX_FAVORITES) {
+                throw new StickerException(ResultCode.STICKER_OPERATION_FAILED, "收藏已达上限（" + MAX_FAVORITES + "）");
+            }
+            ImUserStickerPo po = ImUserStickerPo.builder()
+                    .userId(userId)
+                    .name(dto.getName())
+                    .bucket(dto.getBucket())
+                    .objectKey(dto.getObjectKey())
+                    .url(dto.getUrl())
+                    .contentType(dto.getContentType())
+                    .fileSize(dto.getFileSize())
+                    .sort(userStickerDubboService.findMaxSortByUser(userId) + 1)
+                    .build();
+            return stickerVoMapper.toVo(userStickerDubboService.persist(po));
+        });
     }
 
     /** 取消收藏（仅能删自己的）。 */
@@ -244,10 +253,13 @@ public class StickerService {
         if (stickerPackDubboService.findById(packId) == null) {
             throw new StickerException(ResultCode.STICKER_NOT_FOUND, "表情包不存在");
         }
-        if (userStickerPackDubboService.countByUser(userId) >= MAX_COLLECTED_PACKS) {
-            throw new StickerException(ResultCode.STICKER_OPERATION_FAILED, "收藏表情包已达上限（" + MAX_COLLECTED_PACKS + "）");
-        }
-        return userStickerPackDubboService.collect(userId, packId);
+        // 按 userId 加锁：上限检查与 collect 写入同一临界区，防并发突破 MAX_COLLECTED_PACKS。collect 自身幂等。
+        return lockExecutor.execute(LOCK_PREFIX + "pack:" + userId, () -> {
+            if (userStickerPackDubboService.countByUser(userId) >= MAX_COLLECTED_PACKS) {
+                throw new StickerException(ResultCode.STICKER_OPERATION_FAILED, "收藏表情包已达上限（" + MAX_COLLECTED_PACKS + "）");
+            }
+            return userStickerPackDubboService.collect(userId, packId);
+        });
     }
 
     /** 取消收藏一个平台表情包。 */

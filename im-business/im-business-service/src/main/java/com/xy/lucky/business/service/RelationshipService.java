@@ -21,7 +21,10 @@ public interface RelationshipService {
 
     String addFriend(FriendAddDto request);
 
-    void approveFriend(FriendApproveDto request);
+    /**
+     * 审批好友申请。{@code approverId} 为网关可信当前用户，服务内校验其必须是该请求的收件人，防越权审批。
+     */
+    void approveFriend(FriendApproveDto request, Long approverId);
 
     void delFriend(FriendDeleteDto request);
 

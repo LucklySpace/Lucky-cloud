@@ -7,7 +7,12 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * 禁言服务
@@ -47,6 +52,42 @@ public class MuteService {
                 groupUserKey(groupId, userId),
                 groupAllKey(groupId)
         ));
+    }
+
+    /**
+     * 批量判断群内哪些用户当前被「个人维度」禁言（全局禁言或群内单独禁言）。
+     *
+     * <p>不含全员禁言——那是群级状态、单独展示，不应落到每个成员的禁言标记上。
+     * 与发送鉴权 {@link #isMutedInGroup} 同源（读 Redis），供成员列表展示：
+     * 如此定时禁言到期后 Redis key 自动消失，展示随之解除，避免依赖 DB is_allow_mute 造成
+     * 「到期仍显示禁言」的永久残留。查询失败降级为「未禁言」，与发送侧降级一致。
+     *
+     * @return 被禁言的 userId 集合
+     */
+    public Set<String> mutedUsersInGroup(String groupId, Collection<String> userIds) {
+        if (userIds == null || userIds.isEmpty()) {
+            return Collections.emptySet();
+        }
+        List<String> ids = new ArrayList<>(userIds);
+        // 每个用户查 2 个 key：全局禁言 + 群内个人禁言（顺序与 ids 一一对应）
+        List<Object> results = stringRedisTemplate.executePipelined((RedisCallback<Object>) connection -> {
+            for (String userId : ids) {
+                connection.get(userGlobalKey(userId).getBytes());
+                connection.get(groupUserKey(groupId, userId).getBytes());
+            }
+            return null;
+        });
+        if (results == null || results.size() < ids.size() * 2) {
+            // pipeline 异常/结果不完整 → 保守降级为未禁言
+            return Collections.emptySet();
+        }
+        Set<String> muted = new HashSet<>();
+        for (int i = 0; i < ids.size(); i++) {
+            if (results.get(i * 2) != null || results.get(i * 2 + 1) != null) {
+                muted.add(ids.get(i));
+            }
+        }
+        return muted;
     }
 
     /**

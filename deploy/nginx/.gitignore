@@ -1,0 +1,7 @@
+certs/
+logs/
+run/
+build/
+conf/nginx.conf
+sbin/nginx.old
+sbin/nginx.no-ssl.*

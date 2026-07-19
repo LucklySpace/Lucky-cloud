@@ -10,9 +10,11 @@ import com.xy.lucky.live.netty.service.codec.MessageEncoder;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelInitializer;
+import io.netty.channel.ChannelOption;
 import io.netty.channel.ChannelPipeline;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.nio.NioEventLoopGroup;
+import io.netty.util.concurrent.DefaultThreadFactory;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.handler.codec.http.HttpObjectAggregator;
@@ -52,6 +54,13 @@ public class LiveChatServer implements ApplicationRunner {
     @Value("${lucky.im.live.netty.config.heartBeatTime:30000}")
     private Integer heartBeatTime;
 
+    /** boss 只做 accept，1 足够；worker 0 = Netty 默认（2×核）。yml 里配了值则以 yml 为准——此前这两项配置是死的。 */
+    @Value("${lucky.im.live.netty.config.bossThreadSize:1}")
+    private Integer bossThreadSize;
+
+    @Value("${lucky.im.live.netty.config.workThreadSize:0}")
+    private Integer workThreadSize;
+
     @Autowired
     private NacosRegistrationService nacosRegistrationService;
 
@@ -70,12 +79,16 @@ public class LiveChatServer implements ApplicationRunner {
     }
 
     public void start() {
-        bossGroup = new NioEventLoopGroup();
-        workerGroup = new NioEventLoopGroup();
+        bossGroup = new NioEventLoopGroup(bossThreadSize, new DefaultThreadFactory("im-live-boss"));
+        workerGroup = new NioEventLoopGroup(workThreadSize, new DefaultThreadFactory("im-live-worker"));
 
         ServerBootstrap bootstrap = new ServerBootstrap();
         bootstrap.group(bossGroup, workerGroup)
                 .channel(NioServerSocketChannel.class)
+                // 信令帧小而频：关 Nagle 降延迟；保活兜底探测半开连接；backlog 抗突发握手
+                .option(ChannelOption.SO_BACKLOG, 1024)
+                .childOption(ChannelOption.TCP_NODELAY, true)
+                .childOption(ChannelOption.SO_KEEPALIVE, true)
                 .childHandler(new ChannelInitializer<SocketChannel>() {
                     @Override
                     protected void initChannel(SocketChannel ch) {

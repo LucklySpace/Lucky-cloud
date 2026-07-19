@@ -40,10 +40,22 @@ public final class SensitiveWordDictionary {
         return buildRules(rules, ignoreCase, skipChars);
     }
 
-    /** 由规则构建词库。调用方应将精确、模糊规则分别传入对应 skipChars 的词典。 */
+    /** 兼容旧签名：拉丁短词边界保护取默认阈值 3。 */
     public static SensitiveWordDictionary buildRules(Iterable<SensitiveWordRule> rules,
                                                      boolean ignoreCase,
                                                      Set<Character> skipChars) {
+        return buildRules(rules, ignoreCase, skipChars, 3);
+    }
+
+    /**
+     * 由规则构建词库。调用方应将精确、模糊规则分别传入对应 skipChars 的词典。
+     *
+     * @param latinBoundaryMaxLength 长度不超过该值的纯 ASCII 字母数字词要求词边界命中；{@code <=0} 关闭
+     */
+    public static SensitiveWordDictionary buildRules(Iterable<SensitiveWordRule> rules,
+                                                     boolean ignoreCase,
+                                                     Set<Character> skipChars,
+                                                     int latinBoundaryMaxLength) {
         Node root = new Node();
         int count = 0;
         for (SensitiveWordRule rule : rules) {
@@ -66,6 +78,9 @@ public final class SensitiveWordDictionary {
             if (node != root && node.word == null) {
                 node.word = w;
                 node.replacement = rule.replacement();
+                node.requireBoundary = latinBoundaryMaxLength > 0
+                        && w.length() <= latinBoundaryMaxLength
+                        && isPureAsciiAlnum(w);
                 count++;
             }
         }
@@ -109,7 +124,7 @@ public final class SensitiveWordDictionary {
                 }
                 node = child;
                 j++;
-                if (node.word != null) {
+                if (node.word != null && (!node.requireBoundary || hasLatinBoundary(text, i, j))) {
                     matchEnd = j; // 记录最长命中，继续尝试更长
                     matchWord = node.word;
                     matchReplacement = node.replacement;
@@ -132,10 +147,32 @@ public final class SensitiveWordDictionary {
         return ignoreCase ? Character.toLowerCase(c) : c;
     }
 
+    /** 命中区间 [begin, end) 两侧是否为词边界（非 ASCII 字母数字）。 */
+    private static boolean hasLatinBoundary(String text, int begin, int end) {
+        boolean leftOk = begin == 0 || !isAsciiAlnum(text.charAt(begin - 1));
+        boolean rightOk = end >= text.length() || !isAsciiAlnum(text.charAt(end));
+        return leftOk && rightOk;
+    }
+
+    private static boolean isPureAsciiAlnum(String word) {
+        for (int i = 0; i < word.length(); i++) {
+            if (!isAsciiAlnum(word.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isAsciiAlnum(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9');
+    }
+
     /** DFA 节点：子节点 + 是否为词尾。 */
     private static final class Node {
         final Map<Character, Node> children = new HashMap<>();
         String word;
         String replacement;
+        /** 纯拉丁/数字短词命中时要求两侧词边界（防 "smoke" 撞 "SM"）。 */
+        boolean requireBoundary;
     }
 }

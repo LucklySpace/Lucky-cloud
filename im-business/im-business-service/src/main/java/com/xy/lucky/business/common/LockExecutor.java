@@ -27,9 +27,11 @@ public class LockExecutor {
      */
     private static final long DEFAULT_WAIT_TIME = 5L;
     /**
-     * 默认锁持有时间（秒）
+     * 默认锁租期：-1 表示启用 Redisson 看门狗（watchdog）自动续期——持锁线程存活期间会周期性续租，
+     * 锁不会在业务未完成时提前释放；线程结束/JVM 崩溃后按 lockWatchdogTimeout 最终释放。
+     * 取代原先固定 60s：长临界区（大群解散、批量邀请等）一旦超时会中途失锁、令并发保护失效。
      */
-    private static final long DEFAULT_LEASE_TIME = 60L;
+    private static final long DEFAULT_LEASE_TIME = -1L;
 
     private final RedissonClient redissonClient;
 
@@ -54,7 +56,7 @@ public class LockExecutor {
      *
      * @param lockKey   锁的 key
      * @param waitTime  等待锁的最大时间（秒）
-     * @param leaseTime 持有锁的最大时间（秒）
+     * @param leaseTime 锁租期（秒）；传 -1 启用 Redisson 看门狗自动续期
      * @param action    要执行的操作
      * @param <T>       返回值类型
      * @return 操作的返回值

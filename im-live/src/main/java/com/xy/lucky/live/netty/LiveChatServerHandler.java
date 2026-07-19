@@ -16,7 +16,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
 import java.util.Set;
 
 /**
@@ -77,7 +76,16 @@ public class LiveChatServerHandler extends SimpleChannelInboundHandler<Message> 
             ctx.close();
             return;
         }
-        Room room = roomManager.join(roomId, userId, ctx.channel(), message.getUser(), message.getMediaType());
+        CallRoomManager.JoinOutcome outcome =
+                roomManager.join(roomId, userId, ctx.channel(), message.getUser(), message.getMediaType());
+        // 同连接改房：向旧房广播离开，花名册不悬空
+        CallRoomManager.LeaveOutcome previousLeave = outcome.previousRoomLeave();
+        if (previousLeave != null && !previousLeave.roomClosed()) {
+            broadcast(previousLeave.room(),
+                    roomMessage(Constants.MSG_LEAVE, previousLeave.room().getRoomId(), userId,
+                            Constants.BODY_LEFT, previousLeave.room(), null), null);
+        }
+        Room room = outcome.room();
         // 签发媒体会话（provider + token/URL）
         sendMediaSession(ctx, roomId, userId, message.getUser() != null ? message.getUser().getName() : null);
         // 广播加入（含本人，便于对齐花名册）
@@ -127,8 +135,15 @@ public class LiveChatServerHandler extends SimpleChannelInboundHandler<Message> 
 
     private void onHeartbeat(ChannelHandlerContext ctx, String roomId, String userId) {
         log.debug("心跳: userId={}, roomId={}", userId, roomId);
-        Message ack = roomMessage(Constants.MSG_HEARTBEAT, roomId, userId, Constants.BODY_HEARTBEAT_ACK,
-                roomManager.getRoom(roomId), null);
+        Room room = roomManager.getRoom(roomId);
+        if (room != null) {
+            User member = room.getUserById(userId);
+            if (member != null) {
+                // 刷新成员心跳/在线态——这份状态会随花名册序列化给客户端，不刷则恒为 join 时的旧值
+                member.refreshHeartbeat();
+            }
+        }
+        Message ack = roomMessage(Constants.MSG_HEARTBEAT, roomId, userId, Constants.BODY_HEARTBEAT_ACK, room, null);
         ctx.writeAndFlush(ack);
     }
 
@@ -195,21 +210,22 @@ public class LiveChatServerHandler extends SimpleChannelInboundHandler<Message> 
 
     private void sendError(ChannelHandlerContext ctx, String body) {
         Message m = new Message();
+        m.setType(Constants.MSG_ERROR); // 带 type，客户端按类型处理而非猜 body
         m.setBody(body);
         ctx.writeAndFlush(m);
     }
 
     @Override
     public void handlerRemoved(ChannelHandlerContext ctx) {
-        // 断线/移除：让 manager 精确定位该连接的成员并离开，房间空则归档
-        List<CallRoomManager.LeaveOutcome> outcomes = roomManager.disconnect(ctx.channel());
-        for (CallRoomManager.LeaveOutcome outcome : outcomes) {
-            if (!outcome.roomClosed()) {
-                broadcast(outcome.room(),
-                        roomMessage(Constants.MSG_LEAVE, outcome.room().getRoomId(), outcome.userId(),
-                                Constants.BODY_LEFT, outcome.room(), null),
-                        null);
-            }
+        // 断线/移除：按 channel 上绑定的房间与握手 userId O(1) 定位并离开，房间空则归档。
+        // channel 比对在 manager 内完成——旧连接迟到的关闭不会误踢已重连的成员。
+        String userId = ctx.channel().attr(LiveAuthHandler.USER_ID_ATTR).get();
+        CallRoomManager.LeaveOutcome outcome = roomManager.disconnect(ctx.channel(), userId);
+        if (outcome != null && !outcome.roomClosed()) {
+            broadcast(outcome.room(),
+                    roomMessage(Constants.MSG_LEAVE, outcome.room().getRoomId(), outcome.userId(),
+                            Constants.BODY_LEFT, outcome.room(), null),
+                    null);
         }
     }
 
@@ -223,7 +239,9 @@ public class LiveChatServerHandler extends SimpleChannelInboundHandler<Message> 
 
     @Override
     public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
+        // 连接级 IO 异常（对端重置等）很常见，warn 只留一行；完整栈在 debug——排障时开 debug 不丢现场
         log.warn("信令连接异常，关闭: channelId={}, err={}", ctx.channel().id().asShortText(), cause.getMessage());
+        log.debug("信令连接异常详情: channelId={}", ctx.channel().id().asShortText(), cause);
         ctx.close();
     }
 }

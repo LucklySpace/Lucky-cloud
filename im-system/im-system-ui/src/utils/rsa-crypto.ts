@@ -51,7 +51,7 @@ function base64ToBytes(b64: string): Uint8Array {
 
 async function loadInfo(): Promise<PublicKeyInfo> {
   if (!infoPromise) {
-    infoPromise = fetch(`${appConfig.apiBaseUrl}/auth/api/v1/auth/crypto/public-key`)
+    infoPromise = fetch(`${appConfig.apiBaseUrl}/system/auth/api/v1/auth/crypto/public-key`)
       .then((response) => (response.ok ? response.json() : null))
       .then((body) => {
         const data =

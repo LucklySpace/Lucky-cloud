@@ -24,7 +24,6 @@ import com.xy.lucky.domain.po.ImUserDataPo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
@@ -192,13 +191,20 @@ public class RelationshipServiceImpl implements RelationshipService {
     }
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
-    public void approveFriend(FriendApproveDto request) {
+    public void approveFriend(FriendApproveDto request, Long approverId) {
         String lockKey = LOCK_PREFIX + "approve:" + request.getId();
-        lockExecutor.execute(lockKey, () -> {
+        // 好友关系与请求状态均为跨 Dubbo 写、不构成本地事务（原 @Transactional 是名义事务，已移除以免误导）。
+        // createBidirectionalFriendship 内部自行回滚半成品；状态更新失败可由幂等重试自愈（已建关系则跳过）。
+        ApproveOutcome outcome = lockExecutor.execute(lockKey, () -> {
             ImFriendshipRequestPo friendshipRequest = Optional.ofNullable(
                             friendshipRelationRepository.findFriendshipRequestByApplyId(request.getId()))
                     .orElseThrow(() -> new MessageException(ResultCode.RELATION_FRIEND_NOT_FOUND, "好友请求不存在"));
+
+            // 审批者必须是该请求的收件人(targetId)：否则任意用户按 id 即可审批他人收到的邀请（IDOR）。
+            // 非收件人等同「请求不存在」——不泄露其存在。approverId 取自网关可信身份。
+            if (!Objects.equals(approverId, friendshipRequest.getTargetId())) {
+                throw new MessageException(ResultCode.RELATION_FRIEND_NOT_FOUND, "好友请求不存在");
+            }
 
             if (friendshipRequest.getApplyStatus() != null && friendshipRequest.getApplyStatus() != 0) {
                 throw new MessageException(ResultCode.RELATION_REQUEST_HANDLED, "好友请求已处理");
@@ -221,8 +227,18 @@ public class RelationshipServiceImpl implements RelationshipService {
             if (!friendshipRelationRepository.modifyFriendshipRequestStatus(request.getId(), status)) {
                 throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "好友请求状态更新失败");
             }
-            notifyFriendRequestHandled(friendshipRequest, status);
+            return new ApproveOutcome(friendshipRequest, status);
         });
+        // 通知移出锁与写路径：失败只告警、绝不回滚已建立的好友关系（与 blockFriend/updateFriendRemark 一致）
+        try {
+            notifyFriendRequestHandled(outcome.request(), outcome.status());
+        } catch (Exception e) {
+            log.warn("好友请求处理通知失败: applyId={}, err={}", request.getId(), e.getMessage());
+        }
+    }
+
+    /** approveFriend 临界区产出：好友请求与审批结果，供锁外发通知用。 */
+    private record ApproveOutcome(ImFriendshipRequestPo request, Short status) {
     }
 
     @Override

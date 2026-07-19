@@ -5,6 +5,7 @@ import com.xy.lucky.business.api.validation.ValidationGroups;
 import com.xy.lucky.business.api.vo.chat.ChatSessionListVo;
 import com.xy.lucky.business.api.vo.chat.ChatSessionVo;
 import com.xy.lucky.business.service.ChatService;
+import com.xy.lucky.business.web.CurrentUserId;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
@@ -55,8 +56,9 @@ public class ChatController {
     @Parameters({
             @Parameter(name = "body", description = "查询条件", required = true, in = ParameterIn.DEFAULT)
     })
-    public Mono<ChatSessionListVo> list(
+    public Mono<ChatSessionListVo> list(@CurrentUserId Long uid,
             @RequestBody @Validated(ValidationGroups.Query.class) ChatListDto request) {
+        request.setOwnerId(uid); // 只查本人会话列表
         return Mono.fromCallable(() -> chatService.list(request)).subscribeOn(getScheduler());
     }
 
@@ -68,7 +70,8 @@ public class ChatController {
     @Parameters({
             @Parameter(name = "body", description = "会话信息", required = true, in = ParameterIn.DEFAULT)
     })
-    public Mono<Void> read(@RequestBody @Validated(ValidationGroups.Create.class) ChatReadDto request) {
+    public Mono<Void> read(@CurrentUserId Long uid, @RequestBody @Validated(ValidationGroups.Create.class) ChatReadDto request) {
+        request.setOwnerId(uid); // 只能标记自己会话已读
         return Mono.fromRunnable(() -> chatService.read(request))
                 .subscribeOn(getScheduler())
                 .then();
@@ -84,8 +87,9 @@ public class ChatController {
             @Parameter(name = "ownerId", description = "所有者ID", required = true, in = ParameterIn.QUERY),
             @Parameter(name = "sessionId", description = "会话ID", required = true, in = ParameterIn.QUERY)
     })
-    public Mono<ChatSessionVo> one(@Valid @ModelAttribute ChatOneDto request) {
-        return Mono.fromCallable(() -> chatService.one(request.getOwnerId(), request.getSessionId()))
+    public Mono<ChatSessionVo> one(@CurrentUserId Long uid, @Valid @ModelAttribute ChatOneDto request) {
+        // ownerId 恒取可信身份（原 request.getOwnerId() 可传他人 → 越权看他人会话）
+        return Mono.fromCallable(() -> chatService.one(uid, request.getSessionId()))
                 .subscribeOn(getScheduler());
     }
 
@@ -98,8 +102,9 @@ public class ChatController {
     @Parameters({
             @Parameter(name = "body", description = "会话信息", required = true, in = ParameterIn.DEFAULT)
     })
-    public Mono<ChatSessionVo> create(
+    public Mono<ChatSessionVo> create(@CurrentUserId Long uid,
             @RequestBody @Validated(ValidationGroups.Create.class) ChatCreateDto request) {
+        request.setOwnerId(uid); // 只能给自己创建会话
         return Mono.fromCallable(() -> chatService.create(request)).subscribeOn(getScheduler());
     }
 
@@ -112,8 +117,9 @@ public class ChatController {
     @Parameters({
             @Parameter(name = "body", description = "会话设置", required = true, in = ParameterIn.DEFAULT)
     })
-    public Mono<ChatSessionVo> update(
+    public Mono<ChatSessionVo> update(@CurrentUserId Long uid,
             @RequestBody @Validated(ValidationGroups.Update.class) ChatUpdateDto request) {
+        request.setOwnerId(uid); // 只能改自己的会话设置
         return Mono.fromCallable(() -> chatService.updateSettings(request)).subscribeOn(getScheduler());
     }
 
@@ -122,8 +128,9 @@ public class ChatController {
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "操作成功")
     })
-    public Mono<Void> clear(
+    public Mono<Void> clear(@CurrentUserId Long uid,
             @RequestBody @Validated(ValidationGroups.Update.class) ChatClearDto request) {
+        request.setOwnerId(uid); // 只能清自己的会话
         return Mono.fromRunnable(() -> chatService.clearHistory(request))
                 .subscribeOn(getScheduler())
                 .then();

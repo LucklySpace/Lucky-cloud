@@ -50,17 +50,19 @@ public class DeviceController {
     @Operation(summary = "已登录设备列表",
             description = "本人此刻在线的端（含本机）。注册表按设备分组存、每组至多一台，故最多 3 条")
     public Mono<OnlineDeviceListVo> list(
-            @Parameter(name = "userId", description = "用户ID", required = true, in = ParameterIn.QUERY)
-            @RequestParam Long userId,
+            @com.xy.lucky.business.web.CurrentUserId Long currentUserId,
             @Parameter(name = "deviceType", description = "当前这一端的设备类型，用于标记「本机」", in = ParameterIn.QUERY)
             @RequestParam(required = false) String deviceType) {
-        return Mono.fromCallable(() -> deviceService.listOnlineDevices(userId, deviceType))
+        // 只列本人在线设备：userId 取可信身份（原 @RequestParam userId 可传他人 → 越权窥探他人在线端）
+        return Mono.fromCallable(() -> deviceService.listOnlineDevices(currentUserId, deviceType))
                 .subscribeOn(getScheduler());
     }
 
     @PostMapping("/logout")
     @Operation(summary = "设备退出登录", description = "把本人的某一端踢下线；该端会收到 104 FORCE_LOGOUT 并断开")
-    public Mono<BooleanResultVo> logout(@RequestBody @Validated DeviceLogoutDto request) {
+    public Mono<BooleanResultVo> logout(@com.xy.lucky.business.web.CurrentUserId Long currentUserId,
+                                        @RequestBody @Validated DeviceLogoutDto request) {
+        request.setUserId(currentUserId); // 只能踢自己的端，杜绝越权踢他人下线
         return Mono.fromCallable(() -> deviceService.logoutDevice(request))
                 .subscribeOn(getScheduler());
     }

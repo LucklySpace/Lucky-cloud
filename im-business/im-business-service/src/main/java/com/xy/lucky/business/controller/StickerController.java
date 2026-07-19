@@ -7,6 +7,7 @@ import com.xy.lucky.business.api.vo.sticker.StickerRespVo;
 import com.xy.lucky.business.api.vo.sticker.StickerVo;
 import com.xy.lucky.business.api.vo.sticker.UserStickerVo;
 import com.xy.lucky.business.service.StickerService;
+import com.xy.lucky.business.web.CurrentUserId;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -84,14 +85,15 @@ public class StickerController {
 
     @Operation(summary = "列出我的收藏表情")
     @GetMapping("/favorite/list")
-    public Mono<List<UserStickerVo>> listFavorites(
-            @NotNull(message = "userId 不能为空") @RequestParam("userId") Long userId) {
+    public Mono<List<UserStickerVo>> listFavorites(@CurrentUserId Long userId) {
+        // userId 恒取可信身份（原 @RequestParam userId 可传他人 → 越权看他人收藏）
         return Mono.fromCallable(() -> stickerService.listFavorites(userId)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @Operation(summary = "收藏表情", description = "收藏用户自己的图片（上传或消息转储的 url）；与平台表情包无关")
     @PostMapping("/favorite")
-    public Mono<UserStickerVo> addFavorite(@Valid @RequestBody FavoriteStickerDto request) {
+    public Mono<UserStickerVo> addFavorite(@CurrentUserId Long userId, @Valid @RequestBody FavoriteStickerDto request) {
+        request.setUserId(userId); // 只能给自己收藏
         return Mono.fromCallable(() -> stickerService.addFavorite(request)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -99,7 +101,7 @@ public class StickerController {
     @DeleteMapping("/favorite/{id}")
     public Mono<Boolean> removeFavorite(
             @NotBlank(message = "id 不能为空") @PathVariable("id") String id,
-            @NotNull(message = "userId 不能为空") @RequestParam("userId") Long userId) {
+            @CurrentUserId Long userId) {
         return Mono.fromCallable(() -> stickerService.removeFavorite(id, userId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -107,8 +109,7 @@ public class StickerController {
 
     @Operation(summary = "列出我收藏的表情包", description = "用户从平台众多表情包里挑选收藏的那些")
     @GetMapping("/pack/collected")
-    public Mono<List<StickerPackVo>> listCollectedPacks(
-            @NotNull(message = "userId 不能为空") @RequestParam("userId") Long userId) {
+    public Mono<List<StickerPackVo>> listCollectedPacks(@CurrentUserId Long userId) {
         return Mono.fromCallable(() -> stickerService.listCollectedPacks(userId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -116,7 +117,7 @@ public class StickerController {
     @PostMapping("/pack/{packId}/collect")
     public Mono<Boolean> collectPack(
             @NotBlank(message = "packId 不能为空") @PathVariable("packId") String packId,
-            @NotNull(message = "userId 不能为空") @RequestParam("userId") Long userId) {
+            @CurrentUserId Long userId) {
         return Mono.fromCallable(() -> stickerService.collectPack(userId, packId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -124,7 +125,7 @@ public class StickerController {
     @DeleteMapping("/pack/{packId}/collect")
     public Mono<Boolean> uncollectPack(
             @NotBlank(message = "packId 不能为空") @PathVariable("packId") String packId,
-            @NotNull(message = "userId 不能为空") @RequestParam("userId") Long userId) {
+            @CurrentUserId Long userId) {
         return Mono.fromCallable(() -> stickerService.uncollectPack(userId, packId)).subscribeOn(Schedulers.boundedElastic());
     }
 }

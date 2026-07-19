@@ -180,6 +180,21 @@ public class RabbitMQConfig {
     }
 
     /**
+     * 声明错误队列（持久命名队列）。
+     * <p>此前只有 {@link #errorQueueBinding} 绑定、<b>无队列声明</b>——由于当时只有 {@code imConnectQueue}
+     * 一个 Queue bean，绑定按类型误注入了它，且 {@code im.error} 从未被声明；{@code ErrorQueueListener}
+     * 消费时对 {@code im.error} 做被动声明 → {@code NOT_FOUND(404)} → 监听容器启动失败、应用起不来。
+     * <p>持久命名队列由 RabbitAdmin 在启动时主动声明，消费者启动前即存在；显式此 bean 后，
+     * {@code errorQueueBinding} 也会按参数名注入到本队列（而非 imConnectQueue）。
+     */
+    @Bean
+    public Queue errorQueue() {
+        Queue queue = QueueBuilder.durable(errorQueueName).build();
+        log.info("声明错误队列: {}", errorQueueName);
+        return queue;
+    }
+
+    /**
      * 绑定错误队列到交换机（routingKey = 错误队列名）
      */
     @Bean

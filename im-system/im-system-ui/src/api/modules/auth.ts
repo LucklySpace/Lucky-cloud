@@ -1,5 +1,7 @@
 import { request, secureRequest } from '@/utils/http'
 
+const SYSTEM_AUTH_API = '/system/auth/api/v1/auth'
+
 export interface LoginRequest {
   email: string
   password: string
@@ -35,7 +37,7 @@ export interface ChangePasswordRequest {
 export const authApi = {
   login(payload: LoginRequest) {
     return secureRequest<LoginResponse>({
-      url: '/auth/api/v1/auth/login',
+      url: `${SYSTEM_AUTH_API}/login`,
       method: 'post',
       data: payload,
       silentError: false
@@ -43,19 +45,19 @@ export const authApi = {
   },
   me() {
     return request<MeResponse>({
-      url: '/auth/api/v1/auth/me',
+      url: `${SYSTEM_AUTH_API}/me`,
       method: 'get'
     })
   },
   permissionCatalog() {
     return request<PermissionCatalogEntry[]>({
-      url: '/auth/api/v1/auth/permissions/catalog',
+      url: `${SYSTEM_AUTH_API}/permissions/catalog`,
       method: 'get'
     })
   },
   changePassword(payload: ChangePasswordRequest) {
     return secureRequest<void>({
-      url: '/auth/api/v1/auth/change-password',
+      url: `${SYSTEM_AUTH_API}/change-password`,
       method: 'post',
       data: payload
     })

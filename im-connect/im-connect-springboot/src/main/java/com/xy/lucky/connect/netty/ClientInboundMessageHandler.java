@@ -1,6 +1,7 @@
 package com.xy.lucky.connect.netty;
 
 import com.xy.lucky.connect.config.LogConstant;
+import com.xy.lucky.connect.limiter.UpstreamRateLimiter;
 import com.xy.lucky.connect.message.inbound.ClientUpstreamMessageProcessor;
 import com.xy.lucky.connect.message.inbound.InboundDispatcherProperties;
 import com.xy.lucky.connect.message.inbound.InboundMessageDispatcher;
@@ -49,21 +50,31 @@ public class ClientInboundMessageHandler extends SimpleChannelInboundHandler<IMe
 
     private final ClientUpstreamMessageProcessor upstreamProcessor;
     private final InboundMessageDispatcher inboundMessageDispatcher;
+    private final UpstreamRateLimiter upstreamRateLimiter;
 
     @Value("${brokerId:}")
     private String brokerId;
 
     @Autowired
     public ClientInboundMessageHandler(ClientUpstreamMessageProcessor upstreamProcessor,
-                                       InboundMessageDispatcher inboundMessageDispatcher) {
+                                       InboundMessageDispatcher inboundMessageDispatcher,
+                                       UpstreamRateLimiter upstreamRateLimiter) {
         this.upstreamProcessor = upstreamProcessor;
         this.inboundMessageDispatcher = inboundMessageDispatcher;
+        this.upstreamRateLimiter = upstreamRateLimiter;
     }
 
     ClientInboundMessageHandler(HeartbeatTimeoutWheel ignored,
                                 ClientUpstreamMessageProcessor upstreamProcessor,
                                 InboundMessageDispatcher inboundMessageDispatcher) {
-        this(upstreamProcessor, inboundMessageDispatcher);
+        this(ignored, upstreamProcessor, inboundMessageDispatcher, UpstreamRateLimiter.disabled());
+    }
+
+    ClientInboundMessageHandler(HeartbeatTimeoutWheel ignored,
+                                ClientUpstreamMessageProcessor upstreamProcessor,
+                                InboundMessageDispatcher inboundMessageDispatcher,
+                                UpstreamRateLimiter upstreamRateLimiter) {
+        this(upstreamProcessor, inboundMessageDispatcher, upstreamRateLimiter);
     }
 
     ClientInboundMessageHandler(RabbitMQService rabbitMQService, HeartbeatTimeoutWheel heartbeatTimeoutWheel) {
@@ -71,6 +82,7 @@ public class ClientInboundMessageHandler extends SimpleChannelInboundHandler<IMe
         InboundDispatcherProperties properties = new InboundDispatcherProperties();
         properties.setEnabled(false);
         this.inboundMessageDispatcher = new InboundMessageDispatcher(properties, upstreamProcessor);
+        this.upstreamRateLimiter = UpstreamRateLimiter.disabled();
     }
 
     @Override
@@ -94,6 +106,13 @@ public class ClientInboundMessageHandler extends SimpleChannelInboundHandler<IMe
         }
 
         enrichMessage(ctx, message, userId);
+
+        // 每连接消息级频控：超频丢弃并回执 SEND_FAILED，但不断连（偶发突发不该断连）。
+        // 置于 dispatch 前，避免超频帧挤占会话亲和分片的有界队列而误伤同分片其他用户。
+        if (!upstreamRateLimiter.tryAcquire(ctx.channel())) {
+            upstreamProcessor.reject(ctx, message, messageType, "发送过于频繁，请稍后重试");
+            return;
+        }
 
         boolean accepted = inboundMessageDispatcher.dispatch(ctx, message, userId, messageType);
         if (!accepted) {

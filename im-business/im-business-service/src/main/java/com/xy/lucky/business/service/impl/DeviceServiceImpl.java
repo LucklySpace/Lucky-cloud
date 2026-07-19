@@ -4,12 +4,15 @@ import com.xy.lucky.business.api.dto.device.DeviceLogoutDto;
 import com.xy.lucky.business.api.vo.common.BooleanResultVo;
 import com.xy.lucky.business.api.vo.device.OnlineDeviceListVo;
 import com.xy.lucky.business.api.vo.device.OnlineDeviceVo;
+import com.xy.lucky.business.exception.MessageException;
 import com.xy.lucky.business.service.DeviceService;
 import com.xy.lucky.core.model.IMOnlineDevice;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.rpc.api.message.MessageDubboService;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.util.List;
 import java.util.Optional;
@@ -48,6 +51,10 @@ public class DeviceServiceImpl implements DeviceService {
 
     @Override
     public BooleanResultVo logoutDevice(DeviceLogoutDto request) {
+        // deviceType 必填：为空时下游 forceLogoutDevice 的行为不确定（可能踢全部端或 no-op），须挡在入口
+        if (!StringUtils.hasText(request.getDeviceType())) {
+            throw new MessageException(ResultCode.PARAM_ERROR, "设备类型不能为空");
+        }
         // 只踢自己的设备：userId 由网关注入的当前登录者决定，客户端传什么都越不过这一层
         messageDubboService.forceLogoutDevice(String.valueOf(request.getUserId()), request.getDeviceType());
         log.info("设备退出登录: userId={}, deviceType={}", request.getUserId(), request.getDeviceType());

@@ -348,6 +348,73 @@ class GroupServiceImplTest {
         assertThat(vos.get(1L).getFriendRemark()).isNull();
     }
 
+    /**
+     * 禁言标记以 Redis 为准（与发送鉴权同源）：DB is_allow_mute 即便显示「允许」，
+     * 只要 Redis 判定禁言，成员列表就应显示禁言——从而定时禁言到期后能随 Redis 自动解除。
+     */
+    @Test
+    void getGroupMembersShouldReflectRedisMuteStateNotDbFlag() {
+        ImGroupMemberPo self = new ImGroupMemberPo().setGroupId(1000L).setUserId(1L)
+                .setMemberStatus((short) 1).setGroupRole((short) 0).setIsAllowMute((short) 1);
+        ImGroupMemberPo other = new ImGroupMemberPo().setGroupId(1000L).setUserId(2L)
+                .setMemberStatus((short) 1).setGroupRole((short) 0).setIsAllowMute((short) 1); // DB 显示未禁言
+        when(groupDomainRepository.findGroupMember(1000L, 1L)).thenReturn(self);
+        when(groupDomainRepository.listGroupMembers(1000L)).thenReturn(List.of(self, other));
+        when(groupDomainRepository.listUsersByIds(any())).thenReturn(List.of());
+        // Redis 说成员 2 当前被禁言（尽管其 DB is_allow_mute=1）
+        when(muteService.mutedUsersInGroup(eq("1000"), any())).thenReturn(java.util.Set.of("2"));
+
+        GroupDto dto = new GroupDto();
+        dto.setGroupId(1000L);
+        dto.setUserId(1L);
+        groupService.getGroupMembers(dto);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<Long, GroupMemberItemVo>> captor = ArgumentCaptor.forClass(Map.class);
+        verify(groupMapper).toMembersMapVo(captor.capture());
+        Map<Long, GroupMemberItemVo> vos = captor.getValue();
+        // 成员 2 展示为禁言（NO=不允许发言），成员 1 展示为正常（YES）
+        assertThat(vos.get(2L).getMute()).isEqualTo(com.xy.lucky.core.enums.IMStatus.NO.getCode());
+        assertThat(vos.get(1L).getMute()).isEqualTo(com.xy.lucky.core.enums.IMStatus.YES.getCode());
+    }
+
+    /**
+     * 移交群主的第三步（更新 group.owner_id）失败时，必须回滚已提交的两次成员角色变更，
+     * 否则成员表角色与 owner_id 永久矛盾。回滚须把原群主 becameOwnerTime 恢复为原值而非 now()。
+     */
+    @Test
+    void transferOwnerShouldRollBackMemberRolesWhenGroupUpdateFails() {
+        java.time.LocalDateTime originalOwnerTime = java.time.LocalDateTime.of(2020, 1, 1, 0, 0);
+        ImGroupMemberPo currentOwner = new ImGroupMemberPo().setId(100L).setGroupId(10L).setUserId(1L)
+                .setGroupRole((short) 1).setMemberStatus((short) 1).setBecameOwnerTime(originalOwnerTime);
+        ImGroupMemberPo newOwner = new ImGroupMemberPo().setId(200L).setGroupId(10L).setUserId(2L)
+                .setGroupRole((short) 0).setMemberStatus((short) 1);
+        when(groupDomainRepository.findGroupMember(10L, 1L)).thenReturn(currentOwner);
+        when(groupDomainRepository.findGroupMember(10L, 2L)).thenReturn(newOwner);
+        when(groupDomainRepository.modifyGroupMember(any())).thenReturn(true);
+        when(groupDomainRepository.queryGroup(10L)).thenReturn(new ImGroupPo().setGroupId(10L).setOwnerId(1L));
+        when(groupDomainRepository.modifyGroup(any())).thenReturn(false); // 第三步失败，触发回滚
+
+        GroupMemberDto dto = new GroupMemberDto();
+        dto.setGroupId(10L);
+        dto.setUserId(1L);
+        dto.setTargetUserId(2L);
+        assertThrows(GroupException.class, () -> groupService.transferOwner(dto));
+
+        // 4 次成员写：步骤1(旧→member)、步骤2(新→owner)、回滚(新→member)、回滚(旧→owner)
+        ArgumentCaptor<ImGroupMemberPo> captor = ArgumentCaptor.forClass(ImGroupMemberPo.class);
+        verify(groupDomainRepository, times(4)).modifyGroupMember(captor.capture());
+        List<ImGroupMemberPo> writes = captor.getAllValues();
+        ImGroupMemberPo rollbackNew = writes.get(2);
+        ImGroupMemberPo rollbackOld = writes.get(3);
+        assertThat(rollbackNew.getId()).isEqualTo(200L);
+        assertThat(rollbackNew.getGroupRole()).isEqualTo((short) 0);
+        assertThat(rollbackOld.getId()).isEqualTo(100L);
+        assertThat(rollbackOld.getGroupRole()).isEqualTo((short) 1);
+        // 关键：恢复原「成为群主时间」，不能被 now() 篡改
+        assertThat(rollbackOld.getBecameOwnerTime()).isEqualTo(originalOwnerTime);
+    }
+
     /** 群备注是私有的：只广播本人多端，绝不能走全群扇出（notifyGroupMembers 或 1005）。 */
     @Test
     void updateGroupRemarkShouldNotifyOwnerOnlyAndNeverFanOutToGroup() {

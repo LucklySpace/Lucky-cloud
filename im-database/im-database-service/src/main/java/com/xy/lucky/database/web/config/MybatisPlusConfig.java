@@ -28,13 +28,22 @@ public class MybatisPlusConfig implements MetaObjectHandler {
 
     @Override
     public void insertFill(MetaObject metaObject) {
-        setFieldValByName("shardKey", 0L, metaObject);
-        setFieldValByName("creator", "", metaObject);
-        setFieldValByName("updater", "", metaObject);
-        setFieldValByName("createTime", DateTimeUtils.getUtcLocalDateTime(), metaObject);
-        setFieldValByName("updateTime", DateTimeUtils.getUtcLocalDateTime(), metaObject);
-        setFieldValByName("deleted", false, metaObject);
-        setFieldValByName("version", 0, metaObject);
+        // 兜底填充只能补空，不得覆盖业务显式设置的值：
+        // shardKey 是分片/路由键（如 outbox 用 sessionId），被覆盖为 0 会让
+        // markSent 按 (id, shardKey) 匹配不到行而静默失效，进而触发补投扫描全量二次发布。
+        fillIfNull(metaObject, "shardKey", 0L);
+        fillIfNull(metaObject, "creator", "");
+        fillIfNull(metaObject, "updater", "");
+        fillIfNull(metaObject, "createTime", DateTimeUtils.getUtcLocalDateTime());
+        fillIfNull(metaObject, "updateTime", DateTimeUtils.getUtcLocalDateTime());
+        fillIfNull(metaObject, "deleted", false);
+        fillIfNull(metaObject, "version", 0);
+    }
+
+    private void fillIfNull(MetaObject metaObject, String fieldName, Object value) {
+        if (metaObject.hasGetter(fieldName) && getFieldValByName(fieldName, metaObject) == null) {
+            setFieldValByName(fieldName, value, metaObject);
+        }
     }
 
     @Override

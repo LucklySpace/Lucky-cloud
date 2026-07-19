@@ -92,7 +92,13 @@ public class Room {
         if (initiatorId == null) {
             initiatorId = userId;
         }
-        participantSessions.computeIfAbsent(userId, id -> new ParticipantSession(id, now));
+        ParticipantSession session = participantSessions.computeIfAbsent(userId, id -> new ParticipantSession(id, now));
+        if (session.getLeaveTime() != null) {
+            // 离开后重进（房间未散）：重开会话段，否则 recordLeave 的幂等会忽略最终离开，CDR 少记一段。
+            // joinTime 保留首次；时长因此包含中途离开的间隙——CDR 粒度是参与者级，接受此近似。
+            session.setLeaveTime(null);
+            session.setLeaveReason(null);
+        }
         peakParticipantCount = Math.max(peakParticipantCount, users.size());
     }
 

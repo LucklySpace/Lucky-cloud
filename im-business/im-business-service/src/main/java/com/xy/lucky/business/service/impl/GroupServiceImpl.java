@@ -133,6 +133,10 @@ public class GroupServiceImpl implements GroupService {
         Map<Long, ImUserDataPo> userMap = getUserMap(memberIds);
         // 「我给他起的备注」逐个请求者不同，故按 dto.userId 一次批量取，绝不能跨请求者缓存复用
         Map<Long, String> friendRemarks = getFriendRemarks(dto.getUserId(), memberIds);
+        // 禁言标记与发送鉴权同源（读 Redis）：定时禁言到期即自动解除展示，不残留 DB is_allow_mute
+        Set<String> mutedUserIds = muteService.mutedUsersInGroup(
+                String.valueOf(dto.getGroupId()),
+                memberIds.stream().map(String::valueOf).toList());
 
         Map<Long, GroupMemberItemVo> result = new HashMap<>(members.size());
         for (ImGroupMemberPo member : members) {
@@ -140,9 +144,10 @@ public class GroupServiceImpl implements GroupService {
                 continue;
             }
             ImUserDataPo user = userMap.get(member.getUserId());
+            boolean muted = mutedUserIds.contains(String.valueOf(member.getUserId()));
             GroupMemberItemVo vo = user != null
-                    ? buildGroupMemberVo(member, user)
-                    : buildGroupMemberVoWithoutProfile(member);
+                    ? buildGroupMemberVo(member, user, muted)
+                    : buildGroupMemberVoWithoutProfile(member, muted);
             vo.setFriendRemark(friendRemarks.get(member.getUserId()));
             result.put(member.getUserId(), vo);
         }
@@ -422,7 +427,8 @@ public class GroupServiceImpl implements GroupService {
      */
     @Override
     public BooleanResultVo updateGroupMember(GroupMemberDto dto) {
-        // 已退群/被踢的成员行仍在表里（queryOne 不筛 member_status），故须校验「仍是正常成员」
+        // 退群/被踢走 deleted 逻辑删除（@TableLogic 自动过滤），queryOne 只会返回在群成员；
+        // isNormalMember 校验是对「未来若改用 member_status 做软删」的前置防御（当前 member_status 为退化字段，恒为 1）。
         validateGroupMembership(dto.getGroupId(), dto.getUserId());
 
         boolean touchNickname = dto.getGroupNickname() != null;
@@ -506,7 +512,9 @@ public class GroupServiceImpl implements GroupService {
     private String inviteToGroup(GroupInviteMembersDto dto) {
         Long groupId = dto.getGroupId();
 
-        String lockKey = LOCK_PREFIX + "invite:" + groupId + ":" + dto.getUserId();
+        // 按群加锁（非按邀请人）：existingIds/pendingApplicantIds 快照与后续直接入群写入必须在同一临界区，
+        // 否则两个不同邀请人并发拉同一新人时锁不互斥，会撞 (group_id,user_id) 唯一索引偶发邀请失败。
+        String lockKey = LOCK_PREFIX + "invite:" + groupId;
         return lockExecutor.execute(lockKey, () -> {
             ImGroupPo group = Optional.ofNullable(groupDomainRepository.queryGroup(groupId))
                     .orElseThrow(() -> new GroupException(ResultCode.GROUP_NOT_FOUND, "群不存在"));
@@ -750,16 +758,16 @@ public class GroupServiceImpl implements GroupService {
     /**
      * 构建群成员 VO
      */
-    private GroupMemberItemVo buildGroupMemberVo(ImGroupMemberPo member, ImUserDataPo user) {
-        Integer mute = Boolean.TRUE.equals(isMuted(member)) ? IMStatus.NO.getCode() : IMStatus.YES.getCode();
+    private GroupMemberItemVo buildGroupMemberVo(ImGroupMemberPo member, ImUserDataPo user, boolean muted) {
+        Integer mute = muted ? IMStatus.NO.getCode() : IMStatus.YES.getCode();
         return groupMapper.toMemberItem(member, user, mute);
     }
 
     /**
      * 用户资料缺失时仍返回群成员，避免客户端显示「未知用户」。
      */
-    private GroupMemberItemVo buildGroupMemberVoWithoutProfile(ImGroupMemberPo member) {
-        Integer mute = Boolean.TRUE.equals(isMuted(member)) ? IMStatus.NO.getCode() : IMStatus.YES.getCode();
+    private GroupMemberItemVo buildGroupMemberVoWithoutProfile(ImGroupMemberPo member, boolean muted) {
+        Integer mute = muted ? IMStatus.NO.getCode() : IMStatus.YES.getCode();
         String groupNickname = member.getGroupNickname();
         String displayName = (groupNickname != null && !groupNickname.isBlank())
                 ? groupNickname
@@ -1119,6 +1127,9 @@ public class GroupServiceImpl implements GroupService {
                 throw new GroupException(ResultCode.GROUP_OWNER_TRANSFER_SELF, "不能移交给自己");
             }
 
+            // 保存原群主的「成为群主时间」快照，供回滚时精确恢复（不可用 now() 篡改）
+            LocalDateTime originalBecameOwnerTime = currentOwner.getBecameOwnerTime();
+
             // 更新原群主为普通成员
             ImGroupMemberPo oldOwnerUpdate = new ImGroupMemberPo()
                     .setId(currentOwner.getId())
@@ -1134,21 +1145,21 @@ public class GroupServiceImpl implements GroupService {
                     .setGroupRole(GROUP_ROLE_OWNER)
                     .setBecameOwnerTime(LocalDateTime.now(ZoneOffset.UTC));
             if (!groupDomainRepository.modifyGroupMember(newOwnerUpdate)) {
-                // 回滚原群主角色
+                // 仅步骤1已提交，回滚原群主角色（becameOwnerTime 恢复为原值而非 now）
                 groupDomainRepository.modifyGroupMember(new ImGroupMemberPo()
                         .setId(currentOwner.getId())
                         .setGroupRole(GROUP_ROLE_OWNER)
-                        .setBecameOwnerTime(LocalDateTime.now(ZoneOffset.UTC)));
+                        .setBecameOwnerTime(originalBecameOwnerTime));
                 throw new GroupException(ResultCode.GROUP_OPERATION_FAILED, "设置新群主失败");
             }
 
-            // 更新群信息
+            // 更新群信息：owner_id 必须与成员表角色保持一致。此步失败须回滚已提交的两次成员角色变更，
+            // 否则成员表(新群主/旧成员) 与 im_group_base.owner_id(仍指向旧群主) 会永久矛盾且无自愈入口。
+            // 跨 Dubbo 无分布式事务，只能靠补偿；同群移交已由分布式锁串行化，补偿不会与其他移交交错。
             ImGroupPo group = groupDomainRepository.queryGroup(dto.getGroupId());
-            if (group != null) {
-                group.setOwnerId(dto.getTargetUserId());
-                if (!groupDomainRepository.modifyGroup(group)) {
-                    throw new GroupException(ResultCode.GROUP_OPERATION_FAILED, "更新群主信息失败");
-                }
+            if (group == null || !groupDomainRepository.modifyGroup(group.setOwnerId(dto.getTargetUserId()))) {
+                rollbackOwnerTransfer(currentOwner, newOwner, originalBecameOwnerTime);
+                throw new GroupException(ResultCode.GROUP_OPERATION_FAILED, "更新群主信息失败");
             }
 
             // 发送群操作消息
@@ -1163,6 +1174,30 @@ public class GroupServiceImpl implements GroupService {
             log.info("移交群主成功: groupId={}, oldOwner={}, newOwner={}",
                     dto.getGroupId(), dto.getUserId(), dto.getTargetUserId());
         });
+    }
+
+    /**
+     * 移交群主失败补偿：把新/老群主的角色回滚到移交前，消除「成员表角色 ↔ group.owner_id」不一致。
+     * 每步独立 try-catch、尽力而为——补偿再失败只告警（需人工介入），不掩盖触发回滚的原始异常。
+     */
+    private void rollbackOwnerTransfer(ImGroupMemberPo currentOwner, ImGroupMemberPo newOwner,
+                                       LocalDateTime originalBecameOwnerTime) {
+        try {
+            // 新群主降回普通成员（becameOwnerTime 对非群主无意义，copyNonNullProperties 亦无法置 null，故不动）
+            groupDomainRepository.modifyGroupMember(new ImGroupMemberPo()
+                    .setId(newOwner.getId())
+                    .setGroupRole(GROUP_ROLE_MEMBER));
+        } catch (Exception e) {
+            log.error("移交群主回滚失败(新群主角色未复原): groupMemberId={}", newOwner.getId(), e);
+        }
+        try {
+            groupDomainRepository.modifyGroupMember(new ImGroupMemberPo()
+                    .setId(currentOwner.getId())
+                    .setGroupRole(GROUP_ROLE_OWNER)
+                    .setBecameOwnerTime(originalBecameOwnerTime));
+        } catch (Exception e) {
+            log.error("移交群主回滚失败(原群主角色未复原): groupMemberId={}", currentOwner.getId(), e);
+        }
     }
 
     /**
@@ -1612,13 +1647,6 @@ public class GroupServiceImpl implements GroupService {
      */
     private boolean isNormalMember(ImGroupMemberPo member) {
         return member != null && Objects.equals(member.getMemberStatus(), MEMBER_STATUS_NORMAL);
-    }
-
-    /**
-     * 判断成员当前是否处于禁言状态。
-     */
-    private boolean isMuted(ImGroupMemberPo member) {
-        return member != null && !Objects.equals(member.getIsAllowMute(), SWITCH_ON);
     }
 
     /**

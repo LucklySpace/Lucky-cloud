@@ -53,6 +53,33 @@ class DfaSensitiveWordFilterTest {
     }
 
     @Test
+    void shortLatinWordsRequireBoundary() {
+        DfaSensitiveWordFilter filter = build(props(), "SM", "QQ", "3P");
+        // 长词内的子串不再误杀
+        assertThat(filter.contains("smoke test")).isFalse();
+        assertThat(filter.contains("mp3player")).isFalse();
+        // 独立出现、或与中文/分隔符相邻仍命中
+        assertThat(filter.contains("加我QQ聊")).isTrue();
+        assertThat(filter.contains("sm 用品")).isTrue();
+        assertThat(filter.contains("卖3p资源")).isTrue();
+    }
+
+    @Test
+    void longLatinWordsKeepSubstringMatch() {
+        DfaSensitiveWordFilter filter = build(props(), "fuck");
+        // 长度超过阈值(3)的拉丁词维持子串匹配，覆盖变体
+        assertThat(filter.contains("fucking")).isTrue();
+    }
+
+    @Test
+    void latinBoundaryCanBeDisabled() {
+        SensitiveWordProperties props = props();
+        props.setLatinBoundaryMaxLength(0);
+        DfaSensitiveWordFilter filter = build(props, "SM");
+        assertThat(filter.contains("smoke test")).isTrue();
+    }
+
+    @Test
     void emptyDictionaryIsSafeNoop() {
         DfaSensitiveWordFilter filter = build(props());
         assertThat(filter.contains("anything")).isFalse();

@@ -1,5 +1,6 @@
 package com.xy.lucky.connect.netty;
 
+import com.xy.lucky.connect.limiter.UpstreamRateLimiter;
 import com.xy.lucky.connect.message.inbound.ClientUpstreamMessageProcessor;
 import com.xy.lucky.connect.message.inbound.InboundDispatcherProperties;
 import com.xy.lucky.connect.message.inbound.InboundMessageDispatcher;
@@ -18,6 +19,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -53,9 +56,13 @@ class ClientInboundMessageHandlerTest {
     }
 
     private IMessageWrap<Object> upstream() {
+        return upstream("req-1");
+    }
+
+    private IMessageWrap<Object> upstream(String requestId) {
         return IMessageWrap.builder()
                 .code(IMessageType.SINGLE_MESSAGE.getCode())
-                .requestId("req-1")
+                .requestId(requestId)
                 .data("hello")
                 .build();
     }
@@ -80,6 +87,44 @@ class ClientInboundMessageHandlerTest {
         assertThat(reply).isNotNull();
         assertThat(reply.getCode()).isEqualTo(IMessageType.SEND_FAILED.getCode());
         assertThat(reply.getRequestId()).isEqualTo("req-1");
+    }
+
+    @Test
+    void overRateLimit_repliesSendFailed_withoutTouchingMq() {
+        RabbitMQService rabbit = rabbitReturning(true);
+        ClientUpstreamMessageProcessor processor = new ClientUpstreamMessageProcessor(rabbit);
+        // 直投模式：放行的帧会同步走到 MQ；被频控丢弃的帧不应触达 MQ
+        InboundDispatcherProperties properties = new InboundDispatcherProperties();
+        properties.setEnabled(false);
+        InboundMessageDispatcher dispatcher = new InboundMessageDispatcher(properties, processor);
+        // rate=1/s、burst=2：紧凑发送 5 帧 → 前 2 帧放行、后 3 帧超频
+        UpstreamRateLimiter limiter = new UpstreamRateLimiter(1, 2);
+
+        HeartbeatTimeoutWheel wheel = mock(HeartbeatTimeoutWheel.class);
+        ClientInboundMessageHandler handler = new ClientInboundMessageHandler(wheel, processor, dispatcher, limiter);
+        EmbeddedChannel ch = new EmbeddedChannel(handler);
+        ch.attr(USER_ID_ATTR).set("u1");
+
+        for (int i = 0; i < 5; i++) {
+            ch.writeInbound(upstream("req-" + i));
+        }
+
+        int ackResp = 0;
+        int sendFailed = 0;
+        IMessageWrap<?> reply;
+        while ((reply = ch.readOutbound()) != null) {
+            if (reply.getCode().equals(IMessageType.ACK_RESP.getCode())) {
+                ackResp++;
+            } else if (reply.getCode().equals(IMessageType.SEND_FAILED.getCode())) {
+                sendFailed++;
+            }
+        }
+        assertThat(ackResp).as("突发额度内放行 2 帧").isEqualTo(2);
+        assertThat(sendFailed).as("超频丢弃 3 帧并回执 SEND_FAILED").isEqualTo(3);
+        // 被频控拒绝的帧绝不触达 MQ：仅放行的 2 帧发布
+        verify(rabbit, times(2)).sendToBrokerConfirmed(anyString(), anyString(), any());
+        // 连接未被关闭（偶发突发不该断连）
+        assertThat(ch.isActive()).isTrue();
     }
 
     @Test

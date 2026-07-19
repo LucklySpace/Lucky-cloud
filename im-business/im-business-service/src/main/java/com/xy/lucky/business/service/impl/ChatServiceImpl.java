@@ -96,17 +96,19 @@ public class ChatServiceImpl implements ChatService {
         Long sessionId = resolveSessionId(request.getOwnerId(), request.getToId(), type);
         Long readSequence = Optional.ofNullable(request.getSequence()).orElse(0L);
 
+        // 先确认调用者确有该会话（chat 行按 owner 存在）：群聊 resolveSessionId 仅按 groupId 找 session、
+        // 不校验成员身份，若非成员（无 chat 行）就直接返回，不写读游标，避免任意 groupId 堆积垃圾游标。
+        ImChatPo chatPo = chatSessionRepository.findChat(request.getOwnerId(), sessionId);
+        if (chatPo == null) {
+            return;
+        }
+
         chatSessionRepository.createOrModifyReadCursor(
                 new ImSessionReadCursorPo()
                         .setOwnerId(request.getOwnerId())
                         .setSessionId(sessionId)
                         .setReadSeq(readSequence)
         );
-
-        ImChatPo chatPo = chatSessionRepository.findChat(request.getOwnerId(), sessionId);
-        if (chatPo == null) {
-            return;
-        }
 
         long effectiveRead = Math.max(Optional.ofNullable(chatPo.getReadSeq()).orElse(0L), readSequence);
         // 已读即清零：未读为真实计数（收到消息时 DB 侧原子 +1 维护），不再用 lastSequence - readSeq 减法
@@ -366,6 +368,8 @@ public class ChatServiceImpl implements ChatService {
                 .orElseGet(Collections::emptyList).stream()
                 .filter(Objects::nonNull)
                 .map(ImFriendshipPo::getRemark)
+                // remark 可为空（未设备注）；不过滤则 findFirst 对 null 首元素会 Optional.of(null) 抛 NPE
+                .filter(Objects::nonNull)
                 .findFirst()
                 .orElse(null);
     }
@@ -379,6 +383,8 @@ public class ChatServiceImpl implements ChatService {
                 .orElseGet(Collections::emptyList).stream()
                 .filter(Objects::nonNull)
                 .map(ImGroupMemberPo::getRemark)
+                // 群备注可为空（未设备注）；不过滤则 findFirst 对 null 首元素会 Optional.of(null) 抛 NPE
+                .filter(Objects::nonNull)
                 .findFirst()
                 .orElse(null);
     }

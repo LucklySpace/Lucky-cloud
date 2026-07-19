@@ -101,6 +101,14 @@ public class CallRecordArchiver {
 
     @PreDestroy
     void shutdown() {
+        // 排干队列再走：否则停机瞬间已提交未执行的 CDR 归档会被静默丢弃
         executor.shutdown();
+        try {
+            if (!executor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                log.warn("停机 5s 内归档队列未清空，剩余任务将丢失");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

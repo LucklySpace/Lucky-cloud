@@ -35,6 +35,8 @@ public class MediaSessionService {
     void init() {
         register(liveKitSessionProvider);
         register(srsSessionProvider);
+        // 配置来自 yml/env，归一化一次（去空白、小写）——"LiveKit "、"SRS" 之类手误不至于静默回退
+        activeProvider = activeProvider == null ? "livekit" : activeProvider.trim().toLowerCase();
         if (!providers.containsKey(activeProvider)) {
             log.warn("未知媒体 provider={}，回退 livekit。可选：{}", activeProvider, providers.keySet());
         }

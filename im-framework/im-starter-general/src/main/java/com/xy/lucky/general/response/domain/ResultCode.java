@@ -251,6 +251,7 @@ public enum ResultCode implements IResult {
     RELATION_REQUEST_HANDLED(807424, "business.relation.request_handled"),   // 好友请求已处理
     RELATION_REQUEST_MUTUAL(807425, "business.relation.request_mutual"),     // 对方已向你发送好友请求，请在新的好友中处理
     RELATION_NOT_FRIEND(807426, "business.relation.not_friend"),      // 对方不是您的好友
+    RELATION_IN_BLACKLIST(807427, "business.relation.in_blacklist"),  // 消息已发出，但被对方拒收（拉黑）
     RELATION_BUSY(807429, "business.relation.busy"),                  // 操作繁忙，请稍后重试
     RELATION_OPERATION_FAILED(807500, "business.relation.operation_failed"), // 关系链操作失败
 

@@ -29,6 +29,15 @@ public interface ImBizIdDubboService {
 
     String nextPrivateMessageId();
 
+    /**
+     * 批量申请单聊消息 ID。
+     * <p>发送热路径每条消息一次 {@link #nextPrivateMessageId()} 会产生逐条 Dubbo 往返；
+     * 雪花 ID 在服务端是内存生成，调用方可预取一段本地缓存，把 N 次 RPC 摊薄成 1 次。
+     *
+     * @param count 需要的 ID 个数（{@code <=0} 返回空列表）
+     */
+    java.util.List<String> nextPrivateMessageIds(int count);
+
     String nextGroupMessageId();
 
     String nextGroupActionMessageId();

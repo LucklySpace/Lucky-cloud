@@ -57,6 +57,11 @@ lucky:
         receiveAllocatorMaxBytes: 65536
         # WebSocket HTTP 握手聚合上限
         httpAggregatorMaxContentLength: 65536
+        # 单连接上行消息级频控（防刷/DoS）：令牌桶补充速率(条/秒)，0 关闭。远高于任何交互式真实速率，
+        # 超频帧丢弃并回执 SEND_FAILED、不断连。避免单连接 flood 填满会话分片队列误伤同分片用户。
+        maxUpstreamMessagesPerSecond: ${IM_CONNECT_UPSTREAM_MSG_PER_SEC:40}
+        # 突发容量（桶上限）：吸收重连补发 ACK / 批量操作等合法突发；0 时回退为 1 秒速率额度。
+        upstreamMessageBurst: ${IM_CONNECT_UPSTREAM_MSG_BURST:80}
         # 单机百万目标：100 万验收值 + 5% 建连余量；达到硬上限后立即拒绝新连接保护进程。
         maxConnections: ${IM_CONNECT_MAX_CONNECTIONS:1050000}
         # 生产必须开启：fd、堆内存或 Linux epoll 不满足时拒绝启动 Netty 监听。

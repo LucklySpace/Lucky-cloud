@@ -71,7 +71,9 @@ lucky:
       media:
         provider: livekit
       livekit:
-        server-url: ${LIVEKIT_SERVER_URL:ws://localhost:7880}
+        # 默认值供局域网真机联调：手机连的是此地址，须是手机可达的宿主机 IP（不能是 localhost）。
+        # prod 由 LIVEKIT_SERVER_URL 环境变量覆盖。IP 变了就同步改这里和 livekit.yaml 的 node_ip。
+        server-url: ${LIVEKIT_SERVER_URL:ws://192.168.8.15:7880}
         api-key: ${LIVEKIT_API_KEY:devkey}
         # 必须与 livekit.yaml 的 keys 一致（im-live 用此密钥签发 LiveKit token）；prod 走 env 注入真实密钥
         api-secret: ${LIVEKIT_API_SECRET:IqWwfyPWlpprnCKQ58HBLzG-Sf34HJkB}

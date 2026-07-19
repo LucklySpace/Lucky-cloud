@@ -26,10 +26,9 @@ class CallMessageNotifierTest {
                 List.of(initiatorId), peak, now, now, 0, (short) 1, participants);
     }
 
-    private IMCallResult resolve(CallSnapshot snapshot) throws Exception {
-        Method m = CallMessageNotifier.class.getDeclaredMethod("resolveResult", CallSnapshot.class);
-        m.setAccessible(true);
-        return (IMCallResult) m.invoke(notifier, snapshot);
+    /** 结果推导已抽为 {@link CallResultResolver}（纯函数）；细粒度口径见 CallResultResolverTest，这里保留冒烟。 */
+    private IMCallResult resolve(CallSnapshot snapshot) {
+        return CallResultResolver.resolve(snapshot);
     }
 
     private String peerOf(String roomId, String selfId) throws Exception {
@@ -40,20 +39,20 @@ class CallMessageNotifierTest {
 
     @Test
     @DisplayName("有第二人进过房间即视为已接通，无论离开原因")
-    void completedWhenPeerJoined() throws Exception {
+    void completedWhenPeerJoined() {
         assertEquals(IMCallResult.COMPLETED, resolve(snapshot(2, "10001", "hangup")));
     }
 
     @Test
-    @DisplayName("未接通时按客户端上报的离开原因区分：取消 / 拒绝 / 超时")
-    void resolvesUnansweredByLeaveReason() throws Exception {
+    @DisplayName("未接通时按客户端上报的离开原因区分：取消 / 拒绝 / 超时 / 断线")
+    void resolvesUnansweredByLeaveReason() {
         assertEquals(IMCallResult.CANCELED, resolve(snapshot(1, "10001", "cancel")));
         assertEquals(IMCallResult.REJECTED, resolve(snapshot(1, "10001", "reject")));
         assertEquals(IMCallResult.NO_ANSWER, resolve(snapshot(1, "10001", "timeout")));
         // 主叫没人接时自己挂断，等价于取消
         assertEquals(IMCallResult.CANCELED, resolve(snapshot(1, "10001", "hangup")));
-        // 断线等未知原因归为无人接听
-        assertEquals(IMCallResult.NO_ANSWER, resolve(snapshot(1, "10001", "disconnect")));
+        // 接通前断线 = 异常结束（旧实现误归为无人接听，已按 IMCallResult.FAILED 的定义修正）
+        assertEquals(IMCallResult.FAILED, resolve(snapshot(1, "10001", "disconnect")));
     }
 
     @Test

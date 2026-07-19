@@ -11,6 +11,7 @@ import com.xy.lucky.core.model.IMOnlineDevice;
 import com.xy.lucky.core.model.IMessage;
 import com.xy.lucky.core.model.IMessageAction;
 import com.xy.lucky.message.group.GroupMemberPolicyGuard;
+import com.xy.lucky.message.relationship.RelationshipGuard;
 import com.xy.lucky.message.sensitive.BlockSensitiveWordFilter;
 import com.xy.lucky.message.sensitive.SensitiveWordHitRecorder;
 import com.xy.lucky.message.user.UserStateGuard;
@@ -93,12 +94,15 @@ public class MessageServiceImpl implements MessageService {
     private final SensitiveWordHitRecorder sensitiveWordHitRecorder;
     private final UserStateGuard userStateGuard;
     private final GroupMemberPolicyGuard groupMemberPolicyGuard;
+    private final RelationshipGuard relationshipGuard;
     private final SingleSessionCache singleSessionCache;
 
     @Override
     public SingleMessageSendVo sendSingleMessage(IMSingleMessage singleMessageDto) {
         validateSingleMessage(singleMessageDto);
         userStateGuard.assertActive(singleMessageDto.getFromId());
+        // 关系闸：非好友/被拉黑拒发（删好友后仍能发消息的缺口在此堵上）
+        relationshipGuard.assertCanSendPrivate(singleMessageDto.getFromId(), singleMessageDto.getToId());
         if (muteService.isMutedInPrivate(singleMessageDto.getFromId(), singleMessageDto.getToId())) {
             throw new MessageException(ResultCode.MSG_CHAT_MUTED, "当前会话已被禁言");
         }
@@ -190,6 +194,8 @@ public class MessageServiceImpl implements MessageService {
         }
         // 与单聊/群聊一致：封禁账号、禁言用户不得发起通话
         userStateGuard.assertActive(videoMessageDto.getFromId());
+        // 关系闸：非好友/被拉黑不得发起通话
+        relationshipGuard.assertCanSendPrivate(videoMessageDto.getFromId(), videoMessageDto.getToId());
         if (muteService.isMutedInPrivate(videoMessageDto.getFromId(), videoMessageDto.getToId())) {
             throw new MessageException(ResultCode.MSG_CHAT_MUTED, "当前会话已被禁言，无法发起通话");
         }
@@ -202,10 +208,14 @@ public class MessageServiceImpl implements MessageService {
         if (!StringUtils.hasText(videoMessageDto.getRoomId())) {
             videoMessageDto.setRoomId(p2pRoomId(videoMessageDto.getFromId(), videoMessageDto.getToId()));
         }
-        // 视频信令无会话 → sessionId 传 null，outbox 层按 messageId 兜底分片
-        messageLifecycleOrchestrator.dispatch(IMessageType.VIDEO_MESSAGE.getCode(), videoMessageDto,
-                distinctUsers(List.of(videoMessageDto.getFromId(), videoMessageDto.getToId())), messageId, null);
-        log.debug("视频消息已下发: messageId={}, fromId={}, toId={}", messageId, videoMessageDto.getFromId(), videoMessageDto.getToId());
+        // 通话信令是**瞬时**的：只实时推给在线端，绝不进 outbox 重试、也不落离线队列补投。
+        // 走可靠管线(dispatch)会两头出错——未 ACK 时 outbox 重试最多 3 次(来电弹好几次)、
+        // 对端离线时存库并在重连后补投(通话早挂断了还弹来电)。对端不在线由主叫振铃超时兜底。
+        for (String target : distinctUsers(List.of(videoMessageDto.getFromId(), videoMessageDto.getToId()))) {
+            messageLifecycleOrchestrator.pushRealtimeToUser(IMessageType.VIDEO_MESSAGE.getCode(), videoMessageDto, target);
+        }
+        log.debug("视频信令已实时下发(瞬时,不重试/不离线补投): messageId={}, fromId={}, toId={}",
+                messageId, videoMessageDto.getFromId(), videoMessageDto.getToId());
     }
 
     @Override

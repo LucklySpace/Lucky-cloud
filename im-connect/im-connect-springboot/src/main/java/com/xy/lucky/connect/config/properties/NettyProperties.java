@@ -144,6 +144,23 @@ public class NettyProperties {
     private int httpAggregatorMaxContentLength = 128 * 1024;
 
     /**
+     * 单连接上行业务消息的速率上限（令牌桶补充速率，条/秒）。0 或负数表示不限制（默认）。
+     * <p>
+     * 现有背压只到分片队列粒度：单个已鉴权连接可高频 flood 上行，填满其会话亲和分片的有界队列，
+     * 令同分片其他用户被快速拒绝（SEND_FAILED）。此项为每连接消息级令牌桶，超频帧被丢弃并回执
+     * SEND_FAILED（不断连，偶发突发不应断连）。桶状态挂在 channel 的 AttributeKey 上、仅在该连接
+     * 所属 EventLoop 线程内访问，故无锁、O(1)、不阻塞 EventLoop。
+     * 与 {@link #getMaxConnections()} 同约定：代码默认 0（关闭），由部署侧按需开启为宽松阈值。
+     */
+    private int maxUpstreamMessagesPerSecond = 0;
+
+    /**
+     * 上行令牌桶的突发容量（桶上限，允许的瞬时突发条数）。0 或负数时回退为 {@link #getMaxUpstreamMessagesPerSecond()}
+     * （即 1 秒突发额度）。用于吸收客户端重连后补发 ACK / 批量操作等合法突发，避免误伤。
+     */
+    private int upstreamMessageBurst = 0;
+
+    /**
      * TCP 配置
      */
     @NestedConfigurationProperty

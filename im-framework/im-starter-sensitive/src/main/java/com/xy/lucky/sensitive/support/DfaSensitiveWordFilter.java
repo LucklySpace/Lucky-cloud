@@ -151,8 +151,10 @@ public class DfaSensitiveWordFilter implements SensitiveWordFilter, Initializing
         exact.sort(Comparator.comparing(SensitiveWordRule::word));
         fuzzy.sort(Comparator.comparing(SensitiveWordRule::word));
         return new Snapshot(
-                SensitiveWordDictionary.buildRules(exact, properties.isIgnoreCase(), Set.of()),
-                SensitiveWordDictionary.buildRules(fuzzy, properties.isIgnoreCase(), skipChars),
+                SensitiveWordDictionary.buildRules(exact, properties.isIgnoreCase(), Set.of(),
+                        properties.getLatinBoundaryMaxLength()),
+                SensitiveWordDictionary.buildRules(fuzzy, properties.isIgnoreCase(), skipChars,
+                        properties.getLatinBoundaryMaxLength()),
                 unique.size());
     }
 

@@ -9,6 +9,9 @@ import com.xy.lucky.business.api.vo.user.UserProfileVo;
 import com.xy.lucky.business.common.LockExecutor;
 import com.xy.lucky.business.domain.mapper.UserMapper;
 import com.xy.lucky.business.exception.MessageException;
+import com.xy.lucky.business.notification.NotificationCenter;
+import com.xy.lucky.business.notification.NotificationEvent;
+import com.xy.lucky.business.notification.NotificationEventType;
 import com.xy.lucky.business.repository.user.UserProfileRepository;
 import com.xy.lucky.business.service.UserService;
 import com.xy.lucky.domain.po.ImUserDataPo;
@@ -30,6 +33,7 @@ public class UserServiceImpl implements UserService {
     private final LockExecutor lockExecutor;
     private final UserProfileRepository userProfileRepository;
     private final UserMapper userMapper;
+    private final NotificationCenter notificationCenter;
 
     @Override
     public UserProfileListVo list(UserListDto request) {
@@ -62,7 +66,7 @@ public class UserServiceImpl implements UserService {
     @Override
     public Boolean update(UserUpdateDto request) {
         validatePersistableAvatar(request.getAvatar());
-        return lockExecutor.execute(LOCK_PREFIX + "update:" + request.getUserId(), () -> {
+        Boolean result = lockExecutor.execute(LOCK_PREFIX + "update:" + request.getUserId(), () -> {
             ImUserDataPo po = userMapper.toImUserDataPo(request);
             if (!userProfileRepository.modify(po)) {
                 throw new MessageException(ResultCode.USER_OPERATION_FAILED, "更新用户失败");
@@ -70,6 +74,30 @@ public class UserServiceImpl implements UserService {
             log.info("更新用户成功: userId={}", request.getUserId());
             return true;
         });
+        // 落库成功后，广播给本人多端做同步（只推自己、不向好友扇出）。放锁外：通知失败不该回滚资料，
+        // 最终一致由客户端下次登录/拉取兜底。
+        if (Boolean.TRUE.equals(result)) {
+            notifyProfileUpdated(request.getUserId());
+        }
+        return result;
+    }
+
+    /** 本人资料变更 → 只广播给本人其它端（与好友/群备注同属「多端同步族」）。失败只告警。 */
+    private void notifyProfileUpdated(Long userId) {
+        if (userId == null) {
+            return;
+        }
+        try {
+            notificationCenter.notify(String.valueOf(userId),
+                    NotificationEvent.of(NotificationEventType.USER_PROFILE_UPDATED)
+                            .requestId(userId + ":profile:" + System.currentTimeMillis())
+                            .entity("user", String.valueOf(userId))
+                            .actor(userId)
+                            .target(userId)
+                            .build());
+        } catch (Exception e) {
+            log.warn("个人资料变更广播失败（不影响资料本身）: userId={}, err={}", userId, e.getMessage());
+        }
     }
 
     private void validatePersistableAvatar(String avatar) {

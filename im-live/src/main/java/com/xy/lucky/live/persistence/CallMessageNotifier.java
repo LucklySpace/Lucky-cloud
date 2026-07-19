@@ -1,14 +1,12 @@
 package com.xy.lucky.live.persistence;
 
 import com.xy.lucky.core.enums.IMCallMediaType;
-import com.xy.lucky.core.enums.IMCallResult;
 import com.xy.lucky.core.enums.IMessageContentType;
 import com.xy.lucky.core.enums.IMessageReadStatus;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMGroupMessage;
 import com.xy.lucky.core.model.IMSingleMessage;
 import com.xy.lucky.core.model.IMessage;
-import com.xy.lucky.live.constant.Constants;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.dubbo.config.annotation.DubboReference;
@@ -16,7 +14,6 @@ import org.springframework.stereotype.Component;
 import com.xy.lucky.rpc.api.message.MessageDubboService;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
@@ -33,11 +30,6 @@ import java.util.concurrent.ThreadFactory;
 @Slf4j
 @Component
 public class CallMessageNotifier {
-
-    /** 客户端 leave 报文里的原因（与 lucky-client 的 CallLeaveReason 逐字对齐）。 */
-    private static final String REASON_CANCEL = "cancel";
-    private static final String REASON_REJECT = "reject";
-    private static final String REASON_TIMEOUT = "timeout";
 
     private static final short CHAT_TYPE_SINGLE = 1;
 
@@ -69,7 +61,7 @@ public class CallMessageNotifier {
             IMessage.CallRecordMessageBody body = new IMessage.CallRecordMessageBody()
                     .setRoomId(s.roomId())
                     .setCallMediaType(mediaType(s.mediaType()).getCode())
-                    .setCallResult(resolveResult(s).getCode())
+                    .setCallResult(CallResultResolver.resolve(s).getCode())
                     .setDurationSec(s.durationSec())
                     .setInitiatorId(initiatorId);
 
@@ -121,42 +113,6 @@ public class CallMessageNotifier {
                 s.roomId(), initiatorId, body.getCallResult(), body.getDurationSec());
     }
 
-    /**
-     * 通话结果。
-     *
-     * <p>有第 2 个人进过房间就是接通了；没接通时，服务端自己分不清是主叫取消还是被叫拒接，
-     * 只能看客户端在 leave 报文里带的原因（见 {@link com.xy.lucky.live.entity.Message#getReason()}）。</p>
-     */
-    private IMCallResult resolveResult(CallSnapshot s) {
-        if (s.peakParticipantCount() >= 2) {
-            return IMCallResult.COMPLETED;
-        }
-        String reason = leaveReasonOf(s, s.initiatorId());
-        if (REASON_REJECT.equals(reason)) {
-            return IMCallResult.REJECTED;
-        }
-        if (REASON_TIMEOUT.equals(reason)) {
-            return IMCallResult.NO_ANSWER;
-        }
-        if (REASON_CANCEL.equals(reason)) {
-            return IMCallResult.CANCELED;
-        }
-        // 主叫自己正常挂断（还没人接）也算取消；断线/超时等归为无人接听
-        return Constants.REASON_HANGUP.equals(reason) ? IMCallResult.CANCELED : IMCallResult.NO_ANSWER;
-    }
-
-    private String leaveReasonOf(CallSnapshot s, String userId) {
-        List<CallSnapshot.Participant> participants = s.participants();
-        if (participants == null || userId == null) {
-            return null;
-        }
-        return participants.stream()
-                .filter(p -> userId.equals(p.userId()))
-                .map(CallSnapshot.Participant::leaveReason)
-                .findFirst()
-                .orElse(null);
-    }
-
     private IMCallMediaType mediaType(String mediaType) {
         return "voice".equalsIgnoreCase(mediaType) ? IMCallMediaType.VOICE : IMCallMediaType.VIDEO;
     }
@@ -186,6 +142,14 @@ public class CallMessageNotifier {
 
     @PreDestroy
     void shutdown() {
+        // 与 CallRecordArchiver 同口径：排干队列再走，避免停机丢通话记录气泡
         executor.shutdown();
+        try {
+            if (!executor.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                log.warn("停机 5s 内通话记录消息队列未清空，剩余任务将丢失");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 }

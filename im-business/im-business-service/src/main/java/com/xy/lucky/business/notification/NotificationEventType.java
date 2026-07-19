@@ -86,7 +86,10 @@ public enum NotificationEventType {
     GROUP_SETTING_UPDATED("group.setting.updated"),
     GROUP_ANNOUNCEMENT_UPDATED("group.announcement.updated"),
     GROUP_MEMBER_LEFT("group.member.left"),
-    GROUP_OWNER_TRANSFERRED("group.owner.transferred");
+    GROUP_OWNER_TRANSFERRED("group.owner.transferred"),
+
+    // —— 个人资料：只广播给本人多端做同步（不向好友扇出，好友端惰性下次拉联系人时更新）——
+    USER_PROFILE_UPDATED("user.profile.updated");
 
     private final String type;
 

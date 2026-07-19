@@ -149,7 +149,7 @@ class RelationshipServiceImplTest {
         when(friendshipRelationRepository.createFriendship(any(ImFriendshipPo.class))).thenReturn(true);
         when(friendshipRelationRepository.modifyFriendshipRequestStatus(11L, (short) 1)).thenReturn(true);
 
-        relationshipService.approveFriend(request);
+        relationshipService.approveFriend(request, 2L); // 审批者=收件人 targetId=2
 
         verify(bizIdService, times(2)).nextFriendshipId();
         verify(friendshipRelationRepository, times(2)).createFriendship(any(ImFriendshipPo.class));
@@ -177,7 +177,7 @@ class RelationshipServiceImplTest {
         when(friendshipRelationRepository.findFriendship(1L, 2L)).thenReturn(new ImFriendshipPo());
         when(friendshipRelationRepository.modifyFriendshipRequestStatus(11L, (short) 1)).thenReturn(false);
 
-        assertThrows(MessageException.class, () -> relationshipService.approveFriend(request));
+        assertThrows(MessageException.class, () -> relationshipService.approveFriend(request, 2L));
     }
 
     @Test
@@ -187,10 +187,29 @@ class RelationshipServiceImplTest {
         request.setApproveStatus(1);
         when(friendshipRelationRepository.findFriendshipRequestByApplyId(11L)).thenReturn(new ImFriendshipRequestPo()
                 .setApplyId(11L)
+                .setTargetId(2L)
                 .setApplyStatus((short) 1));
 
-        assertThrows(MessageException.class, () -> relationshipService.approveFriend(request));
+        assertThrows(MessageException.class, () -> relationshipService.approveFriend(request, 2L));
         verify(friendshipRelationRepository, never()).createFriendship(any());
+    }
+
+    @Test
+    void approveFriendRejectsNonRecipient() {
+        // 越权：审批者非该请求收件人(targetId=2)，须拒绝且不建立好友/不改状态
+        FriendApproveDto request = new FriendApproveDto();
+        request.setId(11L);
+        request.setApproveStatus(1);
+        when(friendshipRelationRepository.findFriendshipRequestByApplyId(11L)).thenReturn(new ImFriendshipRequestPo()
+                .setApplyId(11L)
+                .setUserId(1L)
+                .setTargetId(2L)
+                .setApplyStatus((short) 0)
+                .setExpireTime(LocalDateTime.now(ZoneOffset.UTC).plusDays(1)));
+
+        assertThrows(MessageException.class, () -> relationshipService.approveFriend(request, 999L));
+        verify(friendshipRelationRepository, never()).createFriendship(any());
+        verify(friendshipRelationRepository, never()).modifyFriendshipRequestStatus(anyLong(), anyShort());
     }
 
     /** 备注必须落到关系行上（而非只写缓存），否则 Redis 一丢用户备注就没了。 */

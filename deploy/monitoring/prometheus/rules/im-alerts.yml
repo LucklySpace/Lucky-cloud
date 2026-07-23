@@ -1,0 +1,43 @@
+groups:
+  - name: im-baseline
+    rules:
+      - alert: InstanceDown
+        expr: up{job=~"im-.*"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "实例不可达 {{ $labels.instance }}"
+          description: "job={{ $labels.job }} instance={{ $labels.instance }} 已宕 1 分钟（Prometheus 抓不到）。"
+
+      - alert: HighJvmHeap
+        expr: >
+          sum by (instance, job) (jvm_memory_used_bytes{area="heap"})
+          / sum by (instance, job) (jvm_memory_max_bytes{area="heap"}) > 0.9
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "JVM 堆使用率过高 {{ $labels.instance }}"
+          description: "{{ $labels.job }} 堆使用率 {{ $value | humanizePercentage }} 持续 5 分钟，可能频繁 GC / 有内存压力。"
+
+      - alert: HighProcessCpu
+        expr: process_cpu_usage{job=~"im-.*"} > 0.9
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "进程 CPU 过高 {{ $labels.instance }}"
+          description: "{{ $labels.job }} CPU 使用率 {{ $value | humanizePercentage }} 持续 5 分钟。"
+
+      - alert: Http5xxSpike
+        expr: sum by (instance, job) (rate(http_server_requests_seconds_count{outcome="SERVER_ERROR"}[5m])) > 0.5
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "5xx 错误率升高 {{ $labels.instance }}"
+          description: "{{ $labels.job }} 近 5 分钟 5xx 速率 {{ $value | printf \"%.2f\" }} req/s。"
+
+  # 消息链路专项（可选）：确认 MessageMetricsRecorder 实际暴露的指标名后启用。
+  # im-message 已有 MessageAlertHealthIndicator + 本轮 MessageAlertDispatcher webhook 外呼作互补，
+  # 这里补 Prometheus 侧规则以便统一告警面板。示例（按真实指标名调整）：
+  #   - alert: MessageDispatchBacklogHigh
+  #     expr: im_message_dispatch_backlog > 5000
+  #     for: 3m

@@ -1,0 +1,18 @@
+[
+  {
+    "labels": { "tier": "web" },
+    "//": "把下面换成你部署里各服务的真实 host:port（容器名:端口 或 内网IP:端口）。端口由 Nacos 配置决定，按你的 deploy 填。",
+    "targets": [
+      "im-gateway:8080",
+      "im-auth:8080",
+      "im-message:8080",
+      "im-system:8080",
+      "im-business:8080",
+      "im-database:8080",
+      "im-oss:8080",
+      "im-push:8080",
+      "im-leaf:8080",
+      "im-platform:8080"
+    ]
+  }
+]

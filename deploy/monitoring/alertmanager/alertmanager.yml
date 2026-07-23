@@ -1,0 +1,26 @@
+# Alertmanager —— 把 Prometheus 规则告警外呼到 webhook。
+# 注：钉钉/飞书/企微机器人的报文格式与 Alertmanager 原生 webhook 不同，
+#     生产建议中间加一层 bridge（如 prometheus-webhook-dingtalk），或指向你自建的告警网关。
+#     下面 url 换成真实地址；与 im-message 的 MessageAlertDispatcher(应用级健康外呼) 可共用同一机器人。
+route:
+  receiver: im-webhook
+  group_by: [ alertname, job ]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 3h
+  routes:
+    - matchers: [ severity="critical" ]
+      receiver: im-webhook
+      repeat_interval: 1h
+
+receivers:
+  - name: im-webhook
+    webhook_configs:
+      - url: 'http://alert-bridge:8060/dingtalk/webhook/send'   # ← 换成你的 bridge / 告警网关地址
+        send_resolved: true
+
+inhibit_rules:
+  # 实例已宕时，抑制它的堆/CPU/5xx 派生告警，避免风暴
+  - source_matchers: [ alertname="InstanceDown" ]
+    target_matchers: [ severity=~"warning|critical" ]
+    equal: [ instance ]

@@ -1,0 +1,9 @@
+# 呼叫相关 RPC 契约类型（Dubbo 3.3 序列化白名单，按包前缀匹配）。
+# 信令上下行已直连 connect（不经 Dubbo）；im-live 仍走 Dubbo 的是「落库」调用：
+# 通话记录气泡的消息体 CallRecordMessageBody（core.model）内嵌在 ImPrivateMessagePo/ImGroupMessagePo.message
+# 里，经 im-database 的消息 Dubbo 服务持久化。不登记会在 Dubbo 未来默认 STRICT 模式下被拒（当前 WARN 已有告警）。
+com.xy.lucky.rpc.api.live
+com.xy.lucky.core.model
+# PO 的 message 字段为 Object；跨进程后 Jackson 可能以 ObjectNode/ArrayNode 承载树形节点。
+# 仅放行不可执行的数据节点包，避免 Dubbo 切换 STRICT 后被拒。
+com.fasterxml.jackson.databind.node

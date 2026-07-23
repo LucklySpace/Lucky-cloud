@@ -1,0 +1,39 @@
+# Prometheus 主配置 —— Lucky Cloud IM
+# 目标清单用 file_sd（见 targets/*.json），运维填真实 host:port，无需改本文件。
+# 各 Web 服务已统一暴露 /actuator/prometheus（见 im-starter-general + EPP，本轮已加）。
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    cluster: lucky-cloud
+    env: prod
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [ 'alertmanager:9093' ]
+
+scrape_configs:
+  # Web 服务（im-auth/gateway/message/system/business/database/oss/push/...）——actuator 指标
+  - job_name: im-web-services
+    metrics_path: /actuator/prometheus
+    file_sd_configs:
+      - files: [ /etc/prometheus/targets/im-web-services.json ]
+
+  # Netty 连接/通话层（im-connect / im-live）——内嵌 HTTP /metrics（需先给这两服务加指标端点，见 README）
+  - job_name: im-netty-services
+    metrics_path: /metrics
+    file_sd_configs:
+      - files: [ /etc/prometheus/targets/im-netty-services.json ]
+
+  # 中间件 exporter（可选：redis/mysql/rabbitmq exporter 起了再填）
+  - job_name: infra-exporters
+    file_sd_configs:
+      - files: [ /etc/prometheus/targets/infra-exporters.json ]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: [ 'localhost:9090' ]

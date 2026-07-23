@@ -1,0 +1,10 @@
+[
+  {
+    "labels": { "tier": "netty" },
+    "//": "im-connect / im-live 的内嵌 HTTP /metrics 端点（已落地，见 README）。端口=各自内嵌 HTTP/WS 端口。",
+    "targets": [
+      "im-connect:8081",
+      "im-live:8082"
+    ]
+  }
+]

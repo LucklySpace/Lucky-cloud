@@ -1,0 +1,50 @@
+# Lucky Cloud 监控栈：Prometheus + Alertmanager + Grafana
+#   起： docker compose -f deploy/monitoring/docker-compose.monitoring.yml up -d
+#   Grafana http://<host>:3000 （默认 admin/见 GRAFANA_ADMIN_PASSWORD）；Prometheus :9090；Alertmanager :9093
+#   与应用同一 docker 网络时可用容器名互访；否则把 targets/*.json 填成可达的 IP:端口。
+services:
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: lucky-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules:/etc/prometheus/rules:ro
+      - ./prometheus/targets:/etc/prometheus/targets:ro
+      - prometheus-data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    ports: [ "9090:9090" ]
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: lucky-alertmanager
+    restart: unless-stopped
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    command: [ "--config.file=/etc/alertmanager/alertmanager.yml" ]
+    ports: [ "9093:9093" ]
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    container_name: lucky-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-lucky_admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    ports: [ "3000:3000" ]
+    depends_on: [ prometheus ]
+
+volumes:
+  prometheus-data:
+  grafana-data:
+
+# 若应用跑在既有 compose 网络里，把本栈接进去：
+# networks:
+#   default:
+#     external: true
+#     name: <你的应用 compose 网络名>

@@ -1,0 +1,7 @@
+[
+  {
+    "labels": { "tier": "infra" },
+    "//": "可选：起了 redis_exporter / mysqld_exporter / rabbitmq exporter / node_exporter 再填其 host:port。留空数组即不抓。",
+    "targets": []
+  }
+]

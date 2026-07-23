@@ -1,0 +1,119 @@
+server:
+  # 无 web starter（spring-boot-starter），此端口仅作 Nacos 主实例注册元数据；WS 信令在 lucky.im.meet.netty 端口
+  port: 8085
+
+spring:
+  application:
+    name: im-live
+  profiles:
+    active: @app.profiles.active@
+  jackson:
+    default-property-inclusion: non_null
+  config:
+    import:
+      - optional:nacos:${spring.application.name}-${spring.profiles.active}.yml
+      - optional:nacos:im-lazy-init-config.yml
+  # 信令直连 connect 所需基础设施（Redis 在线注册表 + RabbitMQ 上下行）经 Nacos im-live-${profile}.yml 提供，
+  # 与 im-connect 同一套 Redis / RabbitMQ（见 deploy/nacos/*/im-live-*.yml）。
+  cloud: # nacos
+    nacos:
+      discovery: # 服务注册发现
+        server-addr: @nacos.config.server-addr@
+        username: @nacos.discovery.username@
+        password: @nacos.discovery.password@
+        namespace: @nacos.discovery.namespace@
+        group: @nacos.discovery.group@
+      config: # 配置中心
+        enabled: true
+        import-check:
+          enabled: false
+        server-addr: @nacos.config.server-addr@
+        namespace: @nacos.config.namespace@
+        group: @nacos.config.group@
+        file-extension: @nacos.config.file-extension@
+        preference: @nacos.config.preference@
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    producer:
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+    consumer:
+      auto-offset-reset: latest
+
+# Dubbo：消费者（im-database 落 CDR、im-message 推送）+ 提供者（CallControlDubboService 呼叫控制，
+# 1:1 权威状态机的意图入口；protocol.port=-1 自动选端口）。registry namespace 与 Spring Cloud Discovery 隔离。
+dubbo:
+  application:
+    serialize-check-status: WARN
+    register-mode: interface
+    service-discovery:
+      migration: FORCE_INTERFACE
+  protocol:
+    name: dubbo
+    port: -1
+  consumer:
+    retries: 0
+    check: @dubbo.consumer.check@
+    timeout: 5000
+  registry:
+    address: nacos://@nacos.config.server-addr@
+    register-mode: interface
+    group: @nacos.discovery.group@
+    username: @nacos.discovery.username@
+    password: @nacos.discovery.password@
+    parameters:
+      namespace: @dubbo.registry.namespace@
+
+lucky:
+  im:
+    mq:
+      # kafka(default) / rabbitmq
+      type: ${LUCKY_IM_MQ_TYPE:kafka}
+    connect:
+      kafka:
+        downlink-topic-prefix: ${IM_CONNECT_KAFKA_DOWNLINK_TOPIC_PREFIX:im.connect.downlink.}
+    live:
+      kafka:
+        upstream-topic: ${IM_LIVE_KAFKA_UPSTREAM_TOPIC:im.live.upstream}
+        consumer-group: ${IM_LIVE_KAFKA_CONSUMER_GROUP:im-live}
+        concurrency: ${IM_LIVE_KAFKA_CONCURRENCY:4}
+      # 呼叫信令直连 connect 的 MQ 拓扑（与 connect 的 IM-SERVER 交换机同一套）：
+      #  - upstream：connect 把 VIDEO_MESSAGE 路由到 routing-key=IM-LIVE，本服务独占消费该队列
+      #  - 下行沿用 connect 的 per-broker 队列（routingKey=brokerId），故此处只声明上行
+      rabbitmq:
+        exchange: IM-SERVER
+        upstream:
+          queue: im.live.upstream.queue
+          routing-key: IM-LIVE
+      netty:
+        config:
+          heartBeatTime: 30000
+          bossThreadSize: 4
+          workThreadSize: 16
+          websocket:
+            enable: true
+            # WebSocket 信令端口，经 NacosRegistrationService 注册（netty=ws 元数据），供网关 lb:ws://im-live 路由。
+            # 逗号分隔（多端口如 19100,19101）；标准 Spring @Value 绑 List 只认逗号串，不认 YAML 序列。
+            port: 19100
+      # CallSession 权威状态机：服务端统一裁决呼叫超时，替代两端客户端各自的定时器。
+      call:
+        ring-timeout-ms: 35000     # 振铃超时：仍未接听 → ENDED(no_answer)
+        connect-timeout-ms: 15000  # 接通超时：accept 后媒体未会合 → ENDED(failed)
+        ended-retention-ms: 60000  # ENDED 墓碑保留：迟到意图拿 ended 而非 not_found
+        state-push-max-attempts: 3       # call.state 瞬时下行失败的总尝试次数（同 seq，客户端幂等）
+        state-push-retry-delay-ms: 300   # 线性退避基数：第 N 次失败后等待 N×该值
+      # 媒体后端：LiveKit（唯一实现；SRS/WHIP-WHEP 链路已移除）。客户端按 mediaSession.provider 选实现。
+      livekit:
+        # 默认值供局域网真机联调：手机连的是此地址，须是手机可达的宿主机 IP（不能是 localhost）。
+        # prod 由 LIVEKIT_SERVER_URL 环境变量覆盖。IP 变了就同步改这里和 livekit.yaml 的 node_ip。
+        server-url: ${LIVEKIT_SERVER_URL:ws://192.168.8.15:7880}
+        # 缺省=deploy/docker/livekit.yaml 里的开发密钥（与 server-url 同理，dev 开箱即用；
+        # 曾因 IDE 运行配置丢失 env 注入导致「api-key 未配置 → 客户端等不到 mediaSession → 15s 关窗」）。
+        # prod 必须经 env 覆盖为真实密钥。
+        api-key: ${LIVEKIT_API_KEY:devkey}
+        api-secret: ${LIVEKIT_API_SECRET:IqWwfyPWlpprnCKQ58HBLzG-Sf34HJkB}
+        token-ttl-seconds: 7200
+        room-prefix: im-call

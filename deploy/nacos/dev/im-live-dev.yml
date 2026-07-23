@@ -1,0 +1,27 @@
+# im-live 信令服务：直连 connect 所需基础设施（与 im-connect 对齐）。
+#  - Redis：读 connect 写入的在线注册表(im:user:*)，据此把 call.state 下发到用户所在 broker
+#  - RabbitMQ：消费 connect 直投的上行呼叫信令(IM-LIVE)、发布下行帧到各 broker 队列(IM-SERVER)
+spring:
+  data:
+    redis:
+      redisson:
+        address: redis://124.220.10.188:6379
+      host: 124.220.10.188
+      port: 6379
+      password: ${REDIS_PASSWORD}
+      database: 0
+      timeout: 1800000
+      lettuce:
+        pool:
+          max-active: 20
+          max-wait: -1
+          max-idle: 5
+          min-idle: 0
+  rabbitmq:
+    host: 124.220.10.188
+    port: 5672
+    username: guest
+    password: ${RABBITMQ_DEFAULT_PASS}
+    virtualHost: /
+    publisher-returns: true
+    publisher-confirm-type: correlated

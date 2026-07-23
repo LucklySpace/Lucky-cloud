@@ -1,0 +1,62 @@
+package com.xy.lucky.oss.review;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import jakarta.annotation.PostConstruct;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class NsfwImageContentReviewService implements ImageContentReviewService {
+
+    private final NsfwReviewProperties properties;
+    private final NsfwReviewDecisionPolicy decisionPolicy;
+    private RestClient restClient;
+
+    @PostConstruct
+    void init() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(properties.getConnectTimeout());
+        factory.setReadTimeout(properties.getReadTimeout());
+        this.restClient = RestClient.builder().requestFactory(factory).build();
+    }
+
+    @Override
+    public ImageReviewResult review(byte[] imageBytes, String filename, String contentType) {
+        if (!properties.isEnabled()) {
+            return ImageReviewResult.skipped();
+        }
+        if (imageBytes == null || imageBytes.length == 0) {
+            return ImageReviewResult.error("image bytes is empty");
+        }
+        if (properties.getMaxBytes() > 0 && imageBytes.length > properties.getMaxBytes()) {
+            return ImageReviewResult.error("image exceeds nsfw max bytes: " + imageBytes.length);
+        }
+
+        try {
+            NsfwReviewResponse response = restClient.post()
+                    .uri(properties.getEndpoint())
+                    .contentType(MediaType.APPLICATION_OCTET_STREAM)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .header("X-File-Name", safeFilename(filename))
+                    .header("X-Content-Type", contentType == null ? MediaType.APPLICATION_OCTET_STREAM_VALUE : contentType)
+                    .body(imageBytes)
+                    .retrieve()
+                    .body(NsfwReviewResponse.class);
+            return decisionPolicy.decide(response == null ? null : response.prediction(), properties);
+        } catch (Exception ex) {
+            log.warn("NSFW 图片审核失败: endpoint={}, file={}, size={}, message={}",
+                    properties.getEndpoint(), filename, imageBytes.length, ex.getMessage());
+            return ImageReviewResult.error(ex.getMessage());
+        }
+    }
+
+    private String safeFilename(String filename) {
+        return StringUtils.hasText(filename) ? filename : "image";
+    }
+}

@@ -1,0 +1,14 @@
+apiVersion: 1
+providers:
+  - name: lucky-im
+    orgId: 1
+    folder: Lucky IM
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /etc/grafana/provisioning/dashboards
+# 放入本目录的 *.json 会被自动加载。推荐先导入社区面板（Grafana → Import by ID）：
+#   4701  JVM (Micrometer)          —— 堆/GC/线程，覆盖全部 Web 服务
+#   11378 Spring Boot 2.1 Statistics —— HTTP 请求/延迟/状态码
+#   （connect/live 的 Netty 指标需先加 /metrics 端点，见 README）

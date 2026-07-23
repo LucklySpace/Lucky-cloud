@@ -8,6 +8,7 @@ import com.xy.lucky.system.function.content.dto.SensitiveWordAdminVo;
 import com.xy.lucky.system.function.content.dto.SensitiveWordImportRequest;
 import com.xy.lucky.system.function.content.dto.SensitiveWordQuery;
 import com.xy.lucky.system.function.content.dto.SensitiveWordTypeQuery;
+import com.xy.lucky.system.function.content.service.SensitiveHitAuditReader;
 import com.xy.lucky.system.function.content.service.SensitiveWordAdminService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -16,12 +17,16 @@ import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
 
 @Validated
 @RestController
@@ -33,6 +38,7 @@ public class SensitiveWordAdminController {
 
     private final SensitiveWordAdminService sensitiveWordAdminService;
     private final SensitiveWordAdminConvert sensitiveWordAdminConvert;
+    private final SensitiveHitAuditReader sensitiveHitAuditReader;
 
     @PostMapping("/words/page")
     @Operation(summary = "分页查询敏感词")
@@ -74,5 +80,12 @@ public class SensitiveWordAdminController {
     @Operation(summary = "删除敏感词分类")
     public Boolean deleteType(@PathVariable @NotNull Long id) {
         return sensitiveWordAdminService.deleteType(id);
+    }
+
+    @GetMapping("/audit/recent")
+    @Operation(summary = "查询最近敏感词命中审计留痕")
+    public List<SensitiveHitAuditReader.SensitiveHitAuditVo> recentAudit(
+            @RequestParam(name = "limit", defaultValue = "100") int limit) {
+        return sensitiveHitAuditReader.recent(limit);
     }
 }

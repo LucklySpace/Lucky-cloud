@@ -19,8 +19,10 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class SensitiveWordPublisherTest {
@@ -36,11 +38,12 @@ class SensitiveWordPublisherTest {
         Map<String, Set<String>> redisSets = new HashMap<>();
 
         when(types.selectList(any())).thenReturn(List.of(
-                type(1L, (short) 1), type(2L, (short) 2), type(3L, (short) 3)));
+                type(1L, (short) 1), type(2L, (short) 2), type(3L, (short) 3), type(4L, (short) 4)));
         when(words.selectList(any())).thenReturn(List.of(
                 word("拦截词", 1L, (short) 1, null),
                 word("替换词", 2L, (short) 2, "[隐藏]"),
-                word("审核词", 3L, (short) 1, null)));
+                word("审核词", 3L, (short) 1, null),
+                word("放行词", 4L, (short) 1, null)));
         when(redis.opsForSet()).thenReturn(sets);
         when(sets.add(anyString(), any(String[].class))).thenAnswer(invocation -> {
             String key = invocation.getArgument(0);
@@ -70,6 +73,10 @@ class SensitiveWordPublisherTest {
                 .isEqualTo("审核词");
         assertThat(redisSets.get(SensitiveWordPublisher.WORDS_KEY)).containsExactly("替换词");
         assertThat(redisSets.get(SensitiveWordPublisher.BLOCK_KEY)).containsExactlyInAnyOrder("拦截词", "审核词");
+        assertThat(redisSets.get(SensitiveWordPublisher.WHITELIST_KEY)).containsExactly("放行词");
+
+        // 快照写入后必须广播刷新信号，驱动消费端秒级生效
+        verify(redis).convertAndSend(eq(SensitiveWordPublisher.REFRESH_CHANNEL), anyString());
     }
 
     private static JsonNode onlyRule(Map<String, Set<String>> redisSets, String key, ObjectMapper mapper)

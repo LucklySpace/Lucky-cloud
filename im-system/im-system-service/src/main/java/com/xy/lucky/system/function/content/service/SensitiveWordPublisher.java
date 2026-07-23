@@ -46,15 +46,25 @@ public class SensitiveWordPublisher {
     public static final String BLOCK_KEY = "im:sensitive:words:block";
     /** 审核词库键。 */
     public static final String REVIEW_KEY = "im:sensitive:words:review";
+    /** 白名单库键（处置=白名单的词）：命中被这些短语覆盖的敏感词一律豁免，用于治理误杀。 */
+    public static final String WHITELIST_KEY = "im:sensitive:words:whitelist";
     public static final String RULES_WORDS_KEY = "im:sensitive:rules:mask";
     public static final String RULES_BLOCK_KEY = "im:sensitive:rules:block";
     public static final String RULES_REVIEW_KEY = "im:sensitive:rules:review";
+    /**
+     * 刷新广播频道：写完 Redis 快照后向此频道 publish 一条信号，通知消费端（im-message）立即刷新，
+     * 使增删改 / 启停用秒级生效，无需等消费端定时轮询。
+     * 须与 im-message {@code SensitiveWordRefreshSubscriber.REFRESH_CHANNEL} 字面量一致。
+     */
+    public static final String REFRESH_CHANNEL = "im:sensitive:refresh";
 
     private static final short STATUS_ENABLED = 1;
     /** 处置=拦截（以管理端 UI 取值为准）。 */
     private static final short ACTION_INTERCEPT = 1;
     private static final short ACTION_REPLACE = 2;
     private static final short ACTION_REVIEW = 3;
+    /** 处置=白名单/放行：这些词作为豁免短语下发，覆盖到的敏感命中一律不计。 */
+    private static final short ACTION_WHITELIST = 4;
 
     private final ImSensitiveWordAdminMapper wordMapper;
     private final ImSensitiveWordTypeAdminMapper typeMapper;
@@ -89,6 +99,7 @@ public class SensitiveWordPublisher {
             Set<String> blocked = new HashSet<>(rules.getOrDefault(ACTION_INTERCEPT, Set.of()));
             Set<String> reviews = rules.getOrDefault(ACTION_REVIEW, Set.of());
             blocked.addAll(reviews);
+            Set<String> whitelist = rules.getOrDefault(ACTION_WHITELIST, Set.of());
 
             // v2 保存完整规则；旧键继续发布纯文本，确保旧消息节点滚动升级期间仍能过滤。
             writeSet(RULES_WORDS_KEY, replacements);
@@ -97,8 +108,29 @@ public class SensitiveWordPublisher {
             writeSet(WORDS_KEY, extractWords(replacements));
             writeSet(BLOCK_KEY, extractWords(blocked));
             writeSet(REVIEW_KEY, extractWords(reviews));
+            // 白名单只需短语本身，发布纯文本；消费端 allow 优先于 deny 做豁免。
+            writeSet(WHITELIST_KEY, extractWords(whitelist));
+            log.info("敏感词库已发布到 Redis: 替换={} 条, 拦截={} 条, 审核={} 条, 白名单={} 条",
+                    replacements.size(), blocked.size(), reviews.size(), whitelist.size());
         } catch (Exception e) {
             log.warn("发布敏感词库到 Redis 失败", e);
+            // 快照未写成功则不广播：避免消费端被唤醒后读到旧 / 半截数据
+            return;
+        }
+        broadcastRefresh();
+    }
+
+    /**
+     * 广播「敏感词库已变更」信号，触发消费端立即刷新，无需等其定时轮询周期。
+     * <p>必在快照写入 Redis 之后调用：消费端收到广播即读到最新快照。广播失败仅告警——
+     * 快照已落库，消费端仍会按 {@code refresh-interval} 轮询补齐，绝不影响管理端 CRUD。
+     * 消费端刷新经内容指纹门控，重复广播 / 无实质变化均为空操作，安全幂等。
+     */
+    private void broadcastRefresh() {
+        try {
+            stringRedisTemplate.convertAndSend(REFRESH_CHANNEL, String.valueOf(System.currentTimeMillis()));
+        } catch (Exception e) {
+            log.warn("广播敏感词刷新信号失败（消费端将按轮询补齐）", e);
         }
     }
 
@@ -137,7 +169,8 @@ public class SensitiveWordPublisher {
     }
 
     private boolean isSupportedAction(Short action) {
-        return action != null && (action == ACTION_INTERCEPT || action == ACTION_REPLACE || action == ACTION_REVIEW);
+        return action != null && (action == ACTION_INTERCEPT || action == ACTION_REPLACE
+                || action == ACTION_REVIEW || action == ACTION_WHITELIST);
     }
 
     private String serializeRule(PublishedRule rule) {
@@ -172,7 +205,6 @@ public class SensitiveWordPublisher {
             stringRedisTemplate.opsForSet().add(tmpKey, words.toArray(String[]::new));
             stringRedisTemplate.rename(tmpKey, key);
         }
-        log.info("发布敏感词库到 Redis[{}]: {} 条", key, words.size());
     }
 
     private record PublishedRule(String word, short matchType, String replaceWord) {

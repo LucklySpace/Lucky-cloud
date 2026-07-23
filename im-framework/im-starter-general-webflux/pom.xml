@@ -32,6 +32,12 @@
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
 
+        <!-- Prometheus 指标注册表：全 Web 服务统一 /actuator/prometheus 抓取（版本由父 BOM 管理） -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+
         <!--引入AOP依赖-->
         <dependency>
             <groupId>org.springframework.boot</groupId>

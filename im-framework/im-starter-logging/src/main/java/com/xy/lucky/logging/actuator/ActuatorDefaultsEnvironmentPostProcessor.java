@@ -29,8 +29,9 @@ public class ActuatorDefaultsEnvironmentPostProcessor implements EnvironmentPost
             return;
         }
         Map<String, Object> defaults = new LinkedHashMap<>();
-        // 仅暴露 health/info，避免误开 env/beans/heapdump 等敏感端点
-        defaults.put("management.endpoints.web.exposure.include", "health,info");
+        // 暴露 health/info/prometheus：prometheus 仅输出指标（无 env/beans/heapdump 等敏感信息），
+        // 引入 micrometer-registry-prometheus 的服务即可被 Prometheus 抓取；未引入则该端点惰性不出现。
+        defaults.put("management.endpoints.web.exposure.include", "health,info,prometheus");
         // 开启 liveness/readiness 探针端点：/actuator/health/liveness、/actuator/health/readiness
         defaults.put("management.endpoint.health.probes.enabled", true);
         // 健康详情仅对已鉴权请求展示，未鉴权只回 UP/DOWN

@@ -17,17 +17,18 @@ import java.util.Set;
 public final class SensitiveWordDictionary {
 
     /** 空词库单例：任何文本都不命中。 */
-    public static final SensitiveWordDictionary EMPTY = new SensitiveWordDictionary(new Node(), 0, false, Set.of());
+    public static final SensitiveWordDictionary EMPTY =
+            new SensitiveWordDictionary(new Node(), 0, CharNormalizer.IDENTITY, Set.of());
 
     private final Node root;
     private final int wordCount;
-    private final boolean ignoreCase;
+    private final CharNormalizer normalizer;
     private final Set<Character> skipChars;
 
-    private SensitiveWordDictionary(Node root, int wordCount, boolean ignoreCase, Set<Character> skipChars) {
+    private SensitiveWordDictionary(Node root, int wordCount, CharNormalizer normalizer, Set<Character> skipChars) {
         this.root = root;
         this.wordCount = wordCount;
-        this.ignoreCase = ignoreCase;
+        this.normalizer = normalizer;
         this.skipChars = skipChars;
     }
 
@@ -47,13 +48,22 @@ public final class SensitiveWordDictionary {
         return buildRules(rules, ignoreCase, skipChars, 3);
     }
 
+    /** 兼容旧签名：用只做大小写折叠的归一化器（不折叠全角、无等价映射），保持原有行为。 */
+    public static SensitiveWordDictionary buildRules(Iterable<SensitiveWordRule> rules,
+                                                     boolean ignoreCase,
+                                                     Set<Character> skipChars,
+                                                     int latinBoundaryMaxLength) {
+        return buildRules(rules, new CharNormalizer(false, ignoreCase, Map.of()), skipChars, latinBoundaryMaxLength);
+    }
+
     /**
      * 由规则构建词库。调用方应将精确、模糊规则分别传入对应 skipChars 的词典。
+     * <p>词库构建与后续匹配<b>共用传入的 {@code normalizer}</b>，两侧折叠口径一致（全角/大小写/等价字符）。
      *
      * @param latinBoundaryMaxLength 长度不超过该值的纯 ASCII 字母数字词要求词边界命中；{@code <=0} 关闭
      */
     public static SensitiveWordDictionary buildRules(Iterable<SensitiveWordRule> rules,
-                                                     boolean ignoreCase,
+                                                     CharNormalizer normalizer,
                                                      Set<Character> skipChars,
                                                      int latinBoundaryMaxLength) {
         Node root = new Node();
@@ -72,7 +82,7 @@ public final class SensitiveWordDictionary {
                 if (skipChars.contains(raw)) {
                     continue;
                 }
-                char c = normalize(raw, ignoreCase);
+                char c = normalizer.normalize(raw);
                 node = node.children.computeIfAbsent(c, k -> new Node());
             }
             if (node != root && node.word == null) {
@@ -84,7 +94,7 @@ public final class SensitiveWordDictionary {
                 count++;
             }
         }
-        return new SensitiveWordDictionary(root, count, ignoreCase, Set.copyOf(skipChars));
+        return new SensitiveWordDictionary(root, count, normalizer, Set.copyOf(skipChars));
     }
 
     public int wordCount() {
@@ -118,7 +128,7 @@ public final class SensitiveWordDictionary {
                     j++;
                     continue;
                 }
-                Node child = node.children.get(normalize(raw, ignoreCase));
+                Node child = node.children.get(normalizer.normalize(raw));
                 if (child == null) {
                     break;
                 }
@@ -141,10 +151,6 @@ public final class SensitiveWordDictionary {
             }
         }
         return matches;
-    }
-
-    private static char normalize(char c, boolean ignoreCase) {
-        return ignoreCase ? Character.toLowerCase(c) : c;
     }
 
     /** 命中区间 [begin, end) 两侧是否为词边界（非 ASCII 字母数字）。 */

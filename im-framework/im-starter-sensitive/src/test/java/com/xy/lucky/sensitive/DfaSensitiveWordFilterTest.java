@@ -2,9 +2,12 @@ package com.xy.lucky.sensitive;
 
 import com.xy.lucky.sensitive.support.DfaSensitiveWordFilter;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -137,5 +140,86 @@ class DfaSensitiveWordFilterTest {
 
         assertThat(filter.size()).isOne();
         assertThat(filter.contains("这里有保留词")).isTrue();
+    }
+
+    /** 全角字母规避：ｆｕｃｋ 应命中 fuck（默认开启全角→半角归一化）。 */
+    @Test
+    void fullWidthLettersAreNormalized() {
+        DfaSensitiveWordFilter filter = build(props(), "fuck");
+        assertThat(filter.contains("ｆｕｃｋ you")).isTrue();
+    }
+
+    /** 全角空格插入规避：赌　博 应命中 赌博（全角空格已并入默认干扰字符）。 */
+    @Test
+    void fullWidthSpaceIsSkipped() {
+        DfaSensitiveWordFilter filter = build(props(), "赌博");
+        assertThat(filter.contains("在线赌　博")).isTrue();
+        assertThat(filter.contains("在线赌​博")).as("零宽字符同样跳过").isTrue();
+    }
+
+    /** 跨字表同形字规避：西里尔 с 冒充拉丁 c，fuсk 应命中 fuck（内置形近字表）。 */
+    @Test
+    void cyrillicHomoglyphsAreFolded() {
+        DfaSensitiveWordFilter filter = build(props(), "fuck");
+        assertThat(filter.contains("fuсk")).isTrue(); // с = 西里尔 с
+    }
+
+    /** 可配置等价字符映射：威→微 后，威信 命中 微信。 */
+    @Test
+    void configuredCharMappingsFoldVariants() {
+        SensitiveWordProperties props = props();
+        props.setCharMappings(Map.of("威", "微"));
+        DfaSensitiveWordFilter filter = build(props, "微信");
+        assertThat(filter.contains("加威信聊")).isTrue();
+    }
+
+    /** 关闭全角归一化后，全角变体不再命中（开关生效）。 */
+    @Test
+    void widthNormalizationCanBeDisabled() {
+        SensitiveWordProperties props = props();
+        props.setNormalizeWidth(false);
+        DfaSensitiveWordFilter filter = build(props, "fuck");
+        assertThat(filter.contains("ｆｕｃｋ")).isFalse();
+    }
+
+    /** 白名单豁免：敏感词「鸡」被白名单短语「鸡蛋」覆盖时不计，白名单外仍命中。 */
+    @Test
+    void whitelistExemptsCoveredMatches() {
+        DfaSensitiveWordFilter filter = new DfaSensitiveWordFilter(
+                () -> List.of(SensitiveWordRule.fuzzy("鸡", null)),
+                props(),
+                List.of(() -> List.of("鸡蛋")));
+        filter.afterPropertiesSet();
+
+        assertThat(filter.contains("我想吃鸡蛋")).as("被白名单短语覆盖，豁免").isFalse();
+        assertThat(filter.contains("这只鸡")).as("白名单外仍命中").isTrue();
+        assertThat(filter.filter("买鸡蛋和鸡肉")).as("鸡蛋豁免、鸡肉里的鸡仍脱敏").isEqualTo("买鸡蛋和*肉");
+    }
+
+    /**
+     * 内容指纹门控：词库未变（含仅顺序不同）时跳过 DFA 重建、快照对象原样保留，
+     * 定时刷新在稳态即为静默空操作；仅当词条真正增删改时才重建。
+     */
+    @Test
+    void unchangedContentSkipsRebuildOrderIndependently() {
+        AtomicReference<List<String>> words = new AtomicReference<>(List.of("傻瓜", "fuck"));
+        DfaSensitiveWordFilter filter = new DfaSensitiveWordFilter(
+                List.of((SensitiveWordProvider) words::get), props());
+        filter.afterPropertiesSet();
+
+        Object built = ReflectionTestUtils.getField(filter, "snapshot");
+        // 内容不变：跳过重建，快照对象原样保留
+        filter.refresh();
+        assertThat(ReflectionTestUtils.getField(filter, "snapshot")).isSameAs(built);
+        // 仅顺序不同、集合相同：指纹与迭代顺序无关，仍视为无变化
+        words.set(List.of("fuck", "傻瓜"));
+        filter.refresh();
+        assertThat(ReflectionTestUtils.getField(filter, "snapshot")).isSameAs(built);
+        // 内容改变：重建并生效
+        words.set(List.of("傻瓜", "fuck", "垃圾"));
+        filter.refresh();
+        assertThat(ReflectionTestUtils.getField(filter, "snapshot")).isNotSameAs(built);
+        assertThat(filter.size()).isEqualTo(3);
+        assertThat(filter.contains("你是垃圾")).isTrue();
     }
 }

@@ -4,8 +4,7 @@ import com.xy.lucky.connect.limiter.UpstreamRateLimiter;
 import com.xy.lucky.connect.message.inbound.ClientUpstreamMessageProcessor;
 import com.xy.lucky.connect.message.inbound.InboundDispatcherProperties;
 import com.xy.lucky.connect.message.inbound.InboundMessageDispatcher;
-import com.xy.lucky.connect.mq.RabbitMQService;
-import com.xy.lucky.connect.netty.service.HeartbeatTimeoutWheel;
+import com.xy.lucky.connect.mq.MessageBrokerPublisher;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMessageWrap;
@@ -14,6 +13,8 @@ import io.netty.util.AttributeKey;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -31,25 +32,29 @@ class ClientInboundMessageHandlerTest {
 
     private static final AttributeKey<String> USER_ID_ATTR = AttributeKey.valueOf(IMConstant.IM_USER);
 
-    private EmbeddedChannel channelWith(RabbitMQService rabbitMQService) {
-        HeartbeatTimeoutWheel wheel = mock(HeartbeatTimeoutWheel.class);
-        ClientInboundMessageHandler handler = new ClientInboundMessageHandler(rabbitMQService, wheel);
+    private EmbeddedChannel channelWith(MessageBrokerPublisher publisher) {
+        ClientUpstreamMessageProcessor processor = new ClientUpstreamMessageProcessor(publisher);
+        InboundDispatcherProperties properties = new InboundDispatcherProperties();
+        properties.setEnabled(false);
+        InboundMessageDispatcher dispatcher = new InboundMessageDispatcher(properties, processor);
+        ClientInboundMessageHandler handler = new ClientInboundMessageHandler(
+                processor, dispatcher, UpstreamRateLimiter.disabled());
         EmbeddedChannel ch = new EmbeddedChannel(handler);
         ch.attr(USER_ID_ATTR).set("u1");
         return ch;
     }
 
     /** stub 一个发布确认结果。 */
-    private RabbitMQService rabbitReturning(boolean confirmed) {
-        RabbitMQService rabbit = mock(RabbitMQService.class);
-        when(rabbit.sendToBrokerConfirmed(anyString(), anyString(), any()))
+    private MessageBrokerPublisher publisherReturning(boolean confirmed) {
+        MessageBrokerPublisher publisher = mock(MessageBrokerPublisher.class);
+        when(publisher.publishConfirmed(anyString(), any(), anyString(), any()))
                 .thenReturn(CompletableFuture.completedFuture(confirmed));
-        return rabbit;
+        return publisher;
     }
 
     private EmbeddedChannel channelWith(InboundMessageDispatcher dispatcher, ClientUpstreamMessageProcessor processor) {
-        HeartbeatTimeoutWheel wheel = mock(HeartbeatTimeoutWheel.class);
-        ClientInboundMessageHandler handler = new ClientInboundMessageHandler(wheel, processor, dispatcher);
+        ClientInboundMessageHandler handler = new ClientInboundMessageHandler(
+                processor, dispatcher, UpstreamRateLimiter.disabled());
         EmbeddedChannel ch = new EmbeddedChannel(handler);
         ch.attr(USER_ID_ATTR).set("u1");
         return ch;
@@ -69,7 +74,7 @@ class ClientInboundMessageHandlerTest {
 
     @Test
     void brokerConfirmed_repliesAck() {
-        EmbeddedChannel ch = channelWith(rabbitReturning(true));
+        EmbeddedChannel ch = channelWith(publisherReturning(true));
         ch.writeInbound(upstream());
 
         IMessageWrap<?> reply = ch.readOutbound();
@@ -80,7 +85,7 @@ class ClientInboundMessageHandlerTest {
 
     @Test
     void brokerNotConfirmed_repliesSendFailed() {
-        EmbeddedChannel ch = channelWith(rabbitReturning(false));
+        EmbeddedChannel ch = channelWith(publisherReturning(false));
         ch.writeInbound(upstream());
 
         IMessageWrap<?> reply = ch.readOutbound();
@@ -91,8 +96,8 @@ class ClientInboundMessageHandlerTest {
 
     @Test
     void overRateLimit_repliesSendFailed_withoutTouchingMq() {
-        RabbitMQService rabbit = rabbitReturning(true);
-        ClientUpstreamMessageProcessor processor = new ClientUpstreamMessageProcessor(rabbit);
+        MessageBrokerPublisher publisher = publisherReturning(true);
+        ClientUpstreamMessageProcessor processor = new ClientUpstreamMessageProcessor(publisher);
         // 直投模式：放行的帧会同步走到 MQ；被频控丢弃的帧不应触达 MQ
         InboundDispatcherProperties properties = new InboundDispatcherProperties();
         properties.setEnabled(false);
@@ -100,8 +105,7 @@ class ClientInboundMessageHandlerTest {
         // rate=1/s、burst=2：紧凑发送 5 帧 → 前 2 帧放行、后 3 帧超频
         UpstreamRateLimiter limiter = new UpstreamRateLimiter(1, 2);
 
-        HeartbeatTimeoutWheel wheel = mock(HeartbeatTimeoutWheel.class);
-        ClientInboundMessageHandler handler = new ClientInboundMessageHandler(wheel, processor, dispatcher, limiter);
+        ClientInboundMessageHandler handler = new ClientInboundMessageHandler(processor, dispatcher, limiter);
         EmbeddedChannel ch = new EmbeddedChannel(handler);
         ch.attr(USER_ID_ATTR).set("u1");
 
@@ -122,15 +126,15 @@ class ClientInboundMessageHandlerTest {
         assertThat(ackResp).as("突发额度内放行 2 帧").isEqualTo(2);
         assertThat(sendFailed).as("超频丢弃 3 帧并回执 SEND_FAILED").isEqualTo(3);
         // 被频控拒绝的帧绝不触达 MQ：仅放行的 2 帧发布
-        verify(rabbit, times(2)).sendToBrokerConfirmed(anyString(), anyString(), any());
+        verify(publisher, times(2)).publishConfirmed(anyString(), any(), anyString(), any());
         // 连接未被关闭（偶发突发不该断连）
         assertThat(ch.isActive()).isTrue();
     }
 
     @Test
     void dispatcherRejected_repliesSendFailedWithoutTouchingMq() {
-        RabbitMQService rabbit = mock(RabbitMQService.class);
-        ClientUpstreamMessageProcessor processor = new ClientUpstreamMessageProcessor(rabbit);
+        MessageBrokerPublisher publisher = mock(MessageBrokerPublisher.class);
+        ClientUpstreamMessageProcessor processor = new ClientUpstreamMessageProcessor(publisher);
         InboundDispatcherProperties properties = new InboundDispatcherProperties();
         properties.setEnabled(true);
         InboundMessageDispatcher dispatcher = new InboundMessageDispatcher(properties, processor);
@@ -142,5 +146,21 @@ class ClientInboundMessageHandlerTest {
         assertThat(reply).isNotNull();
         assertThat(reply.getCode()).isEqualTo(IMessageType.SEND_FAILED.getCode());
         assertThat(reply.getRequestId()).isEqualTo("req-1");
+    }
+
+    @Test
+    void clientCannotOverrideTrustedSenderMetadata() {
+        MessageBrokerPublisher publisher = publisherReturning(true);
+        EmbeddedChannel ch = channelWith(publisher);
+        IMessageWrap<Object> message = upstream();
+        message.setMetadata(new HashMap<>(Map.of(
+                "fromId", "victim",
+                "brokerId", "attacker"
+        )));
+
+        ch.writeInbound(message);
+
+        assertThat(message.getMetadata()).containsEntry("fromId", "u1");
+        assertThat(message.getMetadata()).doesNotContainEntry("brokerId", "attacker");
     }
 }

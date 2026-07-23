@@ -22,7 +22,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
 /**
- * {@link RabbitMQService#sendToBrokerConfirmed} 发布确认门控测试。
+ * {@link RabbitMQService#publishConfirmed} 发布确认门控测试。
  * 只有 Broker ack 才返回 true；nack、发送同步异常、参数为空均返回 false，
  * 保证上行入口据此决定是否回执客户端“已接收”，不丢消息。
  */
@@ -52,14 +52,14 @@ class RabbitMQServiceTest {
     @Test
     void brokerAck_completesTrue() throws Exception {
         stubConfirm(true, null);
-        CompletableFuture<Boolean> result = service.sendToBrokerConfirmed("IM-MESSAGE", "payload", "corr-1");
+        CompletableFuture<Boolean> result = service.publishConfirmed("IM-MESSAGE", null, "payload", "corr-1");
         assertThat(result.get(1, TimeUnit.SECONDS)).isTrue();
     }
 
     @Test
     void brokerNack_completesFalse() throws Exception {
         stubConfirm(false, "queue full");
-        CompletableFuture<Boolean> result = service.sendToBrokerConfirmed("IM-MESSAGE", "payload", "corr-2");
+        CompletableFuture<Boolean> result = service.publishConfirmed("IM-MESSAGE", null, "payload", "corr-2");
         assertThat(result.get(1, TimeUnit.SECONDS)).isFalse();
     }
 
@@ -78,7 +78,7 @@ class RabbitMQServiceTest {
             return null;
         }).when(rabbitTemplate).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
 
-        CompletableFuture<Boolean> result = service.sendToBrokerConfirmed("IM-MESSAGE.99", "payload", "corr-unroutable");
+        CompletableFuture<Boolean> result = service.publishConfirmed("IM-MESSAGE.99", null, "payload", "corr-unroutable");
 
         assertThat(result.get(1, TimeUnit.SECONDS)).isFalse();
     }
@@ -88,7 +88,7 @@ class RabbitMQServiceTest {
         doThrow(new AmqpException("broker down"))
                 .when(rabbitTemplate).convertAndSend(anyString(), anyString(), anyString(), any(CorrelationData.class));
 
-        CompletableFuture<Boolean> result = service.sendToBrokerConfirmed("IM-MESSAGE", "payload", "corr-3");
+        CompletableFuture<Boolean> result = service.publishConfirmed("IM-MESSAGE", null, "payload", "corr-3");
 
         assertThat(result.isDone()).isTrue();
         assertThat(result.get(1, TimeUnit.SECONDS)).isFalse();
@@ -96,7 +96,7 @@ class RabbitMQServiceTest {
 
     @Test
     void blankArgs_completesFalse() throws Exception {
-        assertThat(service.sendToBrokerConfirmed("", "payload", "corr-4").get()).isFalse();
-        assertThat(service.sendToBrokerConfirmed("IM-MESSAGE", "  ", "corr-5").get()).isFalse();
+        assertThat(service.publishConfirmed("", null, "payload", "corr-4").get()).isFalse();
+        assertThat(service.publishConfirmed("IM-MESSAGE", null, "  ", "corr-5").get()).isFalse();
     }
 }

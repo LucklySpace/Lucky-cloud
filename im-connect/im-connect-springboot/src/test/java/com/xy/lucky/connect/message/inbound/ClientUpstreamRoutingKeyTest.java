@@ -1,6 +1,6 @@
 package com.xy.lucky.connect.message.inbound;
 
-import com.xy.lucky.connect.mq.RabbitMQService;
+import com.xy.lucky.connect.mq.MessageBrokerPublisher;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.channel.ChannelHandlerContext;
@@ -30,24 +30,33 @@ class ClientUpstreamRoutingKeyTest {
     /** 与 im-message 侧 lucky.im.message.upstream.partition-count 及 MessageRabbitConstants.UPSTREAM_ROUTING_KEY 对齐。 */
     private static final int PARTITION_COUNT = 64;
     private static final String ROUTING_KEY_BASE = "IM-MESSAGE";
+    /** 与 im-live 侧 lucky.im.live.rabbitmq.upstream.routing-key 对齐。 */
+    private static final String LIVE_ROUTING_KEY = "IM-LIVE";
 
-    /** 用一个全新的 processor 投递一条消息，返回它实际使用的路由键。 */
+    /** 用一个全新的 processor 投递一条消息，返回它实际使用的路由键（publishConfirmed 的 destination）。 */
     private String routingKeyOf(boolean partitionEnabled, String fromId, String toId) {
-        RabbitMQService rabbit = mock(RabbitMQService.class);
-        when(rabbit.sendToBrokerConfirmed(anyString(), anyString(), any()))
+        return routingKeyOf(partitionEnabled, fromId, toId, IMessageType.SINGLE_MESSAGE, single(fromId, toId));
+    }
+
+    private String routingKeyOf(boolean partitionEnabled, String fromId, String toId,
+                                IMessageType type, IMessageWrap<Object> message) {
+        MessageBrokerPublisher publisher = mock(MessageBrokerPublisher.class);
+        when(publisher.transport()).thenReturn("rabbitmq");
+        when(publisher.publishConfirmed(anyString(), any(), anyString(), any()))
                 .thenReturn(CompletableFuture.completedFuture(true));
 
-        ClientUpstreamMessageProcessor processor = new ClientUpstreamMessageProcessor(rabbit);
+        ClientUpstreamMessageProcessor processor = new ClientUpstreamMessageProcessor(publisher);
         ReflectionTestUtils.setField(processor, "routingKeyPrefix", "IM-");
         ReflectionTestUtils.setField(processor, "clientUpstreamRoutingKey", "");
+        ReflectionTestUtils.setField(processor, "liveUpstreamRoutingKey", LIVE_ROUTING_KEY);
         ReflectionTestUtils.setField(processor, "upstreamPartitionEnabled", partitionEnabled);
         ReflectionTestUtils.setField(processor, "upstreamPartitionCount", PARTITION_COUNT);
 
-        processor.process(mock(ChannelHandlerContext.class), single(fromId, toId), fromId, IMessageType.SINGLE_MESSAGE);
+        processor.process(mock(ChannelHandlerContext.class), message, fromId, type);
 
-        ArgumentCaptor<String> key = ArgumentCaptor.forClass(String.class);
-        verify(rabbit).sendToBrokerConfirmed(key.capture(), anyString(), any());
-        return key.getValue();
+        ArgumentCaptor<String> destination = ArgumentCaptor.forClass(String.class);
+        verify(publisher).publishConfirmed(destination.capture(), any(), anyString(), any());
+        return destination.getValue();
     }
 
     @Test
@@ -72,6 +81,27 @@ class ClientUpstreamRoutingKeyTest {
     @Test
     void partitionDisabledKeepsLegacySingleQueueRoutingKey() {
         assertThat(routingKeyOf(false, "alice", "bob")).isEqualTo(ROUTING_KEY_BASE);
+    }
+
+    /** 呼叫信令直投 im-live：无论分区开关，恒走 IM-LIVE 路由键，与消息类分流。 */
+    @Test
+    void videoMessageRoutesToLiveRegardlessOfPartitioning() {
+        assertThat(routingKeyOf(true, "alice", "bob", IMessageType.VIDEO_MESSAGE, video("alice", "bob")))
+                .isEqualTo(LIVE_ROUTING_KEY);
+        assertThat(routingKeyOf(false, "alice", "bob", IMessageType.VIDEO_MESSAGE, video("alice", "bob")))
+                .isEqualTo(LIVE_ROUTING_KEY);
+    }
+
+    private IMessageWrap<Object> video(String fromId, String toId) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("fromId", fromId);
+        data.put("toId", toId);
+        data.put("type", 700);
+        return IMessageWrap.builder()
+                .code(IMessageType.VIDEO_MESSAGE.getCode())
+                .requestId("call-" + fromId + "-" + toId)
+                .data(data)
+                .build();
     }
 
     private IMessageWrap<Object> single(String fromId, String toId) {

@@ -1,5 +1,6 @@
 package com.xy.lucky.connect.netty.service;
 
+import com.xy.lucky.connect.mq.MessageBrokerPublisher;
 import com.xy.lucky.connect.utils.JacksonUtil;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMessageType;
@@ -13,7 +14,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
@@ -39,14 +39,16 @@ class DeviceChangeNotifierTest {
     @Mock
     private ValueOperations<String, String> valueOps;
     @Mock
-    private RabbitTemplate rabbitTemplate;
+    private MessageBrokerPublisher messageBrokerPublisher;
 
     private DeviceChangeNotifier notifier;
 
     @BeforeEach
     void setUp() {
         when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
-        notifier = new DeviceChangeNotifier(stringRedisTemplate, rabbitTemplate);
+        // 默认 rabbitmq 传输：resolveDownlinkDestination 直接返回 brokerId
+        when(messageBrokerPublisher.transport()).thenReturn("rabbitmq");
+        notifier = new DeviceChangeNotifier(stringRedisTemplate, messageBrokerPublisher);
     }
 
     private void givenRegistry(Map<String, IMRegisterUser.Driver> drivers, String userLevelBroker) {
@@ -70,10 +72,10 @@ class DeviceChangeNotifierTest {
 
         notifier.notifyDeviceChanged("u1", "login");
 
-        ArgumentCaptor<String> routingKey = ArgumentCaptor.forClass(String.class);
-        verify(rabbitTemplate, times(2))
-                .convertAndSend(eq(IMConstant.MQ_EXCHANGE_NAME), routingKey.capture(), anyString());
-        assertThat(routingKey.getAllValues()).containsExactlyInAnyOrder("broker-1", "broker-2");
+        ArgumentCaptor<String> destination = ArgumentCaptor.forClass(String.class);
+        verify(messageBrokerPublisher, times(2))
+                .publish(destination.capture(), eq("u1"), anyString());
+        assertThat(destination.getAllValues()).containsExactlyInAnyOrder("broker-1", "broker-2");
     }
 
     /**
@@ -89,7 +91,7 @@ class DeviceChangeNotifierTest {
         notifier.notifyDeviceChanged("u1", "login");
 
         ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
-        verify(rabbitTemplate).convertAndSend(eq(IMConstant.MQ_EXCHANGE_NAME), eq("broker-1"), payload.capture());
+        verify(messageBrokerPublisher).publish(eq("broker-1"), eq("u1"), payload.capture());
 
         // 用消费端同款解析（MessageHandler 就是 parsePlainObject）：
         // 发送端若误用类型化 mapper，这里会直接读不出来——正是要钉住的契约
@@ -111,7 +113,7 @@ class DeviceChangeNotifierTest {
 
         notifier.notifyDeviceChanged("u1", "logout");
 
-        verify(rabbitTemplate, never()).convertAndSend(anyString(), anyString(), anyString());
+        verify(messageBrokerPublisher, never()).publish(anyString(), anyString(), anyString());
     }
 
     /**
@@ -124,7 +126,7 @@ class DeviceChangeNotifierTest {
         drivers.put("DESKTOP", new IMRegisterUser.Driver("d-d", "mac", "broker-1", "1"));
         givenRegistry(drivers, null);
         org.mockito.Mockito.doThrow(new RuntimeException("mq down"))
-                .when(rabbitTemplate).convertAndSend(anyString(), anyString(), anyString());
+                .when(messageBrokerPublisher).publish(anyString(), anyString(), anyString());
 
         notifier.notifyDeviceChanged("u1", "login");  // 不抛即通过
     }
@@ -132,6 +134,6 @@ class DeviceChangeNotifierTest {
     @Test
     void shouldIgnoreBlankUserId() {
         notifier.notifyDeviceChanged("  ", "login");
-        verify(rabbitTemplate, never()).convertAndSend(anyString(), anyString(), anyString());
+        verify(messageBrokerPublisher, never()).publish(anyString(), anyString(), anyString());
     }
 }

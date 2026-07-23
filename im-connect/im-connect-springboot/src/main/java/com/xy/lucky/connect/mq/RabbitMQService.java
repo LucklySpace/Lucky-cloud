@@ -12,6 +12,7 @@ import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.UUID;
@@ -30,7 +31,8 @@ import java.util.concurrent.TimeUnit;
 @Slf4j(topic = LogConstant.Rabbit)
 @Component
 @RequiredArgsConstructor
-public class RabbitMQService {
+@ConditionalOnProperty(prefix = "lucky.im.mq", name = "type", havingValue = "rabbitmq")
+public class RabbitMQService implements MessageBrokerPublisher {
 
     private final RabbitTemplate rabbitTemplate;
     private final MessageHandler messageHandler;
@@ -60,24 +62,17 @@ public class RabbitMQService {
     @Value("${lucky.im.connect.rabbitmq.confirm-timeout-ms:5000}")
     private long confirmTimeoutMs;
 
-    /**
-     * 发送消息到 Broker（尽力而为，不等待发布确认）。
-     * <p>仅用于错误队列等允许丢失的旁路场景；上行业务消息请使用
-     * {@link #sendToBrokerConfirmed(String, String, String)} 以保证“消息不丢”。
-     *
-     * @param routingKey 路由键
-     * @param message    消息内容
-     */
-    public void sendToBroker(String routingKey, String message) {
-        if (!StringUtils.hasText(routingKey) || !StringUtils.hasText(message)) {
-            log.warn("路由键或消息内容为空，跳过发送: routingKey={}", routingKey);
+    @Override
+    public void publish(String destination, String key, String message) {
+        if (!StringUtils.hasText(destination) || !StringUtils.hasText(message)) {
+            log.warn("路由键或消息内容为空，跳过发送: routingKey={}", destination);
             return;
         }
         try {
-            rabbitTemplate.convertAndSend(exchangeName, routingKey, message);
-            log.debug("消息发送成功: routingKey={}, message={}", routingKey, message);
+            rabbitTemplate.convertAndSend(exchangeName, destination, message);
+            log.debug("消息发送成功: routingKey={}, message={}", destination, message);
         } catch (Exception e) {
-            log.error("消息发送失败: routingKey={}, message={}", routingKey, message, e);
+            log.error("消息发送失败: routingKey={}, message={}", destination, message, e);
         }
     }
 
@@ -89,13 +84,10 @@ public class RabbitMQService {
      * 调用方据此避免向客户端回执“已接收”，从而不丢消息。
      * <p>
      * future 在 RabbitMQ 确认线程上完成，回调中若需回写 Netty Channel 是线程安全的。
-     *
-     * @param routingKey    路由键
-     * @param message       已序列化的消息载荷
-     * @param correlationId 关联 ID（建议使用业务 requestId，便于排查）
-     * @return 是否被 Broker 确认接收
      */
-    public CompletableFuture<Boolean> sendToBrokerConfirmed(String routingKey, String message, String correlationId) {
+    @Override
+    public CompletableFuture<Boolean> publishConfirmed(String destination, String key, String message, String correlationId) {
+        String routingKey = destination;
         if (!StringUtils.hasText(routingKey) || !StringUtils.hasText(message)) {
             log.warn("路由键或消息内容为空，跳过发送: routingKey={}", routingKey);
             return CompletableFuture.completedFuture(false);
@@ -135,6 +127,11 @@ public class RabbitMQService {
                 });
     }
 
+    @Override
+    public String transport() {
+        return "rabbitmq";
+    }
+
     /**
      * 发送错误消息到错误队列
      *
@@ -145,7 +142,7 @@ public class RabbitMQService {
             log.warn("错误消息内容为空，跳过发送");
             return;
         }
-        sendToBroker(errorRoutingKey, message);
+        publish(errorRoutingKey, null, message);
     }
 
     /**
@@ -180,9 +177,5 @@ public class RabbitMQService {
                 log.error("消息 nack 失败", ex);
             }
         }
-    }
-
-    public String getQueueName() {
-        return queueName;
     }
 }

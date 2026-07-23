@@ -20,12 +20,11 @@ import io.netty.channel.*;
 import io.netty.handler.codec.http.FullHttpRequest;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.QueryStringDecoder;
-import io.netty.handler.codec.http.cookie.ClientCookieDecoder;
 import io.netty.handler.codec.http.cookie.Cookie;
+import io.netty.handler.codec.http.cookie.ServerCookieDecoder;
 import io.netty.util.AttributeKey;
 import io.netty.util.ReferenceCountUtil;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -56,27 +55,31 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String BEARER_PREFIX = "bearer ";
 
-    @Autowired
-    private LoginHandler loginHandler;
-
-    @Autowired
-    private HeartBeatHandler heartBeatHandler;
-
-    @Autowired
-    private ClientInboundMessageHandler clientInboundMessageHandler;
-
-    @Autowired
-    private HeartbeatTimeoutWheel heartbeatTimeoutWheel;
-
-    @Autowired
-    private NettyProperties nettyProperties;
+    private final LoginHandler loginHandler;
+    private final HeartBeatHandler heartBeatHandler;
+    private final ClientInboundMessageHandler clientInboundMessageHandler;
+    private final HeartbeatTimeoutWheel heartbeatTimeoutWheel;
+    private final NettyProperties nettyProperties;
 
     /**
      * 是否信任前置代理/网关注入的 X-Forwarded-For / X-Real-IP。
      * 生产中 connect 仅经网关/LB 暴露时应为 true；若直连暴露则应置 false 以防伪造。
      */
-    @Value("${lucky.im.connect.netty.trust-proxy-headers:true}")
-    private boolean trustProxyHeaders;
+    private final boolean trustProxyHeaders;
+
+    public AuthHandler(LoginHandler loginHandler,
+                       HeartBeatHandler heartBeatHandler,
+                       ClientInboundMessageHandler clientInboundMessageHandler,
+                       HeartbeatTimeoutWheel heartbeatTimeoutWheel,
+                       NettyProperties nettyProperties,
+                       @Value("${lucky.im.connect.netty.trust-proxy-headers:true}") boolean trustProxyHeaders) {
+        this.loginHandler = loginHandler;
+        this.heartBeatHandler = heartBeatHandler;
+        this.clientInboundMessageHandler = clientInboundMessageHandler;
+        this.heartbeatTimeoutWheel = heartbeatTimeoutWheel;
+        this.nettyProperties = nettyProperties;
+        this.trustProxyHeaders = trustProxyHeaders;
+    }
 
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object msg) {
@@ -223,30 +226,12 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
             buf.getBytes(buf.readerIndex(), bytes);
         }
 
-        // 根据配置的协议类型优先解析
-        String token = null;
-        String deviceType = null;
-
-        if ("proto".equalsIgnoreCase(nettyProperties.getProtocol())) {
-            // 优先 Proto，失败再尝试 JSON
-            token = tryExtractTokenFromProto(bytes);
-            deviceType = tryExtractDeviceTypeFromProto(bytes);
-            if (token == null) {
-                token = tryExtractTokenFromJson(bytes);
-                deviceType = tryExtractDeviceTypeFromJson(bytes);
-            }
-        } else {
-            // 优先 JSON，失败再尝试 Proto
-            token = tryExtractTokenFromJson(bytes);
-            deviceType = tryExtractDeviceTypeFromJson(bytes);
-            if (token == null) {
-                token = tryExtractTokenFromProto(bytes);
-                deviceType = tryExtractDeviceTypeFromProto(bytes);
-            }
+        boolean protoFirst = "proto".equalsIgnoreCase(nettyProperties.getProtocol());
+        AuthFields fields = protoFirst ? extractProtoFields(bytes) : extractJsonFields(bytes);
+        if (!StringUtils.hasText(fields.token)) {
+            fields = protoFirst ? extractJsonFields(bytes) : extractProtoFields(bytes);
         }
-
-        String userId = validateToken(token);
-        return new AuthResult(userId, deviceType, token);
+        return authenticate(fields);
     }
 
     /**
@@ -302,7 +287,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         String auth = req.headers().get(HttpHeaderNames.AUTHORIZATION);
         if (StringUtils.hasText(auth)) {
             String trimmed = auth.trim();
-            if (trimmed.toLowerCase().startsWith(BEARER_PREFIX)) {
+            if (trimmed.regionMatches(true, 0, BEARER_PREFIX, 0, BEARER_PREFIX.length())) {
                 return trimmed.substring(7).trim();
             }
             return trimmed;
@@ -310,14 +295,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
 
         // 3. Cookie
         String cookieHeader = req.headers().get(HttpHeaderNames.COOKIE);
-        if (StringUtils.hasText(cookieHeader)) {
-            Cookie cookie = ClientCookieDecoder.LAX.decode(cookieHeader);
-            if (cookie != null && "token".equalsIgnoreCase(cookie.name())) {
-                return cookie.value();
-            }
-        }
-
-        return null;
+        return extractTokenFromCookieHeader(cookieHeader);
     }
 
     private String extractDeviceTypeFromHttp(FullHttpRequest req) {
@@ -334,68 +312,58 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
 
     // ==================== Proto/JSON 解析方法 ====================
 
-    private String tryExtractTokenFromProto(byte[] bytes) {
+    private AuthFields extractProtoFields(byte[] bytes) {
         try {
             IMessageProto.IMessageWrap proto = IMessageProto.IMessageWrap.parseFrom(bytes);
-            String token = proto.getToken();
-            return StringUtils.hasText(token) ? token : null;
+            return new AuthFields(proto.getToken(), proto.getDeviceType());
         } catch (InvalidProtocolBufferException e) {
-            return null;
+            return AuthFields.EMPTY;
         }
     }
 
-    private String tryExtractDeviceTypeFromProto(byte[] bytes) {
-        try {
-            IMessageProto.IMessageWrap proto = IMessageProto.IMessageWrap.parseFrom(bytes);
-            String dt = proto.getDeviceType();
-            return StringUtils.hasText(dt) ? dt : null;
-        } catch (InvalidProtocolBufferException e) {
-            return null;
-        }
-    }
-
-    private String tryExtractTokenFromJson(byte[] bytes) {
+    private AuthFields extractJsonFields(byte[] bytes) {
         try {
             String text = new String(bytes, StandardCharsets.UTF_8).trim();
-            if (text.isEmpty() || !text.startsWith("{")) return null;
+            if (text.isEmpty() || !text.startsWith("{")) return AuthFields.EMPTY;
 
             JsonNode node = MAPPER.readTree(text);
             String token = getTextValue(node, "token");
-            if (token != null) return token;
-
-            // 尝试从嵌套 data 字段获取
-            JsonNode data = node.get("data");
-            return data != null ? getTextValue(data, "token") : null;
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private String tryExtractDeviceTypeFromJson(byte[] bytes) {
-        try {
-            String text = new String(bytes, StandardCharsets.UTF_8).trim();
-            if (text.isEmpty() || !text.startsWith("{")) return null;
-
-            JsonNode node = MAPPER.readTree(text);
             String deviceType = getTextValue(node, "deviceType");
-            if (deviceType != null) {
-                return deviceType;
-            }
             JsonNode data = node.get("data");
-            return data != null ? getTextValue(data, "deviceType") : null;
+            if (data != null) {
+                if (!StringUtils.hasText(token)) token = getTextValue(data, "token");
+                if (!StringUtils.hasText(deviceType)) deviceType = getTextValue(data, "deviceType");
+            }
+            return new AuthFields(token, deviceType);
         } catch (Exception e) {
-            return null;
+            return AuthFields.EMPTY;
         }
     }
 
     // ==================== 工具方法 ====================
 
     private String validateToken(String token) {
-        if (StringUtils.isBlank(token)) {
+        if (StringUtils.isBlank(token) || !JwtUtil.validateAccessToken(token)) {
             return null;
         }
         String userId = JwtUtil.getUsername(token);
         return StringUtils.hasText(userId) ? userId : null;
+    }
+
+    private AuthResult authenticate(AuthFields fields) {
+        return new AuthResult(validateToken(fields.token), fields.deviceType, fields.token);
+    }
+
+    static String extractTokenFromCookieHeader(String cookieHeader) {
+        if (!StringUtils.hasText(cookieHeader)) {
+            return null;
+        }
+        for (Cookie cookie : ServerCookieDecoder.LAX.decodeAll(cookieHeader)) {
+            if ("token".equalsIgnoreCase(cookie.name())) {
+                return cookie.value();
+            }
+        }
+        return null;
     }
 
     private String getTextValue(JsonNode node, String field) {
@@ -510,5 +478,9 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         boolean isValid() {
             return StringUtils.hasText(userId);
         }
+    }
+
+    private record AuthFields(String token, String deviceType) {
+        private static final AuthFields EMPTY = new AuthFields(null, null);
     }
 }

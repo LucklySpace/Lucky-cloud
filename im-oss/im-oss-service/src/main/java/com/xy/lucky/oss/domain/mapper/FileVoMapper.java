@@ -17,6 +17,11 @@ public interface FileVoMapper {
     @Mapping(target = "size", source = "fileSize")
     @Mapping(target = "path", ignore = true)
     @Mapping(target = "thumbnailPath", ignore = true)
+    @Mapping(target = "reviewStatus", ignore = true)
+    @Mapping(target = "reviewProvider", ignore = true)
+    @Mapping(target = "reviewLabel", ignore = true)
+    @Mapping(target = "reviewScore", ignore = true)
+    @Mapping(target = "reviewTime", ignore = true)
     FileVo toVo(OssFilePo entity);
 
     @Mapping(target = "name", source = "fileName")

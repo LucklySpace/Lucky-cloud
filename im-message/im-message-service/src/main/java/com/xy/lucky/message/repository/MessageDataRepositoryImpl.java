@@ -65,6 +65,26 @@ public class MessageDataRepositoryImpl implements MessageDataRepository {
     }
 
     @Override
+    public ImPrivateMessagePo findPrivateMessageBySenderRequest(Long fromId, String messageTempId) {
+        return privateMessageDubboService.queryOneBySenderRequest(fromId, messageTempId);
+    }
+
+    @Override
+    public ImGroupMessagePo findGroupMessageBySenderRequest(Long fromId, String messageTempId) {
+        return groupMessageDubboService.queryOneBySenderRequest(fromId, messageTempId);
+    }
+
+    @Override
+    public boolean createPrivateMessageIgnoreDuplicateRequest(ImPrivateMessagePo po) {
+        return Boolean.TRUE.equals(privateMessageDubboService.createIgnoreDuplicateRequest(po));
+    }
+
+    @Override
+    public boolean createGroupMessageIgnoreDuplicateRequest(ImGroupMessagePo po) {
+        return Boolean.TRUE.equals(groupMessageDubboService.createIgnoreDuplicateRequest(po));
+    }
+
+    @Override
     public boolean modifyPrivateMessage(ImPrivateMessagePo po) {
         return Boolean.TRUE.equals(privateMessageDubboService.modify(po));
     }
@@ -117,6 +137,11 @@ public class MessageDataRepositoryImpl implements MessageDataRepository {
     @Override
     public boolean incrementChatViewIfExists(ImChatPo head, boolean senderView) {
         return Boolean.TRUE.equals(chatDubboService.incrementChatViewIfExists(head, senderView));
+    }
+
+    @Override
+    public boolean incrementChatViewBy(ImChatPo head, boolean senderView, int delta) {
+        return Boolean.TRUE.equals(chatDubboService.incrementChatViewBy(head, senderView, delta));
     }
 
     @Override

@@ -111,8 +111,18 @@ public class OssAdminService {
     }
 
     @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteFileMetadata(List<String> ids) {
+        return fileMapper.deleteBatchIds(ids) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
     public boolean deleteImageMetadata(String id) {
         return imageMapper.deleteById(id) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteImageMetadata(List<String> ids) {
+        return imageMapper.deleteBatchIds(ids) > 0;
     }
 
     private long readLong(Map<String, Object> row, String alias) {

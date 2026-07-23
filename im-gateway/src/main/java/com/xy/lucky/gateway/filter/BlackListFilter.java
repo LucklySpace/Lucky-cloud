@@ -9,6 +9,7 @@ import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
@@ -26,6 +27,12 @@ public class BlackListFilter implements GlobalFilter, Ordered {
     private static final String KEY_PREFIX = "im-gateway:ip:guard:";
     private static final AntPathMatcher PATH_MATCHER = new AntPathMatcher();
     private static final int ORDER = -200;
+
+    private enum RateLimitDecision {
+        ALLOWED,
+        RATE_LIMITED,
+        BANNED
+    }
 
     private final GatewayAuthProperties properties;
     private final ReactiveStringRedisTemplate reactiveStringRedisTemplate;
@@ -47,7 +54,7 @@ public class BlackListFilter implements GlobalFilter, Ordered {
             return chain.filter(exchange);
         }
 
-        String ip = IPAddressUtil.getIPAddress(exchange.getRequest());
+        String ip = IPAddressUtil.getIPAddress(exchange.getRequest(), config.getTrustedProxies());
         if (!StringUtils.hasText(ip)) {
             return chain.filter(exchange);
         }
@@ -60,9 +67,18 @@ public class BlackListFilter implements GlobalFilter, Ordered {
                         return ResponseUtil.writeJson(exchange, HttpStatus.FORBIDDEN, "IP_BANNED");
                     }
                     return checkRateLimit(ip, path)
-                            .flatMap(blocked -> Boolean.TRUE.equals(blocked)
-                                    ? ResponseUtil.writeJson(exchange, HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED")
-                                    : chain.filter(exchange));
+                            .flatMap(decision -> switch (decision) {
+                                case ALLOWED -> chain.filter(exchange);
+                                case RATE_LIMITED -> {
+                                    exchange.getResponse().getHeaders().set(
+                                            HttpHeaders.RETRY_AFTER,
+                                            String.valueOf(Math.max(1L, config.getWindowSeconds())));
+                                    yield ResponseUtil.writeJson(
+                                            exchange, HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED");
+                                }
+                                case BANNED -> ResponseUtil.writeJson(
+                                        exchange, HttpStatus.FORBIDDEN, "IP_BANNED");
+                            });
                 })
                 .onErrorResume(ex -> {
                     log.error("IP 频控校验异常: {}", ex.getMessage(), ex);
@@ -70,11 +86,10 @@ public class BlackListFilter implements GlobalFilter, Ordered {
                 });
     }
 
-    private Mono<Boolean> checkRateLimit(String ip, String path) {
+    private Mono<RateLimitDecision> checkRateLimit(String ip, String path) {
         GatewayAuthProperties.IpGuard config = properties.getIpGuard();
         String safePath = path.replace('/', ':');
         String counterKey = KEY_PREFIX + "cnt:" + ip + ":" + safePath;
-        String banKey = KEY_PREFIX + "ban:" + ip;
 
         return reactiveStringRedisTemplate.opsForValue().increment(counterKey)
                 .defaultIfEmpty(1L)
@@ -86,12 +101,47 @@ public class BlackListFilter implements GlobalFilter, Ordered {
                     return Mono.just(current);
                 })
                 .flatMap(current -> {
-                    if (current != null && current > config.getMaxRequests()) {
-                        return reactiveStringRedisTemplate.opsForValue()
-                                .set(banKey, "1", Duration.ofSeconds(config.getBanSeconds()))
-                                .thenReturn(true);
+                    if (current == null || current <= config.getMaxRequests()) {
+                        return Mono.just(RateLimitDecision.ALLOWED);
                     }
-                    return Mono.just(false);
+
+                    // 同一计数窗口只在第一次越线时累计一次违规，避免并发突发瞬间累满封禁阈值。
+                    if (current == config.getMaxRequests() + 1L && config.getBanAfterViolations() > 0L) {
+                        return registerViolation(ip, config);
+                    }
+                    return Mono.just(RateLimitDecision.RATE_LIMITED);
+                });
+    }
+
+    private Mono<RateLimitDecision> registerViolation(String ip, GatewayAuthProperties.IpGuard config) {
+        String violationKey = KEY_PREFIX + "violations:" + ip;
+        String banKey = KEY_PREFIX + "ban:" + ip;
+
+        return reactiveStringRedisTemplate.opsForValue().increment(violationKey)
+                .defaultIfEmpty(1L)
+                .flatMap(violations -> {
+                    Mono<Long> withExpiry;
+                    if (violations == 1L) {
+                        withExpiry = reactiveStringRedisTemplate
+                                .expire(violationKey, Duration.ofSeconds(
+                                        Math.max(1L, config.getViolationWindowSeconds())))
+                                .thenReturn(violations);
+                    } else {
+                        withExpiry = Mono.just(violations);
+                    }
+                    return withExpiry;
+                })
+                .flatMap(violations -> {
+                    if (violations < config.getBanAfterViolations()) {
+                        log.warn("IP 请求触发限流 - ip={}, violation={}/{}", ip, violations,
+                                config.getBanAfterViolations());
+                        return Mono.just(RateLimitDecision.RATE_LIMITED);
+                    }
+                    log.warn("IP 连续触发限流，执行封禁 - ip={}, violations={}, banSeconds={}",
+                            ip, violations, config.getBanSeconds());
+                    return reactiveStringRedisTemplate.opsForValue()
+                            .set(banKey, "1", Duration.ofSeconds(Math.max(1L, config.getBanSeconds())))
+                            .thenReturn(RateLimitDecision.BANNED);
                 });
     }
 

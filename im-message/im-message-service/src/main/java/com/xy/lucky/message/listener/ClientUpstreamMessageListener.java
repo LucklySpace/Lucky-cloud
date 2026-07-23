@@ -10,7 +10,6 @@ import com.xy.lucky.utils.json.JacksonUtils;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -36,7 +35,6 @@ public class ClientUpstreamMessageListener {
             EnumSet.of(
                     IMessageType.SINGLE_MESSAGE,
                     IMessageType.GROUP_MESSAGE,
-                    IMessageType.VIDEO_MESSAGE,
                     IMessageType.GROUP_OPERATION,
                     IMessageType.MESSAGE_OPERATION,
                     IMessageType.ACK
@@ -53,9 +51,6 @@ public class ClientUpstreamMessageListener {
     @Value("${lucky.im.message.partition.affinity-enabled:false}")
     private boolean partitionAffinityEnabled;
 
-    // 消费 upstreamQueueNames 指定的队列（亲和关时=老单队列+N分区队列竞争消费；亲和开时=仅老单队列，
-    // 分区队列改由 UpstreamPartitionCoordinator 按归属独占消费）。
-    @RabbitListener(queues = "#{upstreamQueueNames}")
     public void onUpstreamMessage(String body) {
         warnIfOrderingDegraded();
         handle(body);
@@ -119,7 +114,7 @@ public class ClientUpstreamMessageListener {
     void initHandlers() {
         handlerMap.put(IMessageType.SINGLE_MESSAGE, (wrap, fromId) -> decodeAndConsume(wrap, fromId, IMSingleMessage.class, messageService::sendSingleMessage));
         handlerMap.put(IMessageType.GROUP_MESSAGE, (wrap, fromId) -> decodeAndConsume(wrap, fromId, IMGroupMessage.class, messageService::sendGroupMessage));
-        handlerMap.put(IMessageType.VIDEO_MESSAGE, (wrap, fromId) -> decodeAndConsume(wrap, fromId, IMVideoMessage.class, messageService::sendVideoMessage));
+        // 呼叫信令(VIDEO_MESSAGE)不再经此上行：connect 直投 im-live（IM-LIVE 路由键），与消息类分流。
         handlerMap.put(IMessageType.GROUP_OPERATION, (wrap, fromId) -> decodeAndConsume(wrap, fromId, IMGroupAction.class, messageService::sendGroupAction));
         handlerMap.put(IMessageType.MESSAGE_OPERATION, (wrap, fromId) -> decodeAndConsume(wrap, fromId, IMessageAction.class, messageService::handleMessageAction));
         // 业务 ACK：客户端确认已收到消息（userId 取自上行 metadata/fromId，避免伪造）
@@ -201,6 +196,9 @@ public class ClientUpstreamMessageListener {
         }
         if (StringUtils.hasText(fromId)) {
             message.setFromId(fromId);
+        }
+        if (!StringUtils.hasText(message.getMessageTempId()) && StringUtils.hasText(wrap.getRequestId())) {
+            message.setMessageTempId(wrap.getRequestId());
         }
         consumer.accept(message);
     }

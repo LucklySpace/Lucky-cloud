@@ -65,7 +65,7 @@ knife4j:
 
 # TODO: log settings
 logging:
-  config: classpath:logback-plus.xml  #日志配置文件，会在当前项目下去找日志配置文件
+  config: classpath:logback-plus.xml  # 统一日志配置，默认写入 ${LOG_DIR:-${user.home}/logs/lucky-cloud}/<service>
   level:
     com.xy.lucky.*: info
     org.springframework: warn
@@ -86,7 +86,9 @@ lucky:
     security:
       enabled: true
       crypto:
-        enabled: false  # 临时禁用加密功能以排查问题
+        # dev 本地联调关闭传输加密：AES 需注入 IM_AUTH_AES_KEY 且要求客户端同套加解密，本地用明文更省事。
+        # 生产默认开启（见 application-prod.yml，密钥经环境变量注入）；一旦开启而无有效 aes-key，将在启动时 fail-fast。
+        enabled: false
         default-encrypt: AES
         default-decrypt: AES
         aes-key: ${IM_AUTH_AES_KEY:}
@@ -128,7 +130,7 @@ lucky:
       auth:
         expiration: 30                                                      #JWT过期时间 单位：min
         refresh-expiration: 168                                             #refreshToken 过期时间 单位：hour
-        reuse-refresh-tokens: true
+        reuse-refresh-tokens: false
         secret: ${IM_AUTH_JWT_SECRET:}
         ignore:
           - '/api/v1/auth/login'
@@ -155,7 +157,7 @@ lucky:
     sms:
       apiUrl: https://sms_developer.zhenzikj.com
       appId: 112181
-      appSecret: 86813b86-b431-46ea-bd55-fcf63c2990a3
+      appSecret: ${IM_SMS_APP_SECRET:}
       code:
         ttl: 5m
         maxRetry: 3

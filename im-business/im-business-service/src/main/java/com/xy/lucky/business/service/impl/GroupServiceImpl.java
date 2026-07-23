@@ -6,6 +6,7 @@ import com.xy.lucky.business.api.vo.common.BooleanResultVo;
 import com.xy.lucky.business.api.vo.group.*;
 import com.xy.lucky.business.common.LockExecutor;
 import com.xy.lucky.business.config.BusinessRpcClients;
+import com.xy.lucky.business.config.SystemRuntimeConfigReader;
 import com.xy.lucky.business.domain.mapper.GroupMapper;
 import com.xy.lucky.business.exception.GroupException;
 import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
@@ -77,6 +78,8 @@ public class GroupServiceImpl implements GroupService {
     private static final short MEMBER_STATUS_NORMAL = 1;
     private static final short SWITCH_ON = 1;
     private static final short SWITCH_OFF = 0;
+    private static final String CONFIG_GROUP_MAX_MEMBERS = "im.group.max-members";
+    private static final int DEFAULT_GROUP_MAX_MEMBERS = 500;
 
     /** 分布式锁前缀 */
     private static final String LOCK_PREFIX = "lock:group:";
@@ -114,6 +117,7 @@ public class GroupServiceImpl implements GroupService {
     private final GroupViewAssembler groupViewAssembler;
 
     private final GroupMapper groupMapper;
+    private final SystemRuntimeConfigReader systemRuntimeConfigReader;
 
     /**
      * 获取群成员列表
@@ -200,6 +204,7 @@ public class GroupServiceImpl implements GroupService {
         if (CollectionUtils.isEmpty(inviteMemberIds)) {
             throw new GroupException(ResultCode.PARAM_ERROR, "至少需要一个被邀请人");
         }
+        ensureCreateGroupCapacity(inviteMemberIds.size() + 1);
 
         Long groupId = businessRpcClients.getBizIdService().nextGroupId();
         String groupName = "默认群聊-" + IdUtils.randomUUID().substring(0, 8);
@@ -544,6 +549,7 @@ public class GroupServiceImpl implements GroupService {
             if (newInvitees.isEmpty()) {
                 return String.valueOf(groupId);
             }
+            ensureGroupCapacity(groupId, existingMembers.size(), newInvitees.size());
 
             int joinMode = GroupViewAssembler.toBusinessJoinType(loadGroupExt(groupId).getJoinType());
             if (ImGroupJoinStatus.FREE.getCode().equals(joinMode)) {
@@ -589,6 +595,7 @@ public class GroupServiceImpl implements GroupService {
 
     private String directAddInvitees(ImGroupPo group, Long inviterId, List<Long> inviteeIds) {
         Long groupId = group.getGroupId();
+        ensureGroupCapacity(groupId, inviteeIds.size());
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
         List<ImGroupMemberPo> members = inviteeIds.stream()
                 .map(id -> buildMemberPo(groupId, id, IMemberStatus.NORMAL, now))
@@ -620,6 +627,7 @@ public class GroupServiceImpl implements GroupService {
                     .filter(this::isNormalMember)
                     .map(m -> "用户已加入群聊")
                     .orElseGet(() -> {
+                        ensureGroupCapacity(groupId, 1);
                         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
                         ImGroupMemberPo newMember = buildMemberPo(groupId, userId, IMemberStatus.NORMAL, now);
                         if (!Boolean.TRUE.equals(groupDomainRepository.createGroupMembersBatch(List.of(newMember)))) {
@@ -799,6 +807,31 @@ public class GroupServiceImpl implements GroupService {
                 .isAllowVoice(SWITCH_ON)
                 .memberSort(businessRpcClients.getBizIdService().nextGroupMemberSortId())
                 .build();
+    }
+
+    private void ensureCreateGroupCapacity(int totalMembers) {
+        int maxMembers = maxGroupMembers();
+        if (totalMembers > maxMembers) {
+            throw new GroupException(ResultCode.GROUP_OPERATION_FAILED, "群成员人数不能超过 " + maxMembers);
+        }
+    }
+
+    private void ensureGroupCapacity(Long groupId, int addingCount) {
+        long current = Optional.ofNullable(groupDomainRepository.countGroupMembers(groupId)).orElse(0L);
+        ensureGroupCapacity(groupId, current, addingCount);
+    }
+
+    private void ensureGroupCapacity(Long groupId, long currentMembers, int addingCount) {
+        int maxMembers = maxGroupMembers();
+        long expected = currentMembers + Math.max(0, addingCount);
+        if (expected > maxMembers) {
+            throw new GroupException(ResultCode.GROUP_OPERATION_FAILED,
+                    "群成员人数不能超过 " + maxMembers + "，当前群 " + currentMembers + " 人");
+        }
+    }
+
+    private int maxGroupMembers() {
+        return Math.max(1, systemRuntimeConfigReader.getInt(CONFIG_GROUP_MAX_MEMBERS, DEFAULT_GROUP_MAX_MEMBERS));
     }
 
     /**

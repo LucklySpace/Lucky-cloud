@@ -45,6 +45,12 @@ public class SecurityAdminController {
         return securityAdminService.deleteDevice(deviceId);
     }
 
+    @PostMapping("/devices/batch-delete")
+    @Operation(summary = "批量删除登录设备（强制下线/解绑）")
+    public Boolean batchDeleteDevices(@Valid @RequestBody SecurityAdminRequest.BatchDelete request) {
+        return securityAdminService.deleteDevices(request.ids());
+    }
+
     @PutMapping("/devices/status")
     @Operation(summary = "启用或禁用登录设备")
     public Boolean updateDeviceStatus(@Valid @RequestBody SecurityAdminRequest.DeviceStatus request) {
@@ -67,5 +73,11 @@ public class SecurityAdminController {
     @Operation(summary = "解除黑名单")
     public Boolean deleteBlacklist(@PathVariable @NotNull Long id) {
         return securityAdminService.deleteBlacklist(id);
+    }
+
+    @PostMapping("/blacklist/batch-delete")
+    @Operation(summary = "批量解除黑名单")
+    public Boolean batchDeleteBlacklist(@Valid @RequestBody SecurityAdminRequest.BatchDelete request) {
+        return securityAdminService.deleteBlacklist(request.ids());
     }
 }

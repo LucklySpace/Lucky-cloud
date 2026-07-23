@@ -21,14 +21,6 @@ spring:
           httpclient:
             response-timeout: 5s
             compression: true
-          globalcors:
-            cors-configurations:
-              '[/**]':
-                allowed-origin-patterns: ${ALLOWED_ORIGINS:*}
-                allowed-methods: "*"
-                allowed-headers: "*"
-                allow-credentials: true
-                exposed-headers: "Content-Disposition,Content-Type,Cache-Control"
           discovery:
             locator:
               enabled: true
@@ -37,6 +29,9 @@ spring:
 lucky:
   im:
     gateway:
+      cors:
+        # fail-closed：只允许官方 Tauri WebView 的精确 Origin，禁止通配符与开发服务器。
+        allowed-origins: ${IM_CORS_ALLOWED_ORIGINS:tauri://localhost,http://tauri.localhost}
       security:
         enabled: true
         ignore:
@@ -49,7 +44,12 @@ lucky:
           replay-protection-enabled: true
         ip-guard:
           enabled: true
-          max-requests: 50
+          window-seconds: 5
+          max-requests: 100
+          ban-seconds: 3600
+          trusted-proxies: "${IM_GATEWAY_TRUSTED_PROXIES:127.0.0.1,::1}"
+          ban-after-violations: 5
+          violation-window-seconds: 300
         sign:
           enabled: true
       route-cache:
@@ -57,17 +57,6 @@ lucky:
         data-id: ${spring.config.location}
         group: ${spring.cloud.nacos.config.group}
         timeout-ms: 5000
-      ip-guard:
-        enabled: true
-        window-seconds: 5
-        max-requests: 20
-        ban-seconds: 3600
-        bloom:
-          enabled: true
-          error-rate: 0.0001
-          capacity: 1000000
-          ttl-hours: 2
-
 logging:
   config: classpath:logback-plus.xml
   level:

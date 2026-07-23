@@ -35,10 +35,31 @@ spring:
         group: @nacos.config.group@
         file-extension: @nacos.config.file-extension@
         preference: @nacos.config.preference@
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    producer:
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+    consumer:
+      auto-offset-reset: latest
 
 lucky:
   im:
+    mq:
+      # kafka(default) / rabbitmq
+      type: ${LUCKY_IM_MQ_TYPE:kafka}
+    connect:
+      kafka:
+        downlink-topic: im.connect.downlink.${brokerId}
+        downlink-group: ${brokerId}
+        downlink-concurrency: ${IM_CONNECT_KAFKA_DOWNLINK_CONCURRENCY:4}
+        confirm-timeout-ms: ${IM_CONNECT_KAFKA_CONFIRM_TIMEOUT_MS:5000}
     message:
+      kafka:
+        upstream-topic: ${IM_MESSAGE_KAFKA_UPSTREAM_TOPIC:im.message.upstream}
       upstream:
         # 按会话键把上行投递到分区队列 IM-MESSAGE.{p}，使会话内顺序能传导到 im-message 消费端。
         # 放在 base（而非仅 dev/prod）：local/test profile 无本地 profile 文件，
@@ -47,3 +68,6 @@ lucky:
         partition-enabled: true
         # 必须与 im-message 侧 lucky.im.message.upstream.partition-count 一致，否则消息被 Broker 丢弃
         partition-count: 64
+    live:
+      kafka:
+        upstream-topic: ${IM_LIVE_KAFKA_UPSTREAM_TOPIC:im.live.upstream}

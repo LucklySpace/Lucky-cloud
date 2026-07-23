@@ -2,7 +2,11 @@ package com.xy.lucky.system.function.i18n.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
+import java.util.List;
 import java.util.Map;
 
 public final class I18nAdminRequest {
@@ -81,6 +85,15 @@ public final class I18nAdminRequest {
     public record PublishBundle(
             @NotNull @Schema(description = "命名空间ID") Long namespaceId,
             @NotBlank @Schema(description = "语言编码") String localeCode
+    ) {
+    }
+
+    @Schema(description = "批量删除翻译项请求")
+    public record BatchDeleteMessages(
+            @NotEmpty
+            @Size(max = 500)
+            @Schema(description = "翻译项 ID 列表，单次最多 500 条")
+            List<@NotNull @Positive Long> ids
     ) {
     }
 }

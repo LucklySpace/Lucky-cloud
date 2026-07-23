@@ -9,24 +9,62 @@ import com.nimbusds.jose.crypto.MACVerifier;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
 import java.time.Duration;
 import java.time.Instant;
+import java.security.SecureRandom;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.Date;
 
 @Service
 public class JwtAdminTokenService {
 
+    private static final String INSECURE_DEFAULT_SECRET =
+            "lucky-im-system-jwt-secret-change-in-production-32bytes";
+
     private final byte[] secret;
 
-    public JwtAdminTokenService(@Value("${lucky.im.system.security.jwt-secret:${JWT_SECRET:lucky-im-system-jwt-secret-change-in-production-32bytes}}") String secret) {
-        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
-            throw new IllegalStateException("lucky.im.system.security.jwt-secret must be at least 32 bytes");
+    public JwtAdminTokenService(@Value("${lucky.im.system.security.jwt-secret:${JWT_SECRET:}}") String secret,
+                                Environment environment) {
+        // Nacos stores the `${JWT_SECRET:}` expression as-is when the environment
+        // variable is absent. Treat that unresolved placeholder as missing rather
+        // than validating the placeholder text as the actual signing key.
+        secret = normalizeSecret(secret);
+        if (secret == null || secret.isBlank()) {
+            if (Arrays.asList(environment.getActiveProfiles()).contains("prod")) {
+                throw new IllegalStateException("lucky.im.system.security.jwt-secret must be configured in prod");
+            }
+            byte[] randomSecret = new byte[32];
+            new SecureRandom().nextBytes(randomSecret);
+            secret = Base64.getUrlEncoder().withoutPadding().encodeToString(randomSecret);
+            // 本地未配置密钥时使用进程级随机值；重启后旧后台会话失效，但不会暴露固定密钥。
+            org.slf4j.LoggerFactory.getLogger(JwtAdminTokenService.class)
+                    .warn("未配置管理员 JWT 密钥，当前非 prod 环境使用临时随机密钥；请配置 JWT_SECRET");
+        }
+        if (secret.getBytes(StandardCharsets.UTF_8).length < 32
+                || INSECURE_DEFAULT_SECRET.equals(secret)) {
+            throw new IllegalStateException("lucky.im.system.security.jwt-secret must be a non-default secret of at least 32 bytes");
         }
         this.secret = secret.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private String normalizeSecret(String configuredSecret) {
+        if (configuredSecret == null) {
+            return null;
+        }
+        String value = configuredSecret.trim();
+        if (value.isEmpty()
+                || (value.startsWith("${") && value.endsWith("}"))
+                // Older Nacos snapshots may still contain the removed default.
+                || INSECURE_DEFAULT_SECRET.equals(value)) {
+            return null;
+        }
+        return value;
     }
 
     public AdminSecurityContext.AdminPrincipal parse(String authorization) {

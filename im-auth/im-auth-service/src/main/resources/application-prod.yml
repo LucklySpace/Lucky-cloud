@@ -43,7 +43,7 @@ spring:
 
 # TODO: log settings
 logging:
-  config: classpath:logback-plus.xml  #日志配置文件，会在当前项目下去找日志配置文件
+  config: classpath:logback-plus.xml  # 统一日志配置，默认写入 ${LOG_DIR:-${user.home}/logs/lucky-cloud}/<service>
   level:
     com.xy.lucky.*: info
     org.springframework: warn
@@ -83,7 +83,7 @@ lucky:
       auth:
         expiration: 30                                                      #JWT过期时间 单位：min
         refresh-expiration: 168                                             #refreshToken 过期时间 单位：hour
-        reuse-refresh-tokens: true
+        reuse-refresh-tokens: false
         secret: ${IM_AUTH_JWT_SECRET:}
         ignore:
           - '/api/v1/auth/login'
@@ -99,4 +99,4 @@ lucky:
     sms:
       apiUrl: https://sms_developer.zhenzikj.com
       appId: 112181
-      appSecret: 86813b86-b431-46ea-bd55-fcf63c2990a3
+      appSecret: ${IM_SMS_APP_SECRET:}

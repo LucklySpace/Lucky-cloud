@@ -2,20 +2,12 @@
 <script setup lang="ts">
 import ImAdminDataView, { type ImAdminPageConfig } from './components/ImAdminDataView.vue'
 import { imAdminApi } from '@/api'
-import { APPLY_STATUS, FORBID_STATUS, STATUS_ON_OFF, type EnumMap } from './im-field-maps'
+import { APPLY_STATUS, FORBID_STATUS, GROUP_ALLOW_FLAG, GROUP_MEMBER_STATUS, GROUP_ROLE, GROUP_STATUS } from './im-field-maps'
 
 const statusOptions = [
   { label: '正常', value: 1 },
   { label: '禁用', value: 0 }
 ]
-
-const MEMBER_STATUS: EnumMap = {
-  1: { label: '正常', type: 'success' },
-  2: { label: '已退出', type: 'info' },
-  3: { label: '已踢出', type: 'warning' },
-  4: { label: '后台移除', type: 'danger' },
-  5: { label: '已封禁', type: 'danger' }
-}
 
 const forbidStatusOptions = [
   { label: '禁言中', value: 1 },
@@ -43,13 +35,6 @@ const speakLevelOptions = [
   { label: '仅管理员', value: 3 }
 ]
 
-const ALLOW_FLAG: EnumMap = {
-  1: { label: '允许', type: 'success' },
-  0: { label: '禁止', type: 'danger' },
-  true: { label: '允许', type: 'success' },
-  false: { label: '禁止', type: 'danger' }
-}
-
 const config: ImAdminPageConfig = {
   title: '群管理',
   description: '管理群资料、成员、入群申请和群公告。',
@@ -67,7 +52,7 @@ const config: ImAdminPageConfig = {
         { prop: 'groupName', label: '群名称' },
         { prop: 'ownerId', label: '群主ID', width: 160, type: 'user' },
         { prop: 'memberCount', label: '成员数', width: 100 },
-        { prop: 'groupStatus', label: '状态', type: 'enum', map: STATUS_ON_OFF },
+        { prop: 'groupStatus', label: '状态', type: 'enum', map: GROUP_STATUS },
         { prop: 'createTime', label: '创建时间', type: 'datetime', width: 180 }
       ],
       loader: imAdminApi.group.page,
@@ -92,8 +77,8 @@ const config: ImAdminPageConfig = {
       columns: [
         { prop: 'groupId', label: '群ID' },
         { prop: 'userId', label: '用户ID', type: 'user' },
-        { prop: 'groupRole', label: '角色', width: 90 },
-        { prop: 'memberStatus', label: '状态', type: 'enum', map: MEMBER_STATUS },
+        { prop: 'groupRole', label: '角色', type: 'enum', map: GROUP_ROLE, width: 110 },
+        { prop: 'memberStatus', label: '状态', type: 'enum', map: GROUP_MEMBER_STATUS },
         { prop: 'joinTime', label: '加入时间', type: 'datetime', width: 180 }
       ],
       loader: imAdminApi.group.members,
@@ -152,7 +137,8 @@ const config: ImAdminPageConfig = {
         ],
         save: imAdminApi.group.noticeSave
       },
-      removeHandler: (row) => imAdminApi.group.noticeRemove(String(row.id))
+      removeHandler: (row) => imAdminApi.group.noticeRemove(String(row.id)),
+      batchRemoveHandler: (rows) => imAdminApi.group.noticeBatchRemove(rows.map((row) => String(row.id)))
     },
     {
       key: 'forbids',
@@ -180,7 +166,8 @@ const config: ImAdminPageConfig = {
         ],
         save: imAdminApi.group.forbidSave
       },
-      removeHandler: (row) => imAdminApi.group.forbidRemove(String(row.id))
+      removeHandler: (row) => imAdminApi.group.forbidRemove(String(row.id)),
+      batchRemoveHandler: (rows) => imAdminApi.group.forbidBatchRemove(rows.map((row) => String(row.id)))
     },
     {
       key: 'memberLogs',
@@ -194,7 +181,8 @@ const config: ImAdminPageConfig = {
         { prop: 'operatorId', label: '操作人', type: 'user' },
         { prop: 'createTime', label: '时间', type: 'datetime', width: 180 }
       ],
-      loader: imAdminApi.group.memberLogs
+      loader: imAdminApi.group.memberLogs,
+      batchRemoveHandler: (rows) => imAdminApi.group.memberLogBatchRemove(rows.map((row) => String(row.id)))
     },
     {
       key: 'memberPolicies',
@@ -205,9 +193,9 @@ const config: ImAdminPageConfig = {
         { prop: 'userId', label: '用户ID', type: 'user' },
         { prop: 'speakLevel', label: '发言等级', width: 100 },
         { prop: 'muteUntil', label: '禁言至', type: 'datetime', width: 180 },
-        { prop: 'allowMute', label: '可发言', type: 'enum', map: ALLOW_FLAG, width: 90 },
-        { prop: 'allowImage', label: '可图片', type: 'enum', map: ALLOW_FLAG, width: 90 },
-        { prop: 'allowVoice', label: '可语音', type: 'enum', map: ALLOW_FLAG, width: 90 }
+        { prop: 'allowMute', label: '可发言', type: 'enum', map: GROUP_ALLOW_FLAG, width: 90 },
+        { prop: 'allowImage', label: '可图片', type: 'enum', map: GROUP_ALLOW_FLAG, width: 90 },
+        { prop: 'allowVoice', label: '可语音', type: 'enum', map: GROUP_ALLOW_FLAG, width: 90 }
       ],
       loader: imAdminApi.group.memberPolicies,
       form: {
@@ -227,7 +215,8 @@ const config: ImAdminPageConfig = {
         ],
         save: imAdminApi.group.memberPolicySave
       },
-      removeHandler: (row) => imAdminApi.group.memberPolicyRemove(String(row.id))
+      removeHandler: (row) => imAdminApi.group.memberPolicyRemove(String(row.id)),
+      batchRemoveHandler: (rows) => imAdminApi.group.memberPolicyBatchRemove(rows.map((row) => String(row.id)))
     }
   ]
 }

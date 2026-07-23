@@ -26,7 +26,7 @@ public interface WebsocketProcess {
             throw new IllegalArgumentException("未登录");
         }
 
-        if (!JwtUtil.validate(token)) {
+        if (!JwtUtil.validateAccessToken(token)) {
             MessageUtils.sendError(ctx, IMessageType.LOGIN_EXPIRED.getCode(), "token已失效");
             throw new IllegalArgumentException("token已失效");
         }

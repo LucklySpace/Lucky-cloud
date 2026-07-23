@@ -6,6 +6,8 @@ import com.xy.lucky.system.function.analytics.dto.AnalyticsDailyVo;
 import com.xy.lucky.system.function.analytics.dto.AnalyticsOverviewVo;
 import com.xy.lucky.system.function.analytics.service.AnalyticsAdminService;
 import com.xy.lucky.system.function.rbac.dto.PageQuery;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,14 +20,17 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 @RequestMapping("/api/{version}/im-admin/analytics")
 @RequirePermission("im:analytics")
+@Tag(name = "IM 后台 - 数据分析")
 public class AnalyticsAdminController {
     private final AnalyticsAdminService analyticsAdminService;
 
+    @Operation(summary = "查询数据分析概览")
     @GetMapping("/overview")
     public AnalyticsOverviewVo overview() {
         return analyticsAdminService.overview();
     }
 
+    @Operation(summary = "分页查询运营日报")
     @PostMapping("/daily/page")
     public Page<AnalyticsDailyVo> pageDaily(@Valid @RequestBody PageQuery query) {
         return analyticsAdminService.pageDaily(query);

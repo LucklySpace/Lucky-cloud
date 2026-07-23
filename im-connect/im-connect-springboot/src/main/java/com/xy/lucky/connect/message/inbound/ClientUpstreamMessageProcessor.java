@@ -1,7 +1,7 @@
 package com.xy.lucky.connect.message.inbound;
 
 import com.xy.lucky.connect.config.LogConstant;
-import com.xy.lucky.connect.mq.RabbitMQService;
+import com.xy.lucky.connect.mq.MessageBrokerPublisher;
 import com.xy.lucky.connect.utils.JacksonUtil;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMessageWrap;
@@ -29,7 +29,7 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class ClientUpstreamMessageProcessor {
 
-    private final RabbitMQService rabbitMQService;
+    private final MessageBrokerPublisher messageBrokerPublisher;
 
     @Value("${brokerId:}")
     private String brokerId;
@@ -39,6 +39,19 @@ public class ClientUpstreamMessageProcessor {
 
     @Value("${lucky.im.connect.rabbitmq.routing-key-prefix:IM-}")
     private String routingKeyPrefix;
+
+    @Value("${lucky.im.message.kafka.upstream-topic:im.message.upstream}")
+    private String messageKafkaUpstreamTopic;
+
+    @Value("${lucky.im.live.kafka.upstream-topic:im.live.upstream}")
+    private String liveKafkaUpstreamTopic;
+
+    /**
+     * 呼叫信令（{@code VIDEO_MESSAGE}）的上行路由键：直投 im-live，与消息类分流，不再经 im-message 中转。
+     * 必须与 im-live 侧 {@code lucky.im.live.rabbitmq.upstream.routing-key} 一致，否则呼叫落不到 im-live 队列。
+     */
+    @Value("${lucky.im.live.rabbitmq.upstream.routing-key:IM-LIVE}")
+    private String liveUpstreamRoutingKey;
 
     /**
      * 默认 true，与 im-message 侧 {@code lucky.im.message.partition.affinity-enabled} 的 base 配置对齐。
@@ -72,18 +85,19 @@ public class ClientUpstreamMessageProcessor {
             return;
         }
 
-        String routingKey = resolveRoutingKey(message, userId);
+        String destination = resolveDestination(message, userId, messageType);
+        String key = resolveMessageKey(message, userId, messageType);
         Channel channel = ctx.channel();
-        rabbitMQService.sendToBrokerConfirmed(routingKey, payload, message.getRequestId())
+        messageBrokerPublisher.publishConfirmed(destination, key, payload, message.getRequestId())
                 .whenComplete((confirmed, ex) -> {
                     if (ex == null && Boolean.TRUE.equals(confirmed)) {
                         sendAck(channel, message, userId, messageType);
-                        log.debug("客户端消息已确认投递到 MQ: type={}, userId={}, routingKey={}, requestId={}",
-                                messageType, userId, routingKey, message.getRequestId());
+                        log.debug("客户端消息已确认投递到 MQ: transport={}, type={}, userId={}, destination={}, requestId={}",
+                                messageBrokerPublisher.transport(), messageType, userId, destination, message.getRequestId());
                     } else {
                         sendSendFailed(channel, message, messageType, "消息发送失败，请重试");
-                        log.warn("客户端消息投递失败(未确认): type={}, userId={}, routingKey={}, requestId={}, err={}",
-                                messageType, userId, routingKey, message.getRequestId(), ex == null ? "" : ex.toString());
+                        log.warn("客户端消息投递失败(未确认): transport={}, type={}, userId={}, destination={}, requestId={}, err={}",
+                                messageBrokerPublisher.transport(), messageType, userId, destination, message.getRequestId(), ex == null ? "" : ex.toString());
                     }
                 });
     }
@@ -159,7 +173,14 @@ public class ClientUpstreamMessageProcessor {
         }
     }
 
-    private String resolveRoutingKey(IMessageWrap<Object> message, String userId) {
+    private String resolveDestination(IMessageWrap<Object> message, String userId, IMessageType messageType) {
+        if ("kafka".equalsIgnoreCase(messageBrokerPublisher.transport())) {
+            return messageType == IMessageType.VIDEO_MESSAGE ? liveKafkaUpstreamTopic : messageKafkaUpstreamTopic;
+        }
+        // 呼叫信令直投 im-live：与消息类分流，不分区——权威状态机按 roomId 串行裁决，无需会话保序分区。
+        if (messageType == IMessageType.VIDEO_MESSAGE) {
+            return liveUpstreamRoutingKey;
+        }
         String base = StringUtils.hasText(clientUpstreamRoutingKey)
                 ? clientUpstreamRoutingKey
                 : (StringUtils.hasText(routingKeyPrefix) ? routingKeyPrefix : "IM-") + "MESSAGE";
@@ -167,6 +188,19 @@ public class ClientUpstreamMessageProcessor {
             return base;
         }
         return SessionPartitionResolver.partitionedName(base, resolveShard(message, userId, upstreamPartitionCount));
+    }
+
+    private String resolveMessageKey(IMessageWrap<Object> message, String userId, IMessageType messageType) {
+        if (messageType == IMessageType.VIDEO_MESSAGE) {
+            Object data = message == null ? null : message.getData();
+            if (data instanceof Map<?, ?> m) {
+                String roomId = asString(m.get("roomId"));
+                if (StringUtils.hasText(roomId)) {
+                    return roomId;
+                }
+            }
+        }
+        return String.valueOf(resolveShard(message, userId, upstreamPartitionCount));
     }
 
     private static String asString(Object o) {

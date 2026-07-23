@@ -7,7 +7,9 @@
 
     <property name="APP_NAME" value="${serviceName}"/>
     <property name="APP_ENV" value="${serviceEnv}"/>
-    <property name="LOG_PATH" value="${log.dir:-logs}/${APP_NAME}"/>
+    <property name="LOG_CONFIG_VERSION" value="2026.07.22.2"/>
+    <property name="LOG_ROOT" value="${log.dir:-${LOG_DIR:-${user.home}/logs/lucky-cloud}}"/>
+    <property name="LOG_PATH" value="${LOG_ROOT}/${APP_NAME}"/>
     <property name="MAX_FILE_SIZE" value="${log.maxFileSize:-100MB}"/>
     <property name="MAX_HISTORY" value="${log.maxHistory:-14}"/>
     <property name="TOTAL_SIZE_CAP" value="${log.totalSizeCap:-5GB}"/>
@@ -16,7 +18,7 @@
     <contextName>${APP_NAME}</contextName>
 
     <property name="TRACE_PATTERN"
-              value="service=${APP_NAME} env=${APP_ENV} traceId=%X{traceId} spanId=%X{spanId} requestId=%X{requestId} userId=%X{userId}"/>
+              value="service=${APP_NAME} env=${APP_ENV} logConfigVersion=${LOG_CONFIG_VERSION} traceId=%X{traceId:-} spanId=%X{spanId:-} requestId=%X{requestId:-} userId=%X{userId:-}"/>
     <property name="FILE_LOG_PATTERN"
               value="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} level=%-5level ${TRACE_PATTERN} thread=&quot;%thread&quot; logger=%logger{50} - %msg%n%ex{full}"/>
     <property name="CONSOLE_LOG_PATTERN"

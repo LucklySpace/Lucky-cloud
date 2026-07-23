@@ -10,7 +10,7 @@
       :total="total"
       :layout="layout"
       :background="background"
-      :small="small"
+      :size="small ? 'small' : 'default'"
       @current-change="emit('page-change', $event)"
       @size-change="emit('size-change', $event)"
     />

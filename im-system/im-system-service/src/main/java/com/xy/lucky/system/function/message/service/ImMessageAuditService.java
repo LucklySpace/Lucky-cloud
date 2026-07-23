@@ -20,6 +20,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 public class ImMessageAuditService {
@@ -90,8 +92,18 @@ public class ImMessageAuditService {
     }
 
     @Transactional(transactionManager = "imTransactionManager")
+    public boolean deletePrivateMessages(List<Long> messageIds) {
+        return privateMessageMapper.deleteBatchIds(messageIds) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
     public boolean deleteGroupMessage(Long messageId) {
         return groupMessageMapper.deleteById(messageId) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteGroupMessages(List<Long> messageIds) {
+        return groupMessageMapper.deleteBatchIds(messageIds) > 0;
     }
 
     @Transactional(transactionManager = "imTransactionManager")
@@ -100,12 +112,27 @@ public class ImMessageAuditService {
     }
 
     @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteSessions(List<Long> sessionIds) {
+        return sessionMapper.deleteBatchIds(sessionIds) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
     public boolean deleteOfflineMessage(Long id) {
         return offlineMessageMapper.deleteById(id) > 0;
     }
 
     @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteOfflineMessages(List<Long> ids) {
+        return offlineMessageMapper.deleteBatchIds(ids) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
     public boolean deleteOutbox(Long id) {
         return outboxMapper.deleteById(id) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteOutbox(List<Long> ids) {
+        return outboxMapper.deleteBatchIds(ids) > 0;
     }
 }

@@ -21,10 +21,12 @@ const config: ImAdminPageConfig = {
         { prop: 'createTime', label: '创建时间', type: 'datetime', width: 180 }
       ],
       loader: imAdminApi.oss.files,
+      detailLoader: (row) => imAdminApi.oss.fileDetail(String(row.id)),
       media: { download: true },
       removeHandler: (row) => imAdminApi.oss.removeFile(String(row.id)),
+      batchRemoveHandler: (rows) => imAdminApi.oss.batchRemoveFiles(rows.map((row) => String(row.id))),
       rowActions: [
-        { key: 'finish', label: '标记完成', confirm: '确认标记该文件为已完成？', handler: (row) => imAdminApi.oss.finishFile(String(row.id), {}) }
+        { key: 'finish', label: '标记完成', confirm: '确认标记该文件为已完成？', handler: (row) => imAdminApi.oss.finishFile(String(row.id)) }
       ]
     },
     {
@@ -38,7 +40,8 @@ const config: ImAdminPageConfig = {
         { prop: 'uploadId', label: '上传ID' },
         { prop: 'createTime', label: '创建时间', type: 'datetime', width: 180 }
       ],
-      loader: imAdminApi.oss.uploads
+      loader: imAdminApi.oss.uploads,
+      batchRemoveHandler: (rows) => imAdminApi.oss.batchRemoveFiles(rows.map((row) => String(row.id)))
     },
     {
       key: 'images',
@@ -53,8 +56,10 @@ const config: ImAdminPageConfig = {
         { prop: 'createTime', label: '创建时间', type: 'datetime', width: 180 }
       ],
       loader: imAdminApi.oss.images,
+      detailLoader: (row) => imAdminApi.oss.imageDetail(String(row.id)),
       media: { image: true, cardView: true, download: true },
-      removeHandler: (row) => imAdminApi.oss.removeImage(String(row.id))
+      removeHandler: (row) => imAdminApi.oss.removeImage(String(row.id)),
+      batchRemoveHandler: (rows) => imAdminApi.oss.batchRemoveImages(rows.map((row) => String(row.id)))
     },
     {
       key: 'buckets',

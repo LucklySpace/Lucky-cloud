@@ -81,10 +81,10 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         long now = System.currentTimeMillis();
 
         CompletableFuture<String> accessFut = CompletableFuture.supplyAsync(
-                () -> JwtUtil.createToken(userId, tokenVersion, accessTtlMinutes, ChronoUnit.MINUTES),
+                () -> JwtUtil.createAccessToken(userId, tokenVersion, accessTtlMinutes, ChronoUnit.MINUTES),
                 taskExecutor);
         CompletableFuture<String> refreshFut = CompletableFuture.supplyAsync(
-                () -> JwtUtil.createToken(userId, tokenVersion, refreshTtlHours, ChronoUnit.HOURS),
+                () -> JwtUtil.createRefreshToken(userId, tokenVersion, refreshTtlHours, ChronoUnit.HOURS),
                 taskExecutor);
         String accessToken;
         String refreshToken;
@@ -135,7 +135,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
             throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_INVALID);
         }
 
-        if (!JwtUtil.validate(refreshToken)) {
+        if (!JwtUtil.validateRefreshToken(refreshToken)) {
             log.warn("刷新令牌不存在或已过期：{}", maskToken(refreshToken));
             throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_EXPIRED);
         }
@@ -182,7 +182,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
             }
 
             long now = System.currentTimeMillis();
-            String accessToken = JwtUtil.createToken(userId, tokenVersion, accessTtlMinutes, ChronoUnit.MINUTES);
+            String accessToken = JwtUtil.createAccessToken(userId, tokenVersion, accessTtlMinutes, ChronoUnit.MINUTES);
             TokenMeta refreshedMeta = new TokenMeta(
                     accessToken,
                     refreshToken,
@@ -268,14 +268,12 @@ public class AuthTokenServiceImpl implements AuthTokenService {
 
     @Override
     public Optional<String> resolveAccessToken(HttpServletRequest request) {
-        return resolveToken(request.getHeader(IMConstant.AUTH_TOKEN_HEADER),
-                request.getParameter(IMConstant.ACCESS_TOKEN_PARAM));
+        return resolveToken(request.getHeader(IMConstant.AUTH_TOKEN_HEADER));
     }
 
     @Override
     public Optional<String> resolveRefreshToken(HttpServletRequest request) {
-        return resolveToken(request.getHeader(REFRESH_TOKEN_HEADER),
-                request.getParameter(IMConstant.REFRESH_TOKEN_PARAM));
+        return resolveToken(request.getHeader(REFRESH_TOKEN_HEADER));
     }
 
     @Override
@@ -286,7 +284,7 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         if (isTokenBlacklisted(accessToken)) {
             return false;
         }
-        if (!JwtUtil.validate(accessToken)) {
+        if (!JwtUtil.validateAccessToken(accessToken)) {
             return false;
         }
         String userId = JwtUtil.getUsername(accessToken);
@@ -297,13 +295,11 @@ public class AuthTokenServiceImpl implements AuthTokenService {
         return tokenVersionService.isVersionValid(userId, tokenVersion);
     }
 
-    private Optional<String> resolveToken(String headerValue, String paramValue) {
+    private Optional<String> resolveToken(String headerValue) {
         if (StringUtils.hasText(headerValue)) {
             return Optional.of(stripBearer(headerValue));
         }
-        return Optional.ofNullable(paramValue)
-                .filter(StringUtils::hasText)
-                .map(this::stripBearer);
+        return Optional.empty();
     }
 
     private String stripBearer(String token) {

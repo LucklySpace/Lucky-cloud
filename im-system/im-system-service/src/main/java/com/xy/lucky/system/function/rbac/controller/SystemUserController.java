@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.xy.lucky.system.function.rbac.convert.SystemAdminConvert;
 import com.xy.lucky.system.function.rbac.dto.AssignRolesRequest;
 import com.xy.lucky.system.function.rbac.dto.PageQuery;
+import com.xy.lucky.system.function.rbac.dto.SysLoginDeviceRequest;
 import com.xy.lucky.system.function.rbac.dto.SystemAdminVo;
 import com.xy.lucky.system.function.rbac.dto.SysUserDetailVo;
 import com.xy.lucky.system.function.rbac.dto.SysUserRequest;
@@ -47,6 +48,12 @@ public class SystemUserController {
     @Operation(summary = "分页查询后台登录设备记录")
     public Page<SystemAdminVo.LoginDevice> pageLoginDevices(@Valid @RequestBody PageQuery query) {
         return systemAdminConvert.toLoginDevicePage(systemAdminService.pageLoginDevices(query));
+    }
+
+    @PostMapping("/login-devices/batch-delete")
+    @Operation(summary = "批量删除后台登录设备记录")
+    public Boolean deleteLoginDevices(@Valid @RequestBody SysLoginDeviceRequest.BatchDelete request) {
+        return systemAdminService.deleteLoginDevices(request.ids());
     }
 
     @GetMapping("/{userId}")

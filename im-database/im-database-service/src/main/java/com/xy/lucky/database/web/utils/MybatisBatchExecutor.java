@@ -64,7 +64,7 @@ public class MybatisBatchExecutor {
 
         } catch (Exception e) {
             log.error("MyBatis 批量执行异常，已回滚事务", e);
-            throw new RuntimeException("MyBatis 批量操作失败", e);
+            throw new IllegalStateException("MyBatis 批量操作失败", e);
         }
     }
 }

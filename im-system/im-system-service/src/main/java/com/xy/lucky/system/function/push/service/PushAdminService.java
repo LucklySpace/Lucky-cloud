@@ -173,6 +173,24 @@ public class PushAdminService {
     }
 
     @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteDevices(List<Long> ids) {
+        List<ImPushDevicePo> records = deviceMapper.selectBatchIds(ids).stream()
+                .filter(po -> !Boolean.TRUE.equals(po.getDeleted()))
+                .toList();
+        LocalDateTime now = LocalDateTime.now();
+        records.forEach(po -> {
+            po.setDeleted(true);
+            po.setNotificationEnabled(false);
+            po.setStatus((short) -1);
+            po.setInvalidTime(now);
+            po.setInvalidReason("管理员批量删除");
+            po.setUpdateTime(now);
+            deviceMapper.updateById(po);
+        });
+        return !records.isEmpty();
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
     public boolean retryTask(PushAdminRequest.TaskAction request) {
         ImPushTaskPo po = requireTask(request.id());
         po.setStatus(STATUS_PENDING);
@@ -198,6 +216,25 @@ public class PushAdminService {
         po.setDeleted(true);
         po.setUpdateTime(LocalDateTime.now());
         return taskMapper.updateById(po) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteTasks(List<Long> ids) {
+        List<ImPushTaskPo> records = taskMapper.selectBatchIds(ids).stream()
+                .filter(po -> !Boolean.TRUE.equals(po.getDeleted()))
+                .toList();
+        LocalDateTime now = LocalDateTime.now();
+        records.forEach(po -> {
+            po.setDeleted(true);
+            po.setUpdateTime(now);
+            taskMapper.updateById(po);
+        });
+        return !records.isEmpty();
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteAttempts(List<Long> ids) {
+        return attemptMapper.deleteBatchIds(ids) > 0;
     }
 
     @Transactional(transactionManager = "imTransactionManager")
@@ -244,6 +281,20 @@ public class PushAdminService {
     }
 
     @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteTemplates(List<Long> ids) {
+        List<ImPushTemplatePo> records = templateMapper.selectBatchIds(ids).stream()
+                .filter(po -> !Boolean.TRUE.equals(po.getDeleted()))
+                .toList();
+        LocalDateTime now = LocalDateTime.now();
+        records.forEach(po -> {
+            po.setDeleted(true);
+            po.setUpdateTime(now);
+            templateMapper.updateById(po);
+        });
+        return !records.isEmpty();
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
     public boolean savePreference(ImPushPreferencePo request) {
         LocalDateTime now = LocalDateTime.now();
         request.setUserId(required(trim(request.getUserId()), "用户ID不能为空"));
@@ -277,6 +328,20 @@ public class PushAdminService {
         po.setDeleted(true);
         po.setUpdateTime(LocalDateTime.now());
         return preferenceMapper.updateById(po) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deletePreferences(List<Long> ids) {
+        List<ImPushPreferencePo> records = preferenceMapper.selectBatchIds(ids).stream()
+                .filter(po -> !Boolean.TRUE.equals(po.getDeleted()))
+                .toList();
+        LocalDateTime now = LocalDateTime.now();
+        records.forEach(po -> {
+            po.setDeleted(true);
+            po.setUpdateTime(now);
+            preferenceMapper.updateById(po);
+        });
+        return !records.isEmpty();
     }
 
     private ImPushDevicePo requireDevice(Long id) {

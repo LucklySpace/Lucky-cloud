@@ -34,6 +34,7 @@ const config: ImAdminPageConfig = {
       ],
       loader: imAdminApi.security.devices,
       removeHandler: (row) => imAdminApi.security.deviceRemove(String(row.deviceId)),
+      batchRemoveHandler: (rows) => imAdminApi.security.deviceBatchRemove(rows.map((row) => String(row.deviceId))),
       rowActions: [
         { key: 'disable', label: '禁用设备', confirm: '确认禁用该设备？', handler: (row) => imAdminApi.security.deviceStatus({ deviceId: row.deviceId, status: 0 }) },
         { key: 'enable', label: '启用设备', confirm: '确认启用该设备？', handler: (row) => imAdminApi.security.deviceStatus({ deviceId: row.deviceId, status: 1 }) }
@@ -65,7 +66,8 @@ const config: ImAdminPageConfig = {
         ],
         save: imAdminApi.security.blacklistSave
       },
-      removeHandler: (row) => imAdminApi.security.blacklistRemove(String(row.id))
+      removeHandler: (row) => imAdminApi.security.blacklistRemove(String(row.id)),
+      batchRemoveHandler: (rows) => imAdminApi.security.blacklistBatchRemove(rows.map((row) => String(row.id)))
     }
   ]
 }

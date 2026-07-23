@@ -2,6 +2,7 @@ import type { Router, RouteRecordRaw } from 'vue-router'
 import type { MenuTreeNode } from '@/api'
 import { MENU_GROUPS, ROOT_LAYOUT_NAME, layoutRoute, type MenuGroupDef } from '@/router/routes'
 import { normalizeRoutePath, resolveViewModule } from '@/router/view-modules'
+import { menuCodeTitleKey } from '@/utils/i18n-title'
 
 export { ROOT_LAYOUT_NAME }
 
@@ -99,6 +100,7 @@ function buildSidebarNode(node: MenuTreeNode, isRoot: boolean): SidebarMenuNode 
     return {
       id: `menu-${node.id}`,
       title: node.name,
+      titleKey: menuCodeTitleKey(node.code),
       icon: node.icon,
       routeName: view.name,
       permission: node.permission || view.permission,
@@ -205,7 +207,7 @@ function buildRoute(node: MenuTreeNode, groupId: string): RouteRecordRaw | null 
     meta: {
       ...MENU_ROUTE_META,
       title: node.name,
-      titleKey: node.code.startsWith('menu.') ? node.code : undefined,
+      titleKey: menuCodeTitleKey(node.code),
       icon: node.icon,
       permission: node.permission || view.permission,
       permissions: view.permissions,

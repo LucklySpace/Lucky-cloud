@@ -68,9 +68,11 @@
           <el-button type="primary" :icon="Plus" :disabled="!messageQuery.namespaceId || !messageQuery.localeCode" @click="openMessageDialog()">{{ t('common.add') }}</el-button>
           <el-button :icon="Upload" :disabled="!messageQuery.namespaceId || !messageQuery.localeCode" @click="openImportDialog">{{ t('im.i18n.importJson') }}</el-button>
           <el-button :icon="Download" :disabled="!messageQuery.namespaceId || !messageQuery.localeCode" @click="exportMessages">{{ t('im.i18n.exportJson') }}</el-button>
+          <el-button type="danger" plain :icon="Delete" :disabled="!selectedMessages.length" @click="batchRemoveMessages">{{ t('common.batchDelete') }}</el-button>
           <el-button circle :icon="Refresh" @click="loadMessages" />
         </div>
-        <el-table :data="messagePage.records" height="100%">
+        <el-table :data="messagePage.records" height="100%" row-key="id" @selection-change="handleMessageSelectionChange">
+          <el-table-column type="selection" width="48" reserve-selection />
           <el-table-column prop="messageKey" :label="t('im.i18n.messageKey')" width="240" show-overflow-tooltip />
           <el-table-column prop="localeCode" :label="t('im.i18n.localeCode')" width="100" />
           <el-table-column prop="messageValue" :label="t('im.i18n.messageValue')" min-width="260" show-overflow-tooltip />
@@ -178,8 +180,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
-import { Document, Download, Plus, Promotion, Refresh, Upload } from '@element-plus/icons-vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import { Delete, Document, Download, Plus, Promotion, Refresh, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AdminFormDialog from '@/components/common/AdminFormDialog.vue'
 import { imAdminApi, type AdminRecord, type LookupOption } from '@/api'
@@ -187,7 +190,13 @@ import { normalizePageResult } from '@/utils/pagination'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
-const activeTab = ref('languages')
+const route = useRoute()
+const i18nTabs = ['languages', 'namespaces', 'messages', 'bundles']
+const routeTab = () => {
+  const tab = route.meta?.tab
+  return typeof tab === 'string' && i18nTabs.includes(tab) ? tab : 'languages'
+}
+const activeTab = ref(routeTab())
 
 const languageQuery = reactive({ pageNum: 1, pageSize: 50, keyword: '' })
 const namespaceQuery = reactive({ pageNum: 1, pageSize: 50, keyword: '' })
@@ -202,6 +211,7 @@ const bundlePage = reactive(normalizePageResult<AdminRecord>(null, { pageNum: 1,
 const languageOptions = ref<LookupOption[]>([])
 const namespaceOptions = ref<LookupOption[]>([])
 const selectedNamespace = ref<AdminRecord | null>(null)
+const selectedMessages = ref<AdminRecord[]>([])
 
 const languageDialog = reactive({ visible: false, form: {} as AdminRecord })
 const namespaceDialog = reactive({ visible: false, form: {} as AdminRecord })
@@ -240,6 +250,7 @@ async function loadMessages() {
   if (!messageQuery.namespaceId || !messageQuery.localeCode) return
   const raw = await imAdminApi.i18n.messages(messageQuery)
   Object.assign(messagePage, normalizePageResult(raw, { pageNum: 1, pageSize: 100 }))
+  selectedMessages.value = []
 }
 
 async function loadBundles() {
@@ -313,13 +324,24 @@ async function removeMessage(row: AdminRecord) {
   await loadMessages()
 }
 
+function handleMessageSelectionChange(rows: AdminRecord[]) {
+  selectedMessages.value = rows
+}
+
+async function batchRemoveMessages() {
+  if (!selectedMessages.value.length) return
+  await ElMessageBox.confirm(t('validation.confirmBatchDelete', { count: selectedMessages.value.length }), t('common.tip'), { type: 'warning' })
+  await imAdminApi.i18n.messageBatchRemove(selectedMessages.value.map((row) => row.id as string | number))
+  await loadMessages()
+}
+
 function openImportDialog() {
   importDialog.content = ''
   importDialog.visible = true
 }
 
 async function submitImport() {
-  let messages: Record<string, string>
+  let messages: Record<string, unknown>
   try {
     messages = JSON.parse(importDialog.content || '{}')
   } catch {
@@ -377,6 +399,13 @@ onMounted(async () => {
   await Promise.all([loadLanguages(), loadNamespaces()])
   await Promise.all([loadMessages(), loadBundles()])
 })
+
+watch(
+  () => route.meta?.tab,
+  () => {
+    activeTab.value = routeTab()
+  }
+)
 </script>
 
 <style scoped>

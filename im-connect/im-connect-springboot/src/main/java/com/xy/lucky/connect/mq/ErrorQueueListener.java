@@ -5,6 +5,7 @@ import com.xy.lucky.connect.config.LogConstant;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.util.concurrent.atomic.AtomicLong;
@@ -23,6 +24,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 @Slf4j(topic = LogConstant.Rabbit)
 @Component
+@ConditionalOnProperty(prefix = "lucky.im.mq", name = "type", havingValue = "rabbitmq")
 public class ErrorQueueListener {
 
     private final AtomicLong errorCount = new AtomicLong();

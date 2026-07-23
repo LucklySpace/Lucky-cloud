@@ -41,7 +41,8 @@ const config: ImAdminPageConfig = {
         { prop: 'messageTime', label: '发送时间', type: 'datetime', width: 180 }
       ],
       loader: imAdminApi.message.privatePage,
-      removeHandler: (row) => imAdminApi.message.removePrivate(String(row.messageId))
+      removeHandler: (row) => imAdminApi.message.removePrivate(String(row.messageId)),
+      batchRemoveHandler: (rows) => imAdminApi.message.batchRemovePrivate(rows.map((row) => String(row.messageId)))
     },
     {
       key: 'group',
@@ -56,7 +57,8 @@ const config: ImAdminPageConfig = {
         { prop: 'messageTime', label: '发送时间', type: 'datetime', width: 180 }
       ],
       loader: imAdminApi.message.groupPage,
-      removeHandler: (row) => imAdminApi.message.removeGroup(String(row.messageId))
+      removeHandler: (row) => imAdminApi.message.removeGroup(String(row.messageId)),
+      batchRemoveHandler: (rows) => imAdminApi.message.batchRemoveGroup(rows.map((row) => String(row.messageId)))
     },
     {
       key: 'sessions',
@@ -75,7 +77,8 @@ const config: ImAdminPageConfig = {
         { prop: 'sessionStatus', label: '状态', type: 'enum', map: SESSION_STATUS, width: 90 }
       ],
       loader: imAdminApi.message.sessions,
-      removeHandler: (row) => imAdminApi.message.removeSession(String(row.sessionId))
+      removeHandler: (row) => imAdminApi.message.removeSession(String(row.sessionId)),
+      batchRemoveHandler: (rows) => imAdminApi.message.batchRemoveSessions(rows.map((row) => String(row.sessionId)))
     },
     {
       key: 'offline',
@@ -93,7 +96,8 @@ const config: ImAdminPageConfig = {
         { prop: 'createdTime', label: '创建时间', type: 'datetime', width: 180 }
       ],
       loader: imAdminApi.message.offline,
-      removeHandler: (row) => imAdminApi.message.removeOffline(String(row.id))
+      removeHandler: (row) => imAdminApi.message.removeOffline(String(row.id)),
+      batchRemoveHandler: (rows) => imAdminApi.message.batchRemoveOffline(rows.map((row) => String(row.id)))
     },
     {
       key: 'outbox',
@@ -110,7 +114,8 @@ const config: ImAdminPageConfig = {
         { prop: 'nextTryTime', label: '下次重试', type: 'datetime', width: 180 }
       ],
       loader: imAdminApi.message.outbox,
-      removeHandler: (row) => imAdminApi.message.removeOutbox(String(row.id))
+      removeHandler: (row) => imAdminApi.message.removeOutbox(String(row.id)),
+      batchRemoveHandler: (rows) => imAdminApi.message.batchRemoveOutbox(rows.map((row) => String(row.id)))
     }
   ]
 }

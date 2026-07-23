@@ -290,6 +290,18 @@ public class I18nAdminService {
         return messageMapper.updateById(po) > 0;
     }
 
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteMessages(List<Long> ids) {
+        List<ImI18nMessagePo> records = messageMapper.selectBatchIds(ids);
+        LocalDateTime now = LocalDateTime.now();
+        records.forEach(record -> {
+            record.setDeleted(true);
+            record.setUpdateTime(now);
+            messageMapper.updateById(record);
+        });
+        return !records.isEmpty();
+    }
+
     public Map<String, String> exportMessages(Long namespaceId, String localeCode) {
         return messageMap(namespaceId, localeCode);
     }

@@ -1,191 +1,221 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<configuration debug="false">
+<configuration scan="true" scanPeriod="30 seconds" debug="false">
     <property name="APP_NAME" value="im-connect"/>
-    <property name="LOG_HOME" value="${log.dir:-logs}/${APP_NAME}"/>
-    <timestamp key="datetime" datePattern="yyyy-MM-dd"/>
-
-    <property name="ENCODER_PATTERN"
-              value="%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{80} - %msg%n"/>
-    <property name="COLOR_ENCODER_PATTERN"
-              value="%red(%d{yyyy-MM-dd HH:mm:ss}) %green([%thread]) %highlight(%-5level) %boldMagenta(%logger{36}) - %msg%n"/>
+    <property name="APP_ENV" value="${app.env:-${APP_ENV:-default}}"/>
+    <property name="LOG_CONFIG_VERSION" value="2026.07.22.2"/>
+    <property name="LOG_ROOT" value="${log.dir:-${LOG_DIR:-${user.home}/logs/lucky-cloud}}"/>
+    <property name="LOG_HOME" value="${LOG_ROOT}/${APP_NAME}"/>
+    <property name="MAX_FILE_SIZE" value="${log.maxFileSize:-100MB}"/>
+    <property name="MAX_HISTORY" value="${log.maxHistory:-14}"/>
+    <property name="TOTAL_SIZE_CAP" value="${log.totalSizeCap:-5GB}"/>
+    <property name="ASYNC_QUEUE_SIZE" value="${log.asyncQueueSize:-32768}"/>
 
     <contextName>${APP_NAME}</contextName>
 
-    <!-- 控制台日志 -->
-    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
-        <encoder class="ch.qos.logback.classic.encoder.PatternLayoutEncoder">
-            <Pattern>${COLOR_ENCODER_PATTERN}</Pattern>
+    <property name="TRACE_PATTERN"
+              value="service=${APP_NAME} env=${APP_ENV} logConfigVersion=${LOG_CONFIG_VERSION} traceId=%X{traceId:-} spanId=%X{spanId:-} requestId=%X{requestId:-} userId=%X{userId:-}"/>
+    <property name="FILE_LOG_PATTERN"
+              value="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} level=%-5level ${TRACE_PATTERN} thread=&quot;%thread&quot; logger=%logger{50} - %msg%n%ex{full}"/>
+    <property name="CONSOLE_LOG_PATTERN"
+              value="%d{yy-MM-dd HH:mm:ss.SSS} %highlight(%-5level) ${TRACE_PATTERN} %cyan(%logger{36}) [%thread] - %msg%n%ex{full}"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${CONSOLE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
         </encoder>
     </appender>
 
-    <!-- 普通文件日志 -->
     <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-            <fileNamePattern>${LOG_HOME}/%d{yyyy-MM-dd}/output.log</fileNamePattern>
-            <maxHistory>7</maxHistory>
-        </rollingPolicy>
+        <file>${LOG_HOME}/app.log</file>
         <encoder>
-            <pattern>${ENCODER_PATTERN}</pattern>
+            <pattern>${FILE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
         </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_HOME}/archive/app.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
     </appender>
 
-    <!-- 错误日志 -->
     <appender name="ERROR_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-            <fileNamePattern>${LOG_HOME}/%d{yyyy-MM-dd}/error.log</fileNamePattern>
-            <maxHistory>7</maxHistory>
-        </rollingPolicy>
+        <file>${LOG_HOME}/error.log</file>
         <encoder>
-            <pattern>${ENCODER_PATTERN}</pattern>
+            <pattern>${FILE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
         </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_HOME}/archive/error.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
         <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
             <level>WARN</level>
         </filter>
     </appender>
 
-    <!-- 同步日志 -->
     <appender name="SYNC_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-            <fileNamePattern>${LOG_HOME}/%d{yyyy-MM-dd}/sync.log</fileNamePattern>
-            <maxHistory>7</maxHistory>
-        </rollingPolicy>
+        <file>${LOG_HOME}/sync.log</file>
         <encoder>
-            <pattern>${ENCODER_PATTERN}</pattern>
+            <pattern>${FILE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
         </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_HOME}/archive/sync.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
     </appender>
 
-    <!-- 模块专用通用结构模板 -->
-    <!-- Netty -->
-    <appender name="Netty_Appender" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <File>${LOG_HOME}/${datetime}/Netty.log</File>
-        <append>true</append>
-        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-            <fileNamePattern>${LOG_HOME}/%d{yyyy-MM-dd}/Netty-%d{yyyy-MM-dd}.%i.log.zip</fileNamePattern>
-            <maxHistory>5</maxHistory>
-            <timeBasedFileNamingAndTriggeringPolicy
-                    class="ch.qos.logback.core.rolling.SizeAndTimeBasedFNATP">
-                <maxFileSize>10 MB</maxFileSize>
-            </timeBasedFileNamingAndTriggeringPolicy>
-        </rollingPolicy>
-        <encoder charset="UTF-8">
-            <pattern>${ENCODER_PATTERN}</pattern>
+    <appender name="NETTY_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_HOME}/netty.log</file>
+        <encoder>
+            <pattern>${FILE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
         </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_HOME}/archive/netty.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
     </appender>
 
-    <!-- Rabbit -->
-    <appender name="Rabbit_Appender" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <File>${LOG_HOME}/${datetime}/RabbitMQ.log</File>
-        <append>true</append>
-        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-            <fileNamePattern>${LOG_HOME}/%d{yyyy-MM-dd}/RabbitMQ-%d{yyyy-MM-dd}.%i.log.zip</fileNamePattern>
-            <maxHistory>5</maxHistory>
-            <timeBasedFileNamingAndTriggeringPolicy
-                    class="ch.qos.logback.core.rolling.SizeAndTimeBasedFNATP">
-                <maxFileSize>10 MB</maxFileSize>
-            </timeBasedFileNamingAndTriggeringPolicy>
-        </rollingPolicy>
-        <encoder charset="UTF-8">
-            <pattern>${ENCODER_PATTERN}</pattern>
+    <appender name="RABBIT_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_HOME}/rabbitmq.log</file>
+        <encoder>
+            <pattern>${FILE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
         </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_HOME}/archive/rabbitmq.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
     </appender>
 
-    <!-- Spring -->
-    <appender name="Spring_Appender" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <File>${LOG_HOME}/${datetime}/Spring.log</File>
-        <append>true</append>
-        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-            <fileNamePattern>${LOG_HOME}/%d{yyyy-MM-dd}/Spring-%d{yyyy-MM-dd}.%i.log.zip</fileNamePattern>
-            <maxHistory>5</maxHistory>
-            <timeBasedFileNamingAndTriggeringPolicy
-                    class="ch.qos.logback.core.rolling.SizeAndTimeBasedFNATP">
-                <maxFileSize>10 MB</maxFileSize>
-            </timeBasedFileNamingAndTriggeringPolicy>
-        </rollingPolicy>
-        <encoder charset="UTF-8">
-            <pattern>${ENCODER_PATTERN}</pattern>
+    <appender name="SPRING_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_HOME}/spring.log</file>
+        <encoder>
+            <pattern>${FILE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
         </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_HOME}/archive/spring.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
     </appender>
 
-    <!-- Nacos -->
-    <appender name="Nacos_Appender" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <File>${LOG_HOME}/${datetime}/Nacos.log</File>
-        <append>true</append>
-        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-            <fileNamePattern>${LOG_HOME}/%d{yyyy-MM-dd}/Nacos-%d{yyyy-MM-dd}.%i.log.zip</fileNamePattern>
-            <maxHistory>5</maxHistory>
-            <timeBasedFileNamingAndTriggeringPolicy
-                    class="ch.qos.logback.core.rolling.SizeAndTimeBasedFNATP">
-                <maxFileSize>10 MB</maxFileSize>
-            </timeBasedFileNamingAndTriggeringPolicy>
-        </rollingPolicy>
-        <encoder charset="UTF-8">
-            <pattern>${ENCODER_PATTERN}</pattern>
+    <appender name="NACOS_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_HOME}/nacos.log</file>
+        <encoder>
+            <pattern>${FILE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
         </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_HOME}/archive/nacos.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
     </appender>
 
-    <!-- Message -->
-    <appender name="Message_Appender" class="ch.qos.logback.core.rolling.RollingFileAppender">
-        <File>${LOG_HOME}/${datetime}/Message.log</File>
-        <append>true</append>
-        <rollingPolicy class="ch.qos.logback.core.rolling.TimeBasedRollingPolicy">
-            <fileNamePattern>${LOG_HOME}/%d{yyyy-MM-dd}/Message-%d{yyyy-MM-dd}.%i.log.zip</fileNamePattern>
-            <maxHistory>5</maxHistory>
-            <timeBasedFileNamingAndTriggeringPolicy
-                    class="ch.qos.logback.core.rolling.SizeAndTimeBasedFNATP">
-                <maxFileSize>10 MB</maxFileSize>
-            </timeBasedFileNamingAndTriggeringPolicy>
-        </rollingPolicy>
-        <encoder charset="UTF-8">
-            <pattern>${ENCODER_PATTERN}</pattern>
+    <appender name="MESSAGE_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_HOME}/message.log</file>
+        <encoder>
+            <pattern>${FILE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
         </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_HOME}/archive/message.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
+    </appender>
+
+    <appender name="ASYNC_FILE" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>${ASYNC_QUEUE_SIZE}</queueSize>
+        <discardingThreshold>20</discardingThreshold>
+        <neverBlock>true</neverBlock>
+        <includeCallerData>false</includeCallerData>
+        <appender-ref ref="FILE"/>
+    </appender>
+
+    <appender name="ASYNC_ERROR" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>${ASYNC_QUEUE_SIZE}</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <neverBlock>false</neverBlock>
+        <includeCallerData>false</includeCallerData>
+        <appender-ref ref="ERROR_FILE"/>
     </appender>
 
     <appender name="ASYNC_NETTY" class="ch.qos.logback.classic.AsyncAppender">
-        <queueSize>20480</queueSize> <!-- 队列大小，可调大 -->
+        <queueSize>${ASYNC_QUEUE_SIZE}</queueSize>
         <discardingThreshold>0</discardingThreshold>
-        <appender-ref ref="Netty_Appender"/>
+        <neverBlock>false</neverBlock>
+        <includeCallerData>false</includeCallerData>
+        <appender-ref ref="NETTY_FILE"/>
     </appender>
 
-    <appender name="ASYNC_STDOUT" class="ch.qos.logback.classic.AsyncAppender">
-        <queueSize>10000</queueSize>
+    <appender name="ASYNC_SYNC" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>${ASYNC_QUEUE_SIZE}</queueSize>
         <discardingThreshold>0</discardingThreshold>
-        <appender-ref ref="STDOUT"/>
+        <neverBlock>false</neverBlock>
+        <includeCallerData>false</includeCallerData>
+        <appender-ref ref="SYNC_FILE"/>
     </appender>
 
-    <!-- 模块 logger 配置 -->
     <logger name="netty" level="INFO" additivity="false">
+        <appender-ref ref="CONSOLE"/>
         <appender-ref ref="ASYNC_NETTY"/>
-        <appender-ref ref="ASYNC_STDOUT"/>
+        <appender-ref ref="ASYNC_ERROR"/>
     </logger>
 
     <logger name="rabbit" level="INFO" additivity="false">
-        <appender-ref ref="Rabbit_Appender"/>
-        <appender-ref ref="ASYNC_STDOUT"/>
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="RABBIT_FILE"/>
+        <appender-ref ref="ASYNC_ERROR"/>
     </logger>
 
     <logger name="spring" level="INFO" additivity="false">
-        <appender-ref ref="Spring_Appender"/>
-        <appender-ref ref="ASYNC_STDOUT"/>
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="SPRING_FILE"/>
+        <appender-ref ref="ASYNC_ERROR"/>
     </logger>
 
     <logger name="nacos" level="INFO" additivity="false">
-        <appender-ref ref="Nacos_Appender"/>
-        <appender-ref ref="ASYNC_STDOUT"/>
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="NACOS_FILE"/>
+        <appender-ref ref="ASYNC_ERROR"/>
     </logger>
 
     <logger name="message" level="INFO" additivity="false">
-        <appender-ref ref="Message_Appender"/>
-        <appender-ref ref="ASYNC_STDOUT"/>
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="MESSAGE_FILE"/>
+        <appender-ref ref="ASYNC_ERROR"/>
     </logger>
 
-    <logger name="log.sync" level="DEBUG" additivity="true">
-        <appender-ref ref="SYNC_FILE"/>
+    <logger name="log.sync" level="INFO" additivity="false">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="ASYNC_SYNC"/>
+        <appender-ref ref="ASYNC_ERROR"/>
     </logger>
 
-    <!-- 根日志 -->
-    <root level="DEBUG">
-        <appender-ref ref="ASYNC_STDOUT"/>
-        <appender-ref ref="FILE"/>
-        <appender-ref ref="ERROR_FILE"/>
+    <logger name="com.alibaba.nacos" level="WARN"/>
+    <logger name="org.springframework" level="WARN"/>
+    <logger name="com.xy.lucky" level="INFO"/>
+
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="ASYNC_FILE"/>
+        <appender-ref ref="ASYNC_ERROR"/>
     </root>
 </configuration>

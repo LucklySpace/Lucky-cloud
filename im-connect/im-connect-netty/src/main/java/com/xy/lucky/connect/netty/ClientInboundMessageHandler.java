@@ -139,9 +139,11 @@ public class ClientInboundMessageHandler extends SimpleChannelInboundHandler<IMe
             metadata = new java.util.HashMap<>();
             message.setMetadata(metadata);
         }
-        metadata.putIfAbsent("fromId", userId);
+        metadata.put("fromId", userId);
         if (StringUtils.hasText(brokerId)) {
-            metadata.putIfAbsent("brokerId", brokerId);
+            metadata.put("brokerId", brokerId);
+        } else {
+            metadata.remove("brokerId");
         }
 
         // 客户端 token 不向业务队列透传，避免日志/链路泄漏。

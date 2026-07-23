@@ -1,6 +1,8 @@
 package com.xy.lucky.gateway.log;
 
+import com.xy.lucky.gateway.config.GatewayAuthProperties;
 import com.xy.lucky.gateway.utils.IPAddressUtil;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
@@ -17,10 +19,13 @@ import java.util.LinkedHashSet;
 
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class GatewayLogFilter implements GlobalFilter, Ordered {
 
     private static final String START_TIME_ATTR = "startTime";
     private static final int ORDER = 900;
+
+    private final GatewayAuthProperties properties;
 
     @Override
     public int getOrder() {
@@ -38,7 +43,7 @@ public class GatewayLogFilter implements GlobalFilter, Ordered {
             ServerHttpRequest request = exchange.getRequest();
             ServerHttpResponse response = exchange.getResponse();
 
-            String ip = IPAddressUtil.getIPAddress(request);
+            String ip = IPAddressUtil.getIPAddress(request, properties.getIpGuard().getTrustedProxies());
             String method = request.getMethod().toString();
             String path = request.getPath().value();
             int status = response.getStatusCode() != null ? response.getStatusCode().value() : 0;

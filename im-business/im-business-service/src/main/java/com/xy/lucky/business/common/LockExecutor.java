@@ -116,7 +116,8 @@ public class LockExecutor {
         } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
-            throw new RuntimeException(e);
+            log.error("锁内业务执行失败: lockKey={}", lockKey, e);
+            throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "操作失败");
         } finally {
             safeUnlock(lock, acquired);
         }

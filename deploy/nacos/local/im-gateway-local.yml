@@ -21,14 +21,6 @@ spring:
           httpclient:
             response-timeout: 5s
             compression: true
-          globalcors:
-            cors-configurations:
-              '[/**]':
-                allowed-origin-patterns: "*"
-                allowed-methods: "*"
-                allowed-headers: "*"
-                allow-credentials: true
-                exposed-headers: "Content-Disposition,Content-Type,Cache-Control"
           discovery:
             locator:
               enabled: true
@@ -71,6 +63,9 @@ knife4j:
 lucky:
   im:
     gateway:
+      cors:
+        # local/dev 允许 lucky-client Vite；打包客户端只使用两个精确 Tauri Origin。
+        allowed-origins: "${IM_CORS_ALLOWED_ORIGINS:http://localhost:1420,http://127.0.0.1:1420,tauri://localhost,http://tauri.localhost}"
       security:
         enabled: true
         ignore:
@@ -84,7 +79,13 @@ lucky:
           check-blacklist-enabled: true
           replay-protection-enabled: true
         ip-guard:
-          enabled: false
+          enabled: true
+          window-seconds: 5
+          max-requests: 200
+          ban-seconds: 600
+          trusted-proxies: "${IM_GATEWAY_TRUSTED_PROXIES:127.0.0.1,::1}"
+          ban-after-violations: 0
+          violation-window-seconds: 300
         sign:
           enabled: false
       route-cache:
@@ -92,17 +93,6 @@ lucky:
         data-id: ${spring.config.location}
         group: ${spring.cloud.nacos.config.group}
         timeout-ms: 5000
-      ip-guard:
-        enabled: false
-        window-seconds: 5
-        max-requests: 12
-        ban-seconds: 600
-        bloom:
-          enabled: false
-          error-rate: 0.0001
-          capacity: 1000000
-          ttl-hours: 2
-
 logging:
   config: classpath:logback-plus.xml
   level:

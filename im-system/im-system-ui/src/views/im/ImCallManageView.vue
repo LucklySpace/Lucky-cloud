@@ -38,7 +38,8 @@ const config: ImAdminPageConfig = {
         { prop: 'startTime', label: '发起时间', type: 'datetime', width: 180 }
       ],
       loader: imAdminApi.call.page,
-      removeHandler: (row) => imAdminApi.call.remove(String(row.id))
+      removeHandler: (row) => imAdminApi.call.remove(String(row.id)),
+      batchRemoveHandler: (rows) => imAdminApi.call.batchRemove(rows.map((row) => String(row.id)))
     },
     {
       key: 'participants',
@@ -54,7 +55,8 @@ const config: ImAdminPageConfig = {
         { prop: 'leaveReason', label: '离开原因' }
       ],
       loader: imAdminApi.call.participants,
-      removeHandler: (row) => imAdminApi.call.removeParticipant(String(row.id))
+      removeHandler: (row) => imAdminApi.call.removeParticipant(String(row.id)),
+      batchRemoveHandler: (rows) => imAdminApi.call.batchRemoveParticipants(rows.map((row) => String(row.id)))
     }
   ]
 }

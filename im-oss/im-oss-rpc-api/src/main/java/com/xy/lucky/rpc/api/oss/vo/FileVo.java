@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 import lombok.experimental.Accessors;
 
 import java.io.Serializable;
+import java.time.LocalDateTime;
 
 @Data
 @Accessors(chain = true)
@@ -38,5 +39,20 @@ public class FileVo implements Serializable {
 
     @Schema(description = "缩略图文件地址")
     private String thumbnailPath;
+
+    @Schema(description = "图片审核状态：SKIPPED/PASS/REVIEW/BLOCK/ERROR")
+    private String reviewStatus;
+
+    @Schema(description = "图片审核服务提供方")
+    private String reviewProvider;
+
+    @Schema(description = "图片审核最高风险标签")
+    private String reviewLabel;
+
+    @Schema(description = "图片审核最高风险分数")
+    private Double reviewScore;
+
+    @Schema(description = "图片审核时间")
+    private LocalDateTime reviewTime;
 
 }

@@ -58,7 +58,7 @@ public final class TokenAuthenticationFilter extends OncePerRequestFilter {
         }
 
         try {
-            if (!JwtUtil.validate(token)) {
+            if (!JwtUtil.validateAccessToken(token)) {
                 log.debug("Invalid token for request [{}]", uri);
                 throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_INVALID);
             }
@@ -97,8 +97,8 @@ public final class TokenAuthenticationFilter extends OncePerRequestFilter {
         if (StringUtils.hasText(header)) {
             return stripBearer(header);
         }
-        String param = request.getParameter(IMConstant.ACCESS_TOKEN_PARAM);
-        return StringUtils.hasText(param) ? stripBearer(param) : null;
+        // 不从 URL 查询参数读取 token：访问日志、代理和浏览器历史会持久化完整 URL。
+        return null;
     }
 
     private String stripBearer(String token) {
@@ -124,4 +124,3 @@ public final class TokenAuthenticationFilter extends OncePerRequestFilter {
                 .anyMatch(pattern -> PATH_MATCHER.match(pattern.trim(), requestUri));
     }
 }
-

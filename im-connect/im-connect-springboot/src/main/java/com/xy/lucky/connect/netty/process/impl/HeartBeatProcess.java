@@ -61,8 +61,21 @@ public class HeartBeatProcess implements WebsocketProcess {
         String token = sendInfo.getToken();
         String userId = ctx.channel().attr(USER_ATTR).get();
         String deviceTypeStr = ctx.channel().attr(DEVICE_ATTR).get();
-        if (!StringUtils.hasText(userId) && StringUtils.hasText(token)) {
-            userId = JwtUtil.getUsername(token);
+        if (StringUtils.hasText(token)) {
+            if (!JwtUtil.validateAccessToken(token)) {
+                log.warn("心跳处理失败：令牌无效或已过期");
+                ctx.close();
+                return;
+            }
+            String tokenUserId = JwtUtil.getUsername(token);
+            if (StringUtils.hasText(userId) && !userId.equals(tokenUserId)) {
+                log.warn("心跳处理失败：令牌用户与连接身份不一致");
+                ctx.close();
+                return;
+            }
+            if (!StringUtils.hasText(userId)) {
+                userId = tokenUserId;
+            }
         }
         if (!StringUtils.hasText(userId)) {
             log.warn("心跳处理失败：未识别的用户身份");
@@ -101,7 +114,8 @@ public class HeartBeatProcess implements WebsocketProcess {
                 if (state != null && expiresAt > 0L) {
                     state.tokenExpiresAtMillis(expiresAt);
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                log.debug("心跳 token 过期时间解析失败，按需要刷新处理");
                 expiresAt = 0L;
             }
         }

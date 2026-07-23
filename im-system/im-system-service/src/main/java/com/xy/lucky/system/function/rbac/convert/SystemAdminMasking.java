@@ -1,11 +1,11 @@
 package com.xy.lucky.system.function.rbac.convert;
 
-final class SystemAdminMasking {
+public final class SystemAdminMasking {
 
     private SystemAdminMasking() {
     }
 
-    static String email(String value) {
+    public static String email(String value) {
         if (value == null || value.isBlank()) {
             return value;
         }
@@ -16,7 +16,7 @@ final class SystemAdminMasking {
         return value.charAt(0) + "***" + value.substring(at);
     }
 
-    static String ip(String value) {
+    public static String ip(String value) {
         if (value == null || value.isBlank()) {
             return value;
         }
@@ -28,7 +28,7 @@ final class SystemAdminMasking {
         return lastColon > 0 ? value.substring(0, lastColon + 1) + "*" : "***";
     }
 
-    static String longText(String value) {
+    public static String longText(String value) {
         if (value == null || value.length() <= 24) {
             return value;
         }

@@ -53,7 +53,11 @@ public abstract class IMessage implements Serializable {
     private String senderAvatar;
 
     /**
-     * 消息临时 ID（客户端生成）
+     * 客户端请求 ID。
+     *
+     * <p>字段名沿用历史协议的 {@code messageTempId}，语义上等价于消息链路里的 {@code requestId}：
+     * 客户端每次发送生成一次，服务端按 {@code fromId + messageTempId} 做幂等兜底；
+     * {@code messageId} 仍由服务端生成，作为消息的全局身份。</p>
      */
     @NotBlank(message = "消息临时 id 不能为空")
     private String messageTempId;

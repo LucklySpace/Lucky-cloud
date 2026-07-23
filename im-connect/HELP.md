@@ -23,6 +23,9 @@
 
 `im-connect` 是 Lucky Cloud IM 系统的**连接层服务**，负责处理客户端的 WebSocket 和 TCP 连接，是整个 IM 系统的入口网关。
 
+当前唯一参与 Maven 聚合构建和生产运行的实现是 `im-connect-springboot`；`im-connect-netty`
+是未纳入构建的历史实现，不应作为启动或修改入口。
+
 ### 核心职责
 
 1. **连接管理**：维护客户端与服务器之间的长连接
@@ -148,17 +151,14 @@
 ### 编译运行
 
 ```bash
-# 进入项目目录
-cd im-connect
+# 在 lucky-cloud 仓库根目录编译并测试
+mvn -pl im-connect/im-connect-springboot -am test
 
-# 编译项目
-mvn clean compile
-
-# 打包项目
-mvn clean package
+# 打包当前运行模块
+mvn -pl im-connect/im-connect-springboot -am package -DskipTests
 
 # 运行服务
-java -jar target/im-connect-0.0.1-SNAPSHOT-jar-with-dependencies.jar
+java -jar im-connect/im-connect-springboot/target/im-connect-springboot-*.jar
 ```
 
 ### Docker 部署
@@ -174,6 +174,7 @@ docker run -d \
   -p 19001:19001 \
   -p 19002:19002 \
   -e SPRING_PROFILES_ACTIVE=prod \
+  -e IM_CONNECT_BROKER_ID=connect-prod-01 \
   im-connect:latest
 ```
 
@@ -314,7 +315,7 @@ auth:
 
 - 多端口绑定与监听
 - 协议编解码器切换（JSON/Proto）
-- 异步启动与优雅关闭
+- 同步、原子化端口绑定与优雅关闭
 - Nacos 服务注册
 
 **关键方法**：
@@ -322,12 +323,6 @@ auth:
 ```java
 // 启动 WebSocket 服务器
 public void run(ApplicationArguments args)
-
-// 绑定新端口（运行时动态绑定）
-public boolean bindNewPort(int port)
-
-// 关闭指定端口
-public boolean closePort(int port)
 
 // 检查服务状态
 public boolean isReady()

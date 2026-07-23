@@ -350,7 +350,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
     // ==================== 工具方法 ====================
 
     private String validateToken(String token) {
-        if (StringUtils.isBlank(token)) {
+        if (StringUtils.isBlank(token) || !JwtUtil.validateAccessToken(token)) {
             return null;
         }
         String userId = JwtUtil.getUsername(token);

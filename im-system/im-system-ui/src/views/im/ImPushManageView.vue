@@ -34,6 +34,9 @@
               <el-select v-model="deviceQuery.status" size="small" clearable :placeholder="t('common.status')" @change="loadDevices">
                 <el-option v-for="opt in deviceStatusOptions" :key="String(opt.value)" :label="opt.label" :value="opt.value" />
               </el-select>
+              <el-button size="small" type="danger" plain :icon="Delete" :disabled="!selectedDeviceRows.length" @click="batchRemoveDevices">
+                {{ t('common.batchDelete') }}
+              </el-button>
               <el-button size="small" circle :icon="Refresh" @click="loadDevices" />
             </div>
           </div>
@@ -44,10 +47,13 @@
             size="small"
             stripe
             highlight-current-row
+            row-key="id"
             class="push-table"
             :row-class-name="deviceRowClass"
             @row-click="selectDevice"
+            @selection-change="handleDeviceSelectionChange"
           >
+            <el-table-column type="selection" width="42" reserve-selection />
             <el-table-column prop="userId" :label="t('im.push.user')" min-width="110">
               <template #default="{ row }">
                 <el-button link type="primary" @click.stop="openUserProfile(row.userId)">{{ userLabel(row.userId) }}</el-button>
@@ -118,6 +124,72 @@
           <el-empty v-else-if="activeTab !== 'providers'" class="push-empty" :description="t('im.push.selectDevice')" :image-size="80" />
 
           <el-tabs v-model="activeTab" class="push-tabs">
+            <el-tab-pane :label="t('im.push.devices')" name="devices">
+              <section v-if="selectedDevice" class="push-device-detail">
+                <div class="device-detail-toolbar">
+                  <div>
+                    <h3>{{ t('im.push.deviceDetail') }}</h3>
+                    <p>{{ selectedDevice.deviceId || '-' }}</p>
+                  </div>
+                  <div class="device-detail-actions">
+                    <el-button
+                      size="small"
+                      :type="selectedDevice.status === 1 ? 'warning' : 'success'"
+                      @click="changeDeviceStatus(selectedDevice, selectedDevice.status === 1 ? 0 : 1)"
+                    >
+                      {{ selectedDevice.status === 1 ? t('common.disabled') : t('common.enabled') }}
+                    </el-button>
+                    <el-button size="small" type="danger" plain @click="runDeviceAction(selectedDevice, 'invalidate')">
+                      {{ t('im.push.invalidate') }}
+                    </el-button>
+                  </div>
+                </div>
+
+                <el-descriptions :column="2" border class="device-descriptions">
+                  <el-descriptions-item :label="t('im.push.user')">
+                    <el-button link type="primary" @click="openUserProfile(selectedDevice.userId)">
+                      {{ userLabel(selectedDevice.userId) }}
+                    </el-button>
+                  </el-descriptions-item>
+                  <el-descriptions-item :label="t('common.status')">
+                    <el-tag :type="enumTag(PUSH_DEVICE_STATUS, selectedDevice.status)" size="small">
+                      {{ enumLabel(PUSH_DEVICE_STATUS, selectedDevice.status) }}
+                    </el-tag>
+                  </el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.platform')">{{ selectedDevice.platform || '-' }}</el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.channel')">{{ selectedDevice.channel || '-' }}</el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.appCode')">{{ selectedDevice.appCode || '-' }}</el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.packageName')">{{ selectedDevice.packageName || '-' }}</el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.deviceName')">{{ selectedDevice.deviceName || '-' }}</el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.deviceModel')">{{ selectedDevice.deviceModel || '-' }}</el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.osVersion')">{{ selectedDevice.osVersion || '-' }}</el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.appVersion')">{{ selectedDevice.appVersion || '-' }}</el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.language')">{{ selectedDevice.language || '-' }}</el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.timezone')">{{ selectedDevice.timezone || '-' }}</el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.notificationEnabled')">
+                    {{ selectedDevice.notificationEnabled ? t('common.yes') : t('common.no') }}
+                  </el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.tokenMask')">{{ selectedDevice.tokenMask || '-' }}</el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.tokenHash')" :span="2">{{ selectedDevice.tokenHash || '-' }}</el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.lastRegisterTime')">
+                    {{ formatDateTime(selectedDevice.lastRegisterTime) }}
+                  </el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.lastActiveTime')">
+                    {{ formatDateTime(selectedDevice.lastActiveTime) }}
+                  </el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.invalidTime')">
+                    {{ formatDateTime(selectedDevice.invalidTime) }}
+                  </el-descriptions-item>
+                  <el-descriptions-item :label="t('im.push.invalidReason')">{{ selectedDevice.invalidReason || '-' }}</el-descriptions-item>
+                </el-descriptions>
+
+                <div class="push-meta-block">
+                  <span>{{ t('im.push.metadata') }}</span>
+                  <pre>{{ prettyJson(selectedDevice.metadata) }}</pre>
+                </div>
+              </section>
+              <el-empty v-else class="push-empty" :description="t('im.push.selectDevice')" :image-size="80" />
+            </el-tab-pane>
             <el-tab-pane :label="t('im.push.providers')" name="providers">
               <section class="push-provider-panel">
                 <div class="pane-head">
@@ -181,6 +253,7 @@
                 :loader="imAdminApi.push.tasks"
                 :row-actions="taskActions"
                 :remove-handler="(row) => imAdminApi.push.taskRemove(String(row.id))"
+                :batch-remove-handler="(rows) => imAdminApi.push.taskBatchRemove(rows.map((row) => String(row.id)))"
                 :extra-params="taskParams"
                 :disabled="!selectedDevice"
                 :placeholder="t('im.push.selectDevice')"
@@ -191,6 +264,7 @@
                 :title="t('im.push.attempts')"
                 :columns="attemptColumns"
                 :loader="imAdminApi.push.attempts"
+                :batch-remove-handler="(rows) => imAdminApi.push.attemptBatchRemove(rows.map((row) => String(row.id)))"
                 :extra-params="attemptParams"
                 :disabled="!selectedDevice"
                 :placeholder="t('im.push.selectDevice')"
@@ -203,6 +277,7 @@
                 :loader="imAdminApi.push.templates"
                 :form="templateForm"
                 :remove-handler="(row) => imAdminApi.push.templateRemove(String(row.id))"
+                :batch-remove-handler="(rows) => imAdminApi.push.templateBatchRemove(rows.map((row) => String(row.id)))"
               />
             </el-tab-pane>
             <el-tab-pane :label="t('im.push.preferences')" name="preferences">
@@ -212,6 +287,7 @@
                 :loader="imAdminApi.push.preferences"
                 :form="preferenceForm"
                 :remove-handler="(row) => imAdminApi.push.preferenceRemove(String(row.id))"
+                :batch-remove-handler="(rows) => imAdminApi.push.preferenceBatchRemove(rows.map((row) => String(row.id)))"
                 :extra-params="preferenceParams"
               />
             </el-tab-pane>
@@ -225,9 +301,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh } from '@element-plus/icons-vue'
+import { Delete, Refresh } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import AdminMasterDetail from '@/components/common/AdminMasterDetail.vue'
 import AdminTablePanel from '@/components/common/AdminTablePanel.vue'
@@ -251,14 +328,21 @@ import {
 type Row = Record<string, any>
 
 const { t } = useI18n()
+const route = useRoute()
 const userNames = useUserNames()
-const activeTab = ref('tasks')
+const pushTabs = ['devices', 'providers', 'tasks', 'attempts', 'templates', 'preferences']
+const routeTab = () => {
+  const tab = route.meta?.tab
+  return typeof tab === 'string' && pushTabs.includes(tab) ? tab : 'devices'
+}
+const activeTab = ref(routeTab())
 const taskPanel = ref<InstanceType<typeof AdminCrudPanel> | null>(null)
 
 const overview = reactive<AdminRecord>({})
 const providerRows = ref<Row[]>([])
 const deviceRows = ref<Row[]>([])
 const selectedDevice = ref<Row | null>(null)
+const selectedDeviceRows = ref<Row[]>([])
 const providerLoading = ref(false)
 const deviceLoading = ref(false)
 const deviceTotal = ref(0)
@@ -418,6 +502,7 @@ async function loadDevices() {
     const page = normalizePageResult<Row>(raw as never, deviceQuery)
     deviceRows.value = page.records
     deviceTotal.value = page.total
+    selectedDeviceRows.value = []
     userNames.ensure(deviceRows.value.map((row) => row.userId).filter(Boolean))
     if (!selectedDevice.value || !deviceRows.value.some((row) => row.id === selectedDevice.value?.id)) {
       selectedDevice.value = deviceRows.value[0] || null
@@ -429,6 +514,10 @@ async function loadDevices() {
 
 function selectDevice(row: Row) {
   selectedDevice.value = row
+}
+
+function handleDeviceSelectionChange(rows: Row[]) {
+  selectedDeviceRows.value = rows
 }
 
 function deviceRowClass({ row }: { row: Row }) {
@@ -465,6 +554,14 @@ async function runDeviceAction(row: Row, key: string) {
   await Promise.all([loadDevices(), loadOverview()])
 }
 
+async function batchRemoveDevices() {
+  if (!selectedDeviceRows.value.length) return
+  await ElMessageBox.confirm(t('validation.confirmBatchDelete', { count: selectedDeviceRows.value.length }), t('common.tip'), { type: 'warning' })
+  await imAdminApi.push.deviceBatchRemove(selectedDeviceRows.value.map((row) => String(row.id)))
+  ElMessage.success(t('common.success'))
+  await Promise.all([loadDevices(), loadOverview()])
+}
+
 function enumLabel(map: EnumMap, value: string | number) {
   return map[value]?.label ?? String(value ?? '-')
 }
@@ -482,9 +579,26 @@ function openUserProfile(userId: string | number) {
   userProfile.visible = true
 }
 
+function prettyJson(value: unknown) {
+  if (!value) return '-'
+  if (typeof value !== 'string') return JSON.stringify(value, null, 2)
+  try {
+    return JSON.stringify(JSON.parse(value), null, 2)
+  } catch {
+    return value
+  }
+}
+
 onMounted(() => {
   void Promise.all([loadOverview(), loadProviders(), loadDevices()])
 })
+
+watch(
+  () => route.meta?.tab,
+  () => {
+    activeTab.value = routeTab()
+  }
+)
 </script>
 
 <style scoped>
@@ -691,6 +805,77 @@ onMounted(() => {
   border-radius: 8px;
   overflow: hidden;
   background: var(--app-panel-bg);
+}
+
+.push-device-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 12px;
+  border: 1px solid var(--app-border-light);
+  border-radius: 8px;
+  background: var(--app-panel-bg);
+  overflow: auto;
+}
+
+.device-detail-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.device-detail-toolbar h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--app-text);
+}
+
+.device-detail-toolbar p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--app-text-secondary);
+}
+
+.device-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.device-descriptions {
+  flex-shrink: 0;
+}
+
+.push-meta-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.push-meta-block span {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.push-meta-block pre {
+  margin: 0;
+  max-height: 180px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--app-border-light);
+  border-radius: 8px;
+  background: var(--el-fill-color-lighter);
+  color: var(--app-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .push-empty {

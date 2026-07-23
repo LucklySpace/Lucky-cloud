@@ -32,6 +32,21 @@ public class RelationshipGuard {
     private ImFriendBlacklistDubboService blacklistDubboService;
 
     /**
+     * 「允许发送」结论的短 TTL 缓存（毫秒）；{@code <=0} 关闭。
+     * 热路径每条消息 3 次关系 RPC（两向黑名单 + 好友）是主要串行开销之一；连续对话时同一用户对
+     * 的关系在秒级窗口内不变，缓存放行结论把 RPC 摊薄掉。只缓存「通过」：拒发结论每次现查，
+     * 拉黑/删好友的生效延迟上限即本 TTL。
+     */
+    @org.springframework.beans.factory.annotation.Value("${lucky.im.message.relationship-cache.ttl-ms:5000}")
+    private long cacheTtlMs;
+
+    @org.springframework.beans.factory.annotation.Value("${lucky.im.message.relationship-cache.max-entries:100000}")
+    private int cacheMaxEntries;
+
+    /** key = "min:max"（无向对），value = 放行结论过期时刻（epoch ms）。 */
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> allowCache = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
      * 单聊 / 通话邀请发送前校验：{@code fromId} 与 {@code toId} 必须仍是好友，且双方均未拉黑对方。
      * 不通过则抛 {@link MessageException}（上层 invokeSafely 会转成 SEND_FAILED 回执给发送方）。
      */
@@ -42,6 +57,18 @@ public class RelationshipGuard {
             // 参数缺失/自发自收（多端同步）不在关系闸职责内，交给上层校验或直接放行
             return;
         }
+        String pairKey = null;
+        if (cacheTtlMs > 0) {
+            long lo = Math.min(from, to), hi = Math.max(from, to);
+            pairKey = lo + ":" + hi;
+            Long expireAt = allowCache.get(pairKey);
+            if (expireAt != null) {
+                if (expireAt > System.currentTimeMillis()) {
+                    return;
+                }
+                allowCache.remove(pairKey, expireAt);
+            }
+        }
         // 拉黑：被对方拉黑，或自己拉黑了对方，都不允许发送
         if (isBlocked(to, from) || isBlocked(from, to)) {
             throw new MessageException(ResultCode.RELATION_IN_BLACKLIST, "消息已发出，但被对方拒收");
@@ -50,6 +77,13 @@ public class RelationshipGuard {
         ImFriendshipPo friendship = friendshipDubboService.queryOne(from, to);
         if (friendship == null) {
             throw new MessageException(ResultCode.RELATION_NOT_FRIEND, "对方不是您的好友，无法发送");
+        }
+        if (pairKey != null) {
+            // 粗粒度容量保护：超限整体清空（缓存重建成本 = 每对一次 RPC，远低于精细逐出的复杂度）
+            if (allowCache.size() >= cacheMaxEntries) {
+                allowCache.clear();
+            }
+            allowCache.put(pairKey, System.currentTimeMillis() + cacheTtlMs);
         }
     }
 

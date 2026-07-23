@@ -39,14 +39,9 @@ public interface AuthTokenService {
      */
     void revokeTokens(String accessToken, String refreshToken);
 
-    /**
-     * Authorization 请求头优先，其次 accessToken 参数
-     */
+    /** 仅从 Authorization 请求头读取访问令牌，避免令牌进入 URL 日志/历史记录。 */
     Optional<String> resolveAccessToken(HttpServletRequest request);
 
-    /**
-     * X-Refresh-Token 优先，其次 refreshToken 参数
-     */
+    /** 仅从 X-Refresh-Token 请求头读取刷新令牌，避免令牌进入 URL 日志/历史记录。 */
     Optional<String> resolveRefreshToken(HttpServletRequest request);
 }
-

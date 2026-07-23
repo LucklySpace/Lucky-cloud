@@ -16,6 +16,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 public class ImNoticeAdminService {
@@ -53,12 +55,22 @@ public class ImNoticeAdminService {
         return noticeMapper.deleteById(noticeId) > 0;
     }
 
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteNotices(List<Long> noticeIds) {
+        return noticeMapper.deleteBatchIds(noticeIds) > 0;
+    }
+
     public Page<ImSystemNoticeUserPo> pageNoticeReceipts(NoticeQuery query) {
         QueryWrapper<ImSystemNoticeUserPo> wrapper = new QueryWrapper<ImSystemNoticeUserPo>()
                 .eq(query.noticeId() != null, "notice_id", query.noticeId())
                 .eq(query.userId() != null, "user_id", query.userId())
                 .orderByDesc("create_time");
         return AdminPageSupport.page(noticeUserMapper, wrapper, query);
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteNoticeReceipts(List<Long> ids) {
+        return noticeUserMapper.deleteBatchIds(ids) > 0;
     }
 
     public Page<ImSystemMessagePo> pageSystemMessages(NoticeQuery query) {
@@ -81,5 +93,10 @@ public class ImNoticeAdminService {
     @Transactional(transactionManager = "imTransactionManager")
     public boolean deleteSystemMessage(Long messageId) {
         return systemMessageMapper.deleteById(messageId) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteSystemMessages(List<Long> messageIds) {
+        return systemMessageMapper.deleteBatchIds(messageIds) > 0;
     }
 }

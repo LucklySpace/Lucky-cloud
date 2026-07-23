@@ -18,6 +18,38 @@ export const APPLY_STATUS: EnumMap = {
   2: { label: '已拒绝', type: 'danger' }
 }
 
+/** 群状态：-1=已删除 0=已封禁/停用 1=正常 2=已合并。 */
+export const GROUP_STATUS: EnumMap = {
+  '-1': { label: '已删除', type: 'danger' },
+  0: { label: '已封禁', type: 'danger' },
+  1: { label: '正常', type: 'success' },
+  2: { label: '已合并', type: 'info' }
+}
+
+/** 群角色：0=普通成员 1=群主 2=群管理员。 */
+export const GROUP_ROLE: EnumMap = {
+  0: { label: '普通成员', type: 'info' },
+  1: { label: '群主', type: 'warning' },
+  2: { label: '群管理员', type: 'primary' }
+}
+
+/** 群成员状态：1=正常 2=已退出 3=已踢出 4=后台移除 5=已封禁。 */
+export const GROUP_MEMBER_STATUS: EnumMap = {
+  1: { label: '正常', type: 'success' },
+  2: { label: '已退出', type: 'info' },
+  3: { label: '已踢出', type: 'warning' },
+  4: { label: '后台移除', type: 'danger' },
+  5: { label: '已封禁', type: 'danger' }
+}
+
+/** 群权限布尔：1/true=允许，0/false=禁止。 */
+export const GROUP_ALLOW_FLAG: EnumMap = {
+  1: { label: '允许', type: 'success' },
+  0: { label: '禁止', type: 'danger' },
+  true: { label: '允许', type: 'success' },
+  false: { label: '禁止', type: 'danger' }
+}
+
 /** 启用开关：布尔 / 1·0（表情包 enabled）。 */
 export const ENABLED_FLAG: EnumMap = {
   true: { label: '启用', type: 'success' },
@@ -133,4 +165,89 @@ export const PUSH_ATTEMPT_STATUS: EnumMap = {
 export const PUSH_PRIORITY: EnumMap = {
   HIGH: { label: '高', type: 'danger' },
   NORMAL: { label: '普通', type: 'info' }
+}
+
+/** 内容审核状态：0=待审核 1=通过 2=拒绝 3=忽略。 */
+export const REVIEW_STATUS: EnumMap = {
+  0: { label: '待审核', type: 'warning' },
+  1: { label: '通过', type: 'success' },
+  2: { label: '拒绝', type: 'danger' },
+  3: { label: '已忽略', type: 'info' }
+}
+
+/** 内容审核风险等级：1=低 2=中 3=高 4=严重。 */
+export const REVIEW_RISK_LEVEL: EnumMap = {
+  1: { label: '低', type: 'info' },
+  2: { label: '中', type: 'warning' },
+  3: { label: '高', type: 'danger' },
+  4: { label: '严重', type: 'danger' }
+}
+
+/** 内容审核处置动作：1=仅记录 2=拦截 3=替换 4=封禁。 */
+export const REVIEW_ACTION_TYPE: EnumMap = {
+  1: { label: '仅记录', type: 'info' },
+  2: { label: '拦截', type: 'warning' },
+  3: { label: '替换', type: 'primary' },
+  4: { label: '封禁', type: 'danger' }
+}
+
+/** 内容审核类型：1=AI 2=图片 3=视频。 */
+export const REVIEW_TYPE: EnumMap = {
+  1: { label: 'AI 审核', type: 'primary' },
+  2: { label: '图片审核', type: 'warning' },
+  3: { label: '视频审核', type: 'danger' }
+}
+
+/** 内容类型：1=文本 2=图片 3=视频 4=语音 5=文件。 */
+export const REVIEW_CONTENT_TYPE: EnumMap = {
+  1: { label: '文本', type: 'info' },
+  2: { label: '图片', type: 'warning' },
+  3: { label: '视频', type: 'danger' },
+  4: { label: '语音', type: 'primary' },
+  5: { label: '文件', type: 'info' }
+}
+
+/** LiveKit 房间类型：1=会议 2=直播 3=屏幕共享。 */
+export const LIVEKIT_ROOM_TYPE: EnumMap = {
+  1: { label: '会议', type: 'primary' },
+  2: { label: '直播', type: 'success' },
+  3: { label: '屏幕共享', type: 'info' }
+}
+
+/** LiveKit 房间状态：0=未开始 1=进行中 2=已结束 3=异常。 */
+export const LIVEKIT_ROOM_STATUS: EnumMap = {
+  0: { label: '未开始', type: 'info' },
+  1: { label: '进行中', type: 'success' },
+  2: { label: '已结束', type: 'info' },
+  3: { label: '异常', type: 'danger' }
+}
+
+/** LiveKit 录制状态：0=未录制 1=录制中 2=已完成 3=失败。 */
+export const LIVEKIT_RECORDING_STATUS: EnumMap = {
+  0: { label: '未录制', type: 'info' },
+  1: { label: '录制中', type: 'primary' },
+  2: { label: '已完成', type: 'success' },
+  3: { label: '失败', type: 'danger' }
+}
+
+/** 风控处置动作：1=记录 2=验证码 3=限流 4=封禁。 */
+export const RISK_ACTION_TYPE: EnumMap = {
+  1: { label: '记录', type: 'info' },
+  2: { label: '验证码', type: 'warning' },
+  3: { label: '限流', type: 'primary' },
+  4: { label: '封禁', type: 'danger' }
+}
+
+/** IP 规则类型：1=黑名单 2=白名单。 */
+export const RISK_IP_TYPE: EnumMap = {
+  1: { label: '黑名单', type: 'danger' },
+  2: { label: '白名单', type: 'success' }
+}
+
+/** 用户封禁类型：1=登录 2=发言 3=建群 4=上传。 */
+export const RISK_BAN_TYPE: EnumMap = {
+  1: { label: '登录', type: 'danger' },
+  2: { label: '发言', type: 'warning' },
+  3: { label: '建群', type: 'primary' },
+  4: { label: '上传', type: 'info' }
 }

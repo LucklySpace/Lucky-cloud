@@ -77,9 +77,13 @@ export const useAuthStore = defineStore('auth', {
             'im:leaf',
             'im:monitor',
             'im:analytics',
+            'im:release',
+            'im:i18n',
             'system:user',
             'system:role',
-            'system:menu'
+            'system:menu',
+            'system:config',
+            'system:audit'
           ]
         }
       }

@@ -94,7 +94,8 @@ public class CryptoProperties {
         /**
          * AES 密钥（支持 16/24/32 位）
          */
-        private String aesKey = "defaultaeskey123";
+        /** 必须由部署环境注入；不提供公开默认密钥。 */
+        private String aesKey;
 
         /**
          * AES 加密模式: GCM（推荐）/ CBC / ECB

@@ -39,4 +39,3 @@ public class SecurityAuthProperties {
     private Boolean reuseRefreshTokens = Boolean.TRUE;
 
 }
-

@@ -138,7 +138,7 @@ public class SystemAdminService {
             throw new IllegalArgumentException("新建用户必须设置密码");
         }
         if (StringUtils.hasText(request.password())) {
-            po.setPasswordHash(passwordHashService.sha256(request.password()));
+            po.setPasswordHash(passwordHashService.encode(request.password()));
             po.setTokenVersion(po.getTokenVersion() == null ? 0 : po.getTokenVersion() + 1);
         }
         po.setNickname(request.nickname());
@@ -165,6 +165,20 @@ public class SystemAdminService {
         po.setUpdatedAt(OffsetDateTime.now());
         userMapper.updateById(po);
         return true;
+    }
+
+    @Transactional(transactionManager = "systemTransactionManager")
+    public boolean deleteLoginDevices(List<Long> ids) {
+        List<SysLoginDevicePo> records = loginDeviceMapper.selectBatchIds(ids);
+        OffsetDateTime now = OffsetDateTime.now();
+        records.stream()
+                .filter(record -> !Integer.valueOf(1).equals(record.getDeleted()))
+                .forEach(record -> {
+                    record.setDeleted(1);
+                    record.setUpdatedAt(now);
+                    loginDeviceMapper.updateById(record);
+                });
+        return !records.isEmpty();
     }
 
     public Page<SysRolePo> pageRoles(PageQuery query) {

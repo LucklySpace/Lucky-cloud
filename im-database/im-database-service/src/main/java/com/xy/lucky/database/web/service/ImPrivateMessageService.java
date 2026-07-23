@@ -27,6 +27,11 @@ public class ImPrivateMessageService extends ServiceImpl<ImPrivateMessageMapper,
     }
 
     @Override
+    public ImPrivateMessagePo queryOneBySenderRequest(Long fromId, String messageTempId) {
+        return imPrivateMessageMapper.selectBySenderRequest(fromId, messageTempId);
+    }
+
+    @Override
     public Long queryMaxSequenceBySession(Long sessionId) {
         return imPrivateMessageMapper.selectMaxSequenceBySession(sessionId);
     }
@@ -39,6 +44,11 @@ public class ImPrivateMessageService extends ServiceImpl<ImPrivateMessageMapper,
     @Override
     public Boolean createIgnoreDuplicateMessageId(ImPrivateMessagePo messagePo) {
         return imPrivateMessageMapper.insertIgnoreDuplicateMessageId(messagePo) > 0;
+    }
+
+    @Override
+    public Boolean createIgnoreDuplicateRequest(ImPrivateMessagePo messagePo) {
+        return imPrivateMessageMapper.insertIgnoreDuplicateRequest(messagePo) > 0;
     }
 
     @Override

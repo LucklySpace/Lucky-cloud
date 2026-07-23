@@ -15,6 +15,7 @@ import com.xy.lucky.system.function.monitor.dto.ServiceHealthVo;
 import com.xy.lucky.system.function.monitor.dto.ServiceInstanceVo;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -41,7 +42,32 @@ public class MonitorAdminService {
     private final NacosServiceManager nacosServiceManager;
     private final NacosDiscoveryProperties nacosDiscoveryProperties;
 
+    @Value("${lucky.im.system.monitor.cache-ttl-ms:3000}")
+    private long cacheTtlMs;
+
+    private volatile List<ServiceHealthVo> cachedServices;
+    private volatile long cachedServicesAt;
+
     public List<ServiceHealthVo> services() {
+        long now = System.currentTimeMillis();
+        List<ServiceHealthVo> cached = cachedServices;
+        if (cached != null && now - cachedServicesAt < cacheTtlMs) {
+            return cached;
+        }
+        synchronized (this) {
+            cached = cachedServices;
+            now = System.currentTimeMillis();
+            if (cached != null && now - cachedServicesAt < cacheTtlMs) {
+                return cached;
+            }
+            List<ServiceHealthVo> services = loadServices();
+            cachedServices = services;
+            cachedServicesAt = now;
+            return services;
+        }
+    }
+
+    private List<ServiceHealthVo> loadServices() {
         List<ServiceHealthVo> result = new ArrayList<>();
         for (String name : serviceNames()) {
             List<Instance> instances = instancesOf(name);
@@ -49,7 +75,7 @@ public class MonitorAdminService {
             String status = serviceStatus(instances);
             result.add(new ServiceHealthVo(name, instances.size(), connections, status, List.of()));
         }
-        return result;
+        return List.copyOf(result);
     }
 
     public Page<ServiceInstanceVo> pageInstances(ServiceInstancePageQuery query) {
@@ -83,6 +109,7 @@ public class MonitorAdminService {
         Instance instance = requireInstance(request.service(), request.host(), request.port());
         instance.setEnabled(Boolean.TRUE.equals(request.enabled()));
         registerInstance(request.service(), instance);
+        invalidateCache();
         return instanceVo(instance, instanceStatus(instance), isConnect(request.service()) ? metadataConnections(instance) : null);
     }
 
@@ -90,6 +117,7 @@ public class MonitorAdminService {
         Instance instance = requireInstance(request.service(), request.host(), request.port());
         try {
             namingService().deregisterInstance(request.service(), groupName(), instance);
+            invalidateCache();
             return true;
         } catch (NacosException e) {
             throw new IllegalStateException("注销服务实例失败: " + e.getErrMsg(), e);
@@ -167,12 +195,15 @@ public class MonitorAdminService {
 
     private int metadataConnections(Instance instance) {
         Map<String, String> metadata = metadata(instance);
-        String value = metadata.getOrDefault("connections", metadata.get("connection"));
+        return parseNonNegativeInt(metadata.getOrDefault("connections", metadata.get("connection")));
+    }
+
+    private int parseNonNegativeInt(String value) {
         if (!StringUtils.hasText(value)) {
             return 0;
         }
         try {
-            return Integer.parseInt(value);
+            return Math.max(0, Integer.parseInt(value));
         } catch (NumberFormatException e) {
             return 0;
         }
@@ -199,6 +230,11 @@ public class MonitorAdminService {
 
     private NamingService namingService() {
         return nacosServiceManager.getNamingService();
+    }
+
+    private void invalidateCache() {
+        cachedServices = null;
+        cachedServicesAt = 0L;
     }
 
     private String groupName() {

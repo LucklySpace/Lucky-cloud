@@ -69,6 +69,12 @@ public class PushAdminController {
         return pushAdminService.deleteDevice(id);
     }
 
+    @PostMapping("/devices/batch-delete")
+    @Operation(summary = "批量删除推送设备")
+    public Boolean batchDeleteDevices(@Valid @RequestBody PushAdminRequest.BatchDelete request) {
+        return pushAdminService.deleteDevices(request.ids());
+    }
+
     @PostMapping("/tasks/page")
     @Operation(summary = "推送任务分页")
     public Page<PushAdminVo.Task> pageTasks(@Valid @RequestBody PushQuery query) {
@@ -93,10 +99,22 @@ public class PushAdminController {
         return pushAdminService.deleteTask(id);
     }
 
+    @PostMapping("/tasks/batch-delete")
+    @Operation(summary = "批量删除推送任务")
+    public Boolean batchDeleteTasks(@Valid @RequestBody PushAdminRequest.BatchDelete request) {
+        return pushAdminService.deleteTasks(request.ids());
+    }
+
     @PostMapping("/attempts/page")
     @Operation(summary = "推送投递记录分页")
     public Page<PushAdminVo.Attempt> pageAttempts(@Valid @RequestBody PushQuery query) {
         return pushAdminConvert.toAttemptPage(pushAdminService.pageAttempts(query));
+    }
+
+    @PostMapping("/attempts/batch-delete")
+    @Operation(summary = "批量删除推送投递记录")
+    public Boolean batchDeleteAttempts(@Valid @RequestBody PushAdminRequest.BatchDelete request) {
+        return pushAdminService.deleteAttempts(request.ids());
     }
 
     @PostMapping("/templates/page")
@@ -123,6 +141,12 @@ public class PushAdminController {
         return pushAdminService.deleteTemplate(id);
     }
 
+    @PostMapping("/templates/batch-delete")
+    @Operation(summary = "批量删除推送模板")
+    public Boolean batchDeleteTemplates(@Valid @RequestBody PushAdminRequest.BatchDelete request) {
+        return pushAdminService.deleteTemplates(request.ids());
+    }
+
     @PostMapping("/preferences/page")
     @Operation(summary = "推送偏好分页")
     public Page<PushAdminVo.Preference> pagePreferences(@Valid @RequestBody PushQuery query) {
@@ -139,5 +163,11 @@ public class PushAdminController {
     @Operation(summary = "删除推送偏好")
     public Boolean deletePreference(@PathVariable @NotNull Long id) {
         return pushAdminService.deletePreference(id);
+    }
+
+    @PostMapping("/preferences/batch-delete")
+    @Operation(summary = "批量删除推送偏好")
+    public Boolean batchDeletePreferences(@Valid @RequestBody PushAdminRequest.BatchDelete request) {
+        return pushAdminService.deletePreferences(request.ids());
     }
 }

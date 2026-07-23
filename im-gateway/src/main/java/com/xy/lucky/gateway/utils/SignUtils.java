@@ -15,7 +15,7 @@ public class SignUtils {
     }
 
     /**
-     * 计算签名：过滤掉复杂对象，只保留 string/number/boolean 字符串表示
+     * 计算签名：仅兼容原有标量参数规范；带复杂参数的请求由过滤器拒绝，不能静默绕过完整性校验。
      */
     public static String calculateSign(Map<String, ?> params, String appSecret) {
         SortedMap<String, String> sortedParams = new TreeMap<>();
@@ -42,6 +42,7 @@ public class SignUtils {
         }
         return hmacSha256Hex(sb.toString(), appSecret == null ? "" : appSecret);
     }
+
 
     private static String hmacSha256Hex(String payload, String secret) {
         try {

@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -43,6 +44,11 @@ public class ImRelationshipAdminService {
         return friendshipMapper.deleteById(id) > 0;
     }
 
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteFriendships(List<Long> ids) {
+        return friendshipMapper.deleteBatchIds(ids) > 0;
+    }
+
     public Page<ImFriendshipRequestPo> pageFriendRequests(FriendRequestQuery query) {
         QueryWrapper<ImFriendshipRequestPo> wrapper = new QueryWrapper<ImFriendshipRequestPo>()
                 .eq(query.userId() != null, "user_id", query.userId())
@@ -68,5 +74,10 @@ public class ImRelationshipAdminService {
     @Transactional(transactionManager = "imTransactionManager")
     public boolean deleteFriendRequest(Long id) {
         return friendshipRequestMapper.deleteById(id) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteFriendRequests(List<Long> ids) {
+        return friendshipRequestMapper.deleteBatchIds(ids) > 0;
     }
 }

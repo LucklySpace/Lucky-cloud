@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
@@ -38,6 +39,11 @@ public class SecurityAdminService {
     @Transactional(transactionManager = "imTransactionManager")
     public boolean deleteDevice(Long deviceId) {
         return deviceMapper.deleteById(deviceId) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteDevices(List<Long> deviceIds) {
+        return deviceMapper.deleteBatchIds(deviceIds) > 0;
     }
 
     @Transactional(transactionManager = "imTransactionManager")
@@ -68,6 +74,11 @@ public class SecurityAdminService {
     @Transactional(transactionManager = "imTransactionManager")
     public boolean deleteBlacklist(Long id) {
         return blacklistMapper.deleteById(id) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteBlacklist(List<Long> ids) {
+        return blacklistMapper.deleteBatchIds(ids) > 0;
     }
 
     @Transactional(transactionManager = "imTransactionManager")

@@ -23,6 +23,14 @@ public interface MessageDataRepository {
 
     ImGroupMessagePo findGroupMessage(Long messageId);
 
+    ImPrivateMessagePo findPrivateMessageBySenderRequest(Long fromId, String messageTempId);
+
+    ImGroupMessagePo findGroupMessageBySenderRequest(Long fromId, String messageTempId);
+
+    boolean createPrivateMessageIgnoreDuplicateRequest(ImPrivateMessagePo po);
+
+    boolean createGroupMessageIgnoreDuplicateRequest(ImGroupMessagePo po);
+
     boolean modifyPrivateMessage(ImPrivateMessagePo po);
 
     boolean modifyGroupMessage(ImGroupMessagePo po);
@@ -45,6 +53,9 @@ public interface MessageDataRepository {
 
     /** 收到新消息：对已存在会话视图原子更新未读（接收方 +1、发送方清零）；返回是否命中已存在会话。 */
     boolean incrementChatViewIfExists(ImChatPo head, boolean senderView);
+
+    /** 合并版视图刷写：接收方未读一次 +delta；不存在返回 false 由调用方创建。 */
+    boolean incrementChatViewBy(ImChatPo head, boolean senderView, int delta);
 
     /** 新建会话视图；唯一键冲突返回 false 交调用方回退自增。 */
     boolean createChatView(ImChatPo head);

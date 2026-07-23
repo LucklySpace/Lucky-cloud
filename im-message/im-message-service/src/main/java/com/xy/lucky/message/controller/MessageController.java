@@ -70,17 +70,7 @@ public class MessageController {
         return messageService.sendGroupMessage(request.getMessage());
     }
 
-    @PostMapping("/media/video")
-    @Operation(summary = "发送视频消息", description = "发送视频通话请求")
-    @Parameters({
-            @Parameter(name = "body", description = "视频消息", required = true, in = ParameterIn.DEFAULT)
-    })
-    public Result<Void> sendVideoMessage(@Valid @RequestBody VideoMessageSendDto request,
-                                         @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
-        assertTrustedSender(userId, request.getMessage(), "视频消息发送人");
-        messageService.sendVideoMessage(request.getMessage());
-        return Result.success();
-    }
+    // 呼叫信令(VIDEO_MESSAGE)已从消息模块下线：客户端经 WS 上行，connect 直投 im-live 权威状态机。
 
     @PostMapping("/recall")
     @Operation(summary = "消息操作", description = "兼容撤回/编辑等消息操作请求")

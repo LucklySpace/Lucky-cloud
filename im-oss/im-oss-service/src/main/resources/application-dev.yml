@@ -74,6 +74,19 @@ lucky:
         other: default
       create-watermark: true
       create-thumbnail: true
+      nsfw:
+        enabled: ${IM_OSS_NSFW_ENABLED:false}
+        endpoint: ${IM_OSS_NSFW_ENDPOINT:http://localhost:3333/classify}
+        connect-timeout: ${IM_OSS_NSFW_CONNECT_TIMEOUT:800ms}
+        read-timeout: ${IM_OSS_NSFW_READ_TIMEOUT:2s}
+        max-bytes: ${IM_OSS_NSFW_MAX_BYTES:15728640}
+        block-threshold: ${IM_OSS_NSFW_BLOCK_THRESHOLD:0.75}
+        review-threshold: ${IM_OSS_NSFW_REVIEW_THRESHOLD:0.55}
+        fail-open: ${IM_OSS_NSFW_FAIL_OPEN:false}
+        block-classes:
+          - Porn
+          - Hentai
+          - Sexy
 
     upload:
       whitelist:
@@ -119,7 +132,7 @@ lucky:
 
 # TODO: log settings
 logging:
-  config: classpath:logback-plus.xml  #日志配置文件，会在当前项目下去找日志配置文件
+  config: classpath:logback-plus.xml  # 统一日志配置，默认写入 ${LOG_DIR:-${user.home}/logs/lucky-cloud}/<service>
   level:
     com.xy.lucky.*: info
     org.springframework: warn

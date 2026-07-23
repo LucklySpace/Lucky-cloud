@@ -7,6 +7,17 @@
       </div>
       <div class="admin-crud-panel__tools">
         <slot name="toolbar" />
+        <el-button
+          v-if="batchRemoveHandler"
+          type="danger"
+          plain
+          size="small"
+          :icon="Delete"
+          :disabled="disabled || !selectedRows.length"
+          @click="batchRemoveRows"
+        >
+          {{ t('common.batchDelete') }}
+        </el-button>
         <el-button v-if="form?.creatable" type="primary" size="small" :icon="Plus" :disabled="disabled" @click="openCreate">
           {{ form.createLabel || t('common.create') }}
         </el-button>
@@ -24,7 +35,9 @@
       :row-class-name="rowClassName"
       class="admin-crud-panel__table"
       @row-click="onRowClick"
+      @selection-change="handleSelectionChange"
     >
+      <el-table-column v-if="batchRemoveHandler" type="selection" width="42" reserve-selection />
       <el-table-column v-for="column in columns" :key="column.prop" :prop="column.prop" :label="column.label" :min-width="column.width || 110" show-overflow-tooltip>
         <template #default="{ row }">
           <el-image
@@ -102,7 +115,7 @@
             v-else-if="field.type === 'datetime'"
             v-model="dialog.model[field.prop]"
             type="datetime"
-            value-format="YYYY-MM-DDTHH:mm:ss"
+            value-format="YYYY-MM-DD HH:mm:ss"
             format="YYYY-MM-DD HH:mm:ss"
             style="width: 100%"
             :placeholder="field.placeholder || field.label"
@@ -140,7 +153,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
-import { Picture, Plus, Refresh } from '@element-plus/icons-vue'
+import { Delete, Picture, Plus, Refresh } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import AdminTableSection from '@/components/common/AdminTableSection.vue'
 import AdminTablePanel from '@/components/common/AdminTablePanel.vue'
@@ -208,6 +221,7 @@ const props = withDefaults(
     loader: (params: Row) => Promise<unknown>
     form?: CrudForm
     removeHandler?: (row: Row) => Promise<unknown>
+    batchRemoveHandler?: (rows: Row[]) => Promise<unknown>
     rowActions?: CrudRowAction[]
     extraParams?: Row
     rowSelectable?: boolean
@@ -225,6 +239,7 @@ const { t } = useI18n()
 const userNames = useUserNames()
 
 const rows = ref<Row[]>([])
+const selectedRows = ref<Row[]>([])
 const loading = ref(false)
 const togglingKey = ref('')
 const total = ref(0)
@@ -260,11 +275,13 @@ const actionWidth = computed(() => {
 async function loadData() {
   if (props.disabled) {
     rows.value = []
+    selectedRows.value = []
     total.value = 0
     return
   }
   loading.value = true
   try {
+    selectedRows.value = []
     const params: Row = { pageNum: pagination.pageNum, pageSize: pagination.pageSize, ...(props.extraParams || {}) }
     const result = await props.loader(params)
     const page = normalizePageResult(result as never, pagination)
@@ -348,6 +365,10 @@ function onRowClick(row: Row) {
   if (props.rowSelectable) {
     emit('select', row)
   }
+}
+
+function handleSelectionChange(rows: Row[]) {
+  selectedRows.value = rows
 }
 
 function rowClassName({ row }: { row: Row }) {
@@ -450,6 +471,18 @@ async function removeRow(row: Row) {
   if (!props.removeHandler) return
   await ElMessageBox.confirm(t('validation.confirmDelete'), t('common.tip'), { type: 'warning' })
   await props.removeHandler(row)
+  ElMessage.success(t('common.success'))
+  await loadData()
+}
+
+async function batchRemoveRows() {
+  if (!props.batchRemoveHandler || !selectedRows.value.length) return
+  await ElMessageBox.confirm(
+    t('validation.confirmBatchDelete', { count: selectedRows.value.length }),
+    t('common.tip'),
+    { type: 'warning' }
+  )
+  await props.batchRemoveHandler([...selectedRows.value])
   ElMessage.success(t('common.success'))
   await loadData()
 }

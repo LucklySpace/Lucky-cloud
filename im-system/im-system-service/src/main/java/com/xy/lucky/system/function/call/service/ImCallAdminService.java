@@ -13,6 +13,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 public class ImCallAdminService {
@@ -43,7 +45,17 @@ public class ImCallAdminService {
     }
 
     @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteCalls(List<Long> ids) {
+        return callRecordMapper.deleteBatchIds(ids) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
     public boolean deleteParticipant(Long id) {
         return callParticipantMapper.deleteById(id) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteParticipants(List<Long> ids) {
+        return callParticipantMapper.deleteBatchIds(ids) > 0;
     }
 }

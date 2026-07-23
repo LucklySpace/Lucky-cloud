@@ -40,7 +40,7 @@ ENV JAVA_OPTS="-Xmx512M -Xms256M -XX:+UseG1GC -XX:MaxGCPauseMillis=200"
 
 
 # 复制 jar 文件到容器中
-COPY target/*.jar app.jar
+COPY im-connect-springboot/target/*.jar app.jar
 
 # 暴露端口（WebSocket）
 EXPOSE 19000 19001 19002

@@ -18,15 +18,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * 冒烟 e2e：离线消息 store → pull 经<b>真实 Redis</b> 往返。
  *
- * <p>验证「上线前最易在新环境炸掉」的一环——Redis 连接 + 序列化 + 离线补投存储的 Lua 弹出路径联通。
+ * <p>验证「上线前最易在新环境炸掉」的一环——Redis 连接 + 序列化 + 离线补投存储的 Lua 拉取/ACK 路径联通。
  * 用与 {@code RedisOfflineMessageService} 生产注入一致的 {@link StringRedisTemplate}（全 String 序列化），
  * 确保测到的是真实序列化行为，而非测试专用配置。
  *
  * <p>门控：仅当 {@code RUN_E2E=true} 时运行（CI 的 e2e job 起 Redis 服务容器后开启）；
  * 本地/PR 默认不设该变量 → 自动跳过，不拖慢快速编译门禁。Redis 地址取自环境变量，缺省连本地。
  *
- * <p>只断言稳健不变量（记录齐全 + payload 完整），不断言离线弹出的细粒度顺序/清空语义
- * （那些走 Lua 边界，另有单测覆盖），使本冒烟作为「基础设施联通」信号稳定可靠。
+ * <p>断言真实 Redis 上的关键可靠性不变量：FIFO、pull 非破坏（模拟 pull 后进程崩溃）、
+ * 仅客户端 ACK 删除。这样 Redis 作为 DB 故障兜底时不会形成“弹出后、入 Outbox 前”丢失窗口。
  */
 @EnabledIfEnvironmentVariable(named = "RUN_E2E", matches = "true")
 class OfflineMessageRedisE2ESmokeTest {
@@ -48,8 +48,18 @@ class OfflineMessageRedisE2ESmokeTest {
 
             assertThat(pulled).hasSize(3);
             assertThat(pulled).extracting(OfflineMessageRecord::messageId)
-                    .containsExactlyInAnyOrder(1L, 2L, 3L);
+                    .containsExactly(1L, 2L, 3L);
             assertThat(pulled).allSatisfy(r -> assertThat(r.payload()).isNotBlank());
+
+            // 模拟 pull 后、写 Outbox 前进程崩溃：再次 pull 仍能读到同一批，不丢。
+            assertThat(service.pull(userId, 10))
+                    .extracting(OfflineMessageRecord::messageId)
+                    .containsExactly(1L, 2L, 3L);
+
+            service.acknowledgeDelivered(userId, "2");
+            assertThat(service.pull(userId, 10))
+                    .extracting(OfflineMessageRecord::messageId)
+                    .containsExactly(1L, 3L);
         } finally {
             template.delete(key);
             connectionFactory.destroy();

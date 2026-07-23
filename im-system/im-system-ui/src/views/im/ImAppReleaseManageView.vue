@@ -242,7 +242,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { Document, Plus, Refresh, Upload } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AdminFormDialog from '@/components/common/AdminFormDialog.vue'
@@ -254,8 +255,14 @@ import { formatBytes } from '@/utils/format'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
+const route = useRoute()
 const appKeyword = ref('')
-const activeTab = ref('versions')
+const releaseTabs = ['versions', 'assets']
+const routeTab = () => {
+  const tab = route.meta?.tab
+  return typeof tab === 'string' && releaseTabs.includes(tab) ? tab : 'versions'
+}
+const activeTab = ref(routeTab())
 const selectedApp = ref<AdminRecord | null>(null)
 const selectedRelease = ref<AdminRecord | null>(null)
 const releaseQuery = reactive({ channel: 'stable' })
@@ -422,19 +429,44 @@ async function removeAsset(row: AdminRecord) {
   await loadAssets()
 }
 
-function openAssetDialog(row: AdminRecord) {
+async function openAssetDialog(row: AdminRecord) {
   assetDialog.row = row
   assetDialog.visible = true
+  if (!row.id) return
+  try {
+    const detail = await imAdminApi.release.assetDetail(String(row.id))
+    assetDialog.row = { ...row, ...(detail || {}) }
+  } catch {
+    assetDialog.row = row
+  }
 }
 
 async function previewLatest() {
   if (!selectedApp.value?.appCode) return
-  const data = await imAdminApi.release.latest(String(selectedApp.value.appCode), releaseQuery.channel)
-  latestDialog.content = JSON.stringify(data, null, 2)
+  const appCode = String(selectedApp.value.appCode)
+  const [genericLatest, tauriLatestJson] = await Promise.allSettled([
+    imAdminApi.release.latest(appCode, { channel: releaseQuery.channel }),
+    imAdminApi.release.latestJson(appCode, releaseQuery.channel)
+  ])
+  latestDialog.content = JSON.stringify(
+    {
+      genericLatest: genericLatest.status === 'fulfilled' ? genericLatest.value : null,
+      tauriLatestJson: tauriLatestJson.status === 'fulfilled' ? tauriLatestJson.value : null
+    },
+    null,
+    2
+  )
   latestDialog.visible = true
 }
 
 onMounted(loadApps)
+
+watch(
+  () => route.meta?.tab,
+  () => {
+    activeTab.value = routeTab()
+  }
+)
 </script>
 
 <style scoped>

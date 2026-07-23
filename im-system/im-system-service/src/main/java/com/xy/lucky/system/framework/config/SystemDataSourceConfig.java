@@ -22,7 +22,11 @@ import javax.sql.DataSource;
 
 @Configuration
 @MapperScan(
-        basePackages = "com.xy.lucky.system.function.rbac.mapper",
+        basePackages = {
+                "com.xy.lucky.system.function.rbac.mapper",
+                "com.xy.lucky.system.function.audit.mapper",
+                "com.xy.lucky.system.function.config.mapper"
+        },
         sqlSessionFactoryRef = "systemSqlSessionFactory",
         sqlSessionTemplateRef = "systemSqlSessionTemplate"
 )

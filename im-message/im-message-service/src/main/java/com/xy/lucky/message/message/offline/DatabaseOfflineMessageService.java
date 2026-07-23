@@ -220,6 +220,9 @@ public class DatabaseOfflineMessageService implements OfflineMessageService {
         } catch (Exception e) {
             log.warn("客户端 ACK 后清理离线消息失败: userId={}, messageId={}", userId, messageId, e);
         }
+        // DB 故障期间可能曾降级写入 Redis；即使 DB 此刻恢复，也必须同时清理兜底记录。
+        // Redis ACK 失败不吞掉：让上游感知失败并重试 ACK，避免兜底记录长期重复补投。
+        redisOfflineMessageService.acknowledgeDelivered(userId, messageId);
     }
 
     private Long parseLongId(String value) {

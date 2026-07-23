@@ -32,7 +32,7 @@ public class AnalyticsAdminService {
         long groupGrowth = count("SELECT COUNT(*) FROM im_group_base WHERE create_time >= ? AND create_time < ? AND deleted = false", today, today.plusDays(1));
         long activeGroups = count("SELECT COUNT(*) FROM im_group_base WHERE group_status = 1 AND deleted = false");
         long fileUploads = count("SELECT COUNT(*) FROM im_oss_file WHERE deleted = false");
-        return new AnalyticsOverviewVo(dau, privateMessages + groupMessages, groupGrowth, activeGroups, fileUploads);
+        return new AnalyticsOverviewVo(dau, privateMessages + groupMessages, privateMessages, groupMessages, groupGrowth, activeGroups, fileUploads);
     }
 
     public Page<AnalyticsDailyVo> pageDaily(PageQuery query) {

@@ -75,6 +75,28 @@ public class BizIdDubboServiceImpl implements ImBizIdDubboService {
         return nextSnowflakeString(BizIdKeys.PRIVATE_MESSAGE);
     }
 
+    /**
+     * 批量发号：与 {@link #nextOfflineMessageIds(int)} 同理，供发送热路径本地预取。
+     */
+    @Override
+    public java.util.List<String> nextPrivateMessageIds(int count) {
+        if (count <= 0) {
+            return java.util.List.of();
+        }
+        IDGen generator = registry.require(IdStrategyType.SNOWFLAKE);
+        java.util.List<String> ids = new java.util.ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            IMetaId metaId = generator.getId(BizIdKeys.PRIVATE_MESSAGE);
+            Long id = metaId == null ? null : metaId.getLongId();
+            if (id == null || id <= 0) {
+                throw new GlobalException(ResultCode.LEAF_ID_GENERATE_FAILED,
+                        "批量生成雪花 ID 失败, key=" + BizIdKeys.PRIVATE_MESSAGE);
+            }
+            ids.add(String.valueOf(id));
+        }
+        return ids;
+    }
+
     @Override
     public String nextGroupMessageId() {
         return nextSnowflakeString(BizIdKeys.GROUP_MESSAGE);

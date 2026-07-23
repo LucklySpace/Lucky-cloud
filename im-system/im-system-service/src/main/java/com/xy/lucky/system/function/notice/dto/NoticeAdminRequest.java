@@ -2,8 +2,13 @@ package com.xy.lucky.system.function.notice.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 public final class NoticeAdminRequest {
     private NoticeAdminRequest() {
@@ -35,6 +40,15 @@ public final class NoticeAdminRequest {
             @Schema(description = "消息时间", type = "string", example = "2026-07-13 10:20:30") LocalDateTime messageTime,
             @Schema(description = "客户端临时消息 ID") String messageTempId,
             @Schema(description = "扩展信息") Object extra
+    ) {
+    }
+
+    @Schema(description = "批量删除通知记录请求")
+    public record BatchDelete(
+            @NotEmpty
+            @Size(max = 500)
+            @Schema(description = "记录 ID 列表，单次最多 500 条")
+            List<@NotNull @Positive Long> ids
     ) {
     }
 }

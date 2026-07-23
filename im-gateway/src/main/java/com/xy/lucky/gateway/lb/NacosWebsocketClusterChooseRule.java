@@ -3,7 +3,11 @@ package com.xy.lucky.gateway.lb;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.cloud.client.ServiceInstance;
-import org.springframework.cloud.client.loadbalancer.*;
+import org.springframework.cloud.client.loadbalancer.DefaultResponse;
+import org.springframework.cloud.client.loadbalancer.EmptyResponse;
+import org.springframework.cloud.client.loadbalancer.Request;
+import org.springframework.cloud.client.loadbalancer.RequestDataContext;
+import org.springframework.cloud.client.loadbalancer.Response;
 import org.springframework.cloud.loadbalancer.core.NoopServiceInstanceListSupplier;
 import org.springframework.cloud.loadbalancer.core.ReactorServiceInstanceLoadBalancer;
 import org.springframework.cloud.loadbalancer.core.ServiceInstanceListSupplier;
@@ -97,7 +101,7 @@ public class NacosWebsocketClusterChooseRule implements ReactorServiceInstanceLo
                 .min(Comparator.comparingInt(this::getConnectionCount))
                 .orElse(instances.get(Math.abs(position.incrementAndGet()) % instances.size()));
 
-        log.info("负载均衡结果：已选实例 {}, 当前连接数 {}", instance.getMetadata().get(IM_BROKER), getConnectionCount(instance));
+        log.debug("负载均衡结果：已选实例 {}, 当前连接数 {}", instance.getMetadata().get(IM_BROKER), getConnectionCount(instance));
         return new DefaultResponse(instance);
     }
 
@@ -126,15 +130,18 @@ public class NacosWebsocketClusterChooseRule implements ReactorServiceInstanceLo
     }
 
     private String extractQueryParam(String query, String param) {
-        if (!StringUtils.hasText(query)) return null;
+        if (!StringUtils.hasText(query)) {
+            return null;
+        }
         try {
             for (String p : query.split("&")) {
-                String[] kv = p.split("=");
+                String[] kv = p.split("=", 2);
                 if (kv.length > 1 && kv[0].equals(param)) {
                     return URLDecoder.decode(kv[1], StandardCharsets.UTF_8);
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            log.debug("解析网关查询参数失败: param={}, query={}", param, query, e);
         }
         return null;
     }

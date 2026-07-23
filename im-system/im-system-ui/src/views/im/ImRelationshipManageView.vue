@@ -36,7 +36,8 @@ const config: ImAdminPageConfig = {
         ],
         save: imAdminApi.relationship.update
       },
-      removeHandler: (row) => imAdminApi.relationship.remove(String(row.id))
+      removeHandler: (row) => imAdminApi.relationship.remove(String(row.id)),
+      batchRemoveHandler: (rows) => imAdminApi.relationship.batchRemove(rows.map((row) => String(row.id)))
     },
     {
       key: 'requests',
@@ -53,7 +54,8 @@ const config: ImAdminPageConfig = {
         { key: 'approve', label: '通过', confirm: '确认通过好友申请？', handler: (row) => imAdminApi.relationship.handleRequest({ id: row.id, status: 1 }) },
         { key: 'reject', label: '拒绝', confirm: '确认拒绝好友申请？', handler: (row) => imAdminApi.relationship.handleRequest({ id: row.id, status: 2 }) }
       ],
-      removeHandler: (row) => imAdminApi.relationship.removeRequest(String(row.id))
+      removeHandler: (row) => imAdminApi.relationship.removeRequest(String(row.id)),
+      batchRemoveHandler: (rows) => imAdminApi.relationship.batchRemoveRequests(rows.map((row) => String(row.id)))
     }
   ]
 }

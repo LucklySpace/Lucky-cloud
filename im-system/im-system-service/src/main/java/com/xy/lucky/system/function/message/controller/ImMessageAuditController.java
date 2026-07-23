@@ -4,6 +4,7 @@ import com.xy.lucky.system.framework.auth.RequirePermission;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.xy.lucky.system.function.message.convert.MessageAdminConvert;
+import com.xy.lucky.system.function.message.dto.MessageAdminRequest;
 import com.xy.lucky.system.function.message.dto.MessageAdminVo;
 import com.xy.lucky.system.function.message.dto.MessageAuditQuery;
 import com.xy.lucky.system.function.message.dto.SessionQuery;
@@ -45,6 +46,12 @@ public class ImMessageAuditController {
         return messageAuditService.deletePrivateMessage(messageId);
     }
 
+    @PostMapping("/private/batch-delete")
+    @Operation(summary = "批量删除私聊消息")
+    public Boolean batchDeletePrivateMessages(@Valid @RequestBody MessageAdminRequest.BatchDelete request) {
+        return messageAuditService.deletePrivateMessages(request.ids());
+    }
+
     @PostMapping("/group/page")
     @Operation(summary = "分页审计群聊消息")
     public Page<MessageAdminVo.GroupMessage> pageGroupMessages(@Valid @RequestBody MessageAuditQuery query) {
@@ -55,6 +62,12 @@ public class ImMessageAuditController {
     @Operation(summary = "删除群聊消息")
     public Boolean deleteGroupMessage(@PathVariable @NotNull @Positive Long messageId) {
         return messageAuditService.deleteGroupMessage(messageId);
+    }
+
+    @PostMapping("/group/batch-delete")
+    @Operation(summary = "批量删除群聊消息")
+    public Boolean batchDeleteGroupMessages(@Valid @RequestBody MessageAdminRequest.BatchDelete request) {
+        return messageAuditService.deleteGroupMessages(request.ids());
     }
 
     @PostMapping("/sessions/page")
@@ -69,6 +82,12 @@ public class ImMessageAuditController {
         return messageAuditService.deleteSession(sessionId);
     }
 
+    @PostMapping("/sessions/batch-delete")
+    @Operation(summary = "批量删除会话")
+    public Boolean batchDeleteSessions(@Valid @RequestBody MessageAdminRequest.BatchDelete request) {
+        return messageAuditService.deleteSessions(request.ids());
+    }
+
     @PostMapping("/offline/page")
     @Operation(summary = "分页查询离线消息")
     public Page<MessageAdminVo.OfflineMessage> pageOfflineMessages(@Valid @RequestBody MessageAuditQuery query) {
@@ -81,6 +100,12 @@ public class ImMessageAuditController {
         return messageAuditService.deleteOfflineMessage(id);
     }
 
+    @PostMapping("/offline/batch-delete")
+    @Operation(summary = "批量删除离线消息")
+    public Boolean batchDeleteOfflineMessages(@Valid @RequestBody MessageAdminRequest.BatchDelete request) {
+        return messageAuditService.deleteOfflineMessages(request.ids());
+    }
+
     @PostMapping("/outbox/page")
     @Operation(summary = "分页查询消息出站事件")
     public Page<MessageAdminVo.Outbox> pageOutbox(@Valid @RequestBody MessageAuditQuery query) {
@@ -91,5 +116,11 @@ public class ImMessageAuditController {
     @Operation(summary = "删除消息出站事件")
     public Boolean deleteOutbox(@PathVariable @NotNull @Positive Long id) {
         return messageAuditService.deleteOutbox(id);
+    }
+
+    @PostMapping("/outbox/batch-delete")
+    @Operation(summary = "批量删除消息出站事件")
+    public Boolean batchDeleteOutbox(@Valid @RequestBody MessageAdminRequest.BatchDelete request) {
+        return messageAuditService.deleteOutbox(request.ids());
     }
 }

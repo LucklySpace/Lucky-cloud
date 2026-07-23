@@ -5,10 +5,10 @@ spring:
       port: 6379
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
-    generate-ddl: true
+    generate-ddl: false
     hibernate:
-      ddl-auto: update
-    show-sql: true
+      ddl-auto: validate  # prod 只校验 schema、不自动改表；建表统一走 deploy/sql 迁移
+    show-sql: false
   #向量库
   datasource:
     url: jdbc:postgresql://${AI_DB_HOST:localhost}:${AI_DB_PORT:35432}/${AI_DB_NAME:postgres}
@@ -41,7 +41,7 @@ lucky:
 
 # TODO: log settings
 logging:
-  config: classpath:logback-plus.xml  #日志配置文件，会在当前项目下去找日志配置文件
+  config: classpath:logback-plus.xml  # 统一日志配置，默认写入 ${LOG_DIR:-${user.home}/logs/lucky-cloud}/<service>
   level:
     com.xy.lucky.*: info
     org.springframework: warn

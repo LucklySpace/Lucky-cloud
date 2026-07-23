@@ -28,6 +28,7 @@ import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * RSA 密钥管理器 - 基于 Nacos 配置中心
@@ -267,8 +268,7 @@ public class RSAKeyProperties {
                 log.info("检测到过期锁，持有者: {}, 过期时间: {}, 正在清除...",
                         lockInfo.get("holder"), expiresAt);
                 configService.removeConfig(LOCK_DATA_ID, group);
-                // 短暂等待确保删除生效
-                Thread.sleep(50);
+                pauseForNacosPropagation(50);
             }
 
             // 尝试写入新锁
@@ -287,7 +287,7 @@ public class RSAKeyProperties {
             }
 
             // 短暂等待后验证是否是自己持有锁（乐观锁验证）
-            Thread.sleep(100);
+            pauseForNacosPropagation(100);
             String verifyContent = configService.getConfig(LOCK_DATA_ID, group, TIMEOUT_MS);
             if (verifyContent != null) {
                 Map<String, Object> verifyLock = new Yaml().load(verifyContent);
@@ -303,6 +303,13 @@ public class RSAKeyProperties {
             log.warn("获取分布式锁异常", e);
             return false;
         }
+    }
+
+    private void pauseForNacosPropagation(long millis) {
+        if (millis <= 0 || Thread.currentThread().isInterrupted()) {
+            return;
+        }
+        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(millis));
     }
 
     /**

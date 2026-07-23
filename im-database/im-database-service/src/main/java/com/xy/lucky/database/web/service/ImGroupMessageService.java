@@ -27,6 +27,11 @@ public class ImGroupMessageService extends ServiceImpl<ImGroupMessageMapper, ImG
     }
 
     @Override
+    public ImGroupMessagePo queryOneBySenderRequest(Long fromId, String messageTempId) {
+        return imGroupMessageMapper.selectBySenderRequest(fromId, messageTempId);
+    }
+
+    @Override
     public Long queryMaxSequenceBySession(Long sessionId) {
         return imGroupMessageMapper.selectMaxSequenceBySession(sessionId);
     }
@@ -34,6 +39,11 @@ public class ImGroupMessageService extends ServiceImpl<ImGroupMessageMapper, ImG
     @Override
     public Boolean create(ImGroupMessagePo messagePo) {
         return super.save(messagePo);
+    }
+
+    @Override
+    public Boolean createIgnoreDuplicateRequest(ImGroupMessagePo messagePo) {
+        return imGroupMessageMapper.insertIgnoreDuplicateRequest(messagePo) > 0;
     }
 
     @Override

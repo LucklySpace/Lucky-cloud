@@ -31,13 +31,31 @@
           <el-radio-button value="list"><el-icon><List /></el-icon></el-radio-button>
           <el-radio-button value="card"><el-icon><Grid /></el-icon></el-radio-button>
         </el-radio-group>
+        <el-button
+          v-if="activeTab.batchRemoveHandler && !showCards"
+          type="danger"
+          plain
+          :icon="Delete"
+          :disabled="!selectedRows.length"
+          @click="batchRemoveRows"
+        >
+          {{ t('common.batchDelete') }}
+        </el-button>
         <el-button v-if="activeTab.form?.creatable" type="primary" :icon="Plus" @click="openCreate">
           {{ activeTab.form.createLabel ? tr(activeTab.form.createLabel) : t('common.create') }}
         </el-button>
         <el-button :icon="Refresh" @click="loadData">{{ t('common.refresh') }}</el-button>
       </AdminListToolbar>
 
-      <AdminTablePanel v-if="!showCards" :data="records" v-loading="loading" stripe>
+      <AdminTablePanel
+        v-if="!showCards"
+        :data="records"
+        v-loading="loading"
+        stripe
+        :row-key="rowKey"
+        @selection-change="handleSelectionChange"
+      >
+        <el-table-column v-if="activeTab.batchRemoveHandler" type="selection" width="48" reserve-selection />
         <el-table-column v-if="activeTab.media?.image" :label="t('common.preview')" width="72">
           <template #default="{ row }">
             <el-image
@@ -124,7 +142,7 @@
     </AdminTableSection>
 
     <el-dialog v-model="detailVisible" :title="t('common.detail')" width="640px" append-to-body destroy-on-close>
-      <div class="im-admin-page__detail-dialog">
+      <div class="im-admin-page__detail-dialog" v-loading="detailLoading">
         <el-descriptions v-if="detailItems.length" :column="1" border size="small">
           <el-descriptions-item v-for="item in detailItems" :key="item.key" :label="item.label">
             <el-tag v-if="item.tagType" :type="item.tagType" size="small">{{ item.value }}</el-tag>
@@ -198,7 +216,7 @@
                 v-else-if="field.type === 'datetime'"
                 v-model="formDialog.model[field.prop]"
                 type="datetime"
-                value-format="YYYY-MM-DDTHH:mm:ss"
+                value-format="YYYY-MM-DD HH:mm:ss"
                 format="YYYY-MM-DD HH:mm:ss"
                 style="width: 100%"
                 :placeholder="field.placeholder || tr(field.label)"
@@ -229,7 +247,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
-import { Document, Grid, List, Picture, Plus, Refresh, RefreshLeft, Search } from '@element-plus/icons-vue'
+import { Delete, Document, Grid, List, Picture, Plus, Refresh, RefreshLeft, Search } from '@element-plus/icons-vue'
 import AdminFormDialog from '@/components/common/AdminFormDialog.vue'
 import AdminListToolbar from '@/components/common/AdminListToolbar.vue'
 import AdminQueryBar from '@/components/common/AdminQueryBar.vue'
@@ -321,6 +339,10 @@ type TabConfig = {
   form?: FormConfig
   /** 删除处理器；配置后出现「删除」行操作。 */
   removeHandler?: (row: AdminRecord) => Promise<unknown>
+  /** 批量删除处理器；配置后出现勾选列和批量删除按钮。 */
+  batchRemoveHandler?: (rows: AdminRecord[]) => Promise<unknown>
+  /** 详情弹窗打开时按行重新拉取完整 VO，适合列表字段被裁剪的场景。 */
+  detailLoader?: (row: AdminRecord) => Promise<AdminRecord>
   rowActions?: RowAction[]
   /** OSS 媒体能力：图片预览 / 卡片-列表切换 / 下载。 */
   media?: MediaConfig
@@ -359,8 +381,10 @@ const pagination = reactive({ pageNum: 1, pageSize: 20, total: 0 })
 const query = reactive<Record<string, string | number | undefined>>({})
 const activeTabKey = ref(forcedTab.value || props.config.tabs[0]?.key || '')
 const records = ref<AdminRecord[]>([])
+const selectedRows = ref<AdminRecord[]>([])
 const loading = ref(false)
 const detailVisible = ref(false)
+const detailLoading = ref(false)
 const detailRow = ref<AdminRecord | null>(null)
 
 // 用户 id→用户名 映射 + 资料弹窗
@@ -522,11 +546,23 @@ const TEXT_KEY: Record<string, string> = {
 }
 
 function tr(text: string) {
-  const key = TEXT_KEY[text]
-  return key && te(key) ? t(key) : text
+  const key = TEXT_KEY[text] || text
+  return te(key) ? t(key) : text
 }
 
 const activeTab = computed(() => props.config.tabs.find((tab) => tab.key === activeTabKey.value) || props.config.tabs[0])
+
+const ROW_KEY_FIELDS = ['id', 'messageId', 'sessionId', 'deviceId', 'noticeId', 'callId', 'roomId', 'fileId', 'objectKey']
+
+function rowKey(row: AdminRecord) {
+  for (const field of ROW_KEY_FIELDS) {
+    const value = row[field]
+    if (value !== null && value !== undefined && value !== '') {
+      return `${field}:${String(value)}`
+    }
+  }
+  return JSON.stringify(row)
+}
 
 /** 单列表页（三级菜单进入）用当前列表名作为页头标题，多 tab 页仍用域标题。 */
 const headerTitle = computed(() => (forcedTab.value ? tr(activeTab.value.label) : tr(props.config.title)))
@@ -659,6 +695,7 @@ function buildQuery(): AdminQuery {
 async function loadData() {
   loading.value = true
   try {
+    selectedRows.value = []
     const result = await activeTab.value.loader(buildQuery())
     if (Array.isArray(result)) {
       records.value = result as AdminRecord[]
@@ -700,8 +737,13 @@ function changeSize(pageSize: number) {
 
 function handleTabChange() {
   viewMode.value = 'list'
+  selectedRows.value = []
   clearRemoteSelectTimers()
   resetQuery()
+}
+
+function handleSelectionChange(rows: AdminRecord[]) {
+  selectedRows.value = rows
 }
 
 function clearRemoteSelectTimers() {
@@ -711,9 +753,20 @@ function clearRemoteSelectTimers() {
   remoteSelectTimers.clear()
 }
 
-function openDetail(row: AdminRecord) {
+async function openDetail(row: AdminRecord) {
   detailRow.value = row
   detailVisible.value = true
+  const loader = activeTab.value.detailLoader
+  if (!loader) {
+    return
+  }
+  detailLoading.value = true
+  try {
+    detailRow.value = await loader(row)
+    resolveUserColumns()
+  } finally {
+    detailLoading.value = false
+  }
 }
 
 /** 按字段类型给出新增时的默认值。 */
@@ -848,6 +901,19 @@ async function removeRow(row: AdminRecord) {
   if (!remove) return
   await ElMessageBox.confirm(t('validation.confirmDelete'), t('common.tip'), { type: 'warning' })
   await remove(row)
+  ElMessage.success(t('common.success'))
+  await loadData()
+}
+
+async function batchRemoveRows() {
+  const remove = activeTab.value.batchRemoveHandler
+  if (!remove || !selectedRows.value.length) return
+  await ElMessageBox.confirm(
+    t('validation.confirmBatchDelete', { count: selectedRows.value.length }),
+    t('common.tip'),
+    { type: 'warning' }
+  )
+  await remove([...selectedRows.value])
   ElMessage.success(t('common.success'))
   await loadData()
 }

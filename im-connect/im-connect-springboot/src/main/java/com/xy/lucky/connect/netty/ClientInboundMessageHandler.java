@@ -3,10 +3,7 @@ package com.xy.lucky.connect.netty;
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.limiter.UpstreamRateLimiter;
 import com.xy.lucky.connect.message.inbound.ClientUpstreamMessageProcessor;
-import com.xy.lucky.connect.message.inbound.InboundDispatcherProperties;
 import com.xy.lucky.connect.message.inbound.InboundMessageDispatcher;
-import com.xy.lucky.connect.mq.RabbitMQService;
-import com.xy.lucky.connect.netty.service.HeartbeatTimeoutWheel;
 import com.xy.lucky.connect.utils.MessageUtils;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMessageType;
@@ -64,27 +61,6 @@ public class ClientInboundMessageHandler extends SimpleChannelInboundHandler<IMe
         this.upstreamRateLimiter = upstreamRateLimiter;
     }
 
-    ClientInboundMessageHandler(HeartbeatTimeoutWheel ignored,
-                                ClientUpstreamMessageProcessor upstreamProcessor,
-                                InboundMessageDispatcher inboundMessageDispatcher) {
-        this(ignored, upstreamProcessor, inboundMessageDispatcher, UpstreamRateLimiter.disabled());
-    }
-
-    ClientInboundMessageHandler(HeartbeatTimeoutWheel ignored,
-                                ClientUpstreamMessageProcessor upstreamProcessor,
-                                InboundMessageDispatcher inboundMessageDispatcher,
-                                UpstreamRateLimiter upstreamRateLimiter) {
-        this(upstreamProcessor, inboundMessageDispatcher, upstreamRateLimiter);
-    }
-
-    ClientInboundMessageHandler(RabbitMQService rabbitMQService, HeartbeatTimeoutWheel heartbeatTimeoutWheel) {
-        this.upstreamProcessor = new ClientUpstreamMessageProcessor(rabbitMQService);
-        InboundDispatcherProperties properties = new InboundDispatcherProperties();
-        properties.setEnabled(false);
-        this.inboundMessageDispatcher = new InboundMessageDispatcher(properties, upstreamProcessor);
-        this.upstreamRateLimiter = UpstreamRateLimiter.disabled();
-    }
-
     @Override
     protected void channelRead0(ChannelHandlerContext ctx, IMessageWrap<Object> message) {
         if (message == null || message.getCode() == null) {
@@ -139,9 +115,12 @@ public class ClientInboundMessageHandler extends SimpleChannelInboundHandler<IMe
             metadata = new HashMap<>(4);
             message.setMetadata(metadata);
         }
-        metadata.putIfAbsent("fromId", userId);
+        // fromId/brokerId 都是服务端权威字段，客户端同名 metadata 必须无条件覆盖。
+        metadata.put("fromId", userId);
         if (StringUtils.hasText(brokerId)) {
-            metadata.putIfAbsent("brokerId", brokerId);
+            metadata.put("brokerId", brokerId);
+        } else {
+            metadata.remove("brokerId");
         }
 
         message.setToken(null);

@@ -25,6 +25,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -93,6 +94,10 @@ public class ApiSignFilter implements GlobalFilter, Ordered {
             try {
                 Map<?, ?> jsonMap = JacksonUtils.toObj(body, Map.class);
                 if (jsonMap != null) {
+                    if (containsComplexValue(jsonMap)) {
+                        log.warn("签名请求包含未纳入旧版签名规范的复杂 JSON 字段，拒绝请求");
+                        return Mono.just(false);
+                    }
                     jsonMap.forEach((k, v) -> allParams.put(String.valueOf(k), v));
                 }
             } catch (Exception e) {
@@ -117,21 +122,27 @@ public class ApiSignFilter implements GlobalFilter, Ordered {
         }
 
         String nonceKey = "gw:sign:nonce:" + appId + ":" + nonce;
-        return reactiveStringRedisTemplate.opsForValue()
-                .setIfAbsent(nonceKey, "1", Duration.ofSeconds(properties.getSign().getExpireTimeSeconds()))
-                .flatMap(saved -> {
-                    if (Boolean.FALSE.equals(saved)) {
-                        log.warn("重复请求：Nonce 已存在 - {}", nonce);
-                        return Mono.just(false);
-                    }
-                    return getSecret(appId).map(secret -> {
-                        if (!StringUtils.hasText(secret)) {
+        return getSecret(appId).flatMap(secret -> {
+            if (!StringUtils.hasText(secret)) {
+                return Mono.just(false);
+            }
+            String calculated = SignUtils.calculateSign(allParams, secret);
+            boolean signatureValid = MessageDigest.isEqual(
+                    sign.toUpperCase(java.util.Locale.ROOT).getBytes(StandardCharsets.US_ASCII),
+                    calculated.toUpperCase(java.util.Locale.ROOT).getBytes(StandardCharsets.US_ASCII));
+            if (!signatureValid) {
+                return Mono.just(false);
+            }
+            return reactiveStringRedisTemplate.opsForValue()
+                    .setIfAbsent(nonceKey, "1", Duration.ofSeconds(properties.getSign().getExpireTimeSeconds()))
+                    .map(saved -> {
+                        if (Boolean.FALSE.equals(saved)) {
+                            log.warn("重复请求：Nonce 已存在 - {}", nonce);
                             return false;
                         }
-                        String calculated = SignUtils.calculateSign(allParams, secret);
-                        return sign.equalsIgnoreCase(calculated);
+                        return true;
                     });
-                });
+        });
     }
 
     private Mono<String> getSecret(String appId) {
@@ -142,6 +153,11 @@ public class ApiSignFilter implements GlobalFilter, Ordered {
     private boolean isJsonRequest(ServerHttpRequest request) {
         MediaType contentType = request.getHeaders().getContentType();
         return contentType != null && MediaType.APPLICATION_JSON.isCompatibleWith(contentType);
+    }
+
+    private boolean containsComplexValue(Map<?, ?> values) {
+        return values.values().stream().anyMatch(value -> value instanceof Map<?, ?>
+                || value instanceof Iterable<?> || (value != null && value.getClass().isArray()));
     }
 
     private long parseLong(String val) {

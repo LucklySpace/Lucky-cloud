@@ -15,17 +15,18 @@ import com.xy.lucky.business.notification.NotificationEventType;
 import com.xy.lucky.business.repository.user.UserProfileRepository;
 import com.xy.lucky.business.service.UserService;
 import com.xy.lucky.domain.po.ImUserDataPo;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.net.URI;
+import java.net.URISyntaxException;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class UserServiceImpl implements UserService {
 
     private static final String LOCK_PREFIX = "lock:user:";
@@ -34,6 +35,21 @@ public class UserServiceImpl implements UserService {
     private final UserProfileRepository userProfileRepository;
     private final UserMapper userMapper;
     private final NotificationCenter notificationCenter;
+
+    @Autowired
+    public UserServiceImpl(LockExecutor lockExecutor, UserProfileRepository userProfileRepository,
+                           UserMapper userMapper, NotificationCenter notificationCenter) {
+        this.lockExecutor = lockExecutor;
+        this.userProfileRepository = userProfileRepository;
+        this.userMapper = userMapper;
+        this.notificationCenter = notificationCenter;
+    }
+
+    /** 保持旧测试/调用方的三参数构造兼容；Spring 生产注入上面的四参数构造。 */
+    public UserServiceImpl(LockExecutor lockExecutor, UserProfileRepository userProfileRepository,
+                           UserMapper userMapper) {
+        this(lockExecutor, userProfileRepository, userMapper, null);
+    }
 
     @Override
     public UserProfileListVo list(UserListDto request) {
@@ -55,6 +71,7 @@ public class UserServiceImpl implements UserService {
 
     @Override
     public UserProfileVo create(UserCreateDto request) {
+        validatePersistableAvatar(request.getAvatar());
         ImUserDataPo po = userMapper.toImUserDataPo(request);
         if (!userProfileRepository.create(po)) {
             throw new MessageException(ResultCode.USER_OPERATION_FAILED, "创建用户失败");
@@ -84,7 +101,7 @@ public class UserServiceImpl implements UserService {
 
     /** 本人资料变更 → 只广播给本人其它端（与好友/群备注同属「多端同步族」）。失败只告警。 */
     private void notifyProfileUpdated(Long userId) {
-        if (userId == null) {
+        if (userId == null || notificationCenter == null) {
             return;
         }
         try {
@@ -104,10 +121,21 @@ public class UserServiceImpl implements UserService {
         if (avatar == null || avatar.isBlank()) {
             return;
         }
-        String normalized = avatar.trim().toLowerCase();
+        String normalized = avatar.trim().toLowerCase(java.util.Locale.ROOT);
         boolean ephemeral = EPHEMERAL_AVATAR_PREFIXES.stream().anyMatch(normalized::startsWith);
         if (ephemeral) {
             throw new MessageException(ResultCode.PARAM_ERROR, "头像地址必须为OSS持久化地址");
+        }
+        try {
+            URI uri = new URI(avatar.trim());
+            String scheme = uri.getScheme();
+            if (!("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
+                    || uri.getHost() == null || uri.getUserInfo() != null
+                    || uri.getRawQuery() != null || uri.getRawFragment() != null) {
+                throw new MessageException(ResultCode.PARAM_ERROR, "头像地址格式不安全");
+            }
+        } catch (URISyntaxException e) {
+            throw new MessageException(ResultCode.PARAM_ERROR, "头像地址格式非法");
         }
     }
 

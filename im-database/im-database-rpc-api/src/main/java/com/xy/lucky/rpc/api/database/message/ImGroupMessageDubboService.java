@@ -33,12 +33,29 @@ public interface ImGroupMessageDubboService {
     ImGroupMessagePo queryOne(Long messageId);
 
     /**
+     * 按发送人和客户端请求 ID 查询群消息，用于发送重试幂等。
+     *
+     * @param fromId        发送人 ID
+     * @param messageTempId 客户端请求 ID（历史字段名）
+     * @return 已持久化消息，不存在返回 null
+     */
+    ImGroupMessagePo queryOneBySenderRequest(Long fromId, String messageTempId);
+
+    /**
      * 插入消息
      *
      * @param messagePo 消息
      * @return 是否成功
      */
     Boolean create(ImGroupMessagePo messagePo);
+
+    /**
+     * 按 from_id + message_temp_id 幂等插入群消息。
+     *
+     * @param messagePo 消息
+     * @return true=新插入；false=同一发送请求已存在
+     */
+    Boolean createIgnoreDuplicateRequest(ImGroupMessagePo messagePo);
 
     Boolean createBatch(List<ImGroupMessagePo> messagePoList);
 

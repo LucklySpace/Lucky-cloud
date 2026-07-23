@@ -24,9 +24,13 @@ CREATE TABLE "public"."im_app" (
     "updater"     varchar(64)   COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
     "update_time" timestamp(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "deleted"     bool          NOT NULL DEFAULT false,
-    CONSTRAINT "pk_im_app" PRIMARY KEY ("id")
+    CONSTRAINT "pk_im_app" PRIMARY KEY ("id"),
+    CONSTRAINT "ck_im_app_type" CHECK ("app_type" IN ('desktop', 'mobile', 'web', 'server', 'cli')),
+    CONSTRAINT "ck_im_app_status" CHECK ("status" IN (0, 1))
 );
 COMMENT ON TABLE "public"."im_app" IS '应用（可发布的客户端）';
+COMMENT ON CONSTRAINT "ck_im_app_type" ON "public"."im_app" IS '应用形态枚举约束';
+COMMENT ON CONSTRAINT "ck_im_app_status" ON "public"."im_app" IS '应用状态枚举约束';
 COMMENT ON COLUMN "public"."im_app"."id" IS '主键ID（自增）';
 COMMENT ON COLUMN "public"."im_app"."app_code" IS '应用编码（未删除内唯一）';
 COMMENT ON COLUMN "public"."im_app"."app_name" IS '应用名称';
@@ -77,9 +81,15 @@ CREATE TABLE "public"."im_app_release" (
     "updater"          varchar(64)   COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
     "update_time"      timestamp(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "deleted"          bool          NOT NULL DEFAULT false,
-    CONSTRAINT "pk_im_app_release" PRIMARY KEY ("id")
+    CONSTRAINT "pk_im_app_release" PRIMARY KEY ("id"),
+    CONSTRAINT "ck_im_app_release_channel" CHECK ("channel" IN ('stable', 'beta', 'alpha', 'canary', 'nightly', 'internal', 'store')),
+    CONSTRAINT "ck_im_app_release_status" CHECK ("release_status" IN (0, 1, 2, 3)),
+    CONSTRAINT "ck_im_app_release_rollout" CHECK ("rollout_percent" BETWEEN 0 AND 100)
 );
 COMMENT ON TABLE "public"."im_app_release" IS '应用版本发布';
+COMMENT ON CONSTRAINT "ck_im_app_release_channel" ON "public"."im_app_release" IS '发布渠道枚举约束';
+COMMENT ON CONSTRAINT "ck_im_app_release_status" ON "public"."im_app_release" IS '发布状态枚举约束';
+COMMENT ON CONSTRAINT "ck_im_app_release_rollout" ON "public"."im_app_release" IS '灰度比例范围约束';
 COMMENT ON COLUMN "public"."im_app_release"."id" IS '主键ID（自增）';
 COMMENT ON COLUMN "public"."im_app_release"."app_id" IS '所属应用ID';
 COMMENT ON COLUMN "public"."im_app_release"."version" IS '版本号（同应用+渠道内唯一，如 1.2.0）';
@@ -145,9 +155,27 @@ CREATE TABLE "public"."im_app_release_asset" (
     "updater"           varchar(64)   COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
     "update_time"       timestamp(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "deleted"           bool          NOT NULL DEFAULT false,
-    CONSTRAINT "pk_im_app_release_asset" PRIMARY KEY ("id")
+    CONSTRAINT "pk_im_app_release_asset" PRIMARY KEY ("id"),
+    CONSTRAINT "ck_im_app_release_asset_platform" CHECK ("platform" IN ('generic', 'windows', 'macos', 'darwin', 'linux', 'android', 'ios', 'web')),
+    CONSTRAINT "ck_im_app_release_asset_arch" CHECK ("arch" IN ('noarch', 'universal', 'x86', 'x64', 'x86_64', 'amd64', 'arm', 'armv7', 'armeabi-v7a', 'arm64', 'aarch64', 'arm64-v8a')),
+    CONSTRAINT "ck_im_app_release_asset_kind" CHECK ("asset_kind" IN ('installer', 'mobile_package', 'manifest', 'updater', 'symbol', 'source', 'signature', 'other')),
+    CONSTRAINT "ck_im_app_release_asset_distribution" CHECK ("distribution_type" IN ('generic', 'tauri', 'flutter', 'android', 'ios', 'desktop', 'store', 'enterprise', 'internal')),
+    CONSTRAINT "ck_im_app_release_asset_package" CHECK ("package_type" IS NULL OR "package_type" IN ('apk', 'aab', 'ipa', 'xcarchive', 'plist', 'exe', 'msi', 'dmg', 'pkg', 'appimage', 'deb', 'rpm', 'zip', 'tar.gz', 'tgz', 'json', 'yml', 'yaml', 'sig', 'sha256', 'txt')),
+    CONSTRAINT "ck_im_app_release_asset_checksum" CHECK ("checksum_type" IN ('sha256', 'md5')),
+    CONSTRAINT "ck_im_app_release_asset_size" CHECK ("file_size" IS NULL OR "file_size" >= 0),
+    CONSTRAINT "ck_im_app_release_asset_download" CHECK ("download_count" >= 0),
+    CONSTRAINT "ck_im_app_release_asset_status" CHECK ("status" IN (0, 1))
 );
 COMMENT ON TABLE "public"."im_app_release_asset" IS '版本安装包资产';
+COMMENT ON CONSTRAINT "ck_im_app_release_asset_platform" ON "public"."im_app_release_asset" IS '发布资产平台枚举约束';
+COMMENT ON CONSTRAINT "ck_im_app_release_asset_arch" ON "public"."im_app_release_asset" IS '发布资产 CPU 架构枚举约束';
+COMMENT ON CONSTRAINT "ck_im_app_release_asset_kind" ON "public"."im_app_release_asset" IS '发布资产类型枚举约束';
+COMMENT ON CONSTRAINT "ck_im_app_release_asset_distribution" ON "public"."im_app_release_asset" IS '发布资产分发类型枚举约束';
+COMMENT ON CONSTRAINT "ck_im_app_release_asset_package" ON "public"."im_app_release_asset" IS '发布资产包格式枚举约束';
+COMMENT ON CONSTRAINT "ck_im_app_release_asset_checksum" ON "public"."im_app_release_asset" IS '发布资产校验算法枚举约束';
+COMMENT ON CONSTRAINT "ck_im_app_release_asset_size" ON "public"."im_app_release_asset" IS '发布资产文件大小非负约束';
+COMMENT ON CONSTRAINT "ck_im_app_release_asset_download" ON "public"."im_app_release_asset" IS '发布资产下载次数非负约束';
+COMMENT ON CONSTRAINT "ck_im_app_release_asset_status" ON "public"."im_app_release_asset" IS '发布资产状态枚举约束';
 COMMENT ON COLUMN "public"."im_app_release_asset"."id" IS '主键ID（自增）';
 COMMENT ON COLUMN "public"."im_app_release_asset"."app_id" IS '所属应用ID';
 COMMENT ON COLUMN "public"."im_app_release_asset"."release_id" IS '所属版本ID';
@@ -175,10 +203,12 @@ COMMENT ON COLUMN "public"."im_app_release_asset"."create_time" IS '创建时间
 COMMENT ON COLUMN "public"."im_app_release_asset"."updater" IS '更新者';
 COMMENT ON COLUMN "public"."im_app_release_asset"."update_time" IS '更新时间';
 COMMENT ON COLUMN "public"."im_app_release_asset"."deleted" IS '是否删除（软删除）';
-CREATE UNIQUE INDEX "uk_im_app_release_asset_target" ON "public"."im_app_release_asset" ("release_id", "target", "package_type") WHERE "deleted" = false;
-COMMENT ON INDEX "public"."uk_im_app_release_asset_target" IS '同版本同目标同包格式唯一（未删除内）';
+CREATE UNIQUE INDEX "uk_im_app_release_asset_target" ON "public"."im_app_release_asset" ("release_id", "target", "package_type", COALESCE("variant", ''::character varying)) WHERE "deleted" = false;
+COMMENT ON INDEX "public"."uk_im_app_release_asset_target" IS '同版本同目标同包格式同变体唯一（未删除内）';
 CREATE INDEX "idx_im_app_release_asset_app" ON "public"."im_app_release_asset" ("app_id", "release_id", "status") WHERE "deleted" = false;
 COMMENT ON INDEX "public"."idx_im_app_release_asset_app" IS '按应用+版本查可用资产索引';
+CREATE INDEX "idx_im_app_release_asset_checksum" ON "public"."im_app_release_asset" ("checksum_type", "checksum") WHERE "deleted" = false AND "checksum" IS NOT NULL;
+COMMENT ON INDEX "public"."idx_im_app_release_asset_checksum" IS '按文件校验值查重与追踪索引';
 
 -- ----------------------------
 -- Table structure for im_app_release_download（下载埋点：仅追加，用于统计，不软删）
@@ -214,3 +244,5 @@ CREATE INDEX "idx_im_app_release_download_release" ON "public"."im_app_release_d
 COMMENT ON INDEX "public"."idx_im_app_release_download_release" IS '按版本统计下载索引';
 CREATE INDEX "idx_im_app_release_download_app" ON "public"."im_app_release_download" ("app_id", "channel", "create_time" DESC);
 COMMENT ON INDEX "public"."idx_im_app_release_download_app" IS '按应用+渠道统计下载索引';
+CREATE INDEX "idx_im_app_release_download_asset" ON "public"."im_app_release_download" ("asset_id", "create_time" DESC);
+COMMENT ON INDEX "public"."idx_im_app_release_download_asset" IS '按资产统计下载索引';

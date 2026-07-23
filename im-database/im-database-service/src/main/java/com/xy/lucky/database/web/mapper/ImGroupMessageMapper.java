@@ -20,6 +20,10 @@ public interface ImGroupMessageMapper extends BaseMapper<ImGroupMessagePo> {
 
     Long selectMaxSequenceBySession(@Param("sessionId") Long sessionId);
 
-}
+    ImGroupMessagePo selectBySenderRequest(@Param("fromId") Long fromId,
+                                           @Param("messageTempId") String messageTempId);
 
+    int insertIgnoreDuplicateRequest(ImGroupMessagePo messagePo);
+
+}
 

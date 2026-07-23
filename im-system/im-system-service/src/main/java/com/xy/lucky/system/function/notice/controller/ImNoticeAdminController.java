@@ -58,10 +58,22 @@ public class ImNoticeAdminController {
         return noticeAdminService.deleteNotice(noticeId);
     }
 
+    @PostMapping("/batch-delete")
+    @Operation(summary = "批量删除系统通知")
+    public Boolean batchDeleteNotices(@Valid @RequestBody NoticeAdminRequest.BatchDelete request) {
+        return noticeAdminService.deleteNotices(request.ids());
+    }
+
     @PostMapping("/receipts/page")
     @Operation(summary = "分页查询系统通知用户回执")
     public Page<NoticeAdminVo.Receipt> pageNoticeReceipts(@Valid @RequestBody NoticeQuery query) {
         return noticeAdminConvert.toReceiptPage(noticeAdminService.pageNoticeReceipts(query));
+    }
+
+    @PostMapping("/receipts/batch-delete")
+    @Operation(summary = "批量删除系统通知回执")
+    public Boolean batchDeleteNoticeReceipts(@Valid @RequestBody NoticeAdminRequest.BatchDelete request) {
+        return noticeAdminService.deleteNoticeReceipts(request.ids());
     }
 
     @PostMapping("/system-messages/page")
@@ -80,5 +92,11 @@ public class ImNoticeAdminController {
     @Operation(summary = "删除系统消息")
     public Boolean deleteSystemMessage(@PathVariable @NotNull Long messageId) {
         return noticeAdminService.deleteSystemMessage(messageId);
+    }
+
+    @PostMapping("/system-messages/batch-delete")
+    @Operation(summary = "批量删除系统消息")
+    public Boolean batchDeleteSystemMessages(@Valid @RequestBody NoticeAdminRequest.BatchDelete request) {
+        return noticeAdminService.deleteSystemMessages(request.ids());
     }
 }

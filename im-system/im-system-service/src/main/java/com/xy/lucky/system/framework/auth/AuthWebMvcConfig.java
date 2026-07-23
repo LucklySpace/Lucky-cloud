@@ -31,11 +31,15 @@ public class AuthWebMvcConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(adminPermissionInterceptor)
                 .addPathPatterns("/api/**")
+                .addPathPatterns("/auth/**", "/system/auth/**")
                 .excludePathPatterns(
                         "/actuator/**",
                         "/v3/api-docs/**",
                         "/swagger-ui/**",
-                        "/swagger-ui.html"
+                        "/swagger-ui.html",
+                        "/auth/api/v1/auth/login",
+                        "/system/auth/api/v1/auth/login",
+                        "/api/*/system/client-config"
                 );
     }
 

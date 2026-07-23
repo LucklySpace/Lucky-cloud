@@ -14,6 +14,7 @@ Usage:
 Actions:
   up              Start Docker infrastructure and initialize PostgreSQL data volume (default)
   infra           Start infrastructure only
+  kafka           Start Kafka only and initialize IM topics
   config          Publish Nacos config only
   status          Show compose service status
   logs            Follow compose logs
@@ -59,7 +60,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "${ACTION}" in
-  up|infra|config|status|logs|down) ;;
+  up|infra|kafka|config|status|logs|down) ;;
   *)
     echo "Unsupported action: ${ACTION}" >&2
     usage >&2
@@ -117,10 +118,33 @@ wait_http() {
   return 1
 }
 
+wait_kafka() {
+  local attempts="${1:-60}"
+  local i
+  for ((i = 1; i <= attempts; i++)); do
+    if compose exec -T kafka /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 >/dev/null 2>&1; then
+      echo "Kafka is ready."
+      return 0
+    fi
+    sleep 2
+  done
+  echo "Timed out waiting for Kafka." >&2
+  return 1
+}
+
 start_infra() {
   echo "Starting infrastructure..."
-  compose up -d redis postgres minio nacos rabbitmq
+  compose up -d redis postgres minio nacos rabbitmq kafka
   wait_http "Nacos" "http://127.0.0.1:8080/v3/console/health/readiness" 90
+  wait_kafka 90
+  compose up kafka-init
+}
+
+start_kafka() {
+  echo "Starting Kafka..."
+  compose up -d kafka
+  wait_kafka 90
+  compose up kafka-init
 }
 
 publish_config() {
@@ -139,6 +163,10 @@ case "${ACTION}" in
   infra)
     start_infra
     compose ps
+    ;;
+  kafka)
+    start_kafka
+    compose ps kafka kafka-init
     ;;
   config)
     publish_config

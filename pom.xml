@@ -84,8 +84,7 @@
         <!-- JSON 处理（Jackson） -->
         <jackson.version>2.19.4</jackson.version>
 
-        <!-- 日志与 APM -->
-        <slf4j.version>1.7.25</slf4j.version>
+        <!-- 日志与 APM：SLF4J / Logback 版本统一由 Spring Boot BOM 管理 -->
         <skywalking.version>8.0.1</skywalking.version>
 
         <!-- 常用工具库 -->
@@ -881,6 +880,25 @@
                 <version>${revision}</version>
             </dependency>
 
+            <!-- 音视频通话信令模块 -->
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-live</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-live-rpc-api</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-live-service</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
             <!-- 连接服务模块 -->
             <dependency>
                 <groupId>com.xy.lucky</groupId>
@@ -907,6 +925,8 @@
                     <include>**/*.properties</include>
                     <include>**/*.imports</include>
                     <include>**/*.factories</include>
+                    <!-- Dubbo 序列化白名单（security/serialize.allowlist）：漏拷会在 STRICT 模式拒序列化 -->
+                    <include>**/*.allowlist</include>
                     <include>**/*.xml</include>
                     <include>**/*.js</include>
                     <include>**/*.css</include>

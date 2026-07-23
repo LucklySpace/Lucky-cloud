@@ -3,6 +3,7 @@ package com.xy.lucky.system.function.rbac.controller;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.xy.lucky.system.framework.auth.AdminPasswordHashService;
 import com.xy.lucky.system.framework.auth.AdminPermissionService;
+import com.xy.lucky.system.framework.auth.AdminLoginRateLimiter;
 import com.xy.lucky.system.framework.auth.AdminSecurityContext;
 import com.xy.lucky.system.framework.auth.JwtAdminTokenService;
 import com.xy.lucky.system.function.rbac.domain.SysRolePo;
@@ -53,16 +54,25 @@ public class SystemAuthController {
     private final JwtAdminTokenService tokenService;
     private final AdminPasswordHashService passwordHashService;
     private final AuthLoginDeviceService loginDeviceService;
+    private final AdminLoginRateLimiter loginRateLimiter;
 
     @PostMapping("/login")
     @Operation(summary = "系统后台登录")
     public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest servletRequest) {
+        loginRateLimiter.check(request.email(), servletRequest.getRemoteAddr());
         SysUserPo user = userMapper.selectOne(new LambdaQueryWrapper<SysUserPo>()
                 .eq(SysUserPo::getDeleted, 0)
                 .and(q -> q.eq(SysUserPo::getEmail, request.email()).or().eq(SysUserPo::getUsername, request.email()))
                 .last("limit 1"));
-        if (user == null || !Objects.equals(user.getStatus(), 1) || !Objects.equals(user.getPasswordHash(), passwordHashService.sha256(request.password()))) {
+        if (user == null || !Objects.equals(user.getStatus(), 1)
+                || !passwordHashService.matches(request.password(), user.getPasswordHash())) {
+            loginRateLimiter.recordFailure(request.email(), servletRequest.getRemoteAddr());
             throw new SecurityException("账号或密码错误");
+        }
+        if (passwordHashService.isLegacy(user.getPasswordHash())) {
+            user.setPasswordHash(passwordHashService.encode(request.password()));
+            user.setUpdatedAt(OffsetDateTime.now());
+            userMapper.updateById(user);
         }
         List<String> permissions = permissionService.loadPermissions(user.getId()).stream().toList();
         List<String> roles = rolesByUser(user.getId()).stream().map(SysRolePo::getCode).toList();
@@ -109,7 +119,9 @@ public class SystemAuthController {
                 new PermissionCatalogEntry("im:push", "离线推送管理"),
                 new PermissionCatalogEntry("system:user", "系统用户"),
                 new PermissionCatalogEntry("system:role", "系统角色"),
-                new PermissionCatalogEntry("system:menu", "系统菜单")
+                new PermissionCatalogEntry("system:menu", "系统菜单"),
+                new PermissionCatalogEntry("system:config", "系统参数"),
+                new PermissionCatalogEntry("system:audit", "审计日志")
         );
     }
 
@@ -121,10 +133,10 @@ public class SystemAuthController {
             throw new IllegalArgumentException("两次输入的密码不一致");
         }
         SysUserPo user = userMapper.selectById(currentUserId(request));
-        if (user == null || !Objects.equals(user.getPasswordHash(), passwordHashService.sha256(body.oldPassword()))) {
+        if (user == null || !passwordHashService.matches(body.oldPassword(), user.getPasswordHash())) {
             throw new SecurityException("旧密码错误");
         }
-        user.setPasswordHash(passwordHashService.sha256(body.newPassword()));
+        user.setPasswordHash(passwordHashService.encode(body.newPassword()));
         user.setTokenVersion(user.getTokenVersion() == null ? 1 : user.getTokenVersion() + 1);
         user.setUpdatedAt(OffsetDateTime.now());
         userMapper.updateById(user);

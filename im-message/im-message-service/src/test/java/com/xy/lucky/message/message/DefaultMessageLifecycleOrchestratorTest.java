@@ -11,13 +11,10 @@ import com.xy.lucky.message.message.offline.OfflineMessageRecord;
 import com.xy.lucky.message.message.offline.PendingOfflineMessage;
 import com.xy.lucky.message.message.offline.OfflineMessageService;
 import com.xy.lucky.message.message.outbox.OutboxRecordService;
+import com.xy.lucky.message.mq.BrokerPublishResult;
+import com.xy.lucky.message.mq.MessageBrokerPublisher;
 import com.xy.lucky.message.push.OfflinePushTrigger;
 import com.xy.lucky.message.utils.RedisUtil;
-import com.xy.lucky.mq.rabbit.core.RabbitTemplateFactory;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.amqp.core.Message;
-import org.springframework.amqp.core.ReturnedMessage;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -46,6 +43,7 @@ import org.mockito.ArgumentCaptor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -57,9 +55,7 @@ class DefaultMessageLifecycleOrchestratorTest {
     @Mock
     private RedisUtil redisUtil;
     @Mock
-    private RabbitTemplateFactory rabbitTemplateFactory;
-    @Mock
-    private RabbitTemplate rabbitTemplate;
+    private MessageBrokerPublisher messageBrokerPublisher;
     @Mock
     private OfflineMessageService offlineMessageService;
     @Mock
@@ -78,7 +74,7 @@ class DefaultMessageLifecycleOrchestratorTest {
         scheduledExecutor = Executors.newSingleThreadScheduledExecutor();
         orchestrator = new DefaultMessageLifecycleOrchestrator(
                 redisUtil,
-                rabbitTemplateFactory,
+                messageBrokerPublisher,
                 offlineMessageService,
                 outboxRecordService,
                 messageMetricsRecorder,
@@ -88,10 +84,9 @@ class DefaultMessageLifecycleOrchestratorTest {
         );
         ReflectionTestUtils.setField(orchestrator, "workerSize", 4);
         ReflectionTestUtils.setField(orchestrator, "queueCapacity", 100);
-        // rabbitTemplate 只在 @PostConstruct init() 里由 factory 创建，而本测试不跑 init()
-        //（分发队列走 ensureDispatchQueues 懒加载绕开了它）。直发 broker 的路径
-        // （pushRealtimeToUser / forceLogoutDevice）用它，故这里直接注入。
-        ReflectionTestUtils.setField(orchestrator, "rabbitTemplate", rabbitTemplate);
+        lenient().when(messageBrokerPublisher.connectDownlinkDestination(anyString()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        lenient().when(messageBrokerPublisher.transport()).thenReturn("test");
     }
 
     @AfterEach
@@ -205,10 +200,10 @@ class DefaultMessageLifecycleOrchestratorTest {
         orchestrator.forceLogoutDevice("u1", "mac");
 
         ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
-        ArgumentCaptor<String> routingKey = ArgumentCaptor.forClass(String.class);
-        verify(rabbitTemplate, times(2))
-                .convertAndSend(eq(IMConstant.MQ_EXCHANGE_NAME), routingKey.capture(), payload.capture());
-        assertThat(routingKey.getAllValues()).containsExactlyInAnyOrder("broker-1", "broker-2");
+        ArgumentCaptor<String> destination = ArgumentCaptor.forClass(String.class);
+        verify(messageBrokerPublisher, times(2))
+                .publish(destination.capture(), eq("u1"), payload.capture());
+        assertThat(destination.getAllValues()).containsExactlyInAnyOrder("broker-1", "broker-2");
         // payload 必须带 deviceType，否则 connect 侧的 removeChannel 不知道踢哪个端
         assertThat(payload.getValue()).contains("\"deviceType\":\"mac\"");
         assertThat(payload.getValue()).contains(String.valueOf(IMessageType.FORCE_LOGOUT.getCode()));
@@ -218,7 +213,7 @@ class DefaultMessageLifecycleOrchestratorTest {
     void forceLogoutDeviceShouldDoNothingWhenUserOffline() {
         when(redisUtil.get(IMConstant.USER_CACHE_PREFIX + "u1")).thenReturn(null);
         orchestrator.forceLogoutDevice("u1", "mac");
-        verify(rabbitTemplate, never()).convertAndSend(anyString(), anyString(), anyString());
+        verify(messageBrokerPublisher, never()).publish(anyString(), anyString(), anyString());
     }
 
     /** 旧数据兼容：driver 未携带 brokerId 时，回退到用户级 brokerId（单端语义，与改造前一致）。 */
@@ -255,6 +250,23 @@ class DefaultMessageLifecycleOrchestratorTest {
         verify(offlineMessageService).ack(eq("u1"), anyList());
     }
 
+    /** Redis 兜底是非破坏 pull；满批时不能继续翻页，否则会在一次重连里重复下发同一批。 */
+    @Test
+    void replayRedisFallbackFullBatchShouldStopAfterOnePull() {
+        IMRegisterUser onlineUser = new IMRegisterUser().setUserId("u1").setBrokerId("broker-1");
+        when(redisUtil.get(IMConstant.USER_CACHE_PREFIX + "u1")).thenReturn(onlineUser);
+        List<OfflineMessageRecord> redisRecords = java.util.stream.LongStream.rangeClosed(1, 200)
+                .mapToObj(id -> OfflineMessageRecord.builder()
+                        .messageId(id).messageType(1).payload("{}").build())
+                .toList();
+        when(offlineMessageService.pull("u1", 200)).thenReturn(redisRecords);
+
+        orchestrator.replayOfflineMessages("u1");
+
+        verify(offlineMessageService, times(1)).pull("u1", 200);
+        assertThat(queuedTasks()).hasSize(200);
+    }
+
     @Test
     void acknowledgeShouldRemoveFromOfflineQueue() {
         orchestrator.acknowledge("m1", "u1");
@@ -284,8 +296,7 @@ class DefaultMessageLifecycleOrchestratorTest {
         ReflectionTestUtils.setField(orchestrator, "maxRetry", 3);
         ReflectionTestUtils.setField(orchestrator, "retryDelayMs", 100L);
 
-        orchestrator.onConfirm(dispatchTask(), new CorrelationData("c1"), null,
-                new java.util.concurrent.TimeoutException("timeout"));
+        orchestrator.onConfirm(dispatchTask(), null, new java.util.concurrent.TimeoutException("timeout"));
 
         verify(outboxRecordService).markPendingForRetry(eq(1L), eq(5000L), eq(1), anyLong(), contains("broker confirm timeout"));
     }
@@ -299,12 +310,7 @@ class DefaultMessageLifecycleOrchestratorTest {
         ReflectionTestUtils.setField(orchestrator, "maxRetry", 3);
         ReflectionTestUtils.setField(orchestrator, "retryDelayMs", 100L);
 
-        CorrelationData cd = new CorrelationData("c1");
-        cd.setReturned(new ReturnedMessage(
-                new Message("{}".getBytes(java.nio.charset.StandardCharsets.UTF_8)),
-                312, "NO_ROUTE", "IM-SERVER", "broker-1"));
-
-        orchestrator.onConfirm(dispatchTask(), cd, new CorrelationData.Confirm(true, null), null);
+        orchestrator.onConfirm(dispatchTask(), BrokerPublishResult.unroutable("NO_ROUTE"), null);
 
         verify(outboxRecordService).markDlx(eq(1L), eq(5000L), eq(1), eq("NO_ROUTE"));
         verify(offlineMessageService, atLeastOnce()).store(any(), any());
@@ -317,18 +323,16 @@ class DefaultMessageLifecycleOrchestratorTest {
         ReflectionTestUtils.setField(orchestrator, "maxRetry", 3);
         ReflectionTestUtils.setField(orchestrator, "retryDelayMs", 100L);
 
-        orchestrator.onConfirm(dispatchTask(), new CorrelationData("c1"),
-                new CorrelationData.Confirm(false, "queue full"), null);
+        orchestrator.onConfirm(dispatchTask(), BrokerPublishResult.retryableFailure("queue full"), null);
 
         verify(outboxRecordService).markPendingForRetry(eq(1L), eq(5000L), eq(1), anyLong(), eq("queue full"));
     }
 
     @Test
     void ackMarksSent() {
-        orchestrator.onConfirm(dispatchTask(), new CorrelationData("c1"),
-                new CorrelationData.Confirm(true, null), null);
+        orchestrator.onConfirm(dispatchTask(), BrokerPublishResult.ok(), null);
 
-        verify(outboxRecordService).markSent(eq(1L), eq(5000L), eq(1));
+        verify(outboxRecordService).markSent(1L, 5000L, 1);
     }
 
     @Test

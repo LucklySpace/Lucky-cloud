@@ -15,9 +15,23 @@ class JwtUtilTest {
         String token = JwtUtil.createToken("u100", 7L, 5, ChronoUnit.MINUTES);
 
         assertThat(JwtUtil.validate(token)).isTrue();
+        assertThat(JwtUtil.validateAccessToken(token)).isTrue();
+        assertThat(JwtUtil.validateRefreshToken(token)).isFalse();
+        assertThat(JwtUtil.getTokenUse(token)).isEqualTo(JwtUtil.TOKEN_USE_ACCESS);
         assertThat(JwtUtil.getUsername(token)).isEqualTo("u100");
         assertThat(JwtUtil.getTokenVersion(token)).isEqualTo(7L);
         assertThat(JwtUtil.getRemaining(token, TimeUnit.SECONDS)).isPositive();
+    }
+
+    @Test
+    void accessAndRefreshTokensMustNotBeInterchangeable() {
+        String access = JwtUtil.createAccessToken("u100", 1L, 5, ChronoUnit.MINUTES);
+        String refresh = JwtUtil.createRefreshToken("u100", 1L, 1, ChronoUnit.HOURS);
+
+        assertThat(JwtUtil.validateAccessToken(access)).isTrue();
+        assertThat(JwtUtil.validateRefreshToken(access)).isFalse();
+        assertThat(JwtUtil.validateRefreshToken(refresh)).isTrue();
+        assertThat(JwtUtil.validateAccessToken(refresh)).isFalse();
     }
 
     @Test

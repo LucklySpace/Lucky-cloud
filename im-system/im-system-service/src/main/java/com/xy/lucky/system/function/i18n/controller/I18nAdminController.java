@@ -120,6 +120,13 @@ public class I18nAdminController {
         return i18nAdminService.deleteMessage(id);
     }
 
+    @PostMapping("/messages/batch-delete")
+    @Operation(summary = "批量删除翻译项")
+    @RequirePermission("im:i18n")
+    public Boolean batchDeleteMessages(@Valid @RequestBody I18nAdminRequest.BatchDeleteMessages request) {
+        return i18nAdminService.deleteMessages(request.ids());
+    }
+
     @PutMapping("/messages/import")
     @Operation(summary = "批量导入翻译项")
     @RequirePermission("im:i18n")

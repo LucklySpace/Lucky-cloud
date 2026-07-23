@@ -109,7 +109,7 @@ public class NacosSnowflakeWorkerIdAllocator {
      * 启动时分配 workerId：读取已用列表，找到可用 ID，更新配置，并验证以处理并发。
      *
      * @throws NacosException   如果 Nacos 操作失败
-     * @throws RuntimeException 如果重试后仍无法分配
+     * @throws IllegalStateException 如果重试后仍无法分配
      */
     @PostConstruct
     public void allocateWorkerId() throws NacosException {
@@ -119,13 +119,13 @@ public class NacosSnowflakeWorkerIdAllocator {
             if (lock != null) {
                 locked = lock.tryLock(5, 30, java.util.concurrent.TimeUnit.SECONDS);
                 if (!locked) {
-                    throw new RuntimeException("Failed to acquire workerId allocation lock");
+                    throw new IllegalStateException("Failed to acquire workerId allocation lock");
                 }
             }
             allocateWorkerIdLocked();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new RuntimeException("Interrupted while allocating workerId", e);
+            throw new IllegalStateException("Interrupted while allocating workerId", e);
         } finally {
             if (locked && lock.isHeldByCurrentThread()) {
                 lock.unlock();
@@ -150,7 +150,7 @@ public class NacosSnowflakeWorkerIdAllocator {
             // 找到第一个可用 ID
             Long newId = findAvailableId(usedIds);
             if (newId == null) {
-                throw new RuntimeException("No available workerId (max 1024 machines supported)");
+                throw new IllegalStateException("No available workerId (max 1024 machines supported)");
             }
             if (!acquireWorkerLease(newId)) {
                 log.warn("WorkerId lease conflict detected, workerId={}, retrying...", newId);
@@ -191,7 +191,7 @@ public class NacosSnowflakeWorkerIdAllocator {
             log.warn("Allocation conflict detected (attempt {}/{}), retrying...", attempt + 1, MAX_RETRIES);
             sleepQuietly(RETRY_DELAY_MS);
         }
-        throw new RuntimeException("Failed to allocate workerId after " + MAX_RETRIES + " retries");
+        throw new IllegalStateException("Failed to allocate workerId after " + MAX_RETRIES + " retries");
     }
 
     /**

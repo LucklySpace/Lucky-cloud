@@ -83,7 +83,7 @@ lucky:
         # 对象公网访问基址；内网 endpoint / 私有桶时改成可直读地址（CDN 或网关）
         public-base-url: ${IM_SYSTEM_UPLOAD_PUBLIC_BASE_URL:${IM_OSS_ENDPOINT:http://127.0.0.1:9000}}
       security:
-        jwt-secret: ${JWT_SECRET:lucky-im-system-jwt-secret-change-in-production-32bytes}
+        jwt-secret: ${JWT_SECRET:}
         allow-unsigned-user-header: ${IM_SYSTEM_ALLOW_UNSIGNED_USER_HEADER:false}
       cors:
         allowed-origin-patterns: ${IM_SYSTEM_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:5173,http://127.0.0.1:5173}

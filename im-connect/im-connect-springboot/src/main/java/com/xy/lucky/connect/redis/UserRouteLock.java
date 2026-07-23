@@ -82,8 +82,8 @@ public class UserRouteLock {
 
     private boolean acquire(String key, String token) {
         Duration ttl = Duration.ofMillis(Math.max(100L, lockTtlMs));
-        long deadline = System.currentTimeMillis() + Math.max(0L, maxWaitMs);
-        long interval = Math.max(1L, retryIntervalMs);
+        long deadline = System.nanoTime() + Duration.ofMillis(Math.max(0L, maxWaitMs)).toNanos();
+        long intervalNanos = Duration.ofMillis(Math.max(1L, retryIntervalMs)).toNanos();
         while (true) {
             try {
                 if (Boolean.TRUE.equals(stringRedisTemplate.opsForValue().setIfAbsent(key, token, ttl))) {
@@ -93,15 +93,14 @@ public class UserRouteLock {
                 // Redis 抖动：不阻塞登录/清理，直接降级
                 return false;
             }
-            if (System.currentTimeMillis() >= deadline) {
+            if (System.nanoTime() >= deadline) {
                 return false;
             }
-            try {
-                Thread.sleep(interval);
-            } catch (InterruptedException ie) {
+            if (Thread.currentThread().isInterrupted()) {
                 Thread.currentThread().interrupt();
                 return false;
             }
+            java.util.concurrent.locks.LockSupport.parkNanos(intervalNanos);
         }
     }
 

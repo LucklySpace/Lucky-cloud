@@ -48,6 +48,16 @@ spring:
           initial-interval: ${IM_MESSAGE_RABBIT_RETRY_INITIAL_INTERVAL:200ms}
           multiplier: ${IM_MESSAGE_RABBIT_RETRY_MULTIPLIER:2.0}
           max-interval: ${IM_MESSAGE_RABBIT_RETRY_MAX_INTERVAL:2s}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    producer:
+      acks: all
+      retries: 3
+      properties:
+        enable.idempotence: true
+        max.in.flight.requests.per.connection: 5
+    consumer:
+      auto-offset-reset: latest
 
 thread-pool:
   io-max-size: 200
@@ -117,7 +127,23 @@ seata:
 
 lucky:
   im:
+    mq:
+      # kafka(default) / rabbitmq
+      type: ${LUCKY_IM_MQ_TYPE:kafka}
+    connect:
+      kafka:
+        downlink-topic-prefix: ${IM_CONNECT_KAFKA_DOWNLINK_TOPIC_PREFIX:im.connect.downlink.}
+    push:
+      kafka:
+        offline-topic: ${IM_PUSH_KAFKA_OFFLINE_TOPIC:im.push.offline}
     message:
+      kafka:
+        upstream-topic: ${IM_MESSAGE_KAFKA_UPSTREAM_TOPIC:im.message.upstream}
+        consumer-group: ${IM_MESSAGE_KAFKA_CONSUMER_GROUP:im-message}
+        concurrency: ${IM_MESSAGE_KAFKA_CONCURRENCY:4}
+        confirm-timeout-ms: ${IM_MESSAGE_KAFKA_CONFIRM_TIMEOUT_MS:5000}
+        mute-release-topic: ${IM_MESSAGE_KAFKA_MUTE_RELEASE_TOPIC:im.message.mute.release}
+        mute-release-group: ${IM_MESSAGE_KAFKA_MUTE_RELEASE_GROUP:im-message}
       upstream:
         # 上行分区数：必须与 connect 侧 lucky.im.message.upstream.partition-count 逐字一致，
         # 否则 connect 会发往未绑定的 IM-MESSAGE.{p}，消息被 Broker 丢弃。取 256 的因子（与表分片同轴）。
@@ -132,8 +158,8 @@ lucky:
         max-retry: 3
         retry-delay-ms: 1000
         worker-size: 4                 # 分发/发布分片 worker 数；同一 session 固定落同一 worker，跨 session 并行
-        queue-capacity: 10000          # 全局分发缓冲容量，启动时按 worker-size 切分为多个有界队列
-        offer-timeout-ms: 5            # 分发队列满时短暂等待吸收尖峰；超时后走重试/补投
+        queue-capacity: 80000          # 全局分发缓冲容量，启动时按 worker-size 切分为多个有界队列（须容纳单会话万级突发，否则溢出走重试/DLX）
+        offer-timeout-ms: 200          # 分发队列满时等待吸收尖峰；超时后走重试/补投
         confirm-timeout-ms: 5000
         confirm-timeout-check-interval-ms: 1000
         retry-wheel:
@@ -145,7 +171,7 @@ lucky:
           enabled: true
           batch-size: 256              # 单批上限；越大越省 DB 往返，受 PG 绑定参数上限约束（本表约 <8000 安全）
           flush-interval-ms: 20        # 空闲时 flusher 唤醒间隔；高负载下批次靠 drainTo 自然填满，非延迟旋钮
-          max-wait-ms: 3000            # 调用方等待本批落库的超时；超时返回失败交补投兜底
+          max-wait-ms: 3000            # 调用方等待本批落库的超时；超时使用同一 outboxId 单条重试并回读确认
           queue-capacity: 20000        # 攒批缓冲队列容量；满则退化单条插入（背压）
         # outbox 补投扫描：周期执行 + 只捞 nextTryTime 陈旧记录（命中 (status,next_try_time) 索引）
         outbox-recovery-enabled: true
@@ -153,7 +179,7 @@ lucky:
         outbox-recovery-interval-ms: 30000   # 补投周期
         outbox-recovery-stale-ms: 60000      # 陈旧阈值，须 > 一次完整重试窗口，避免与在途/内存重试竞争
       sequence:
-        block-size: 1                  # 保守默认：逐条 Redis INCRBY；高 TPS profile 可上调到 128/256
+        block-size: 128                # 块式发号摊薄 Redis 往返（需分区亲和已开启，见上 affinity-enabled）；重启丢段尾产生序号空洞，属声明允许
         max-sessions: 100000           # 本地序号段缓存的会话上限，LRU 淘汰未用完段允许产生空洞
       alert:
         baseline:

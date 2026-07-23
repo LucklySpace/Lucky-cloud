@@ -4,10 +4,11 @@ import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMRegisterUser;
 import com.xy.lucky.core.model.IMessageWrap;
+import com.xy.lucky.connect.mq.MessageBrokerPublisher;
 import com.xy.lucky.connect.utils.JacksonUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -37,7 +38,10 @@ import java.util.UUID;
 public class DeviceChangeNotifier {
 
     private final StringRedisTemplate stringRedisTemplate;
-    private final RabbitTemplate rabbitTemplate;
+    private final MessageBrokerPublisher messageBrokerPublisher;
+
+    @Value("${lucky.im.connect.kafka.downlink-topic-prefix:im.connect.downlink.}")
+    private String connectDownlinkTopicPrefix;
 
     /**
      * 广播「设备列表变了」。
@@ -67,13 +71,19 @@ public class DeviceChangeNotifier {
                     .setIds(java.util.List.of(userId))
                     .setData(buildEvent(userId, reason)));
             for (String broker : brokers) {
-                rabbitTemplate.convertAndSend(IMConstant.MQ_EXCHANGE_NAME, broker, payload);
+                messageBrokerPublisher.publish(resolveDownlinkDestination(broker), userId, payload);
             }
             log.debug("设备变更通知已投递: userId={}, reason={}, brokers={}", userId, reason, brokers);
         } catch (Exception e) {
             log.warn("设备变更通知投递失败（不影响登录/清理主流程）: userId={}, reason={}, err={}",
                     userId, reason, e.getMessage());
         }
+    }
+
+    private String resolveDownlinkDestination(String brokerId) {
+        return "kafka".equalsIgnoreCase(messageBrokerPublisher.transport())
+                ? connectDownlinkTopicPrefix + brokerId
+                : brokerId;
     }
 
     /**

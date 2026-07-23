@@ -25,21 +25,68 @@ function remove(url: string) {
   return request<boolean>({ url, method: 'delete' })
 }
 
+function batchRemove(url: string, ids: Array<string | number>) {
+  return secureRequest<boolean>({ url, method: 'post', data: { ids } })
+}
+
+function buildQuery(params: Record<string, unknown>) {
+  const search = new URLSearchParams()
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      search.set(key, String(value))
+    }
+  })
+  const text = search.toString()
+  return text ? `?${text}` : ''
+}
+
 export interface DashboardOverview {
   totalUsers: number
   totalGroups: number
+  todayDau: number
   privateMessages: number
   groupMessages: number
   totalMessages: number
+  todayPrivateMessages: number
+  todayGroupMessages: number
+  todayMessages: number
   sessions: number
   ossFiles: number
+  todayUploads: number
+  storageBytes: number
   stickers: number
   systemNotices: number
+  pendingFriendRequests: number
+  pendingGroupRequests: number
+  pendingReviews: number
+  highRiskReviews: number
+  activeUserBans: number
+  riskRules: number
+  pushPendingTasks: number
+  pushFailedTasks: number
+  pushTodaySent: number
+  pushTodayFailed: number
+  releaseApps: number
+  publishedReleases: number
+  releaseAssets: number
+  i18nLocales: number
+  i18nNamespaces: number
+  i18nPendingReviews: number
   leafSegments: number
   serviceCount: number
   serviceInstances: number
   connectNodes: number
   liveConnections: number
+}
+
+export interface AnalyticsOverview {
+  dau: number
+  messageTotal: number
+  privateMessages: number
+  groupMessages: number
+  groupGrowth: number
+  activeGroups: number
+  fileUploads: number
 }
 
 export interface MonitorOverview {
@@ -120,51 +167,67 @@ export const imAdminApi = {
     notices: (data: AdminQuery) => page('/api/v1/im-admin/groups/notices/page', data),
     noticeSave: (data: AdminRecord) => save('/api/v1/im-admin/groups/notices', data),
     noticeRemove: (id: string | number) => remove(`/api/v1/im-admin/groups/notices/${id}`),
+    noticeBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/groups/notices/batch-delete', ids),
     forbids: (data: AdminQuery) => page('/api/v1/im-admin/groups/forbids/page', data),
     forbidSave: (data: AdminRecord) => save('/api/v1/im-admin/groups/forbids', data),
     forbidRemove: (id: string | number) => remove(`/api/v1/im-admin/groups/forbids/${id}`),
+    forbidBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/groups/forbids/batch-delete', ids),
     memberLogs: (data: AdminQuery) => page('/api/v1/im-admin/groups/member-logs/page', data),
+    memberLogBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/groups/member-logs/batch-delete', ids),
     memberPolicies: (data: AdminQuery) => page('/api/v1/im-admin/groups/member-policies/page', data),
     memberPolicySave: (data: AdminRecord) => save('/api/v1/im-admin/groups/member-policies', data),
-    memberPolicyRemove: (id: string | number) => remove(`/api/v1/im-admin/groups/member-policies/${id}`)
+    memberPolicyRemove: (id: string | number) => remove(`/api/v1/im-admin/groups/member-policies/${id}`),
+    memberPolicyBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/groups/member-policies/batch-delete', ids)
   },
   security: {
     devices: (data: AdminQuery) => page('/api/v1/im-admin/security/devices/page', data),
     deviceStatus: (data: AdminRecord) => save('/api/v1/im-admin/security/devices/status', data),
     deviceRemove: (id: string | number) => remove(`/api/v1/im-admin/security/devices/${id}`),
+    deviceBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/security/devices/batch-delete', ids),
     blacklist: (data: AdminQuery) => page('/api/v1/im-admin/security/blacklist/page', data),
     blacklistSave: (data: AdminRecord) => save('/api/v1/im-admin/security/blacklist', data),
-    blacklistRemove: (id: string | number) => remove(`/api/v1/im-admin/security/blacklist/${id}`)
+    blacklistRemove: (id: string | number) => remove(`/api/v1/im-admin/security/blacklist/${id}`),
+    blacklistBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/security/blacklist/batch-delete', ids)
   },
   message: {
     privatePage: (data: AdminQuery) => page('/api/v1/im-admin/messages/private/page', data),
     removePrivate: (messageId: string | number) => remove(`/api/v1/im-admin/messages/private/${messageId}`),
+    batchRemovePrivate: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/messages/private/batch-delete', ids),
     groupPage: (data: AdminQuery) => page('/api/v1/im-admin/messages/group/page', data),
     removeGroup: (messageId: string | number) => remove(`/api/v1/im-admin/messages/group/${messageId}`),
+    batchRemoveGroup: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/messages/group/batch-delete', ids),
     sessions: (data: AdminQuery) => page('/api/v1/im-admin/messages/sessions/page', data),
     removeSession: (sessionId: string | number) => remove(`/api/v1/im-admin/messages/sessions/${sessionId}`),
+    batchRemoveSessions: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/messages/sessions/batch-delete', ids),
     offline: (data: AdminQuery) => page('/api/v1/im-admin/messages/offline/page', data),
     removeOffline: (id: string | number) => remove(`/api/v1/im-admin/messages/offline/${id}`),
+    batchRemoveOffline: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/messages/offline/batch-delete', ids),
     outbox: (data: AdminQuery) => page('/api/v1/im-admin/messages/outbox/page', data),
-    removeOutbox: (id: string | number) => remove(`/api/v1/im-admin/messages/outbox/${id}`)
+    removeOutbox: (id: string | number) => remove(`/api/v1/im-admin/messages/outbox/${id}`),
+    batchRemoveOutbox: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/messages/outbox/batch-delete', ids)
   },
   relationship: {
     page: (data: AdminQuery) => page('/api/v1/im-admin/relationships/page', data),
     update: (data: AdminRecord) => save('/api/v1/im-admin/relationships', data),
     remove: (id: string | number) => remove(`/api/v1/im-admin/relationships/${id}`),
+    batchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/relationships/batch-delete', ids),
     requests: (data: AdminQuery) => page('/api/v1/im-admin/relationships/requests/page', data),
     handleRequest: (data: AdminRecord) => save('/api/v1/im-admin/relationships/requests/handle', data),
-    removeRequest: (id: string | number) => remove(`/api/v1/im-admin/relationships/requests/${id}`)
+    removeRequest: (id: string | number) => remove(`/api/v1/im-admin/relationships/requests/${id}`),
+    batchRemoveRequests: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/relationships/requests/batch-delete', ids)
   },
   notice: {
     page: (data: AdminQuery) => page('/api/v1/im-admin/notices/page', data),
     update: (data: AdminRecord) => save('/api/v1/im-admin/notices', data),
     status: (data: AdminRecord) => save('/api/v1/im-admin/notices/status', data),
     remove: (id: string | number) => remove(`/api/v1/im-admin/notices/${id}`),
+    batchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/notices/batch-delete', ids),
     receipts: (data: AdminQuery) => page('/api/v1/im-admin/notices/receipts/page', data),
+    receiptBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/notices/receipts/batch-delete', ids),
     systemMessages: (data: AdminQuery) => page('/api/v1/im-admin/notices/system-messages/page', data),
     systemMessageSave: (data: AdminRecord) => save('/api/v1/im-admin/notices/system-messages', data),
-    systemMessageRemove: (id: string | number) => remove(`/api/v1/im-admin/notices/system-messages/${id}`)
+    systemMessageRemove: (id: string | number) => remove(`/api/v1/im-admin/notices/system-messages/${id}`),
+    systemMessageBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/notices/system-messages/batch-delete', ids)
   },
   sticker: {
     packs: (data: AdminQuery) => page('/api/v1/im-admin/stickers/packs/page', data),
@@ -172,15 +235,19 @@ export const imAdminApi = {
       get<LookupOption[]>(`/api/v1/im-admin/stickers/packs/options${keyword ? `?keyword=${encodeURIComponent(keyword)}` : ''}`),
     packSave: (data: AdminRecord) => save('/api/v1/im-admin/stickers/packs', data),
     packRemove: (id: string | number) => remove(`/api/v1/im-admin/stickers/packs/${id}`),
+    packBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/stickers/packs/batch-delete', ids),
     items: (data: AdminQuery) => page('/api/v1/im-admin/stickers/items/page', data),
     itemSave: (data: AdminRecord) => save('/api/v1/im-admin/stickers/items', data),
     itemRemove: (id: string | number) => remove(`/api/v1/im-admin/stickers/items/${id}`),
+    itemBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/stickers/items/batch-delete', ids),
     userItems: (data: AdminQuery) => page('/api/v1/im-admin/stickers/user/items/page', data),
     userItemSave: (data: AdminRecord) => save('/api/v1/im-admin/stickers/user/items', data),
     userItemRemove: (id: string | number) => remove(`/api/v1/im-admin/stickers/user/items/${id}`),
+    userItemBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/stickers/user/items/batch-delete', ids),
     userPacks: (data: AdminQuery) => page('/api/v1/im-admin/stickers/user/packs/page', data),
     userPackSave: (data: AdminRecord) => save('/api/v1/im-admin/stickers/user/packs', data),
-    userPackRemove: (id: string | number) => remove(`/api/v1/im-admin/stickers/user/packs/${id}`)
+    userPackRemove: (id: string | number) => remove(`/api/v1/im-admin/stickers/user/packs/${id}`),
+    userPackBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/stickers/user/packs/batch-delete', ids)
   },
   sensitive: {
     words: (data: AdminQuery) => page('/api/v1/im-admin/sensitive-words/words/page', data),
@@ -195,34 +262,42 @@ export const imAdminApi = {
     page: (data: AdminQuery) => page('/api/v1/im-admin/calls/page', data),
     participants: (data: AdminQuery) => page('/api/v1/im-admin/calls/participants/page', data),
     remove: (id: string | number) => remove(`/api/v1/im-admin/calls/${id}`),
-    removeParticipant: (id: string | number) => remove(`/api/v1/im-admin/calls/participants/${id}`)
+    batchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/calls/batch-delete', ids),
+    removeParticipant: (id: string | number) => remove(`/api/v1/im-admin/calls/participants/${id}`),
+    batchRemoveParticipants: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/calls/participants/batch-delete', ids)
   },
   livekit: {
     rooms: (data: AdminQuery) => page('/api/v1/im-admin/livekit/rooms/page', data),
     roomSave: (data: AdminRecord) => save('/api/v1/im-admin/livekit/rooms', data),
-    roomRemove: (id: string | number) => remove(`/api/v1/im-admin/livekit/rooms/${id}`)
+    roomRemove: (id: string | number) => remove(`/api/v1/im-admin/livekit/rooms/${id}`),
+    roomBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/livekit/rooms/batch-delete', ids)
   },
   risk: {
     loginRules: (data: AdminQuery) => page('/api/v1/im-admin/risk/login-rules/page', data),
     loginRuleSave: (data: AdminRecord) => save('/api/v1/im-admin/risk/login-rules', data),
     loginRuleRemove: (id: string | number) => remove(`/api/v1/im-admin/risk/login-rules/${id}`),
+    loginRuleBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/risk/login-rules/batch-delete', ids),
     rateLimitRules: (data: AdminQuery) => page('/api/v1/im-admin/risk/rate-limit-rules/page', data),
     rateLimitRuleSave: (data: AdminRecord) => save('/api/v1/im-admin/risk/rate-limit-rules', data),
     rateLimitRuleRemove: (id: string | number) => remove(`/api/v1/im-admin/risk/rate-limit-rules/${id}`),
+    rateLimitRuleBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/risk/rate-limit-rules/batch-delete', ids),
     ipRules: (data: AdminQuery) => page('/api/v1/im-admin/risk/ip-rules/page', data),
     ipRuleSave: (data: AdminRecord) => save('/api/v1/im-admin/risk/ip-rules', data),
     ipRuleRemove: (id: string | number) => remove(`/api/v1/im-admin/risk/ip-rules/${id}`),
+    ipRuleBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/risk/ip-rules/batch-delete', ids),
     userBans: (data: AdminQuery) => page('/api/v1/im-admin/risk/user-bans/page', data),
     userBanSave: (data: AdminRecord) => save('/api/v1/im-admin/risk/user-bans', data),
-    userBanRemove: (id: string | number) => remove(`/api/v1/im-admin/risk/user-bans/${id}`)
+    userBanRemove: (id: string | number) => remove(`/api/v1/im-admin/risk/user-bans/${id}`),
+    userBanBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/risk/user-bans/batch-delete', ids)
   },
   review: {
     tasks: (data: AdminQuery) => page('/api/v1/im-admin/review/tasks/page', data),
     taskSave: (data: AdminRecord) => save('/api/v1/im-admin/review/tasks', data),
-    taskRemove: (id: string | number) => remove(`/api/v1/im-admin/review/tasks/${id}`)
+    taskRemove: (id: string | number) => remove(`/api/v1/im-admin/review/tasks/${id}`),
+    taskBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/review/tasks/batch-delete', ids)
   },
   analytics: {
-    overview: () => get<AdminRecord>('/api/v1/im-admin/analytics/overview'),
+    overview: () => get<AnalyticsOverview>('/api/v1/im-admin/analytics/overview'),
     daily: (data: AdminQuery) => page('/api/v1/im-admin/analytics/daily/page', data)
   },
   oss: {
@@ -232,9 +307,11 @@ export const imAdminApi = {
     fileDetail: (id: string | number) => get(`/api/v1/im-admin/oss/files/${id}`),
     imageDetail: (id: string | number) => get(`/api/v1/im-admin/oss/images/${id}`),
     bucketStats: () => get<AdminRecord[]>('/api/v1/im-admin/oss/stats/buckets'),
-    finishFile: (id: string | number, data: AdminRecord) => save(`/api/v1/im-admin/oss/files/${id}/finish`, data),
+    finishFile: (id: string | number) => request<boolean>({ url: `/api/v1/im-admin/oss/files/${id}/finish`, method: 'put' }),
     removeFile: (id: string | number) => remove(`/api/v1/im-admin/oss/files/${id}`),
-    removeImage: (id: string | number) => remove(`/api/v1/im-admin/oss/images/${id}`)
+    batchRemoveFiles: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/oss/files/batch-delete', ids),
+    removeImage: (id: string | number) => remove(`/api/v1/im-admin/oss/images/${id}`),
+    batchRemoveImages: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/oss/images/batch-delete', ids)
   },
   leaf: {
     segments: (data: AdminQuery) => page('/api/v1/im-admin/leaf/segments/page', data),
@@ -248,20 +325,32 @@ export const imAdminApi = {
     apps: (data: AdminQuery) => page('/api/v1/im-admin/releases/apps/page', data),
     appOptions: (keyword?: string) =>
       get<LookupOption[]>(`/api/v1/im-admin/releases/apps/options${keyword ? `?keyword=${encodeURIComponent(keyword)}` : ''}`),
+    appDetail: (id: string | number) => get(`/api/v1/im-admin/releases/apps/${id}`),
     appSave: (data: AdminRecord) => save('/api/v1/im-admin/releases/apps', data),
     versions: (data: AdminQuery) => page('/api/v1/im-admin/releases/versions/page', data),
+    versionDetail: (id: string | number) => get(`/api/v1/im-admin/releases/versions/${id}`),
     versionSave: (data: AdminRecord) => save('/api/v1/im-admin/releases/versions', data),
     versionStatus: (data: AdminRecord) => save('/api/v1/im-admin/releases/versions/status', data),
     assets: (data: AdminQuery) => page('/api/v1/im-admin/releases/assets/page', data),
+    assetDetail: (id: string | number) => get(`/api/v1/im-admin/releases/assets/${id}`),
     assetSave: (data: AdminRecord) => save('/api/v1/im-admin/releases/assets', data),
     assetStatus: (data: AdminRecord) => save('/api/v1/im-admin/releases/assets/status', data),
     assetRemove: (id: string | number) => remove(`/api/v1/im-admin/releases/assets/${id}`),
     uploadAsset: (data: FormData) =>
       request<AdminRecord>({ url: '/api/v1/im-admin/releases/assets/upload', method: 'post', data }),
     latestJson: (appCode: string, channel = 'stable') =>
-      get<AdminRecord>(`/api/v1/im-admin/releases/tauri/${appCode}/latest.json?channel=${encodeURIComponent(channel)}`),
-    latest: (appCode: string, channel = 'stable') =>
-      get<AdminRecord>(`/api/v1/im-admin/releases/public/${appCode}/latest?channel=${encodeURIComponent(channel)}`)
+      get<AdminRecord>(`/api/v1/im-admin/releases/tauri/${encodeURIComponent(appCode)}/latest.json${buildQuery({ channel })}`),
+    latest: (appCode: string, options: { channel?: string; platform?: string; arch?: string; packageType?: string } = {}) =>
+      get<AdminRecord>(
+        `/api/v1/im-admin/releases/public/${encodeURIComponent(appCode)}/latest${buildQuery({
+          channel: options.channel || 'stable',
+          platform: options.platform,
+          arch: options.arch,
+          packageType: options.packageType
+        })}`
+      ),
+    tauriUpdate: (appCode: string, target: string, arch: string, currentVersion: string, channel = 'stable') =>
+      get<AdminRecord>(`/api/v1/im-admin/releases/tauri/${encodeURIComponent(appCode)}/${encodeURIComponent(target)}/${encodeURIComponent(arch)}/${encodeURIComponent(currentVersion)}${buildQuery({ channel })}`)
   },
   i18n: {
     languages: (data: AdminQuery) => page('/api/v1/im-admin/i18n/languages/page', data),
@@ -278,6 +367,7 @@ export const imAdminApi = {
     messageSave: (data: AdminRecord) => save('/api/v1/im-admin/i18n/messages', data),
     messageReview: (data: AdminRecord) => save('/api/v1/im-admin/i18n/messages/review', data),
     messageRemove: (id: string | number) => remove(`/api/v1/im-admin/i18n/messages/${id}`),
+    messageBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/i18n/messages/batch-delete', ids),
     messageImport: (data: AdminRecord) => save<number>('/api/v1/im-admin/i18n/messages/import', data),
     messageExport: (namespaceId: string | number, localeCode: string) =>
       get<Record<string, string>>(`/api/v1/im-admin/i18n/messages/export?namespaceId=${namespaceId}&localeCode=${encodeURIComponent(localeCode)}`),
@@ -293,18 +383,27 @@ export const imAdminApi = {
     deviceStatus: (data: AdminRecord) => save('/api/v1/im-admin/push/devices/status', data),
     deviceInvalidate: (data: AdminRecord) => save('/api/v1/im-admin/push/devices/invalidate', data),
     deviceRemove: (id: string | number) => remove(`/api/v1/im-admin/push/devices/${id}`),
+    deviceBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/push/devices/batch-delete', ids),
     tasks: (data: AdminQuery) => page('/api/v1/im-admin/push/tasks/page', data),
     taskRetry: (data: AdminRecord) => save('/api/v1/im-admin/push/tasks/retry', data),
     taskCancel: (data: AdminRecord) => save('/api/v1/im-admin/push/tasks/cancel', data),
     taskRemove: (id: string | number) => remove(`/api/v1/im-admin/push/tasks/${id}`),
+    taskBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/push/tasks/batch-delete', ids),
     attempts: (data: AdminQuery) => page('/api/v1/im-admin/push/attempts/page', data),
+    attemptBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/push/attempts/batch-delete', ids),
     templates: (data: AdminQuery) => page('/api/v1/im-admin/push/templates/page', data),
     templateSave: (data: AdminRecord) => save('/api/v1/im-admin/push/templates', data),
     templateStatus: (data: AdminRecord) => save('/api/v1/im-admin/push/templates/status', data),
     templateRemove: (id: string | number) => remove(`/api/v1/im-admin/push/templates/${id}`),
+    templateBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/push/templates/batch-delete', ids),
     preferences: (data: AdminQuery) => page('/api/v1/im-admin/push/preferences/page', data),
     preferenceSave: (data: AdminRecord) => save('/api/v1/im-admin/push/preferences', data),
-    preferenceRemove: (id: string | number) => remove(`/api/v1/im-admin/push/preferences/${id}`)
+    preferenceRemove: (id: string | number) => remove(`/api/v1/im-admin/push/preferences/${id}`),
+    preferenceBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/push/preferences/batch-delete', ids)
+  },
+  media: {
+    uploadImage: (data: FormData, params: { identifier?: string; prefix?: string } = {}) =>
+      request<AdminRecord>({ url: `/api/media/image/upload${buildQuery(params)}`, method: 'post', data })
   },
   raw: { page, get, save, post, remove }
 }

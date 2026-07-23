@@ -10,6 +10,9 @@ import com.xy.lucky.oss.exception.FileException;
 import com.xy.lucky.oss.handler.ImageProcessingStrategy;
 import com.xy.lucky.oss.repository.OssFileImageRepository;
 import com.xy.lucky.oss.repository.OssFileRepository;
+import com.xy.lucky.oss.review.ImageContentReviewService;
+import com.xy.lucky.oss.review.ImageReviewResult;
+import com.xy.lucky.oss.review.NsfwReviewProperties;
 import com.xy.lucky.oss.service.OssFileMediaService;
 import com.xy.lucky.oss.util.FileTypeDetector;
 import com.xy.lucky.oss.util.MD5Utils;
@@ -20,14 +23,9 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.InputStreamResource;
-import org.springframework.http.*;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Service;
-import org.springframework.util.LinkedMultiValueMap;
-import org.springframework.util.MultiValueMap;
 import org.springframework.util.StringUtils;
-import org.springframework.web.client.RestTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.*;
@@ -65,19 +63,19 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
     @Resource
     private FileVoMapper fileVoMapper;
     @Resource
-    private RestTemplate restTemplate;
-    @Resource
     private RedisUtils redisUtils;
     @Resource(name = "asyncServiceExecutor")
     private ThreadPoolTaskExecutor executor;
     @Resource
     private FileTypeDetector fileTypeDetector;
+    @Resource
+    private ImageContentReviewService imageContentReviewService;
+    @Resource
+    private NsfwReviewProperties nsfwReviewProperties;
 
     @Autowired
     private Map<String, ImageProcessingStrategy> imageProcessingStrategyMap;
 
-    @Value("${nsfw.api.url:http://localhost:3000/classify}")
-    private String nsfwApiUrl;
     @Value("${lucky.im.oss.local-meta-cache.ttl-seconds:15}")
     private long localMetaCacheTtlSeconds;
     @Value("${lucky.im.oss.local-meta-cache.max-entries:10000}")
@@ -120,22 +118,9 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
                 };
             }
 
-            if (Boolean.TRUE.equals(ossProperties.getCheckFile())) {
-                ResponseEntity<?> check = checkImageUsingSupplier(supplier, file.getSize(), file.getOriginalFilename());
-                if (!check.getStatusCode().is2xxSuccessful()) {
-                    throw new FileException(ResultCode.FILE_OPERATION_FAILED, "图片校验接口异常");
-                }
-                Object body = check.getBody();
-                if (body instanceof Map) {
-                    Object valid = ((Map<?, ?>) body).get("valid");
-                    if (Boolean.TRUE.equals(valid)) {
-                        throw new FileException(ResultCode.FILE_CONTENT_ILLEGAL, "图片包含违规内容");
-                    }
-                }
-            }
-
             OssFileMediaInfo mediaInfo = new OssFileMediaInfo();
             byte[] sourceBytes = memBytes != null ? memBytes : toBytes(supplier);
+            ImageReviewResult reviewResult = reviewImage(sourceBytes, file.getOriginalFilename(), detectedFileType.mimeType());
             CompletableFuture<Void> mainProcessed = CompletableFuture.supplyAsync(() -> {
                 try {
                     return applyStrategies(sourceBytes, mediaInfo);
@@ -154,7 +139,7 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
             mainProcessed.join();
 
             OssFileImagePo reqOssImagePo = buildImagePo(identifier, file, bucket, objectName, fileSuffix,
-                    detectedFileType.mimeType(), detectedFileType.bucketCode());
+                    detectedFileType.mimeType(), detectedFileType.bucketCode(), reviewResult);
 
             if (Boolean.TRUE.equals(ossProperties.getCreateThumbnail())) {
                 CompletableFuture.runAsync(() -> {
@@ -218,10 +203,12 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
             }
 
             String objectName = buildObjectName(fileSuffix);
-            uploadBytes(bucket, objectName, file.getBytes(), detectedFileType.mimeType());
+            byte[] sourceBytes = file.getBytes();
+            ImageReviewResult reviewResult = reviewImage(sourceBytes, file.getOriginalFilename(), detectedFileType.mimeType());
+            uploadBytes(bucket, objectName, sourceBytes, detectedFileType.mimeType());
 
             OssFileImagePo doc = buildImagePo(identifier, file, bucket, objectName, fileSuffix,
-                    detectedFileType.mimeType(), detectedFileType.bucketCode());
+                    detectedFileType.mimeType(), detectedFileType.bucketCode(), reviewResult);
             saveOssImageToRedis(doc);
             return persistAndReturn(doc);
         } catch (Exception e) {
@@ -303,6 +290,19 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
         }
     }
 
+    private ImageReviewResult reviewImage(byte[] sourceBytes, String filename, String contentType) {
+        ImageReviewResult reviewResult = imageContentReviewService.review(sourceBytes, filename, contentType);
+        if (reviewResult.blocked()) {
+            throw new FileException(ResultCode.FILE_CONTENT_ILLEGAL,
+                    "图片包含违规内容: " + reviewResult.label());
+        }
+        if (reviewResult.failed() && !nsfwReviewProperties.isFailOpen()) {
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED,
+                    "图片审核失败: " + reviewResult.detail());
+        }
+        return reviewResult;
+    }
+
     /**
      * 尝试将文件读取到内存中
      */
@@ -331,47 +331,6 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
             os.flush();
         }
         return tmp;
-    }
-
-    /**
-     * 检查图片
-     */
-    public ResponseEntity<?> checkImageUsingSupplier(Supplier<InputStream> supplier, long size, String filename) {
-        try {
-            HttpHeaders headers = new HttpHeaders();
-            headers.setContentType(MediaType.MULTIPART_FORM_DATA);
-            MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
-            InputStreamResource resource = new InputStreamResource(supplier.get()) {
-                @Override
-                public String getFilename() {
-                    return filename == null ? "file" : filename;
-                }
-
-                @Override
-                public long contentLength() {
-                    return size >= 0 && size <= Integer.MAX_VALUE ? size : -1;
-                }
-            };
-            body.add("image", resource);
-            HttpEntity<MultiValueMap<String, Object>> request = new HttpEntity<>(body, headers);
-            ResponseEntity<Map> resp = restTemplate.postForEntity(nsfwApiUrl, request, Map.class);
-            if (!resp.getStatusCode().is2xxSuccessful()) {
-                return ResponseEntity.status(resp.getStatusCode()).body("分类接口请求失败");
-            }
-            Map<String, Double> result = resp.getBody();
-            if (result == null || result.isEmpty()) {
-                return ResponseEntity.ok(Map.of("error", "未收到有效结果"));
-            }
-            String[] violatingCategories = {"porn", "hentai", "sexy"};
-            List<String> viol = Arrays.stream(violatingCategories)
-                    .filter(result::containsKey)
-                    .filter(k -> result.get(k) >= 0.5)
-                    .map(k -> String.format("%s:%.2f", k, result.get(k)))
-                    .toList();
-            return ResponseEntity.ok(Map.of("valid", !viol.isEmpty(), "result", viol));
-        } catch (Exception e) {
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body("校验异常: " + e.getMessage());
-        }
     }
 
     @Override
@@ -451,7 +410,8 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
      * 构建文件信息
      */
     private OssFileImagePo buildImagePo(String identifier, MultipartFile file, String bucket, String objectName,
-                                        String suffix, String contentType, String fileType) {
+                                        String suffix, String contentType, String fileType,
+                                        ImageReviewResult reviewResult) {
         String originalFilename = file.getOriginalFilename();
         return OssFileImagePo
                 .builder().
@@ -463,6 +423,12 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
                 .contentType(contentType)
                 .suffix(suffix)
                 .fileSize(file.getSize())
+                .reviewStatus(reviewResult.status().name())
+                .reviewProvider(reviewResult.provider())
+                .reviewLabel(reviewResult.label())
+                .reviewScore(reviewResult.score())
+                .reviewDetail(reviewResult.detail())
+                .reviewTime(reviewResult.reviewTime())
                 .build();
     }
 

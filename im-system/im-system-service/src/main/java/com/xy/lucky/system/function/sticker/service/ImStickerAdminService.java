@@ -88,6 +88,12 @@ public class ImStickerAdminService {
         return stickerPackMapper.deleteById(id) > 0;
     }
 
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deletePacks(List<String> ids) {
+        ids.forEach(id -> stickerMapper.delete(new QueryWrapper<StickerPo>().eq("pack_id", id)));
+        return stickerPackMapper.deleteBatchIds(ids) > 0;
+    }
+
     public Page<StickerPo> pageStickers(StickerQuery query) {
         QueryWrapper<StickerPo> wrapper = new QueryWrapper<StickerPo>()
                 .eq(query.packId() != null, "pack_id", query.packId())
@@ -117,6 +123,11 @@ public class ImStickerAdminService {
     @Transactional(transactionManager = "imTransactionManager")
     public boolean deleteSticker(String id) {
         return stickerMapper.deleteById(id) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteStickers(List<String> ids) {
+        return stickerMapper.deleteBatchIds(ids) > 0;
     }
 
     public Page<StickerAdminVo.UserSticker> pageUserStickers(StickerQuery query) {
@@ -154,6 +165,11 @@ public class ImStickerAdminService {
     @Transactional(transactionManager = "imTransactionManager")
     public boolean deleteUserSticker(String id) {
         return userStickerMapper.deleteById(id) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteUserStickers(List<String> ids) {
+        return userStickerMapper.deleteBatchIds(ids) > 0;
     }
 
     public Page<StickerAdminVo.UserStickerPack> pageUserStickerPacks(StickerQuery query) {
@@ -198,6 +214,11 @@ public class ImStickerAdminService {
     @Transactional(transactionManager = "imTransactionManager")
     public boolean deleteUserStickerPack(String id) {
         return userStickerPackMapper.deleteById(id) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteUserStickerPacks(List<String> ids) {
+        return userStickerPackMapper.deleteBatchIds(ids) > 0;
     }
 
     private String formatPackOption(StickerPackPo pack) {

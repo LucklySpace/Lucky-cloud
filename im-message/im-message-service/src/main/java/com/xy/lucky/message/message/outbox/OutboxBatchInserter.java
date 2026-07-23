@@ -27,7 +27,8 @@ import java.util.concurrent.TimeoutException;
  * <b>关键：仍保持「持久化后再发布」不变量</b>——{@link #submit} 会阻塞到本条所在批次真正落库才返回，
  * 因此调用方（enqueueDispatch）拿到成功后才会去 offerDispatch/publish，崩溃恢复语义不变。
  * outboxId 由本地发号器生成、不依赖 DB 自增，故可先出 ID 再攒批入库。
- * 队列满时退化为单条插入（背压），关闭时兜底 flush 残留，避免调用方永久阻塞。
+ * 队列满时退化为单条插入（背压）。批量结果超时或失败时使用同一个 outboxId 单条重试并回读确认，
+ * 消除“RPC 已提交但调用方误判失败”的不确定窗口。
  */
 @Slf4j
 @Component
@@ -78,6 +79,11 @@ public class OutboxBatchInserter {
         running = false;
         if (flusher != null) {
             flusher.interrupt();
+            try {
+                flusher.join(Math.max(500L, maxWaitMs));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
         // 兜底：把队列残留的攒批落库并唤醒等待者，避免调用方永久阻塞
         drainAndFlushRemaining();
@@ -98,15 +104,18 @@ public class OutboxBatchInserter {
             return createSingle(po);
         }
         try {
-            return Boolean.TRUE.equals(done.get(Math.max(500, maxWaitMs), TimeUnit.MILLISECONDS));
+            if (Boolean.TRUE.equals(done.get(Math.max(500, maxWaitMs), TimeUnit.MILLISECONDS))) {
+                return true;
+            }
+            return persistDirectlyOrConfirm(po);
         } catch (TimeoutException e) {
-            log.warn("Outbox 批量落库超时，outboxId={}（该记录仍可能落库，由补投兜底）", po.getId());
-            return false;
+            log.warn("Outbox 批量落库超时，使用同一 ID 单条确认: outboxId={}", po.getId());
+            return persistDirectlyOrConfirm(po);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
         } catch (ExecutionException e) {
-            return false;
+            return persistDirectlyOrConfirm(po);
         }
     }
 
@@ -166,6 +175,25 @@ public class OutboxBatchInserter {
             return Boolean.TRUE.equals(outboxDubboService.create(po));
         } catch (Exception e) {
             log.error("Outbox 单条插入失败: outboxId={}, err={}", po.getId(), e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * 用原 outboxId 单条重试；若返回失败（常见于前一次已提交后的主键冲突），再回读确认。
+     * ID 不变使该过程天然幂等，不会生成第二条可重复投递的 Outbox 记录。
+     */
+    private boolean persistDirectlyOrConfirm(ImOutboxPo po) {
+        if (createSingle(po)) {
+            return true;
+        }
+        try {
+            ImOutboxPo stored = po.getShardKey() == null
+                    ? outboxDubboService.queryOne(po.getId())
+                    : outboxDubboService.queryOneByShard(po.getId(), po.getShardKey());
+            return stored != null;
+        } catch (Exception e) {
+            log.error("Outbox 落库结果确认失败: outboxId={}, err={}", po.getId(), e.getMessage());
             return false;
         }
     }

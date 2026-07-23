@@ -18,11 +18,6 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-import org.springframework.web.cors.CorsConfiguration;
-import org.springframework.web.cors.CorsConfigurationSource;
-import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-
-import java.util.Collections;
 import java.util.List;
 
 /**
@@ -74,7 +69,7 @@ public class WebSecurityConfig {
      *   <li>其余路径经由 {@link TokenAuthenticationFilter}：先校验 JWT，
      *       再按需执行 {@link com.xy.lucky.security.policy.AccessTokenPolicy}（im-auth 绑定黑名单与令牌版本）</li>
      *   <li>禁用 CSRF：JWT 本身已具备防伪造能力，无需 Session-Cookie 机制</li>
-     *   <li>CORS 委托给 {@link #corsConfigurationSource()} 集中管理</li>
+     *   <li>CORS 由边缘 Gateway 统一管理，Auth 不重复写跨域响应头</li>
      * </ul>
      *
      * @param http HttpSecurity
@@ -88,28 +83,10 @@ public class WebSecurityConfig {
                                 .anyRequest().authenticated()
                 )
                 .csrf(AbstractHttpConfigurer::disable)
-                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .cors(AbstractHttpConfigurer::disable)
                 .addFilterBefore(tokenAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 
         return http.build();
     }
 
-    /**
-     * CORS 全局配置
-     *
-     * <p>当前配置允许所有来源，适用于开发/内网环境。生产环境应收紧为具体域名白名单。
-     *
-     * @return CorsConfigurationSource
-     */
-    private CorsConfigurationSource corsConfigurationSource() {
-        CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedHeaders(Collections.singletonList("*"));
-        config.setAllowedMethods(Collections.singletonList("*"));
-        config.setAllowedOrigins(Collections.singletonList("*"));
-        config.setMaxAge(3600L);
-
-        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/**", config);
-        return source;
-    }
 }

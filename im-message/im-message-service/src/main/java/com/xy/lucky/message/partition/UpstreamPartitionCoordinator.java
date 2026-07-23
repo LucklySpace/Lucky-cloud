@@ -14,7 +14,7 @@ import org.redisson.api.RedissonClient;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
@@ -51,7 +51,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(name = "lucky.im.message.partition.affinity-enabled", havingValue = "true")
+@ConditionalOnExpression("'${lucky.im.mq.type:kafka}' == 'rabbitmq' && '${lucky.im.message.partition.affinity-enabled:false}' == 'true'")
 public class UpstreamPartitionCoordinator {
 
     private final ConnectionFactory connectionFactory;

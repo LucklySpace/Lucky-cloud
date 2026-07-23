@@ -14,17 +14,15 @@ import com.xy.lucky.message.message.offline.OfflineMessageRecord;
 import com.xy.lucky.message.message.offline.OfflineMessageService;
 import com.xy.lucky.message.message.offline.PendingOfflineMessage;
 import com.xy.lucky.message.message.outbox.OutboxRecordService;
+import com.xy.lucky.message.mq.BrokerPublishResult;
+import com.xy.lucky.message.mq.MessageBrokerPublisher;
 import com.xy.lucky.message.push.OfflinePushTrigger;
 import com.xy.lucky.message.utils.RedisUtil;
-import com.xy.lucky.mq.rabbit.core.RabbitTemplateFactory;
 import com.xy.lucky.utils.json.JacksonUtils;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.amqp.core.ReturnedMessage;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
@@ -62,7 +60,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     private static final String QUEUE_FULL_REASON = "dispatch queue full";
 
     private final RedisUtil redisUtil;
-    private final RabbitTemplateFactory rabbitTemplateFactory;
+    private final MessageBrokerPublisher messageBrokerPublisher;
     private final OfflineMessageService offlineMessageService;
     private final OutboxRecordService outboxRecordService;
     private final MessageMetricsRecorder messageMetricsRecorder;
@@ -116,12 +114,11 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     @Value("${lucky.im.message.dispatch.outbox-recovery-stale-ms:60000}")
     private long outboxRecoveryStaleMs;
 
-    private RabbitTemplate rabbitTemplate;
     private LightweightTimeWheel retryTimeWheel;
 
     public DefaultMessageLifecycleOrchestrator(
             RedisUtil redisUtil,
-            RabbitTemplateFactory rabbitTemplateFactory,
+            MessageBrokerPublisher messageBrokerPublisher,
             OfflineMessageService offlineMessageService,
             OutboxRecordService outboxRecordService,
             MessageMetricsRecorder messageMetricsRecorder,
@@ -129,7 +126,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
             @Qualifier("scheduledExecutor") ScheduledExecutorService scheduledExecutor,
             OfflinePushTrigger offlinePushTrigger) {
         this.redisUtil = redisUtil;
-        this.rabbitTemplateFactory = rabbitTemplateFactory;
+        this.messageBrokerPublisher = messageBrokerPublisher;
         this.offlineMessageService = offlineMessageService;
         this.outboxRecordService = outboxRecordService;
         this.messageMetricsRecorder = messageMetricsRecorder;
@@ -146,7 +143,6 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         int size = Math.max(1, workerSize);
         int capacity = Math.max(1000, queueCapacity);
         dispatchQueues = createDispatchQueues(size, capacity);
-        rabbitTemplate = rabbitTemplateFactory.createRabbitTemplate(this::logUnexpectedConfirm, this::logReturn);
         messageMetricsRecorder.bindDispatchBacklogSupplier(this::dispatchBacklog);
         retryTimeWheel = new LightweightTimeWheel(retryWheelTickMs, retryWheelSlots, scheduledExecutor, messagePushExecutor);
         retryTimeWheel.start();
@@ -240,7 +236,8 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         for (Map.Entry<String, List<String>> entry : plan.onlineBrokerUsers.entrySet()) {
             String payload = buildPayload(code, data, entry.getValue());
             try {
-                rabbitTemplate.convertAndSend(IMConstant.MQ_EXCHANGE_NAME, entry.getKey(), payload);
+                messageBrokerPublisher.publish(messageBrokerPublisher.connectDownlinkDestination(entry.getKey()),
+                        userId, payload);
             } catch (Exception e) {
                 log.warn("实时控制消息推送失败: code={}, userId={}, broker={}, err={}",
                         code, userId, entry.getKey(), e.getMessage());
@@ -259,7 +256,8 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
             for (Map.Entry<String, List<String>> entry : plan.onlineBrokerUsers.entrySet()) {
                 String payload = buildPayload(code, event, entry.getValue());
                 try {
-                    rabbitTemplate.convertAndSend(IMConstant.MQ_EXCHANGE_NAME, entry.getKey(), payload);
+                    messageBrokerPublisher.publish(messageBrokerPublisher.connectDownlinkDestination(entry.getKey()),
+                            recipientId, payload);
                 } catch (Exception e) {
                     log.warn("通知实时推送失败: code={}, userId={}, broker={}, err={}",
                             code, recipientId, entry.getKey(), e.getMessage());
@@ -331,8 +329,16 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                 }
             }
             // 已持久化入 outbox（createPending 阻塞到落库）→ 释放 DB claim，消除 5min claim 过期后的重复下发。
-            // Redis 兜底记录无 offlineId/lockToken，ack 天然过滤（Redis pull 本就是破坏性 LTRIM）。
+            // Redis 兜底记录无 offlineId/lockToken，ack 天然过滤；它保留到客户端业务 ACK 再删除，
+            // 从而覆盖“pull 后、写 Outbox 前”进程崩溃窗口。
             offlineMessageService.ack(userId, records);
+            boolean containsRedisFallback = records.stream()
+                    .anyMatch(record -> record.offlineId() == null || !StringUtils.hasText(record.lockToken()));
+            if (containsRedisFallback) {
+                // Redis pull 非破坏：客户端 ACK 前再次 pull 会返回同一批。当前 replay 调用必须停止翻页，
+                // 否则满批(200)时会在 20 轮内把同一批重复写入 4000 个 outbox。
+                break;
+            }
             if (records.size() < OFFLINE_REPLAY_BATCH_SIZE) {
                 break;
             }
@@ -360,57 +366,35 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     /**
      * 投递一条任务并按其<b>自身</b>的确认结果推进 outbox 状态机。
      *
-     * <p>{@code CorrelationData.getFuture()} 就是这条消息的确认 future，{@code orTimeout} 即
-     * 「confirm 迟迟不回来就当失败」。不需要再维护 correlationId→task 的关联表和定期扫描线程。</p>
+     * <p>发布门面把 Rabbit publisher confirm / return 与 Kafka send future 收敛为统一结果：
+     * 成功推进 outbox，不可路由转离线，其它失败进入有界重试。</p>
      */
     private void send(MessageDispatchTask task) {
-        CorrelationData correlationData = new CorrelationData(task.correlationId());
-        try {
-            rabbitTemplate.convertAndSend(IMConstant.MQ_EXCHANGE_NAME, task.brokerId(), task.payload(), correlationData);
-        } catch (Exception e) {
-            // 连接不可用等同步异常：不进入确认等待，直接重试
-            scheduleRetry(task, e.getMessage());
-            return;
-        }
-        correlationData.getFuture()
+        String destination = messageBrokerPublisher.connectDownlinkDestination(task.brokerId());
+        messageBrokerPublisher.publishConfirmed(destination, task.messageId(), task.payload(), task.correlationId())
                 .orTimeout(Math.max(1000L, confirmTimeoutMs), TimeUnit.MILLISECONDS)
-                .whenComplete((confirm, ex) -> onConfirm(task, correlationData, confirm, ex));
+                .whenComplete((result, ex) -> onConfirm(task, result, ex));
     }
 
     /** 确认结果驱动 outbox 状态机；仅 ack 且未被 return 才算投递成功。 */
-    void onConfirm(MessageDispatchTask task, CorrelationData correlationData,
-                   CorrelationData.Confirm confirm, Throwable ex) {
+    void onConfirm(MessageDispatchTask task, BrokerPublishResult result, Throwable ex) {
         if (ex != null) {
             scheduleRetry(task, "broker confirm timeout: " + ex);
             return;
         }
-        // mandatory=true 时无匹配队列：Broker 先 return 再 ack，只看 ack 会把丢弃的消息误判为投递成功
-        ReturnedMessage returned = correlationData.getReturned();
-        if (returned != null) {
+        if (result != null && result.unroutable()) {
             // NO_ROUTE = 接收方当前无可路由队列(离线/未连某节点)。直接转离线，不走 broker 重试：
             // 对离线用户反复重投同一路由键是徒劳的「重复投递」，且把老消息推后重发会打乱时序；
             // 离线消息由接收方重连时按 sequence 有序拉取，既不丢也不乱序。
-            handleUnroutable(task, returned.getReplyText());
+            handleUnroutable(task, result.reason());
             return;
         }
-        if (confirm != null && confirm.isAck()) {
+        if (result != null && result.success()) {
             outboxRecordService.markSent(task.outboxId(), shardKeyOf(task), task.attempt() + 1);
             messageMetricsRecorder.onDispatchSuccess(java.time.Duration.ofMillis(System.currentTimeMillis() - task.firstEnqueueAt()));
             return;
         }
-        scheduleRetry(task, confirm == null ? "no confirm" : confirm.getReason());
-    }
-
-    /** 每条消息的确认已由自身 future 处理，这里只记录关联不上的异常 nack。 */
-    private void logUnexpectedConfirm(CorrelationData correlationData, boolean ack, String cause) {
-        if (!ack) {
-            log.warn("Broker 未确认消息: correlationData={}, cause={}", correlationData, cause);
-        }
-    }
-
-    private void logReturn(ReturnedMessage returnedMessage) {
-        log.warn("消息无法路由到任何队列: exchange={}, routingKey={}, replyText={}",
-                returnedMessage.getExchange(), returnedMessage.getRoutingKey(), returnedMessage.getReplyText());
+        scheduleRetry(task, result == null ? "no confirm" : result.reason());
     }
 
     /**
@@ -511,12 +495,13 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
      * 统一创建 Outbox 记录并生成分发任务，避免 dispatch/replay 逻辑重复。
      */
     private void enqueueDispatch(String messageId, String sessionId, String brokerId, List<String> userIds, String payload, int attempt, long firstEnqueueAt) {
+        String destination = messageBrokerPublisher.connectDownlinkDestination(brokerId);
         Long outboxId = outboxRecordService.createPending(
                 messageId,
                 sessionId,
                 payload,
-                IMConstant.MQ_EXCHANGE_NAME,
-                brokerId
+                messageBrokerPublisher.transport(),
+                destination
         );
         MessageDispatchTask task = new MessageDispatchTask(
                 buildCorrelationId(messageId, brokerId),
@@ -743,7 +728,8 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         String payload = JacksonUtils.toJSONString(wrap);
         for (String broker : brokers) {
             try {
-                rabbitTemplate.convertAndSend(IMConstant.MQ_EXCHANGE_NAME, broker, payload);
+                messageBrokerPublisher.publish(messageBrokerPublisher.connectDownlinkDestination(broker),
+                        userId, payload);
             } catch (Exception e) {
                 log.warn("踢出指令投递失败: userId={}, deviceType={}, broker={}, err={}",
                         userId, deviceType, broker, e.getMessage());

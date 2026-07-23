@@ -1,5 +1,5 @@
 # ============================================================
-# Lucky Cloud - Infrastructure Services (Redis / Postgres / MinIO / Nacos / RabbitMQ)
+# Lucky Cloud - Infrastructure Services (Redis / Postgres / MinIO / NSFW / Nacos / RabbitMQ / Kafka)
 # ============================================================
 # Usage:
 #   docker compose -f docker-compose.yml --env-file .env up -d
@@ -75,6 +75,17 @@ services:
       resources:
         limits:
           memory: 512M
+
+  nsfw:
+    image: andresribeiroo/nsfwjs:${NSFW_IMAGE_TAG:-latest}
+    container_name: lucky-cloud-nsfw
+    restart: unless-stopped
+    ports:
+      - "${NSFW_PORT:-3333}:3333"
+    deploy:
+      resources:
+        limits:
+          memory: 768M
 
   nacos:
     image: nacos/nacos-server:v3.1.0
@@ -162,10 +173,10 @@ services:
       # ========================
       # Listener
       # ========================
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://${KAFKA_HOST:-localhost}:9092
+      KAFKA_LISTENERS: PLAINTEXT://:29092,HOST://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,HOST://${KAFKA_HOST:-localhost}:9092
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,HOST:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
       # ========================
       # Storage
@@ -175,7 +186,8 @@ services:
       # ========================
       # Topic
       # ========================
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # connect 下行 topic 包含运行期 brokerId，本地开发允许自动创建；固定业务 topic 由 kafka-init 预创建。
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
       KAFKA_DELETE_TOPIC_ENABLE: "true"
       KAFKA_NUM_PARTITIONS: 8
       KAFKA_DEFAULT_REPLICATION_FACTOR: 1
@@ -197,7 +209,7 @@ services:
     volumes:
       - kafka_data:/var/lib/kafka/data
     healthcheck:
-      test: [ "CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1" ]
+      test: [ "CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 >/dev/null 2>&1" ]
       interval: 15s
       timeout: 10s
       retries: 10
@@ -207,20 +219,38 @@ services:
         limits:
           memory: 1G
 
-#  srs:
-#    image: registry.cn-hangzhou.aliyuncs.com/ossrs/srs:6.0-d2
-#    container_name: lucky-cloud-srs
-#    restart: unless-stopped
-#    ports:
-#      - "1935:1935"
-#      - "1985:1985"
-#      - "8080:8080"
-#      - "1990:1990"
-#      - "8088:8088"
-#      - "8000:8000/udp"
-#    environment:
-#      - CANDIDATE=${SRS_CANDIDATE}
-#    tty: true
+  kafka-init:
+    image: apache/kafka:3.9.1
+    container_name: lucky-cloud-kafka-init
+    restart: "no"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    command:
+      - /bin/bash
+      - -lc
+      - |
+        set -euo pipefail
+        BOOTSTRAP="kafka:29092"
+
+        create_topic() {
+          local topic="$$1"
+          local partitions="$${2:-4}"
+          /opt/kafka/bin/kafka-topics.sh \
+            --bootstrap-server "$$BOOTSTRAP" \
+            --create \
+            --if-not-exists \
+            --topic "$$topic" \
+            --partitions "$$partitions" \
+            --replication-factor 1
+        }
+
+        create_topic im.message.upstream ${KAFKA_IM_MESSAGE_PARTITIONS:-16}
+        create_topic im.live.upstream ${KAFKA_IM_LIVE_PARTITIONS:-8}
+        create_topic im.message.mute.release ${KAFKA_IM_SUPPORT_PARTITIONS:-4}
+        create_topic im.push.offline ${KAFKA_IM_SUPPORT_PARTITIONS:-4}
+
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server "$$BOOTSTRAP" --list
 
 volumes:
   postgres_data:

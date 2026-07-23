@@ -19,6 +19,7 @@ const config: ImAdminPageConfig = {
         { prop: 'updateTime', label: '更新时间', type: 'datetime', width: 180 }
       ],
       loader: imAdminApi.leaf.segments,
+      detailLoader: (row) => imAdminApi.leaf.detail(String(row.id)),
       form: {
         idProp: 'id',
         creatable: true,

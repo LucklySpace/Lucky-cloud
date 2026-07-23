@@ -39,13 +39,7 @@ const LOCAL_MENU_TREE: MenuTreeNode[] = [
     leaf('好友申请', 'im/relationship/requests', 'im:relationship', 'social')
   ]),
   group('群管理', 'group', 'User', [
-    leaf('群列表', 'im/group/list', 'im:group', 'group'),
-    leaf('群成员', 'im/group/members', 'im:group', 'group'),
-    leaf('入群申请', 'im/group/requests', 'im:group', 'group'),
-    leaf('群公告', 'im/group/notices', 'im:group', 'group'),
-    leaf('禁言记录', 'im/group/forbids', 'im:group', 'group'),
-    leaf('成员日志', 'im/group/logs', 'im:group', 'group'),
-    leaf('成员策略', 'im/group/policies', 'im:group', 'group')
+    leaf('群列表', 'im/group/list', 'im:group', 'group')
   ]),
   group('消息中心', 'message', 'ChatDotRound', [
     leaf('私聊消息', 'im/message/private', 'im:message', 'message'),
@@ -92,15 +86,19 @@ const LOCAL_MENU_TREE: MenuTreeNode[] = [
   group('运维中心', 'ops', 'Monitor', [
     leaf('服务监控', 'im/monitor/services', 'im:monitor', 'ops'),
     leaf('Leaf 号段', 'im/leaf/segments', 'im:leaf', 'ops'),
-    leaf('Leaf 业务标识', 'im/leaf/bizkeys', 'im:leaf', 'ops')
+    leaf('Leaf 业务标识', 'im/leaf/bizkeys', 'im:leaf', 'ops'),
+    leaf('应用发布', 'im/release/manage', 'im:release', 'ops')
   ]),
   group('数据分析', 'analytics', 'TrendCharts', [
     leaf('运营日报', 'im/analytics/daily', 'im:analytics', 'analytics')
   ]),
   group('系统配置', 'system', 'Setting', [
+    leaf('国际化配置', 'im/i18n/manage', 'im:i18n', 'system'),
     leaf('后台账号', 'system/user/manage', 'system:user', 'system'),
     leaf('角色权限', 'system/role/manage', 'system:role', 'system'),
-    leaf('菜单配置', 'system/menu/manage', 'system:menu', 'system')
+    leaf('菜单配置', 'system/menu/manage', 'system:menu', 'system'),
+    leaf('系统参数', 'system/config/manage', 'system:config', 'system'),
+    leaf('审计日志', 'system/audit/logs', 'system:audit', 'system')
   ])
 ]
 

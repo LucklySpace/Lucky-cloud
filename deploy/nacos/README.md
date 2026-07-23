@@ -77,6 +77,16 @@ deploy/nacos/deploy-nacos-config.sh --env dev --no-render
 deploy/nacos/deploy-nacos-config.sh --env dev --skip-health
 ```
 
+## 移动端 CORS 白名单
+
+只有 Gateway 处理 CORS，下游服务不重复写 `Access-Control-*` 响应头。`IM_CORS_ALLOWED_ORIGINS`
+必须是逗号分隔的完整 Origin，禁止 `*`、路径、查询参数和片段。local/dev 默认允许 lucky-client
+的 Vite 端口与打包后的 Tauri WebView；prod 只允许 `tauri://localhost` 和
+`http://tauri.localhost`，不允许开发服务器。
+
+CORS 只约束浏览器/WebView，不能证明请求一定来自官方 App。生产中的客户端真实性仍应通过 OAuth2 PKCE、
+Apple App Attest / Google Play Integrity 等设备证明控制，不能把可提取的固定密钥放进客户端代替设备证明。
+
 ## Message 启动 Redis WRONGPASS 排查
 
 `message` 模块的 Redisson 会读取 `spring.data.redis.password`。如果 Nacos 中 `im-message-dev.yml` 仍是旧配置，或者发布时 Redis 密码变量错误，就会出现：

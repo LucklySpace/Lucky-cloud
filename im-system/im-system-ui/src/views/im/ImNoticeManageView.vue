@@ -41,6 +41,7 @@ const config: ImAdminPageConfig = {
         save: imAdminApi.notice.update
       },
       removeHandler: (row) => imAdminApi.notice.remove(String(row.noticeId)),
+      batchRemoveHandler: (rows) => imAdminApi.notice.batchRemove(rows.map((row) => String(row.noticeId))),
       rowActions: [
         { key: 'publish', label: '发布', confirm: '确认发布公告？', handler: (row) => imAdminApi.notice.status({ id: row.noticeId, status: 1 }) },
         { key: 'offline', label: '下线', confirm: '确认下线公告？', handler: (row) => imAdminApi.notice.status({ id: row.noticeId, status: 0 }) }
@@ -56,7 +57,8 @@ const config: ImAdminPageConfig = {
         { prop: 'readStatus', label: '状态', type: 'enum', map: READ_STATUS },
         { prop: 'readTime', label: '读取时间', type: 'datetime', width: 180 }
       ],
-      loader: imAdminApi.notice.receipts
+      loader: imAdminApi.notice.receipts,
+      batchRemoveHandler: (rows) => imAdminApi.notice.receiptBatchRemove(rows.map((row) => String(row.id)))
     },
     {
       key: 'systemMessages',
@@ -83,7 +85,8 @@ const config: ImAdminPageConfig = {
         ],
         save: imAdminApi.notice.systemMessageSave
       },
-      removeHandler: (row) => imAdminApi.notice.systemMessageRemove(String(row.messageId))
+      removeHandler: (row) => imAdminApi.notice.systemMessageRemove(String(row.messageId)),
+      batchRemoveHandler: (rows) => imAdminApi.notice.systemMessageBatchRemove(rows.map((row) => String(row.messageId)))
     }
   ]
 }

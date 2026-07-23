@@ -34,6 +34,9 @@ public final class JwtUtil {
     private static final String EXPIRES_AT = "exp";
     private static final String NOT_BEFORE = "nbf";
     private static final String JWT_ID = "jti";
+    private static final String TOKEN_USE = "token_use";
+    public static final String TOKEN_USE_ACCESS = "access";
+    public static final String TOKEN_USE_REFRESH = "refresh";
 
     // 签名器
     private static final JWSSigner SIGNER;
@@ -53,6 +56,21 @@ public final class JwtUtil {
      */
     public static String createToken(String username, long version,
                                      long amount, ChronoUnit unit) {
+        return createAccessToken(username, version, amount, unit);
+    }
+
+    public static String createAccessToken(String username, long version,
+                                           long amount, ChronoUnit unit) {
+        return createTypedToken(username, version, amount, unit, TOKEN_USE_ACCESS);
+    }
+
+    public static String createRefreshToken(String username, long version,
+                                            long amount, ChronoUnit unit) {
+        return createTypedToken(username, version, amount, unit, TOKEN_USE_REFRESH);
+    }
+
+    private static String createTypedToken(String username, long version,
+                                           long amount, ChronoUnit unit, String tokenUse) {
         Objects.requireNonNull(username, "username");
         Objects.requireNonNull(unit, "unit");
         if (amount <= 0) {
@@ -69,6 +87,7 @@ public final class JwtUtil {
             payload.put(JWT_ID, UUID.randomUUID().toString());
             payload.put("username", username);
             payload.put("ver", version);
+            payload.put(TOKEN_USE, tokenUse);
 
             JWSObject jws = new JWSObject(
                     new JWSHeader(JWSAlgorithm.HS256),
@@ -144,6 +163,24 @@ public final class JwtUtil {
         } catch (Exception e) {
             log.debug("validate token error: {}", e.getMessage());
             return false;
+        }
+    }
+
+    public static boolean validateAccessToken(String token) {
+        return validate(token) && TOKEN_USE_ACCESS.equals(getTokenUse(token));
+    }
+
+    public static boolean validateRefreshToken(String token) {
+        return validate(token) && TOKEN_USE_REFRESH.equals(getTokenUse(token));
+    }
+
+    public static String getTokenUse(String token) {
+        try {
+            Object value = getPayload(token).toJSONObject().get(TOKEN_USE);
+            return value == null ? null : value.toString();
+        } catch (Exception e) {
+            log.debug("getTokenUse token parse error: {}", e.getMessage());
+            return null;
         }
     }
 

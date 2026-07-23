@@ -7,6 +7,7 @@ import com.xy.lucky.system.function.livekit.dto.LivekitAdminRequest;
 import com.xy.lucky.system.function.livekit.dto.LivekitAdminVo;
 import com.xy.lucky.system.function.livekit.dto.LivekitRoomQuery;
 import com.xy.lucky.system.function.livekit.service.LivekitAdminService;
+import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -41,7 +42,14 @@ public class LivekitAdminController {
     }
 
     @DeleteMapping("/rooms/{id}")
+    @Operation(summary = "删除 LiveKit 房间记录")
     public Boolean deleteRoom(@PathVariable @NotNull Long id) {
         return livekitAdminService.deleteRoom(id);
+    }
+
+    @PostMapping("/rooms/batch-delete")
+    @Operation(summary = "批量删除 LiveKit 房间记录")
+    public Boolean batchDeleteRooms(@Valid @RequestBody LivekitAdminRequest.BatchDelete request) {
+        return livekitAdminService.deleteRooms(request.ids());
     }
 }

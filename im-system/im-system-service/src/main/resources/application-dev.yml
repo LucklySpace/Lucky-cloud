@@ -31,7 +31,7 @@ lucky:
   im:
     system:
       security:
-        jwt-secret: ${JWT_SECRET:lucky-im-system-jwt-secret-change-in-production-32bytes}
+        jwt-secret: ${JWT_SECRET:}
         allow-unsigned-user-header: false
       cors:
         allowed-origin-patterns: ${IM_SYSTEM_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:5173,http://127.0.0.1:5173}

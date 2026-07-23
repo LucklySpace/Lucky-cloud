@@ -6,6 +6,7 @@ import { DASHBOARD_ROUTE_NAME } from '@/router/routes'
 import { useAuthStore } from '@/stores/auth'
 import { useRouteStore } from '@/stores/route'
 import { forceLogoutToLogin } from '@/utils/auth-session'
+import { translateTitle } from '@/utils/i18n-title'
 import { firstAllowedMenuRoute, metaAllowsAccess } from '@/utils/route-permission'
 
 /**
@@ -17,9 +18,10 @@ export function setupRouterGuards(router: Router) {
     const authStore = useAuthStore()
     const routeStore = useRouteStore()
 
-    const titleKey = String(to.meta.titleKey || 'app.title')
-    const pageTitle = i18n.global.t(titleKey)
     const appTitle = i18n.global.t('app.title')
+    const titleKey = typeof to.meta.titleKey === 'string' ? to.meta.titleKey : 'app.title'
+    const fallbackTitle = typeof to.meta.title === 'string' ? to.meta.title : appTitle
+    const pageTitle = translateTitle(i18n.global.t, titleKey, fallbackTitle)
     document.title = pageTitle === appTitle ? appTitle : `${pageTitle} - ${appTitle}`
     document.documentElement.lang = i18n.global.locale.value
 

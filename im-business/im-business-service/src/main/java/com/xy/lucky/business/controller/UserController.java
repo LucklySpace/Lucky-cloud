@@ -60,7 +60,9 @@ public class UserController {
 
     @PostMapping("/create")
     @Operation(summary = "创建用户", description = "创建新用户资料")
-    public Mono<UserProfileVo> create(@RequestBody @Validated(ValidationGroups.Create.class) UserCreateDto request) {
+    public Mono<UserProfileVo> create(@com.xy.lucky.business.web.CurrentUserId Long currentUserId,
+                                      @RequestBody @Validated(ValidationGroups.Create.class) UserCreateDto request) {
+        request.setUserId(currentUserId);
         return Mono.fromCallable(() -> userService.create(request)).subscribeOn(getScheduler());
     }
 

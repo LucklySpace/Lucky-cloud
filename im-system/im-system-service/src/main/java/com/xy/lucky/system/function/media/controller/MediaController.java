@@ -2,6 +2,7 @@ package com.xy.lucky.system.function.media.controller;
 
 import com.xy.lucky.system.function.media.dto.MediaUploadVo;
 import com.xy.lucky.system.function.media.service.MediaUploadService;
+import com.xy.lucky.system.framework.auth.RequirePermission;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,7 @@ public class MediaController {
     private final MediaUploadService mediaUploadService;
 
     @PostMapping("/image/upload")
+    @RequirePermission("im:oss")
     @Operation(summary = "上传图片，返回可访问 URL")
     public MediaUploadVo uploadImage(@RequestParam(value = "identifier", required = false) String identifier,
                                      @RequestParam(value = "prefix", required = false) String prefix,

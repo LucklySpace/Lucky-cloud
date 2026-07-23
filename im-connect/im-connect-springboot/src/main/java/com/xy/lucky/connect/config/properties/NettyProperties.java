@@ -116,6 +116,12 @@ public class NettyProperties {
      */
     private int maxConnections = 0;
 
+    /** 是否将长连接统计写入 Nacos metadata，供 im-system 按注册中心口径聚合。 */
+    private boolean nacosMetadataPublishEnabled = true;
+
+    /** Nacos 连接统计刷新间隔。只更新本节点已注册端口的轻量 metadata，避免管理端主动探测。 */
+    private int nacosMetadataPublishIntervalMs = 5000;
+
     /** 启动时强校验单机 fd、堆内存和 epoll；生产百万连接必须开启。 */
     private boolean capacityPreflightEnabled = false;
 

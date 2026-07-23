@@ -6,14 +6,15 @@ import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMGroupAction;
 import com.xy.lucky.core.model.IMGroupMessage;
 import com.xy.lucky.core.model.IMSingleMessage;
-import com.xy.lucky.core.model.IMVideoMessage;
 import com.xy.lucky.core.model.IMOnlineDevice;
 import com.xy.lucky.core.model.IMessage;
 import com.xy.lucky.core.model.IMessageAction;
 import com.xy.lucky.message.group.GroupMemberPolicyGuard;
 import com.xy.lucky.message.relationship.RelationshipGuard;
 import com.xy.lucky.message.sensitive.BlockSensitiveWordFilter;
+import com.xy.lucky.message.sensitive.SensitiveHitAudit;
 import com.xy.lucky.message.sensitive.SensitiveWordHitRecorder;
+import com.xy.lucky.utils.json.JacksonUtils;
 import com.xy.lucky.message.user.UserStateGuard;
 import com.xy.lucky.sensitive.SensitiveWordFilter;
 import com.xy.lucky.domain.po.*;
@@ -23,14 +24,19 @@ import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.message.api.dto.MessageHistoryQueryDto;
 import com.xy.lucky.message.api.vo.GroupMessageSendVo;
 import com.xy.lucky.message.api.vo.MessageHistoryListVo;
+import com.xy.lucky.message.api.vo.MessageRecordVo;
 import com.xy.lucky.message.api.vo.SingleMessageSendVo;
 import com.xy.lucky.message.config.MessageRpcClients;
+import com.xy.lucky.message.config.SystemRuntimeConfigReader;
 import com.xy.lucky.message.domain.mapper.MessageMapper;
 import com.xy.lucky.message.domain.mapper.MessageMappingConverters;
 import com.xy.lucky.message.domain.mapper.OfflineMessageMapper;
 import com.xy.lucky.message.exception.GroupException;
 import com.xy.lucky.message.exception.MessageException;
+import com.xy.lucky.message.message.ChatViewAsyncUpdater;
+import com.xy.lucky.message.message.ChatViewCoalescer;
 import com.xy.lucky.message.message.MessageLifecycleOrchestrator;
+import com.xy.lucky.message.sequence.PrivateMessageIdBuffer;
 import com.xy.lucky.message.sequence.SessionSequenceAllocator;
 import com.xy.lucky.message.repository.MessageDataRepository;
 import com.xy.lucky.message.service.MessageService;
@@ -43,6 +49,7 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
+import java.time.ZoneOffset;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -78,6 +85,11 @@ public class MessageServiceImpl implements MessageService {
     private static final int CONTENT_TYPE_EDIT = 451;
     /** 「正在输入」内容类型常量，替代魔法数字 457 */
     private static final int CONTENT_TYPE_TYPING = 457;
+    private static final String CONFIG_MESSAGE_MAX_LENGTH = "im.message.max-length";
+    private static final String CONFIG_IMAGE_ENABLED = "im.message.image.enabled";
+    private static final String CONFIG_VOICE_ENABLED = "im.message.voice.enabled";
+    private static final String CONFIG_RECALL_ENABLED = "im.message.recall.enabled";
+    private static final String CONFIG_RECALL_TIMEOUT_SEC = "message.recall.timeout-sec";
 
     private final MessageLifecycleOrchestrator messageLifecycleOrchestrator;
     private final MessageMapper messageMapper;
@@ -96,6 +108,10 @@ public class MessageServiceImpl implements MessageService {
     private final GroupMemberPolicyGuard groupMemberPolicyGuard;
     private final RelationshipGuard relationshipGuard;
     private final SingleSessionCache singleSessionCache;
+    private final PrivateMessageIdBuffer privateMessageIdBuffer;
+    private final ChatViewAsyncUpdater chatViewAsyncUpdater;
+    private final ChatViewCoalescer chatViewCoalescer;
+    private final SystemRuntimeConfigReader systemRuntimeConfigReader;
 
     @Override
     public SingleMessageSendVo sendSingleMessage(IMSingleMessage singleMessageDto) {
@@ -112,24 +128,38 @@ public class MessageServiceImpl implements MessageService {
         Long toUserId = parseRequiredLong(singleMessageDto.getToId(), "toId");
         ImSessionPo session = resolveOrCreateSingleSession(fromUserId, toUserId);
 
+        ensureClientRequestId(singleMessageDto);
+        ImPrivateMessagePo existingByRequest = messageDataRepository.findPrivateMessageBySenderRequest(
+                fromUserId, singleMessageDto.getMessageTempId());
+        if (existingByRequest != null) {
+            fillSingleMessageFromExisting(singleMessageDto, existingByRequest);
+            log.info("命中单聊发送幂等: fromId={}, requestId={}, messageId={}, sessionId={}",
+                    fromUserId, singleMessageDto.getMessageTempId(), existingByRequest.getMessageId(), existingByRequest.getSessionId());
+            return new SingleMessageSendVo(singleMessageDto);
+        }
+
         prepareMessage(singleMessageDto);
         ImPrivateMessagePo messagePo = messageMapper.toImPrivateMessagePo(singleMessageDto);
         messagePo.setMessageId(parseRequiredLong(singleMessageDto.getMessageId(), "messageId"));
         messagePo.setSessionId(session.getSessionId());
         messagePo.setSequence(nextSequence(session.getSessionId(), false));
-        if (!messageDataRepository.createPrivateMessageIgnoreDuplicateMessageId(messagePo)) {
-            ImPrivateMessagePo existingMessage = messageDataRepository.findPrivateMessage(messagePo.getMessageId());
+        if (!messageDataRepository.createPrivateMessageIgnoreDuplicateRequest(messagePo)) {
+            ImPrivateMessagePo existingMessage = messageDataRepository.findPrivateMessageBySenderRequest(
+                    fromUserId, singleMessageDto.getMessageTempId());
             if (existingMessage != null) {
-                singleMessageDto.setSequence(existingMessage.getSequence());
-                log.info("忽略重复单聊消息发送: messageId={}, sessionId={}",
-                        singleMessageDto.getMessageId(), existingMessage.getSessionId());
+                fillSingleMessageFromExisting(singleMessageDto, existingMessage);
+                log.info("并发命中单聊发送幂等: fromId={}, requestId={}, messageId={}, sessionId={}",
+                        fromUserId, singleMessageDto.getMessageTempId(), existingMessage.getMessageId(), existingMessage.getSessionId());
                 return new SingleMessageSendVo(singleMessageDto);
             }
             throw new MessageException(ResultCode.MSG_OPERATION_FAILED, "单聊消息保存失败");
         }
 
         singleMessageDto.setSequence(messagePo.getSequence());
-        updateSingleChatViews(session.getSessionId(), SessionMessageHead.fromPrivate(messagePo), fromUserId, toUserId);
+        // 视图回写（摘要+未读）合并刷写：同 (session,owner) 短窗口 N 次变更合一次 delta RPC
+        final SessionMessageHead singleHead = SessionMessageHead.fromPrivate(messagePo);
+        chatViewCoalescer.enqueue(session.getSessionId(), fromUserId, singleHead, true);
+        chatViewCoalescer.enqueue(session.getSessionId(), toUserId, singleHead, false);
 
         List<String> targetUserIds = distinctUsers(List.of(singleMessageDto.getFromId(), singleMessageDto.getToId()));
         messageLifecycleOrchestrator.dispatch(singleMessageDto.getMessageType(), singleMessageDto, targetUserIds, singleMessageDto.getMessageId(), String.valueOf(session.getSessionId()));
@@ -156,66 +186,44 @@ public class MessageServiceImpl implements MessageService {
             throw new GroupException(ResultCode.MSG_GROUP_NOT_FOUND, "群组不存在或无有效成员");
         }
 
-        prepareMessage(groupMessageDto);
-        ImGroupMessagePo existingMessage = messageDataRepository.findGroupMessage(
-                parseRequiredLong(groupMessageDto.getMessageId(), "messageId"));
+        ensureClientRequestId(groupMessageDto);
+        ImGroupMessagePo existingMessage = messageDataRepository.findGroupMessageBySenderRequest(
+                fromUserId, groupMessageDto.getMessageTempId());
         if (existingMessage != null) {
-            groupMessageDto.setSequence(existingMessage.getSequence());
-            log.info("忽略重复群聊消息发送: messageId={}, sessionId={}",
-                    groupMessageDto.getMessageId(), existingMessage.getSessionId());
+            fillGroupMessageFromExisting(groupMessageDto, existingMessage);
+            log.info("命中群聊发送幂等: fromId={}, requestId={}, messageId={}, sessionId={}",
+                    fromUserId, groupMessageDto.getMessageTempId(), existingMessage.getMessageId(), existingMessage.getSessionId());
             return new GroupMessageSendVo(groupMessageDto);
         }
+        prepareMessage(groupMessageDto);
         ImGroupMessagePo messagePo = messageMapper.toImGroupPo(groupMessageDto);
         messagePo.setMessageId(parseRequiredLong(groupMessageDto.getMessageId(), "messageId"));
         messagePo.setSessionId(session.getSessionId());
         messagePo.setSequence(nextSequence(session.getSessionId(), true));
-        if (!messageDataRepository.createGroupMessage(messagePo)) {
+        if (!messageDataRepository.createGroupMessageIgnoreDuplicateRequest(messagePo)) {
+            ImGroupMessagePo racedMessage = messageDataRepository.findGroupMessageBySenderRequest(
+                    fromUserId, groupMessageDto.getMessageTempId());
+            if (racedMessage != null) {
+                fillGroupMessageFromExisting(groupMessageDto, racedMessage);
+                log.info("并发命中群聊发送幂等: fromId={}, requestId={}, messageId={}, sessionId={}",
+                        fromUserId, groupMessageDto.getMessageTempId(), racedMessage.getMessageId(), racedMessage.getSessionId());
+                return new GroupMessageSendVo(groupMessageDto);
+            }
             throw new GroupException(ResultCode.MSG_GROUP_OPERATION_FAILED, "群聊消息保存失败");
         }
 
         groupMessageDto.setSequence(messagePo.getSequence());
         List<String> targetUserIds = memberIds.stream().map(String::valueOf).distinct().toList();
         groupMessageDto.setToList(targetUserIds);
-        updateGroupChatViews(session.getSessionId(), SessionMessageHead.fromGroup(messagePo), fromUserId, memberIds);
+        final Long groupViewSessionId = session.getSessionId();
+        final SessionMessageHead groupHead = SessionMessageHead.fromGroup(messagePo);
+        chatViewAsyncUpdater.submit(groupViewSessionId,
+                () -> updateGroupChatViews(groupViewSessionId, groupHead, fromUserId, memberIds));
 
         messageLifecycleOrchestrator.dispatch(groupMessageDto.getMessageType(), groupMessageDto, targetUserIds, groupMessageDto.getMessageId(), String.valueOf(session.getSessionId()));
         log.debug("群聊消息发送成功: sessionId={}, groupId={}, messageId={}, memberCount={}",
                 session.getSessionId(), groupId, groupMessageDto.getMessageId(), targetUserIds.size());
         return new GroupMessageSendVo(groupMessageDto);
-    }
-
-    @Override
-    public void sendVideoMessage(IMVideoMessage videoMessageDto) {
-        if (videoMessageDto == null) {
-            throw new MessageException(ResultCode.PARAM_ERROR, "视频消息不能为空");
-        }
-        if (!StringUtils.hasText(videoMessageDto.getFromId()) || !StringUtils.hasText(videoMessageDto.getToId())) {
-            throw new MessageException(ResultCode.PARAM_ERROR, "视频消息发送人或接收人不能为空");
-        }
-        // 与单聊/群聊一致：封禁账号、禁言用户不得发起通话
-        userStateGuard.assertActive(videoMessageDto.getFromId());
-        // 关系闸：非好友/被拉黑不得发起通话
-        relationshipGuard.assertCanSendPrivate(videoMessageDto.getFromId(), videoMessageDto.getToId());
-        if (muteService.isMutedInPrivate(videoMessageDto.getFromId(), videoMessageDto.getToId())) {
-            throw new MessageException(ResultCode.MSG_CHAT_MUTED, "当前会话已被禁言，无法发起通话");
-        }
-        String messageId = StringUtils.hasText(videoMessageDto.getMessageId())
-                ? videoMessageDto.getMessageId()
-                : messageRpcClients.getBizIdService().nextVideoMessageId();
-        videoMessageDto.setMessageId(messageId);
-        // 邀请统一携带房间号：主被叫据此加入同一 im-meet 房间拿媒体会话。
-        // 缺省时按 1:1 确定性口径补全（须与客户端 buildP2PLiveKitRoomId 一致：p2p-<两 id 字典序 join '-'>）。
-        if (!StringUtils.hasText(videoMessageDto.getRoomId())) {
-            videoMessageDto.setRoomId(p2pRoomId(videoMessageDto.getFromId(), videoMessageDto.getToId()));
-        }
-        // 通话信令是**瞬时**的：只实时推给在线端，绝不进 outbox 重试、也不落离线队列补投。
-        // 走可靠管线(dispatch)会两头出错——未 ACK 时 outbox 重试最多 3 次(来电弹好几次)、
-        // 对端离线时存库并在重连后补投(通话早挂断了还弹来电)。对端不在线由主叫振铃超时兜底。
-        for (String target : distinctUsers(List.of(videoMessageDto.getFromId(), videoMessageDto.getToId()))) {
-            messageLifecycleOrchestrator.pushRealtimeToUser(IMessageType.VIDEO_MESSAGE.getCode(), videoMessageDto, target);
-        }
-        log.debug("视频信令已实时下发(瞬时,不重试/不离线补投): messageId={}, fromId={}, toId={}",
-                messageId, videoMessageDto.getFromId(), videoMessageDto.getToId());
     }
 
     @Override
@@ -277,9 +285,13 @@ public class MessageServiceImpl implements MessageService {
         groupActionDto.setSequence(messagePo.getSequence());
         List<String> targetUserIds = resolveGroupActionTargets(groupActionDto, memberIds);
         groupActionDto.setToList(targetUserIds);
-        updateGroupChatViews(session.getSessionId(), SessionMessageHead.fromGroup(messagePo), fromUserId, targetUserIds.stream()
+        final Long actionViewSessionId = session.getSessionId();
+        final SessionMessageHead actionHead = SessionMessageHead.fromGroup(messagePo);
+        final List<Long> actionViewTargets = targetUserIds.stream()
                 .map(userId -> parseRequiredLong(userId, "toList userId"))
-                .toList());
+                .toList();
+        chatViewAsyncUpdater.submit(actionViewSessionId,
+                () -> updateGroupChatViews(actionViewSessionId, actionHead, fromUserId, actionViewTargets));
 
         messageLifecycleOrchestrator.dispatch(IMessageType.GROUP_OPERATION.getCode(), groupActionDto, targetUserIds, groupActionDto.getMessageId(), String.valueOf(session.getSessionId()));
         log.debug("群操作消息发送成功: sessionId={}, groupId={}, messageId={}, targetCount={}",
@@ -330,6 +342,9 @@ public class MessageServiceImpl implements MessageService {
     }
 
     private void handleRecallAction(IMessageAction dto) {
+        if (!systemRuntimeConfigReader.getBoolean(CONFIG_RECALL_ENABLED, true)) {
+            throw new MessageException(ResultCode.MSG_UNSUPPORTED_OPERATION, "消息撤回已关闭");
+        }
         IMessage.RecallMessageBody recallBody = extractRecallBody(dto);
         SessionMessageHead originalMessage = loadTargetMessage(dto, recallBody.getMessageId());
         if (isRecalled(originalMessage)) {
@@ -378,24 +393,30 @@ public class MessageServiceImpl implements MessageService {
     public MessageHistoryListVo singleList(MessageHistoryQueryDto query) {
         validateChatQuery(query);
         validateSessionAccess(query.getSessionId(), query.getUserId(), SESSION_TYPE_SINGLE);
+        int limit = normalizeLimit(query.getLimit());
+        long fromSequence = Optional.ofNullable(query.getMinSequence()).orElse(0L);
         List<ImPrivateMessagePo> messages = Optional.ofNullable(messageDataRepository.listPrivateMessages(
                         query.getSessionId(),
-                        Optional.ofNullable(query.getMinSequence()).orElse(0L),
-                        normalizeLimit(query.getLimit())))
+                        fromSequence,
+                        limit + 1))
                 .orElseGet(List::of);
-        return new MessageHistoryListVo(messageMapper.toPrivateMessageRecordList(messages));
+        Long maxSequence = messageDataRepository.maxSequenceForPrivateSession(query.getSessionId());
+        return buildHistoryVo(messageMapper.toPrivateMessageRecordList(trimPage(messages, limit)), messages.size() > limit, maxSequence, fromSequence);
     }
 
     @Override
     public MessageHistoryListVo groupList(MessageHistoryQueryDto query) {
         validateChatQuery(query);
         validateSessionAccess(query.getSessionId(), query.getUserId(), SESSION_TYPE_GROUP);
+        int limit = normalizeLimit(query.getLimit());
+        long fromSequence = Optional.ofNullable(query.getMinSequence()).orElse(0L);
         List<ImGroupMessagePo> messages = Optional.ofNullable(messageDataRepository.listGroupMessages(
                         query.getSessionId(),
-                        Optional.ofNullable(query.getMinSequence()).orElse(0L),
-                        normalizeLimit(query.getLimit())))
+                        fromSequence,
+                        limit + 1))
                 .orElseGet(List::of);
-        return new MessageHistoryListVo(messageMapper.toGroupMessageRecordList(messages));
+        Long maxSequence = messageDataRepository.maxSequenceForGroupSession(query.getSessionId());
+        return buildHistoryVo(messageMapper.toGroupMessageRecordList(trimPage(messages, limit)), messages.size() > limit, maxSequence, fromSequence);
     }
 
     private void validateSingleMessage(IMSingleMessage dto) {
@@ -405,6 +426,7 @@ public class MessageServiceImpl implements MessageService {
         if (!StringUtils.hasText(dto.getFromId()) || !StringUtils.hasText(dto.getToId())) {
             throw new MessageException(ResultCode.PARAM_ERROR, "发送人或接收人不能为空");
         }
+        validateMessageFeature(dto.getMessageContentType(), dto.getMessageBody());
     }
 
     private void validateGroupMessage(IMGroupMessage dto) {
@@ -414,6 +436,7 @@ public class MessageServiceImpl implements MessageService {
         if (!StringUtils.hasText(dto.getFromId()) || !StringUtils.hasText(dto.getGroupId())) {
             throw new GroupException(ResultCode.PARAM_ERROR, "发送人或群组不能为空");
         }
+        validateMessageFeature(dto.getMessageContentType(), dto.getMessageBody());
     }
 
     private void validateGroupAction(IMGroupAction dto) {
@@ -440,6 +463,21 @@ public class MessageServiceImpl implements MessageService {
         }
         if (dto.getMessageBody() == null) {
             throw new MessageException(ResultCode.PARAM_ERROR, "消息操作体不能为空");
+        }
+    }
+
+    private void validateMessageFeature(Integer contentType, Object body) {
+        if (isImageContent(contentType) && !systemRuntimeConfigReader.getBoolean(CONFIG_IMAGE_ENABLED, true)) {
+            throw new MessageException(ResultCode.MSG_UNSUPPORTED_OPERATION, "图片消息已关闭");
+        }
+        if (isVoiceContent(contentType) && !systemRuntimeConfigReader.getBoolean(CONFIG_VOICE_ENABLED, true)) {
+            throw new MessageException(ResultCode.MSG_UNSUPPORTED_OPERATION, "语音消息已关闭");
+        }
+        if (body instanceof IMessage.TextMessageBody textBody && StringUtils.hasText(textBody.getText())) {
+            int maxLength = Math.max(1, systemRuntimeConfigReader.getInt(CONFIG_MESSAGE_MAX_LENGTH, 500));
+            if (textBody.getText().length() > maxLength) {
+                throw new MessageException(ResultCode.PARAM_ERROR, "单条消息最大长度为 " + maxLength);
+            }
         }
     }
 
@@ -511,6 +549,31 @@ public class MessageServiceImpl implements MessageService {
         }
     }
 
+    private void ensureClientRequestId(IMessage message) {
+        if (message == null || !StringUtils.hasText(message.getMessageTempId())) {
+            throw new MessageException(ResultCode.PARAM_ERROR, "客户端请求ID不能为空");
+        }
+        if (message.getMessageTempId().length() > 64) {
+            throw new MessageException(ResultCode.PARAM_ERROR, "客户端请求ID不能超过64字符");
+        }
+    }
+
+    private void fillSingleMessageFromExisting(IMSingleMessage message, ImPrivateMessagePo existing) {
+        message.setMessageId(String.valueOf(existing.getMessageId()));
+        message.setSequence(existing.getSequence());
+        if (existing.getMessageTime() != null) {
+            message.setMessageTime(existing.getMessageTime().toInstant(ZoneOffset.UTC).toEpochMilli());
+        }
+    }
+
+    private void fillGroupMessageFromExisting(IMGroupMessage message, ImGroupMessagePo existing) {
+        message.setMessageId(String.valueOf(existing.getMessageId()));
+        message.setSequence(existing.getSequence());
+        if (existing.getMessageTime() != null) {
+            message.setMessageTime(existing.getMessageTime().toInstant(ZoneOffset.UTC).toEpochMilli());
+        }
+    }
+
     /**
      * 文本消息敏感词处置（仅文本正文，图片/文件不涉及）：
      * <ol>
@@ -524,6 +587,9 @@ public class MessageServiceImpl implements MessageService {
                 || !StringUtils.hasText(body.getText())) {
             return;
         }
+        if (!systemRuntimeConfigReader.getBoolean("im.message.sensitive-filter.enabled", true)) {
+            return;
+        }
         String text = body.getText();
         Set<String> blockedWords;
         try {
@@ -534,12 +600,14 @@ public class MessageServiceImpl implements MessageService {
         }
         if (!blockedWords.isEmpty()) {
             recordSensitiveHits(blockedWords);
+            recordSensitiveAudit(message, "block", blockedWords, text);
             throw new MessageException(ResultCode.MSG_CONTENT_HAS_SENSITIVE, "消息包含违禁内容，发送失败");
         }
         try {
             Set<String> maskedWords = sensitiveWordFilter.matchedWords(text);
             if (!maskedWords.isEmpty()) {
                 recordSensitiveHits(maskedWords);
+                recordSensitiveAudit(message, "mask", maskedWords, text);
                 body.setText(sensitiveWordFilter.filter(text));
             }
         } catch (Exception e) {
@@ -554,6 +622,44 @@ public class MessageServiceImpl implements MessageService {
             // 统计永远不能改变拦截/替换结果。
             log.warn("记录敏感词命中统计失败: {}", failure.getMessage());
         }
+    }
+
+    /** 逐条命中审计留痕（谁/会话/命中词/处置/截断原文）；尽力而为，绝不影响拦截/替换与消息主流程。 */
+    private void recordSensitiveAudit(IMessage message, String action, Set<String> words, String originalText) {
+        try {
+            String scene = "unknown";
+            String target = null;
+            if (message instanceof IMSingleMessage single) {
+                scene = "single";
+                target = single.getToId();
+            } else if (message instanceof IMGroupMessage group) {
+                scene = "group";
+                target = group.getGroupId();
+            }
+            SensitiveHitAudit audit = new SensitiveHitAudit(message.getFromId(), scene, target, action,
+                    List.copyOf(words), sensitiveSnippet(originalText), System.currentTimeMillis());
+            sensitiveWordHitRecorder.recordAudit(JacksonUtils.toJSONString(audit));
+        } catch (Exception failure) {
+            log.warn("记录敏感词命中审计失败: {}", failure.getMessage());
+        }
+    }
+
+    /** 审计只保留截断后的原文片段，避免留痕体积膨胀与过度留存。 */
+    private static String sensitiveSnippet(String text) {
+        if (text == null) {
+            return "";
+        }
+        int max = 100;
+        return text.length() <= max ? text : text.substring(0, max) + "…";
+    }
+
+    private static boolean isImageContent(Integer contentType) {
+        return Objects.equals(contentType, IMessageContentType.IMAGE.getCode())
+                || Objects.equals(contentType, IMessageContentType.GIF.getCode());
+    }
+
+    private static boolean isVoiceContent(Integer contentType) {
+        return Objects.equals(contentType, IMessageContentType.AUDIO.getCode());
     }
 
     private ImSessionPo resolveOrCreateSingleSession(Long fromUserId, Long toUserId) {
@@ -677,6 +783,21 @@ public class MessageServiceImpl implements MessageService {
         return Math.max(1, Math.min(limit, 200));
     }
 
+    private <T> List<T> trimPage(List<T> messages, int limit) {
+        if (messages == null || messages.size() <= limit) {
+            return messages == null ? List.of() : messages;
+        }
+        return messages.subList(0, limit);
+    }
+
+    private MessageHistoryListVo buildHistoryVo(List<MessageRecordVo> items, boolean hasMore, Long maxSequence, long fromSequence) {
+        List<MessageRecordVo> safeItems = items == null ? List.of() : items;
+        Long nextSequence = safeItems.isEmpty()
+                ? fromSequence
+                : safeItems.get(safeItems.size() - 1).getSequence();
+        return new MessageHistoryListVo(safeItems, nextSequence, Optional.ofNullable(maxSequence).orElse(0L), hasMore);
+    }
+
     private Long nextSequence(Long sessionId, boolean groupSession) {
         // 序号生成统一走本地化块分配器：block-size=1 等价于原逐条 INCR（默认零风险），
         // >1 时块式发号摊薄 Redis 往返（配合分区亲和最优）。冷启动 baseline 由分配器内部处理。
@@ -695,10 +816,8 @@ public class MessageServiceImpl implements MessageService {
             return messageRpcClients.getBizIdService().nextGroupMessageId();
         }
         if (message instanceof IMSingleMessage) {
-            return messageRpcClients.getBizIdService().nextPrivateMessageId();
-        }
-        if (message instanceof IMVideoMessage) {
-            return messageRpcClients.getBizIdService().nextVideoMessageId();
+            // 热路径：本地预取缓冲，摊薄逐条 Leaf RPC
+            return privateMessageIdBuffer.next();
         }
         if (message instanceof IMessageAction) {
             return messageRpcClients.getBizIdService().nextMessageActionId();
@@ -710,16 +829,6 @@ public class MessageServiceImpl implements MessageService {
         return new ArrayList<>(new LinkedHashSet<>(userIds.stream()
                 .filter(StringUtils::hasText)
                 .toList()));
-    }
-
-    /**
-     * 1:1 通话确定性房间号。与客户端 {@code buildP2PLiveKitRoomId} 逐字对齐：
-     * {@code p2p-<两 id 字典序升序 join '-'>}，保证主被叫无需协商即算出同一房间。
-     */
-    private String p2pRoomId(String a, String b) {
-        String x = a == null ? "" : a;
-        String y = b == null ? "" : b;
-        return x.compareTo(y) <= 0 ? "p2p-" + x + "-" + y : "p2p-" + y + "-" + x;
     }
 
     private IMessage.RecallMessageBody extractRecallBody(IMessageAction action) {
@@ -808,7 +917,7 @@ public class MessageServiceImpl implements MessageService {
         if (originalMessage.messageTime() == null) {
             return;
         }
-        int timeoutSec = DEFAULT_RECALL_TIMEOUT_SEC;
+        int timeoutSec = Math.max(1, systemRuntimeConfigReader.getInt(CONFIG_RECALL_TIMEOUT_SEC, DEFAULT_RECALL_TIMEOUT_SEC));
         if (StringUtils.hasText(action.getGroupId())) {
             Long groupId = parseRequiredLong(action.getGroupId(), "groupId");
             try {

@@ -2,7 +2,7 @@ package com.xy.lucky.connect.netty.service.tcp.codec.proto;
 
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.domain.proto.IMessageProto;
-import com.xy.lucky.connect.utils.ProtoJsonUtils;
+import com.xy.lucky.connect.utils.ProtoMessageMapper;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
@@ -30,7 +30,7 @@ public class TcpProtobufMessageHandler extends ChannelDuplexHandler {
             byte[] bytes = new byte[buf.readableBytes()];
             buf.getBytes(buf.readerIndex(), bytes);
             IMessageProto.IMessageWrap proto = IMessageProto.IMessageWrap.parseFrom(bytes);
-            ctx.fireChannelRead(toPojo(proto));
+            ctx.fireChannelRead(ProtoMessageMapper.toPojo(proto));
         } catch (Exception e) {
             log.warn("TCP Protobuf 解码失败，关闭连接: {}", e.getMessage());
             ctx.close();
@@ -47,7 +47,7 @@ public class TcpProtobufMessageHandler extends ChannelDuplexHandler {
         }
 
         try {
-            ByteBuf buf = Unpooled.wrappedBuffer(toProto(imMsg).toByteArray());
+            ByteBuf buf = Unpooled.wrappedBuffer(ProtoMessageMapper.toProto(imMsg).toByteArray());
             ctx.write(buf, promise);
         } catch (Exception e) {
             log.warn("TCP Protobuf 编码失败: {}", e.getMessage());
@@ -55,43 +55,4 @@ public class TcpProtobufMessageHandler extends ChannelDuplexHandler {
         }
     }
 
-    private IMessageWrap<Object> toPojo(IMessageProto.IMessageWrap proto) {
-        IMessageWrap<Object> pojo = new IMessageWrap<>();
-        pojo.setCode(proto.getCode());
-        pojo.setToken(proto.getToken());
-        pojo.setRequestId(proto.getRequestId());
-        pojo.setTimestamp(proto.getTimestamp());
-        pojo.setClientIp(proto.getClientIp());
-        pojo.setUserAgent(proto.getUserAgent());
-        pojo.setMessage(proto.getMessage());
-        pojo.setDeviceName(proto.getDeviceName());
-        pojo.setDeviceType(proto.getDeviceType());
-        if (!proto.getMetadataMap().isEmpty()) {
-            pojo.setMetadata(proto.getMetadataMap());
-        }
-        if (proto.hasData()) {
-            pojo.setData(ProtoJsonUtils.unpackAny(proto.getData()));
-        }
-        return pojo;
-    }
-
-    private IMessageProto.IMessageWrap toProto(IMessageWrap<?> imMsg) {
-        IMessageProto.IMessageWrap.Builder builder = IMessageProto.IMessageWrap.newBuilder();
-        if (imMsg.getCode() != null) builder.setCode(imMsg.getCode());
-        if (imMsg.getToken() != null) builder.setToken(imMsg.getToken());
-        if (imMsg.getRequestId() != null) builder.setRequestId(imMsg.getRequestId());
-        if (imMsg.getTimestamp() != null) builder.setTimestamp(imMsg.getTimestamp());
-        if (imMsg.getClientIp() != null) builder.setClientIp(imMsg.getClientIp());
-        if (imMsg.getUserAgent() != null) builder.setUserAgent(imMsg.getUserAgent());
-        if (imMsg.getMessage() != null) builder.setMessage(imMsg.getMessage());
-        if (imMsg.getDeviceName() != null) builder.setDeviceName(imMsg.getDeviceName());
-        if (imMsg.getDeviceType() != null) builder.setDeviceType(imMsg.getDeviceType());
-        if (imMsg.getMetadata() != null && !imMsg.getMetadata().isEmpty()) {
-            builder.putAllMetadata(imMsg.getMetadata());
-        }
-        if (imMsg.getData() != null) {
-            builder.setData(ProtoJsonUtils.packAny(imMsg.getData()));
-        }
-        return builder.build();
-    }
 }

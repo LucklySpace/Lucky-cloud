@@ -8,7 +8,9 @@ import org.springframework.util.StringUtils;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.UnknownHostException;
+import java.util.Collection;
 import java.util.Enumeration;
+import java.util.List;
 import java.util.Objects;
 
 
@@ -21,50 +23,49 @@ public class IPAddressUtil {
     private static final String LOCALHOST_IP1 = "127.0.0.1";
 
     public static String getIPAddress(ServerHttpRequest request) {
-        String ip = "";
+        return getIPAddress(request, List.of());
+    }
 
-        // 依次从不同的请求头中获取IP地址，并按优先级设置到ip变量中
-        ip = getHeaderIP(request, "X-Original-Forwarded-For");
-        if (!isValidIP(ip)) {
-            ip = getHeaderIP(request, "X-Forwarded-For");
+    /**
+     * 获取客户端 IP。默认只使用 TCP 对端；仅当对端位于可信代理精确列表时，才采用由代理覆盖写入的
+     * X-Real-IP。不能无条件信任 X-Forwarded-For，否则客户端直连时可伪造 IP 绕过限流。
+     */
+    public static String getIPAddress(ServerHttpRequest request, Collection<String> trustedProxies) {
+        if (request == null || request.getRemoteAddress() == null) {
+            return "";
         }
-        if (!isValidIP(ip)) {
-            ip = getHeaderIP(request, "x-forwarded-for");
-        }
-        if (!isValidIP(ip)) {
-            ip = getHeaderIP(request, "Proxy-Client-IP");
-        }
-        if (!isValidIP(ip)) {
-            ip = getHeaderIP(request, "WL-Proxy-Client-IP");
-        }
-        if (!isValidIP(ip)) {
-            ip = getHeaderIP(request, "HTTP_CLIENT_IP");
-        }
-        if (!isValidIP(ip)) {
-            ip = getHeaderIP(request, "HTTP_X_FORWARDED_FOR");
+        String peerIp = request.getRemoteAddress().getAddress().getHostAddress();
+        if (!isTrustedProxy(peerIp, trustedProxies)) {
+            return peerIp;
         }
 
-        // 兼容k8s集群获取ip
-        if (!isValidIP(ip)) {
-            ip = request.getRemoteAddress().getAddress().getHostAddress();
-            if (LOCALHOST_IP1.equalsIgnoreCase(ip) || LOCALHOST_IP.equalsIgnoreCase(ip)) {
-                // 根据网卡取本机配置的IP
-                try {
-                    InetAddress iNet = InetAddress.getLocalHost();
-                    ip = iNet.getHostAddress();
-                } catch (UnknownHostException e) {
-                    log.error("getClientIp error: {}", e);
-                }
-            }
-        }
+        String realIp = normalizeIpLiteral(request.getHeaders().getFirst("X-Real-IP"));
+        return StringUtils.hasText(realIp) ? realIp : peerIp;
+    }
 
-        // 使用代理，则获取第一个IP地址
-        int index = ip.indexOf(IP_UTILS_FLAG);
-        if (index > 0) {
-            ip = ip.substring(0, index);
+    private static boolean isTrustedProxy(String peerIp, Collection<String> trustedProxies) {
+        if (trustedProxies == null || trustedProxies.isEmpty()) {
+            return false;
         }
+        String normalizedPeer = normalizeIpLiteral(peerIp);
+        return trustedProxies.stream()
+                .map(IPAddressUtil::normalizeIpLiteral)
+                .anyMatch(candidate -> StringUtils.hasText(candidate) && candidate.equals(normalizedPeer));
+    }
 
-        return ip;
+    private static String normalizeIpLiteral(String value) {
+        if (!StringUtils.hasText(value)) {
+            return "";
+        }
+        String candidate = value.trim();
+        if (candidate.length() > 45 || !candidate.matches("[0-9A-Fa-f:.]+")) {
+            return "";
+        }
+        try {
+            return InetAddress.getByName(candidate).getHostAddress();
+        } catch (UnknownHostException e) {
+            return "";
+        }
     }
 
     private static String getHeaderIP(ServerHttpRequest request, String headerName) {

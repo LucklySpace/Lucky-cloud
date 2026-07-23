@@ -5,10 +5,8 @@ import org.apache.dubbo.config.spring.context.annotation.EnableDubbo;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
-import org.springframework.context.annotation.Bean;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
-import org.springframework.web.client.RestTemplate;
 
 @EnableKnife4j
 @EnableAsync
@@ -21,10 +19,5 @@ public class ImOssApplication {
         System.setProperty("aws.java.v1.disableDeprecationAnnouncement", "true");
         System.setProperty("aws.java.v1.printLocation", "false");
         SpringApplication.run(ImOssApplication.class, args);
-    }
-
-    @Bean
-    public RestTemplate restTemplate() {
-        return new RestTemplate();
     }
 }

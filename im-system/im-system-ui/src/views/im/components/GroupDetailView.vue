@@ -4,8 +4,8 @@
       <div class="gd-header__top">
         <div class="gd-header__title">
           <span>{{ groupName || '未命名群' }}</span>
-          <el-tag :type="groupInfo?.groupStatus === 1 ? 'success' : 'info'" size="small" effect="light" round>
-            {{ groupInfo?.groupStatus === 1 ? '正常' : '停用' }}
+          <el-tag :type="groupStatusMeta.type" size="small" effect="light" round>
+            {{ groupStatusMeta.label }}
           </el-tag>
         </div>
         <div class="gd-header__metrics">
@@ -27,8 +27,8 @@
           <el-descriptions-item label="群主">{{ ownerLabel }}</el-descriptions-item>
           <el-descriptions-item label="成员数">{{ groupInfo?.memberCount ?? '-' }}</el-descriptions-item>
           <el-descriptions-item label="状态">
-            <el-tag :type="groupInfo?.groupStatus === 1 ? 'success' : 'info'" size="small">
-              {{ groupInfo?.groupStatus === 1 ? '正常' : '停用' }}
+            <el-tag :type="groupStatusMeta.type" size="small">
+              {{ groupStatusMeta.label }}
             </el-tag>
           </el-descriptions-item>
           <el-descriptions-item label="创建时间">{{ formatDateTime(groupInfo?.createTime) }}</el-descriptions-item>
@@ -192,7 +192,7 @@
             <el-date-picker
               v-model="settings.muteAllUntil"
               type="datetime"
-              value-format="YYYY-MM-DDTHH:mm:ss"
+              value-format="YYYY-MM-DD HH:mm:ss"
               format="YYYY-MM-DD HH:mm:ss"
               placeholder="为空表示长期生效"
               style="width: 100%"
@@ -219,7 +219,7 @@ import UserProfileDialog from '@/components/common/UserProfileDialog.vue'
 import { imAdminApi, type LookupOption } from '@/api'
 import { useUserNames } from '@/composables/useUserNames'
 import { formatDateTime } from '@/utils/format'
-import { APPLY_STATUS, type EnumMap } from '../im-field-maps'
+import { APPLY_STATUS, GROUP_MEMBER_STATUS, GROUP_ROLE, GROUP_STATUS } from '../im-field-maps'
 
 type Row = Record<string, any>
 const props = defineProps<{ group: Row }>()
@@ -265,18 +265,6 @@ const settings = reactive({
   saving: false
 })
 
-const GROUP_ROLE: EnumMap = {
-  0: { label: '普通成员', type: 'info' },
-  1: { label: '群主', type: 'warning' },
-  2: { label: '群管理员', type: 'primary' }
-}
-const MEMBER_STATUS: EnumMap = {
-  1: { label: '正常', type: 'success' },
-  2: { label: '已退出', type: 'info' },
-  3: { label: '已踢出', type: 'warning' },
-  4: { label: '后台移除', type: 'danger' },
-  5: { label: '已封禁', type: 'danger' }
-}
 const groupRoleOptions = [{ label: '普通成员', value: 0 }, { label: '群主', value: 1 }, { label: '群管理员', value: 2 }]
 const memberStatusOptions = [
   { label: '正常', value: 1 },
@@ -294,7 +282,7 @@ const searchTypeOptions = [{ label: '允许搜索', value: 1 }, { label: '仅成
 const memberColumns: CrudColumn[] = [
   { prop: 'userId', label: '用户', type: 'user' },
   { prop: 'groupRole', label: '角色', type: 'enum', map: GROUP_ROLE, width: 110 },
-  { prop: 'memberStatus', label: '状态', type: 'enum', map: MEMBER_STATUS, width: 100 },
+  { prop: 'memberStatus', label: '状态', type: 'enum', map: GROUP_MEMBER_STATUS, width: 100 },
   { prop: 'joinTime', label: '加入时间', type: 'datetime', width: 170 }
 ]
 const memberForm: CrudForm = {
@@ -420,6 +408,8 @@ function savePolicySwitch(row: Row, prop: string, enabled: boolean) {
 function roleText(value: unknown) {
   return GROUP_ROLE[value as string | number]?.label || '未知角色'
 }
+
+const groupStatusMeta = computed(() => GROUP_STATUS[(groupInfo.value?.groupStatus ?? props.group.groupStatus) as string | number] || { label: '未知', type: 'info' as const })
 
 function num(value: unknown, fallback: number) {
   return value === null || value === undefined || value === '' ? fallback : Number(value)

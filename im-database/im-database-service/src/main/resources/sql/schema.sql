@@ -1381,7 +1381,7 @@ CREATE TABLE "public"."im_private_message" (
     "message" text NOT NULL,
     "message_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "sequence" int8 NOT NULL,
-    "message_temp_id" varchar(64) COLLATE "pg_catalog"."default",
+    "message_temp_id" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
     "reply_to_message_id" int8,
     "extra" text,
     "shard_key" int8 NOT NULL DEFAULT 0,
@@ -1403,7 +1403,7 @@ COMMENT ON COLUMN "public"."im_private_message"."message_content_type" IS '消�
 COMMENT ON COLUMN "public"."im_private_message"."message" IS '消息内容';
 COMMENT ON COLUMN "public"."im_private_message"."message_time" IS '发送时间';
 COMMENT ON COLUMN "public"."im_private_message"."sequence" IS '会话内递增序列';
-COMMENT ON COLUMN "public"."im_private_message"."message_temp_id" IS '客户端临时消息ID';
+COMMENT ON COLUMN "public"."im_private_message"."message_temp_id" IS '客户端请求ID（requestId，历史字段名保留；同发送人内幂等）';
 COMMENT ON COLUMN "public"."im_private_message"."reply_to_message_id" IS '引用消息ID';
 COMMENT ON COLUMN "public"."im_private_message"."extra" IS '扩展字段';
 COMMENT ON COLUMN "public"."im_private_message"."shard_key" IS '分片键预留';
@@ -1436,7 +1436,7 @@ CREATE TABLE "public"."im_group_message" (
     "message" text NOT NULL,
     "message_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "sequence" int8 NOT NULL,
-    "message_temp_id" varchar(64) COLLATE "pg_catalog"."default",
+    "message_temp_id" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
     "reply_to_message_id" int8,
     "extra" text,
     "shard_key" int8 NOT NULL DEFAULT 0,
@@ -1458,7 +1458,7 @@ COMMENT ON COLUMN "public"."im_group_message"."message_content_type" IS '消息�
 COMMENT ON COLUMN "public"."im_group_message"."message" IS '消息内容';
 COMMENT ON COLUMN "public"."im_group_message"."message_time" IS '发送时间';
 COMMENT ON COLUMN "public"."im_group_message"."sequence" IS '会话内递增序列';
-COMMENT ON COLUMN "public"."im_group_message"."message_temp_id" IS '客户端临时消息ID';
+COMMENT ON COLUMN "public"."im_group_message"."message_temp_id" IS '客户端请求ID（requestId，历史字段名保留；同发送人内幂等）';
 COMMENT ON COLUMN "public"."im_group_message"."reply_to_message_id" IS '引用消息ID';
 COMMENT ON COLUMN "public"."im_group_message"."extra" IS '扩展字段';
 COMMENT ON COLUMN "public"."im_group_message"."shard_key" IS '分片键预留';
@@ -2244,6 +2244,8 @@ ALTER TABLE "public"."im_group_notice" ADD CONSTRAINT "pk_im_group_notice" PRIMA
 -- ----------------------------
 ALTER TABLE "public"."im_private_message" ADD CONSTRAINT "uk_im_private_message_session_seq" UNIQUE ("session_id", "sequence");
 COMMENT ON CONSTRAINT "uk_im_private_message_session_seq" ON "public"."im_private_message" IS '会话序列唯一约束';
+ALTER TABLE "public"."im_private_message" ADD CONSTRAINT "uk_im_private_message_sender_request" UNIQUE ("from_id", "message_temp_id");
+COMMENT ON CONSTRAINT "uk_im_private_message_sender_request" ON "public"."im_private_message" IS '发送请求幂等唯一约束';
 
 -- ----------------------------
 -- Primary Key structure for table im_private_message
@@ -2263,6 +2265,8 @@ COMMENT ON INDEX "public"."idx_im_private_message_session" IS '按会话查询�
 -- ----------------------------
 ALTER TABLE "public"."im_group_message" ADD CONSTRAINT "uk_im_group_message_session_seq" UNIQUE ("session_id", "sequence");
 COMMENT ON CONSTRAINT "uk_im_group_message_session_seq" ON "public"."im_group_message" IS '会话序列唯一约束';
+ALTER TABLE "public"."im_group_message" ADD CONSTRAINT "uk_im_group_message_sender_request" UNIQUE ("from_id", "message_temp_id");
+COMMENT ON CONSTRAINT "uk_im_group_message_sender_request" ON "public"."im_group_message" IS '发送请求幂等唯一约束';
 
 -- ----------------------------
 -- Primary Key structure for table im_group_message
@@ -2667,15 +2671,28 @@ CREATE TABLE "public"."im_oss_file_image" (
                                              "suffix" varchar(10) COLLATE "pg_catalog"."default",
                                              "file_size" int8,
                                              "has_thumbnail" bool,
+                                             "review_status" varchar(32) COLLATE "pg_catalog"."default",
+                                             "review_provider" varchar(64) COLLATE "pg_catalog"."default",
+                                             "review_label" varchar(64) COLLATE "pg_catalog"."default",
+                                             "review_score" numeric(8, 6),
+                                             "review_detail" text COLLATE "pg_catalog"."default",
+                                             "review_time" timestamp(3),
                                              "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
 );
 
 ALTER TABLE "public"."im_oss_file_image" ADD CONSTRAINT "pk_im_oss_file_image" PRIMARY KEY ("id");
 CREATE UNIQUE INDEX "uk_im_oss_file_image_identifier" ON "public"."im_oss_file_image" USING btree ("identifier");
+CREATE INDEX "idx_im_oss_file_image_review_status" ON "public"."im_oss_file_image" USING btree ("review_status", "review_time");
 
 COMMENT ON TABLE "public"."im_oss_file_image" IS '业务含义：OSS 图片/媒体文件元数据表；取值范围：每个图片/媒体文件一行；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_oss_file_image"."identifier" IS '业务含义：文件唯一标识（MD5）；取值范围：长度<=64；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_oss_file_image"."has_thumbnail" IS '业务含义：是否生成缩略图；取值范围：false否/true是；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_oss_file_image"."review_status" IS '业务含义：图片审核状态；取值范围：SKIPPED/PASS/REVIEW/BLOCK/ERROR；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_oss_file_image"."review_provider" IS '业务含义：图片审核服务提供方；取值范围：长度<=64；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_oss_file_image"."review_label" IS '业务含义：图片审核最高风险标签；取值范围：长度<=64；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_oss_file_image"."review_score" IS '业务含义：图片审核最高风险分数；取值范围：0.000000-1.000000；单位：概率；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_oss_file_image"."review_detail" IS '业务含义：图片审核原始明细；取值范围：文本；单位：无；必填：否；默认值：NULL';
+COMMENT ON COLUMN "public"."im_oss_file_image"."review_time" IS '业务含义：图片审核时间；取值范围：时间戳；单位：无；必填：否；默认值：NULL';
 
 -- ----------------------------
 -- Foreign Keys structure for table im_auth_token

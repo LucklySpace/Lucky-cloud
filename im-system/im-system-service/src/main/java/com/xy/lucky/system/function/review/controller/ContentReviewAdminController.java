@@ -7,6 +7,8 @@ import com.xy.lucky.system.function.review.dto.ContentReviewAdminRequest;
 import com.xy.lucky.system.function.review.dto.ContentReviewAdminVo;
 import com.xy.lucky.system.function.review.dto.ContentReviewQuery;
 import com.xy.lucky.system.function.review.service.ContentReviewAdminService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
@@ -23,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/{version}/im-admin/review")
+@Tag(name = "ContentReviewAdmin", description = "内容审核任务后台管理")
 @RequirePermission("im:review")
 public class ContentReviewAdminController {
     private final ContentReviewAdminService contentReviewAdminService;
@@ -39,7 +42,14 @@ public class ContentReviewAdminController {
     }
 
     @DeleteMapping("/tasks/{id}")
+    @Operation(summary = "删除内容审核任务")
     public Boolean deleteTask(@PathVariable @NotNull Long id) {
         return contentReviewAdminService.deleteTask(id);
+    }
+
+    @PostMapping("/tasks/batch-delete")
+    @Operation(summary = "批量删除内容审核任务")
+    public Boolean batchDeleteTasks(@Valid @RequestBody ContentReviewAdminRequest.BatchDelete request) {
+        return contentReviewAdminService.deleteTasks(request.ids());
     }
 }

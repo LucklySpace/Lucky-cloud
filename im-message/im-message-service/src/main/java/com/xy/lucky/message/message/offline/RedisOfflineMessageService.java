@@ -12,7 +12,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 基于 Redis List 的离线消息实现，按用户维度存储并在补发时弹出。
+ * 基于 Redis List 的离线消息实现，按用户维度存储并在补发时读取。
+ *
+ * <p>拉取必须是非破坏性的：Redis 是数据库不可用时的最后兜底，如果 pull 先删除、进程随后在
+ * 写入 Outbox 前崩溃，消息将永久丢失。记录只在客户端 ACK 后按 messageId 删除；ACK 前允许重复
+ * 补投，由 messageId 幂等吸收，提供 at-least-once 而不是有丢失窗口的 at-most-once。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -21,7 +25,7 @@ public class RedisOfflineMessageService implements OfflineMessageService {
     private static final String OFFLINE_KEY_PREFIX = "im:offline:message:";
     private static final Duration OFFLINE_TTL = Duration.ofDays(1);
     private static final int MAX_PULL_LIMIT = 500;
-    private static final DefaultRedisScript<List> BATCH_POP_SCRIPT = new DefaultRedisScript<>(
+    private static final DefaultRedisScript<List> BATCH_PULL_SCRIPT = new DefaultRedisScript<>(
             "local key = KEYS[1]\n"
                     + "local cnt = tonumber(ARGV[1])\n"
                     + "if not cnt or cnt <= 0 then\n"
@@ -35,15 +39,36 @@ public class RedisOfflineMessageService implements OfflineMessageService {
                     + "  cnt = size\n"
                     + "end\n"
                     + "local startIdx = size - cnt\n"
-                    + "local values = redis.call('LRANGE', key, startIdx, size - 1)\n"
-                    // 整批弹光（startIdx==0）时 LTRIM key 0 -1 表示保留整表 → 不删除；须显式清空，否则重连补投重复下发
-                    + "if startIdx <= 0 then\n"
-                    + "  redis.call('DEL', key)\n"
-                    + "else\n"
-                    + "  redis.call('LTRIM', key, 0, startIdx - 1)\n"
+                    + "local newestFirst = redis.call('LRANGE', key, startIdx, size - 1)\n"
+                    // store 使用 LPUSH，List 头部最新；补投必须反转为最旧优先，维持会话顺序。
+                    + "local oldestFirst = {}\n"
+                    + "for i = #newestFirst, 1, -1 do\n"
+                    + "  table.insert(oldestFirst, newestFirst[i])\n"
                     + "end\n"
-                    + "return values",
+                    + "return oldestFirst",
             List.class
+    );
+
+    /**
+     * 按业务 messageId 删除 ACK 的记录。用字符串模式提取而不经 cjson number，避免雪花 ID
+     * 超过 Lua double 的 53 位精度后被舍入、导致 ACK 清不掉正确记录。
+     */
+    private static final DefaultRedisScript<Long> ACK_SCRIPT = new DefaultRedisScript<>(
+            "local key = KEYS[1]\n"
+                    + "local target = ARGV[1]\n"
+                    + "local values = redis.call('LRANGE', key, 0, -1)\n"
+                    + "local removed = 0\n"
+                    + "for _, raw in ipairs(values) do\n"
+                    + "  local encoded = string.match(raw, '\"messageId\"%s*:%s*\"([^\"]+)\"')\n"
+                    + "  if not encoded then\n"
+                    + "    encoded = string.match(raw, '\"messageId\"%s*:%s*([%-0-9]+)')\n"
+                    + "  end\n"
+                    + "  if encoded == target then\n"
+                    + "    removed = removed + redis.call('LREM', key, 0, raw)\n"
+                    + "  end\n"
+                    + "end\n"
+                    + "return removed",
+            Long.class
     );
 
     // 必须用 StringRedisTemplate：脚本数值入参走 value 序列化器，GenericJackson2Json 会把 "500" 加引号，
@@ -68,7 +93,7 @@ public class RedisOfflineMessageService implements OfflineMessageService {
     }
 
     /**
-     * 按先进先出的顺序拉取离线消息，拉取后即从缓存中移除。
+     * 按先进先出的顺序拉取离线消息。拉取不删除，直到客户端 ACK 才移除。
      *
      * @param userId 用户 ID
      * @param max    最大拉取数量
@@ -82,7 +107,7 @@ public class RedisOfflineMessageService implements OfflineMessageService {
         }
         int pullLimit = Math.min(MAX_PULL_LIMIT, max);
         String key = buildKey(userId);
-        List<?> values = redisTemplate.execute(BATCH_POP_SCRIPT, List.of(key), String.valueOf(pullLimit));
+        List<?> values = redisTemplate.execute(BATCH_PULL_SCRIPT, List.of(key), String.valueOf(pullLimit));
         if (values == null || values.isEmpty()) {
             return records;
         }
@@ -90,6 +115,14 @@ public class RedisOfflineMessageService implements OfflineMessageService {
             addIfValidRecord(records, value);
         }
         return records;
+    }
+
+    @Override
+    public void acknowledgeDelivered(String userId, String messageId) {
+        if (!StringUtils.hasText(userId) || !StringUtils.hasText(messageId)) {
+            return;
+        }
+        redisTemplate.execute(ACK_SCRIPT, List.of(buildKey(userId)), messageId.trim());
     }
 
     /**

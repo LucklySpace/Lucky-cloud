@@ -33,6 +33,15 @@ public interface ImPrivateMessageDubboService {
     ImPrivateMessagePo queryOne(Long messageId);
 
     /**
+     * 按发送人和客户端请求 ID 查询消息，用于发送重试幂等。
+     *
+     * @param fromId        发送人 ID
+     * @param messageTempId 客户端请求 ID（历史字段名）
+     * @return 已持久化消息，不存在返回 null
+     */
+    ImPrivateMessagePo queryOneBySenderRequest(Long fromId, String messageTempId);
+
+    /**
      * 插入消息
      *
      * @param messagePo 消息
@@ -47,6 +56,14 @@ public interface ImPrivateMessageDubboService {
      * @return true=新插入；false=message_id 已存在。其他唯一约束冲突应继续抛出，避免吞掉序号冲突。
      */
     Boolean createIgnoreDuplicateMessageId(ImPrivateMessagePo messagePo);
+
+    /**
+     * 按 from_id + message_temp_id 幂等插入消息。
+     *
+     * @param messagePo 消息
+     * @return true=新插入；false=同一发送请求已存在
+     */
+    Boolean createIgnoreDuplicateRequest(ImPrivateMessagePo messagePo);
 
     /**
      * 批量插入消息

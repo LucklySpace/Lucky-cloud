@@ -19,5 +19,10 @@ public interface ImPrivateMessageMapper extends BaseMapper<ImPrivateMessagePo> {
 
     Long selectMaxSequenceBySession(@Param("sessionId") Long sessionId);
 
+    ImPrivateMessagePo selectBySenderRequest(@Param("fromId") Long fromId,
+                                             @Param("messageTempId") String messageTempId);
+
     int insertIgnoreDuplicateMessageId(ImPrivateMessagePo messagePo);
+
+    int insertIgnoreDuplicateRequest(ImPrivateMessagePo messagePo);
 }

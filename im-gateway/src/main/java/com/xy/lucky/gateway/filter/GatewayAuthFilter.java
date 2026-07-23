@@ -52,7 +52,7 @@ public class GatewayAuthFilter implements GlobalFilter, Ordered {
             return ResponseUtil.writeJson(exchange, HttpStatus.UNAUTHORIZED, "MISSING_TOKEN");
         }
 
-        if (!JwtUtil.validate(token)) {
+        if (!JwtUtil.validateAccessToken(token)) {
             return ResponseUtil.writeJson(exchange, HttpStatus.UNAUTHORIZED, "INVALID_TOKEN");
         }
 
@@ -172,8 +172,8 @@ public class GatewayAuthFilter implements GlobalFilter, Ordered {
         if (StringUtils.hasText(header)) {
             return stripBearer(header);
         }
-        String param = request.getQueryParams().getFirst(config.getAccessTokenParam());
-        return StringUtils.hasText(param) ? stripBearer(param) : null;
+        // 不从 URL 查询参数读取 token：访问日志、代理和浏览器历史会持久化完整 URL，导致令牌泄露。
+        return null;
     }
 
     private String stripBearer(String token) {

@@ -2,8 +2,13 @@ package com.xy.lucky.system.function.review.dto;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 public final class ContentReviewAdminRequest {
     private ContentReviewAdminRequest() {
@@ -27,6 +32,15 @@ public final class ContentReviewAdminRequest {
             @JsonFormat(pattern = ContentReviewAdminVo.DATE_TIME_PATTERN)
             @Schema(description = "审核时间", type = "string", example = "2026-07-13 10:20:30") LocalDateTime reviewedAt,
             @Schema(description = "备注") String remark
+    ) {
+    }
+
+    @Schema(description = "批量删除内容审核任务请求")
+    public record BatchDelete(
+            @NotEmpty
+            @Size(max = 500)
+            @Schema(description = "任务 ID 列表，单次最多 500 条")
+            List<@NotNull @Positive Long> ids
     ) {
     }
 }

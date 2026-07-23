@@ -3,7 +3,6 @@ package com.xy.lucky.connect;
 import com.xy.lucky.connect.config.properties.NettyProperties;
 import com.xy.lucky.connect.utils.IPAddressUtil;
 import com.xy.lucky.connect.utils.MachineCodeUtils;
-import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -41,7 +40,7 @@ public class ImConnectApplication {
     private static void validateRuntimeEnvironment() {
         int featureVersion = Runtime.version().feature();
         if (featureVersion < 21) {
-            throw new RuntimeException("需要至少 Java 21 运行环境，当前版本：" + System.getProperty("java.version"));
+            throw new IllegalStateException("需要至少 Java 21 运行环境，当前版本：" + System.getProperty("java.version"));
         }
     }
 
@@ -57,7 +56,6 @@ public class ImConnectApplication {
     /**
      * 获取机器码，设置队列名称和路由键
      */
-    @SneakyThrows
     private static void loadMachineCode() {
         // 获取机器码
         String brokerId = MachineCodeUtils.getMachineCode();

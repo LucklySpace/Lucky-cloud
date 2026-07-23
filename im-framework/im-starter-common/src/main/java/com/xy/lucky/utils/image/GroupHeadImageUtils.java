@@ -7,6 +7,10 @@ import java.awt.image.AffineTransformOp;
 import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.URI;
 import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
@@ -16,6 +20,10 @@ import java.util.List;
  * 群头像生成工具类
  */
 public class GroupHeadImageUtils {
+    private static final int MAX_REMOTE_IMAGE_BYTES = 10 * 1024 * 1024;
+    private static final int CONNECT_TIMEOUT_MS = 3000;
+    private static final int READ_TIMEOUT_MS = 5000;
+    private static final int MAX_SOURCE_DIMENSION = 8192;
     /**
      * 图片宽度
      */
@@ -249,7 +257,7 @@ public class GroupHeadImageUtils {
     /**
      * 图片缩放
      *
-     * @param picPath 本地或网络图片路径
+     * @param picPath 持久化 HTTP(S) 图片地址；不接受本地文件路径
      * @param height  缩放后高度
      * @param width   缩放后宽度
      * @param fill    是否填充灰色
@@ -260,15 +268,39 @@ public class GroupHeadImageUtils {
             return null;
         }
         try {
+            URI uri = URI.create(picPath.trim());
+            String scheme = uri.getScheme();
+            if (!("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
+                    || uri.getHost() == null || uri.getUserInfo() != null
+                    || !isPublicHost(uri.getHost())) {
+                return null;
+            }
+            HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
+            connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+            connection.setReadTimeout(READ_TIMEOUT_MS);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestMethod("GET");
+            connection.setRequestProperty("Accept", "image/*");
+            connection.setRequestProperty("User-Agent", "lucky-cloud-image-fetcher/1.0");
+            int contentLength = connection.getContentLength();
+            if (contentLength > MAX_REMOTE_IMAGE_BYTES) {
+                connection.disconnect();
+                return null;
+            }
             BufferedImage imageBuff;
-            if (picPath.startsWith("https://") || picPath.startsWith("http://")) { //简单判断是网络图片还是本地图片
-                imageBuff = ImageIO.read(new URL(picPath));
-            } else {
-                imageBuff = ImageIO.read(new File(picPath));
+            try (InputStream input = new LimitedInputStream(connection.getInputStream(), MAX_REMOTE_IMAGE_BYTES)) {
+                imageBuff = ImageIO.read(input);
+            } finally {
+                connection.disconnect();
             }
 
             // ImageIO.read 对「可访问但非图片/格式不支持/空响应」返回 null（而非抛异常），需显式判空避免 NPE
             if (imageBuff == null) {
+                return null;
+            }
+            if (imageBuff.getWidth() <= 0 || imageBuff.getHeight() <= 0
+                    || imageBuff.getWidth() > MAX_SOURCE_DIMENSION || imageBuff.getHeight() > MAX_SOURCE_DIMENSION
+                    || (long) imageBuff.getWidth() * imageBuff.getHeight() > 16_000_000L) {
                 return null;
             }
 
@@ -316,6 +348,56 @@ public class GroupHeadImageUtils {
         }
     }
 
+    private static boolean isPublicHost(String host) {
+        String normalized = host.toLowerCase(java.util.Locale.ROOT);
+        if ("localhost".equals(normalized) || normalized.endsWith(".local")) {
+            return false;
+        }
+        try {
+            for (InetAddress address : InetAddress.getAllByName(host)) {
+                if (address.isAnyLocalAddress() || address.isLoopbackAddress()
+                        || address.isLinkLocalAddress() || address.isSiteLocalAddress()
+                        || address.isMulticastAddress()) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static final class LimitedInputStream extends InputStream {
+        private final InputStream delegate;
+        private long remaining;
+
+        private LimitedInputStream(InputStream delegate, long limit) {
+            this.delegate = delegate;
+            this.remaining = limit;
+        }
+
+        @Override
+        public int read() throws IOException {
+            if (remaining <= 0) return -1;
+            int value = delegate.read();
+            if (value >= 0) remaining--;
+            return value;
+        }
+
+        @Override
+        public int read(byte[] bytes, int offset, int length) throws IOException {
+            if (remaining <= 0) return -1;
+            int count = delegate.read(bytes, offset, (int) Math.min(length, remaining));
+            if (count > 0) remaining -= count;
+            return count;
+        }
+
+        @Override
+        public void close() throws IOException {
+            delegate.close();
+        }
+    }
+
     /**
      * @param colorRoot 颜色索引
      * @return 颜色
@@ -341,4 +423,3 @@ public class GroupHeadImageUtils {
         }
     }
 }
-

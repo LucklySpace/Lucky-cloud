@@ -9,6 +9,7 @@
           :loader="imAdminApi.sticker.packs"
           :form="packForm"
           :remove-handler="(row) => imAdminApi.sticker.packRemove(String(row.id))"
+          :batch-remove-handler="(rows) => imAdminApi.sticker.packBatchRemove(rows.map((row) => String(row.id)))"
           row-selectable
           :active-key="selectedPack?.id"
           @select="onSelectPack"
@@ -22,6 +23,7 @@
           :loader="imAdminApi.sticker.items"
           :form="itemForm"
           :remove-handler="(row) => imAdminApi.sticker.itemRemove(String(row.id))"
+          :batch-remove-handler="(rows) => imAdminApi.sticker.itemBatchRemove(rows.map((row) => String(row.id)))"
           :extra-params="itemParams"
           :disabled="!selectedPack"
           placeholder="请选择左侧表情包"

@@ -35,7 +35,7 @@ lucky:
         enabled: false  # 临时禁用加密功能以排查问题
         default-encrypt: AES
         default-decrypt: AES
-        aes-key: g64fi7uihebib6d34njcbybfi565645v
+        aes-key: ${IM_AUTH_AES_KEY:}
         exclude-paths:
           - '/swagger-ui.html'
           - '/doc.html'
@@ -101,7 +101,7 @@ lucky:
     sms:
       apiUrl: https://sms_developer.zhenzikj.com
       appId: 112181
-      appSecret: 86813b86-b431-46ea-bd55-fcf63c2990a3
+      appSecret: ${IM_SMS_APP_SECRET:}
       code:
         ttl: 5m
         maxRetry: 3

@@ -102,6 +102,28 @@ public class ImChatService extends ServiceImpl<ImChatMapper, ImChatPo>
         return baseMapper.update(null, uw) > 0;
     }
 
+    /**
+     * 合并版原子更新：接收方未读一次 +delta（上游把短窗口内 N 条消息合并成一次刷写）；
+     * 发送方视图与 {@link #incrementChatViewIfExists} 相同（已读推进、未读清零，delta 忽略）。
+     */
+    @Override
+    public Boolean incrementChatViewBy(ImChatPo head, boolean senderView, int delta) {
+        long seq = Optional.ofNullable(head.getSequence()).orElse(0L);
+        LambdaUpdateWrapper<ImChatPo> uw = Wrappers.<ImChatPo>lambdaUpdate()
+                .eq(ImChatPo::getOwnerId, head.getOwnerId())
+                .eq(ImChatPo::getSessionId, head.getSessionId())
+                .set(ImChatPo::getLastMessageId, head.getLastMessageId())
+                .set(ImChatPo::getLastChatTime, head.getLastChatTime())
+                .setSql("sequence = GREATEST(sequence, " + seq + ")");
+        if (senderView) {
+            uw.setSql("read_seq = GREATEST(read_seq, " + seq + ")");
+            uw.setSql("unread_count = 0");
+        } else {
+            uw.setSql("unread_count = unread_count + " + Math.max(0, delta));
+        }
+        return baseMapper.update(null, uw) > 0;
+    }
+
     @Override
     public Boolean createChatView(ImChatPo head) {
         try {

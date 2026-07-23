@@ -2,6 +2,7 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { MAX_VISITED_TABS, type VisitedTab } from '@/layouts/types'
+import { translateTitle } from '@/utils/i18n-title'
 
 export function useVisitedTabs() {
   const { t } = useI18n()
@@ -70,7 +71,7 @@ export function useVisitedTabs() {
   }
 
   function tabLabel(item: VisitedTab) {
-    return item.titleKey ? t(item.titleKey) : item.title || item.name
+    return translateTitle(t, item.titleKey, item.title || item.name)
   }
 
   function trimVisitedTabs(activeKey: string) {

@@ -20,9 +20,17 @@ CREATE TABLE "public"."im_risk_login_rule" (
     "create_time"    timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "update_time"    timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "deleted"        bool         NOT NULL DEFAULT false,
-    CONSTRAINT "pk_im_risk_login_rule" PRIMARY KEY ("id")
+    CONSTRAINT "pk_im_risk_login_rule" PRIMARY KEY ("id"),
+    CONSTRAINT "ck_im_risk_login_rule_threshold" CHECK ("threshold" > 0),
+    CONSTRAINT "ck_im_risk_login_rule_window" CHECK ("window_seconds" > 0),
+    CONSTRAINT "ck_im_risk_login_rule_action" CHECK ("action_type" IN (1, 2, 3, 4)),
+    CONSTRAINT "ck_im_risk_login_rule_status" CHECK ("status" IN (0, 1))
 );
 COMMENT ON TABLE "public"."im_risk_login_rule" IS '登录风控规则';
+COMMENT ON CONSTRAINT "ck_im_risk_login_rule_threshold" ON "public"."im_risk_login_rule" IS '登录风控阈值必须大于 0';
+COMMENT ON CONSTRAINT "ck_im_risk_login_rule_window" ON "public"."im_risk_login_rule" IS '登录风控统计窗口必须大于 0 秒';
+COMMENT ON CONSTRAINT "ck_im_risk_login_rule_action" ON "public"."im_risk_login_rule" IS '登录风控处置动作枚举约束';
+COMMENT ON CONSTRAINT "ck_im_risk_login_rule_status" ON "public"."im_risk_login_rule" IS '登录风控状态枚举约束';
 COMMENT ON COLUMN "public"."im_risk_login_rule"."id" IS '主键ID（自增）';
 COMMENT ON COLUMN "public"."im_risk_login_rule"."rule_name" IS '规则名称';
 COMMENT ON COLUMN "public"."im_risk_login_rule"."rule_type" IS '规则类型（后台自定义数值，无固定枚举）';
@@ -53,9 +61,17 @@ CREATE TABLE "public"."im_risk_rate_limit_rule" (
     "create_time"    timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "update_time"    timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "deleted"        bool         NOT NULL DEFAULT false,
-    CONSTRAINT "pk_im_risk_rate_limit_rule" PRIMARY KEY ("id")
+    CONSTRAINT "pk_im_risk_rate_limit_rule" PRIMARY KEY ("id"),
+    CONSTRAINT "ck_im_risk_rate_limit_threshold" CHECK ("threshold" > 0),
+    CONSTRAINT "ck_im_risk_rate_limit_window" CHECK ("window_seconds" > 0),
+    CONSTRAINT "ck_im_risk_rate_limit_action" CHECK ("action_type" IN (1, 2, 3, 4)),
+    CONSTRAINT "ck_im_risk_rate_limit_status" CHECK ("status" IN (0, 1))
 );
 COMMENT ON TABLE "public"."im_risk_rate_limit_rule" IS '业务频控规则';
+COMMENT ON CONSTRAINT "ck_im_risk_rate_limit_threshold" ON "public"."im_risk_rate_limit_rule" IS '反刷阈值必须大于 0';
+COMMENT ON CONSTRAINT "ck_im_risk_rate_limit_window" ON "public"."im_risk_rate_limit_rule" IS '反刷统计窗口必须大于 0 秒';
+COMMENT ON CONSTRAINT "ck_im_risk_rate_limit_action" ON "public"."im_risk_rate_limit_rule" IS '反刷处置动作枚举约束';
+COMMENT ON CONSTRAINT "ck_im_risk_rate_limit_status" ON "public"."im_risk_rate_limit_rule" IS '反刷状态枚举约束';
 COMMENT ON COLUMN "public"."im_risk_rate_limit_rule"."id" IS '主键ID（自增）';
 COMMENT ON COLUMN "public"."im_risk_rate_limit_rule"."rule_name" IS '规则名称';
 COMMENT ON COLUMN "public"."im_risk_rate_limit_rule"."biz_scene" IS '业务场景标识（如发消息、加好友；由业务侧约定的场景 key）';
@@ -85,9 +101,15 @@ CREATE TABLE "public"."im_risk_ip_rule" (
     "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "update_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "deleted"     bool         NOT NULL DEFAULT false,
-    CONSTRAINT "pk_im_risk_ip_rule" PRIMARY KEY ("id")
+    CONSTRAINT "pk_im_risk_ip_rule" PRIMARY KEY ("id"),
+    CONSTRAINT "ck_im_risk_ip_rule_type" CHECK ("ip_type" IN (1, 2)),
+    CONSTRAINT "ck_im_risk_ip_rule_action" CHECK ("action_type" IN (1, 2, 3, 4)),
+    CONSTRAINT "ck_im_risk_ip_rule_status" CHECK ("status" IN (0, 1))
 );
 COMMENT ON TABLE "public"."im_risk_ip_rule" IS 'IP 黑白名单规则';
+COMMENT ON CONSTRAINT "ck_im_risk_ip_rule_type" ON "public"."im_risk_ip_rule" IS 'IP 名单类型枚举约束';
+COMMENT ON CONSTRAINT "ck_im_risk_ip_rule_action" ON "public"."im_risk_ip_rule" IS 'IP 风控处置动作枚举约束';
+COMMENT ON CONSTRAINT "ck_im_risk_ip_rule_status" ON "public"."im_risk_ip_rule" IS 'IP 风控状态枚举约束';
 COMMENT ON COLUMN "public"."im_risk_ip_rule"."id" IS '主键ID（自增）';
 COMMENT ON COLUMN "public"."im_risk_ip_rule"."ip_value" IS 'IP 或网段';
 COMMENT ON COLUMN "public"."im_risk_ip_rule"."ip_type" IS '名单类型：1黑名单/2白名单';
@@ -119,9 +141,13 @@ CREATE TABLE "public"."im_risk_user_ban" (
     "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "update_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "deleted"     bool         NOT NULL DEFAULT false,
-    CONSTRAINT "pk_im_risk_user_ban" PRIMARY KEY ("id")
+    CONSTRAINT "pk_im_risk_user_ban" PRIMARY KEY ("id"),
+    CONSTRAINT "ck_im_risk_user_ban_type" CHECK ("ban_type" IN (1, 2, 3, 4)),
+    CONSTRAINT "ck_im_risk_user_ban_status" CHECK ("status" IN (0, 1))
 );
 COMMENT ON TABLE "public"."im_risk_user_ban" IS '用户封禁记录';
+COMMENT ON CONSTRAINT "ck_im_risk_user_ban_type" ON "public"."im_risk_user_ban" IS '用户封禁能力枚举约束';
+COMMENT ON CONSTRAINT "ck_im_risk_user_ban_status" ON "public"."im_risk_user_ban" IS '用户封禁状态枚举约束';
 COMMENT ON COLUMN "public"."im_risk_user_ban"."id" IS '主键ID（自增）';
 COMMENT ON COLUMN "public"."im_risk_user_ban"."user_id" IS '被封禁用户ID';
 COMMENT ON COLUMN "public"."im_risk_user_ban"."ban_type" IS '封禁能力：1登录/2发言/3建群/4上传';

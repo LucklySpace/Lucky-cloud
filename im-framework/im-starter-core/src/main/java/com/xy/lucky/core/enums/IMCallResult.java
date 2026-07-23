@@ -23,7 +23,9 @@ public enum IMCallResult {
     CANCELED(1, "主叫在对方接听前取消"),
     REJECTED(2, "被叫拒绝"),
     NO_ANSWER(3, "无人接听/超时"),
-    FAILED(4, "异常结束（断线等）");
+    FAILED(4, "异常结束（断线等）"),
+    /** 被叫忙线（已在其它通话中）——主叫视角「对方忙线中」，被叫视角「忙线未接听」（对齐微信）。 */
+    BUSY(5, "对方忙线中");
 
     private static final Map<Integer, IMCallResult> CODE_MAP =
             Stream.of(values()).collect(Collectors.toMap(IMCallResult::getCode, e -> e));

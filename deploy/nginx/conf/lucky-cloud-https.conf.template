@@ -157,6 +157,20 @@ http {
 
         # IM message WebSocket. Route through im-gateway so gateway security,
         # service discovery and route rules stay in one place.
+        location = /im {
+            proxy_pass http://lucky_gateway;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto https;
+            proxy_read_timeout 86400s;
+            proxy_send_timeout 86400s;
+            proxy_buffering off;
+        }
+
         location ^~ /im/ {
             proxy_pass http://lucky_gateway;
             proxy_http_version 1.1;
@@ -173,6 +187,20 @@ http {
 
         # Audio/video call signaling WebSocket. Route through im-gateway; the
         # gateway forwards /live/** to im-live by service discovery.
+        location = /live {
+            proxy_pass http://lucky_gateway;
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto https;
+            proxy_read_timeout 86400s;
+            proxy_send_timeout 86400s;
+            proxy_buffering off;
+        }
+
         location ^~ /live/ {
             proxy_pass http://lucky_gateway;
             proxy_http_version 1.1;

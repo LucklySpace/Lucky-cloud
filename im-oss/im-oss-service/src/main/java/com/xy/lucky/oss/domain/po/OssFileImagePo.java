@@ -2,7 +2,12 @@ package com.xy.lucky.oss.domain.po;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.persistence.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -65,6 +70,30 @@ public class OssFileImagePo {
     @Schema(description = "是否缩略图")
     @Column(name = "has_thumbnail")
     private Boolean hasThumbnail;
+
+    @Schema(description = "图片审核状态：SKIPPED/PASS/REVIEW/BLOCK/ERROR")
+    @Column(name = "review_status", length = 32)
+    private String reviewStatus;
+
+    @Schema(description = "图片审核服务提供方")
+    @Column(name = "review_provider", length = 64)
+    private String reviewProvider;
+
+    @Schema(description = "图片审核最高风险标签")
+    @Column(name = "review_label", length = 64)
+    private String reviewLabel;
+
+    @Schema(description = "图片审核最高风险分数")
+    @Column(name = "review_score")
+    private Double reviewScore;
+
+    @Schema(description = "图片审核原始明细")
+    @Column(name = "review_detail", columnDefinition = "text")
+    private String reviewDetail;
+
+    @Schema(description = "图片审核时间")
+    @Column(name = "review_time")
+    private LocalDateTime reviewTime;
 
     @Schema(description = "创建时间（插入时自动填充）")
     @CreationTimestamp

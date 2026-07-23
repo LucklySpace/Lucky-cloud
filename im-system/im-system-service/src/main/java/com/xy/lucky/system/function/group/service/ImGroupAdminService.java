@@ -186,6 +186,11 @@ public class ImGroupAdminService {
         return groupNoticeMapper.deleteById(id) > 0;
     }
 
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteGroupNotices(List<Long> ids) {
+        return groupNoticeMapper.deleteBatchIds(ids) > 0;
+    }
+
     // ---- 群治理：禁言记录 / 成员变更日志 / 成员策略 ----
 
     public Page<ImGroupForbidPo> pageForbids(GroupForbidQuery query) {
@@ -199,6 +204,11 @@ public class ImGroupAdminService {
     @Transactional(transactionManager = "imTransactionManager")
     public boolean deleteForbid(Long id) {
         return groupForbidMapper.deleteById(id) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteForbids(List<Long> ids) {
+        return groupForbidMapper.deleteBatchIds(ids) > 0;
     }
 
     @Transactional(transactionManager = "imTransactionManager")
@@ -223,6 +233,11 @@ public class ImGroupAdminService {
                 .eq(query.operatorId() != null, "operator_id", query.operatorId())
                 .orderByDesc("create_time");
         return AdminPageSupport.page(groupMemberLogMapper, wrapper, query);
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteMemberLogs(List<Long> ids) {
+        return groupMemberLogMapper.deleteBatchIds(ids) > 0;
     }
 
     public Page<ImGroupMemberPolicyPo> pageMemberPolicies(GroupMemberPolicyQuery query) {
@@ -268,6 +283,14 @@ public class ImGroupAdminService {
         if (existing != null) {
             memberPolicyPublisher.republishAfterCommit(existing.getGroupId(), existing.getUserId());
         }
+        return ok;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteMemberPolicies(List<Long> ids) {
+        List<ImGroupMemberPolicyPo> existing = groupMemberPolicyMapper.selectBatchIds(ids);
+        boolean ok = groupMemberPolicyMapper.deleteBatchIds(ids) > 0;
+        existing.forEach(policy -> memberPolicyPublisher.republishAfterCommit(policy.getGroupId(), policy.getUserId()));
         return ok;
     }
 }

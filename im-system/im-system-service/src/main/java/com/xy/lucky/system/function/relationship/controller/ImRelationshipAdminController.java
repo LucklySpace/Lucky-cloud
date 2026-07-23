@@ -54,6 +54,12 @@ public class ImRelationshipAdminController {
         return relationshipAdminService.deleteFriendship(id);
     }
 
+    @PostMapping("/batch-delete")
+    @Operation(summary = "批量删除好友关系")
+    public Boolean batchDeleteFriendships(@Valid @RequestBody RelationshipAdminRequest.BatchDelete request) {
+        return relationshipAdminService.deleteFriendships(request.ids());
+    }
+
     @PostMapping("/requests/page")
     @Operation(summary = "分页查询好友申请")
     public Page<RelationshipAdminVo.FriendRequest> pageFriendRequests(@Valid @RequestBody FriendRequestQuery query) {
@@ -70,5 +76,11 @@ public class ImRelationshipAdminController {
     @Operation(summary = "删除好友申请")
     public Boolean deleteFriendRequest(@PathVariable @NotNull @Positive Long id) {
         return relationshipAdminService.deleteFriendRequest(id);
+    }
+
+    @PostMapping("/requests/batch-delete")
+    @Operation(summary = "批量删除好友申请")
+    public Boolean batchDeleteFriendRequests(@Valid @RequestBody RelationshipAdminRequest.BatchDelete request) {
+        return relationshipAdminService.deleteFriendRequests(request.ids());
     }
 }

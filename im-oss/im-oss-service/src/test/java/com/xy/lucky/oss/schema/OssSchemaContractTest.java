@@ -12,8 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class OssSchemaContractTest {
 
     private static final List<Path> SQL_FILES = List.of(
-            Path.of("..", "..", "deploy", "sql", "init.sql").normalize(),
-            Path.of("..", "..", "docs", "sql", "im.sql").normalize(),
+            Path.of("..", "..", "deploy", "sql", "17-business-file.sql").normalize(),
             Path.of("..", "..", "im-database", "im-database-service", "src", "main", "resources", "sql", "schema.sql").normalize()
     );
 
@@ -32,7 +31,14 @@ class OssSchemaContractTest {
                     .as("%s should create OSS image metadata table", sqlFile)
                     .contains("im_oss_file_image")
                     .contains("has_thumbnail")
-                    .contains("uk_im_oss_file_image_identifier");
+                    .contains("uk_im_oss_file_image_identifier")
+                    .contains("review_status")
+                    .contains("review_provider")
+                    .contains("review_label")
+                    .contains("review_score")
+                    .contains("review_detail")
+                    .contains("review_time")
+                    .contains("idx_im_oss_file_image_review_status");
         }
     }
 }

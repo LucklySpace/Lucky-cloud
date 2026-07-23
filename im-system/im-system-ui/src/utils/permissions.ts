@@ -16,12 +16,17 @@ export const CONSOLE_PERMISSIONS = [
   'im:monitor',
   'im:livekit',
   'im:analytics',
+  'im:release',
+  'im:i18n',
+  'im:push',
   'im:call',
   'im:oss',
   'im:leaf',
   'system:user',
   'system:role',
-  'system:menu'
+  'system:menu',
+  'system:config',
+  'system:audit'
 ] as const
 
 /**

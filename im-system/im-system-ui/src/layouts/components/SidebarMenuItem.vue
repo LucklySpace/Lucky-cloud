@@ -21,6 +21,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SidebarMenuNode } from '@/router/dynamic-routes'
+import { translateTitle } from '@/utils/i18n-title'
 import { resolveMenuIcon } from '@/utils/menu-icons'
 
 defineOptions({ name: 'SidebarMenuItem' })
@@ -28,11 +29,9 @@ defineOptions({ name: 'SidebarMenuItem' })
 const props = defineProps<{ node: SidebarMenuNode }>()
 const emit = defineEmits<{ navigate: [node: SidebarMenuNode] }>()
 
-const { t, te } = useI18n()
+const { t } = useI18n()
 
-const title = computed(() =>
-  props.node.titleKey && te(props.node.titleKey) ? t(props.node.titleKey) : props.node.title
-)
+const title = computed(() => translateTitle(t, props.node.titleKey, props.node.title))
 
 function resolveIcon(name?: string) {
   return resolveMenuIcon(name) as never

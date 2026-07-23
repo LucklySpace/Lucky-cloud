@@ -44,8 +44,8 @@ public interface OfflineMessageService {
      * 补投成功入 outbox 后释放这些离线记录的 DB claim（按 lockToken + offlineId 删除）。
      * <p>
      * 消除「claim 5min 过期后被重复 pull → 重复下发」的窗口：补投一旦持久化入 outbox（可靠投递已接管），
-     * 离线记录即可删除。仅处理 DB claim 记录（含 offlineId/lockToken）；Redis 兜底记录本就是破坏性 pull，
-     * 无这两个字段，实现里天然过滤为空操作。
+     * 离线记录即可删除。仅处理 DB claim 记录（含 offlineId/lockToken）；Redis 兜底记录必须保留到
+     * 客户端 ACK，避免 pull 后、写 Outbox 前崩溃造成永久丢失，因此这里不会删除 Redis 记录。
      *
      * @param userId   用户 ID
      * @param records  刚补投成功的记录

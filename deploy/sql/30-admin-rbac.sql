@@ -9,7 +9,10 @@
 -- 注：本库沿用 created_at/updated_at/deleted(int) 审计列风格，与 im-core 的 create_time/deleted(bool) 不同。
 -- ============================================================
 
-CREATE DATABASE "im-system";
+SELECT 'CREATE DATABASE "im-system"'
+WHERE NOT EXISTS (
+    SELECT 1 FROM pg_database WHERE datname = 'im-system'
+)\gexec
 
 \c "im-system"
 
@@ -175,3 +178,97 @@ COMMENT ON COLUMN sys_menu.deleted IS '是否删除（软删除）：0否/1是';
 CREATE INDEX IF NOT EXISTS idx_sys_menu_parent ON sys_menu (parent_id);
 CREATE INDEX IF NOT EXISTS idx_sys_menu_group ON sys_menu (group_code, sort_order);
 CREATE INDEX IF NOT EXISTS idx_sys_menu_permission ON sys_menu (permission);
+
+-- ----------------------------
+-- Table structure for sys_config（系统动态参数：审计/消息/上传/推送/风控/发布等）
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS sys_config (
+    id            BIGSERIAL PRIMARY KEY,
+    config_key    VARCHAR(128) NOT NULL,
+    config_name   VARCHAR(128) NOT NULL,
+    category      VARCHAR(64)  NOT NULL,
+    scope         VARCHAR(32)  NOT NULL DEFAULT 'server',
+    client_visible INT         NOT NULL DEFAULT 0,
+    value_type    VARCHAR(32)  NOT NULL DEFAULT 'string',
+    config_value  TEXT,
+    default_value TEXT,
+    options       TEXT,
+    status        INT          NOT NULL DEFAULT 1,
+    built_in      INT          NOT NULL DEFAULT 0,
+    description   VARCHAR(500),
+    created_by    BIGINT,
+    updated_by    BIGINT,
+    created_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+    deleted       INT          NOT NULL DEFAULT 0
+);
+ALTER TABLE sys_config ADD COLUMN IF NOT EXISTS scope VARCHAR(32) NOT NULL DEFAULT 'server';
+ALTER TABLE sys_config ADD COLUMN IF NOT EXISTS client_visible INT NOT NULL DEFAULT 0;
+COMMENT ON TABLE sys_config IS '系统动态参数';
+COMMENT ON COLUMN sys_config.id IS '主键ID（自增）';
+COMMENT ON COLUMN sys_config.config_key IS '参数键（未删除内唯一，如 push.offline.enabled）';
+COMMENT ON COLUMN sys_config.config_name IS '参数名称';
+COMMENT ON COLUMN sys_config.category IS '参数分类（audit/message/upload/push/risk/release 等）';
+COMMENT ON COLUMN sys_config.scope IS '参数作用域：admin后台/server服务端/client客户端/shared客户端和服务端共享';
+COMMENT ON COLUMN sys_config.client_visible IS '是否允许客户端登录后拉取：0否/1是';
+COMMENT ON COLUMN sys_config.value_type IS '值类型：string/number/boolean/json';
+COMMENT ON COLUMN sys_config.config_value IS '当前参数值';
+COMMENT ON COLUMN sys_config.default_value IS '默认参数值';
+COMMENT ON COLUMN sys_config.options IS '可选项 JSON；用于枚举、范围、UI 提示等扩展';
+COMMENT ON COLUMN sys_config.status IS '参数状态：0禁用/1启用';
+COMMENT ON COLUMN sys_config.built_in IS '是否内置参数：0否/1是';
+COMMENT ON COLUMN sys_config.description IS '参数说明';
+COMMENT ON COLUMN sys_config.created_by IS '创建人（管理员ID）';
+COMMENT ON COLUMN sys_config.updated_by IS '更新人（管理员ID）';
+COMMENT ON COLUMN sys_config.created_at IS '创建时间';
+COMMENT ON COLUMN sys_config.updated_at IS '更新时间';
+COMMENT ON COLUMN sys_config.deleted IS '是否删除（软删除）：0否/1是';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_config_key ON sys_config (config_key) WHERE deleted = 0;
+CREATE INDEX IF NOT EXISTS idx_sys_config_category ON sys_config (category, status) WHERE deleted = 0;
+CREATE INDEX IF NOT EXISTS idx_sys_config_scope ON sys_config (scope, client_visible, status) WHERE deleted = 0;
+
+-- ----------------------------
+-- Table structure for sys_audit_log（后台操作审计：异步写入，避免影响主链路）
+-- ----------------------------
+CREATE TABLE IF NOT EXISTS sys_audit_log (
+    id             BIGSERIAL PRIMARY KEY,
+    admin_user_id  BIGINT,
+    admin_username VARCHAR(64),
+    action_module  VARCHAR(64),
+    action_type    VARCHAR(64),
+    permission     VARCHAR(64),
+    request_method VARCHAR(16),
+    request_uri    VARCHAR(512),
+    client_ip      VARCHAR(64),
+    user_agent     VARCHAR(500),
+    status         INT         NOT NULL DEFAULT 1,
+    http_status    INT,
+    cost_ms        BIGINT      NOT NULL DEFAULT 0,
+    error_message  VARCHAR(500),
+    trace_id       VARCHAR(128),
+    created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    deleted        INT         NOT NULL DEFAULT 0
+);
+COMMENT ON TABLE sys_audit_log IS '后台操作审计日志';
+COMMENT ON COLUMN sys_audit_log.id IS '主键ID（自增）';
+COMMENT ON COLUMN sys_audit_log.admin_user_id IS '操作管理员ID';
+COMMENT ON COLUMN sys_audit_log.admin_username IS '操作管理员账号快照';
+COMMENT ON COLUMN sys_audit_log.action_module IS '操作模块';
+COMMENT ON COLUMN sys_audit_log.action_type IS '操作类型/接口摘要';
+COMMENT ON COLUMN sys_audit_log.permission IS '命中的权限点';
+COMMENT ON COLUMN sys_audit_log.request_method IS 'HTTP 方法';
+COMMENT ON COLUMN sys_audit_log.request_uri IS '请求路径';
+COMMENT ON COLUMN sys_audit_log.client_ip IS '客户端 IP';
+COMMENT ON COLUMN sys_audit_log.user_agent IS 'User-Agent';
+COMMENT ON COLUMN sys_audit_log.status IS '操作状态：0失败/1成功';
+COMMENT ON COLUMN sys_audit_log.http_status IS 'HTTP 状态码';
+COMMENT ON COLUMN sys_audit_log.cost_ms IS '接口耗时（毫秒）';
+COMMENT ON COLUMN sys_audit_log.error_message IS '异常信息摘要';
+COMMENT ON COLUMN sys_audit_log.trace_id IS '链路追踪ID';
+COMMENT ON COLUMN sys_audit_log.created_at IS '创建时间';
+COMMENT ON COLUMN sys_audit_log.deleted IS '是否删除（软删除）：0否/1是';
+
+CREATE INDEX IF NOT EXISTS idx_sys_audit_log_time ON sys_audit_log (created_at DESC) WHERE deleted = 0;
+CREATE INDEX IF NOT EXISTS idx_sys_audit_log_admin ON sys_audit_log (admin_user_id, created_at DESC) WHERE deleted = 0;
+CREATE INDEX IF NOT EXISTS idx_sys_audit_log_module ON sys_audit_log (action_module, action_type, created_at DESC) WHERE deleted = 0;

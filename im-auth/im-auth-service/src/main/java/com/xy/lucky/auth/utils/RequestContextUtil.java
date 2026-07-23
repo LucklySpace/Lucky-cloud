@@ -32,15 +32,7 @@ public final class RequestContextUtil {
      * @return 客户端 IP 字符串
      */
     public static String resolveClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader(HEADER_X_FORWARDED_FOR);
-        if (StringUtils.hasText(forwarded)) {
-            int comma = forwarded.indexOf(',');
-            return (comma > 0 ? forwarded.substring(0, comma) : forwarded).trim();
-        }
-        String realIp = request.getHeader(HEADER_X_REAL_IP);
-        if (StringUtils.hasText(realIp)) {
-            return realIp.trim();
-        }
+        // 未配置可信代理列表前，不信任客户端可伪造的转发头；否则可绕过 IP 限流。
         return request.getRemoteAddr();
     }
 

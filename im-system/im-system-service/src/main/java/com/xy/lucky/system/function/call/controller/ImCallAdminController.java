@@ -4,6 +4,7 @@ import com.xy.lucky.system.framework.auth.RequirePermission;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.xy.lucky.system.function.call.convert.CallAdminConvert;
+import com.xy.lucky.system.function.call.dto.CallAdminRequest;
 import com.xy.lucky.system.function.call.dto.CallAdminVo;
 import com.xy.lucky.system.function.call.dto.CallRecordQuery;
 import com.xy.lucky.system.function.call.service.ImCallAdminService;
@@ -50,9 +51,21 @@ public class ImCallAdminController {
         return callAdminService.deleteCall(id);
     }
 
+    @PostMapping("/batch-delete")
+    @Operation(summary = "批量删除通话记录")
+    public Boolean batchDeleteCalls(@Valid @RequestBody CallAdminRequest.BatchDelete request) {
+        return callAdminService.deleteCalls(request.ids());
+    }
+
     @DeleteMapping("/participants/{id}")
     @Operation(summary = "删除通话参与人明细")
     public Boolean deleteParticipant(@PathVariable @NotNull @Positive Long id) {
         return callAdminService.deleteParticipant(id);
+    }
+
+    @PostMapping("/participants/batch-delete")
+    @Operation(summary = "批量删除通话参与人明细")
+    public Boolean batchDeleteParticipants(@Valid @RequestBody CallAdminRequest.BatchDelete request) {
+        return callAdminService.deleteParticipants(request.ids());
     }
 }

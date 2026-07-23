@@ -27,20 +27,30 @@ CREATE TABLE "public"."im_content_review_task" (
     "create_time"     timestamp(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "update_time"     timestamp(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     "deleted"         bool          NOT NULL DEFAULT false,
-    CONSTRAINT "pk_im_content_review_task" PRIMARY KEY ("id")
+    CONSTRAINT "pk_im_content_review_task" PRIMARY KEY ("id"),
+    CONSTRAINT "ck_im_content_review_type" CHECK ("review_type" IN (1, 2, 3, 4)),
+    CONSTRAINT "ck_im_content_review_content_type" CHECK ("content_type" IN (1, 2, 3, 4, 5)),
+    CONSTRAINT "ck_im_content_review_risk" CHECK ("risk_level" IN (0, 1, 2, 3, 4)),
+    CONSTRAINT "ck_im_content_review_status" CHECK ("review_status" IN (0, 1, 2, 3)),
+    CONSTRAINT "ck_im_content_review_action" CHECK ("action_type" IN (0, 1, 2, 3, 4, 5))
 );
 COMMENT ON TABLE "public"."im_content_review_task" IS '内容审核任务';
+COMMENT ON CONSTRAINT "ck_im_content_review_type" ON "public"."im_content_review_task" IS '审核类型枚举约束：1敏感词/2AI/3图片/4视频';
+COMMENT ON CONSTRAINT "ck_im_content_review_content_type" ON "public"."im_content_review_task" IS '内容类型枚举约束：1文本/2图片/3视频/4语音/5文件';
+COMMENT ON CONSTRAINT "ck_im_content_review_risk" ON "public"."im_content_review_task" IS '风险等级枚举约束：0无风险/1低/2中/3高/4严重';
+COMMENT ON CONSTRAINT "ck_im_content_review_status" ON "public"."im_content_review_task" IS '审核状态枚举约束';
+COMMENT ON CONSTRAINT "ck_im_content_review_action" ON "public"."im_content_review_task" IS '处置动作枚举约束';
 COMMENT ON COLUMN "public"."im_content_review_task"."id" IS '主键ID（自增）';
-COMMENT ON COLUMN "public"."im_content_review_task"."review_type" IS '审核类型（后台自定义数值，无固定枚举）';
-COMMENT ON COLUMN "public"."im_content_review_task"."content_type" IS '内容类型（后台自定义数值，无固定枚举）';
+COMMENT ON COLUMN "public"."im_content_review_task"."review_type" IS '审核类型：1敏感词/2AI审核/3图片审核/4视频审核';
+COMMENT ON COLUMN "public"."im_content_review_task"."content_type" IS '内容类型：1文本/2图片/3视频/4语音/5文件';
 COMMENT ON COLUMN "public"."im_content_review_task"."biz_type" IS '业务来源标识（如消息、群公告、资料）';
 COMMENT ON COLUMN "public"."im_content_review_task"."target_id" IS '被审核对象ID（如消息ID、群ID）';
 COMMENT ON COLUMN "public"."im_content_review_task"."user_id" IS '内容发布者用户ID';
 COMMENT ON COLUMN "public"."im_content_review_task"."content_summary" IS '内容摘要（文本内容截断留存）';
 COMMENT ON COLUMN "public"."im_content_review_task"."media_url" IS '媒体内容地址（图片/视频/音频）';
-COMMENT ON COLUMN "public"."im_content_review_task"."risk_level" IS '风险等级：1低/2中/3高/4严重';
+COMMENT ON COLUMN "public"."im_content_review_task"."risk_level" IS '风险等级：0无风险/1低/2中/3高/4严重';
 COMMENT ON COLUMN "public"."im_content_review_task"."review_status" IS '审核状态：0待审核/1通过/2拒绝/3已忽略';
-COMMENT ON COLUMN "public"."im_content_review_task"."action_type" IS '处置动作：1仅记录/2拦截/3替换/4封禁';
+COMMENT ON COLUMN "public"."im_content_review_task"."action_type" IS '处置动作：0无动作/1仅记录/2拦截/3替换/4封禁/5人工复核';
 COMMENT ON COLUMN "public"."im_content_review_task"."ai_result" IS 'AI 初审原始结果（JSON）';
 COMMENT ON COLUMN "public"."im_content_review_task"."reviewer_id" IS '人工复审人（管理员ID）';
 COMMENT ON COLUMN "public"."im_content_review_task"."reviewed_at" IS '复审完成时间';

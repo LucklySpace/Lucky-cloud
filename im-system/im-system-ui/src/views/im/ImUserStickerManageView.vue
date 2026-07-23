@@ -10,6 +10,7 @@
           :loader="imAdminApi.sticker.userPacks"
           :form="packForm"
           :remove-handler="(row) => imAdminApi.sticker.userPackRemove(String(row.id))"
+          :batch-remove-handler="(rows) => imAdminApi.sticker.userPackBatchRemove(rows.map((row) => String(row.id)))"
           :row-actions="packActions"
           :extra-params="packFilters"
           :page-size="20"
@@ -53,6 +54,7 @@
           :loader="imAdminApi.sticker.userItems"
           :form="itemForm"
           :remove-handler="(row) => imAdminApi.sticker.userItemRemove(String(row.id))"
+          :batch-remove-handler="(rows) => imAdminApi.sticker.userItemBatchRemove(rows.map((row) => String(row.id)))"
           :extra-params="itemFilters"
           :page-size="20"
         >

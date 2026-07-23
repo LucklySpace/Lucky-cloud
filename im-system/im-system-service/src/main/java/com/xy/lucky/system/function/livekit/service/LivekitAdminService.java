@@ -7,6 +7,7 @@ import com.xy.lucky.system.function.livekit.domain.ImLivekitRoomPo;
 import com.xy.lucky.system.function.livekit.dto.LivekitRoomQuery;
 import com.xy.lucky.system.function.livekit.mapper.ImLivekitRoomAdminMapper;
 import java.time.LocalDateTime;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,5 +47,17 @@ public class LivekitAdminService {
         po.setDeleted(true);
         po.setUpdateTime(LocalDateTime.now());
         return roomMapper.updateById(po) > 0;
+    }
+
+    @Transactional(transactionManager = "imTransactionManager")
+    public boolean deleteRooms(List<Long> ids) {
+        List<ImLivekitRoomPo> records = roomMapper.selectBatchIds(ids);
+        LocalDateTime now = LocalDateTime.now();
+        records.forEach(record -> {
+            record.setDeleted(true);
+            record.setUpdateTime(now);
+            roomMapper.updateById(record);
+        });
+        return !records.isEmpty();
     }
 }

@@ -73,6 +73,12 @@ public interface ImChatDubboService {
     Boolean incrementChatViewIfExists(ImChatPo head, boolean senderView);
 
     /**
+     * 视图合并刷写：一次把未读数增加 {@code delta}（接收方视图），或已读推进（发送方视图，delta 忽略）。
+     * 供上游把同一 (owner, session) 短窗口内的 N 次 +1 合并为一次 RPC；不存在返回 false 由调用方走创建。
+     */
+    Boolean incrementChatViewBy(ImChatPo head, boolean senderView, int delta);
+
+    /**
      * 新建会话视图（head 需已含 chatId/unreadCount/readSeq）。
      *
      * @return 成功返回 {@code true}；命中「用户-会话」唯一键（并发下他人已建）返回 {@code false}，

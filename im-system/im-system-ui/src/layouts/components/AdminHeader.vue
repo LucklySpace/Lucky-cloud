@@ -9,7 +9,7 @@
       <el-breadcrumb separator="/">
         <el-breadcrumb-item :to="{ name: DASHBOARD_ROUTE_NAME }">{{ t('app.home') }}</el-breadcrumb-item>
         <el-breadcrumb-item v-if="activeGroupTitle">{{ activeGroupTitle }}</el-breadcrumb-item>
-        <el-breadcrumb-item v-if="route.meta.titleKey">{{ t(route.meta.titleKey as string) }}</el-breadcrumb-item>
+        <el-breadcrumb-item v-if="activeRouteTitle">{{ activeRouteTitle }}</el-breadcrumb-item>
       </el-breadcrumb>
     </div>
 
@@ -80,6 +80,7 @@ import { DASHBOARD_ROUTE_NAME } from '@/router/routes'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { useRouteStore } from '@/stores/route'
+import { translateTitle } from '@/utils/i18n-title'
 
 const emit = defineEmits<{
   'user-command': [command: string]
@@ -95,7 +96,15 @@ const activeGroupTitle = computed(() => {
   const current = routeStore.findVisibleMenuByName(route.name)
   const group = routeStore.menuGroups.find((g) => g.id === current?.meta?.group)
   if (!group) return ''
-  return group.titleKey ? t(group.titleKey) : group.title || ''
+  return translateTitle(t, group.titleKey, group.title || '')
+})
+
+const activeRouteTitle = computed(() => {
+  return translateTitle(
+    t,
+    typeof route.meta.titleKey === 'string' ? route.meta.titleKey : undefined,
+    typeof route.meta.title === 'string' ? route.meta.title : ''
+  )
 })
 
 const avatarText = computed(() => {

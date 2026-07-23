@@ -79,8 +79,26 @@ public class GatewayAuthProperties {
     public static class IpGuard {
         private boolean enabled = true;
         private long windowSeconds = 5;
-        private long maxRequests = 20;
+        private long maxRequests = 100;
         private long banSeconds = 600;
+
+        /**
+         * 允许提供 X-Real-IP 的直接上游代理。只有 TCP 对端命中该精确列表时才信任转发头，
+         * 防止客户端直连 Gateway 时伪造来源 IP。默认覆盖本机 Nginx。
+         */
+        private List<String> trustedProxies = new ArrayList<>(List.of("127.0.0.1", "::1"));
+
+        /**
+         * 在 violationWindowSeconds 内累计多少个“独立限流窗口”后才封禁 IP。
+         * 单个窗口内无论超出多少请求都只记一次，避免客户端启动同步突发直接触发全局封禁。
+         * 小于等于 0 表示仅限流、不自动封禁。
+         */
+        private long banAfterViolations = 5;
+
+        /**
+         * 限流违规累计窗口；超时后历史违规自动清零。
+         */
+        private long violationWindowSeconds = 300;
 
         /**
          * 布隆过滤器配置（用于超大规模黑名单快速过滤）
@@ -103,4 +121,3 @@ public class GatewayAuthProperties {
         private String secretKeyPrefix = "auth:sign:secret:";
     }
 }
-

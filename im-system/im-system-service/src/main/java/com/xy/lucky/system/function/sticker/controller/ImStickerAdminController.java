@@ -62,6 +62,12 @@ public class ImStickerAdminController {
         return stickerAdminService.deletePack(id);
     }
 
+    @PostMapping("/packs/batch-delete")
+    @Operation(summary = "批量删除表情包（级联删除包内表情）")
+    public Boolean batchDeletePacks(@Valid @RequestBody StickerAdminRequest.BatchDelete request) {
+        return stickerAdminService.deletePacks(request.ids());
+    }
+
     @PostMapping("/items/page")
     @Operation(summary = "分页查询表情")
     public Page<StickerAdminVo.Item> pageStickers(@Valid @RequestBody StickerQuery query) {
@@ -78,6 +84,12 @@ public class ImStickerAdminController {
     @Operation(summary = "删除表情")
     public Boolean deleteSticker(@PathVariable @NotBlank String id) {
         return stickerAdminService.deleteSticker(id);
+    }
+
+    @PostMapping("/items/batch-delete")
+    @Operation(summary = "批量删除表情")
+    public Boolean batchDeleteStickers(@Valid @RequestBody StickerAdminRequest.BatchDelete request) {
+        return stickerAdminService.deleteStickers(request.ids());
     }
 
     @PostMapping("/user/items/page")
@@ -101,6 +113,13 @@ public class ImStickerAdminController {
         return stickerAdminService.deleteUserSticker(id);
     }
 
+    @PostMapping("/user/items/batch-delete")
+    @RequirePermission("im:user-sticker")
+    @Operation(summary = "批量删除用户收藏表情")
+    public Boolean batchDeleteUserStickers(@Valid @RequestBody StickerAdminRequest.BatchDelete request) {
+        return stickerAdminService.deleteUserStickers(request.ids());
+    }
+
     @PostMapping("/user/packs/page")
     @RequirePermission("im:user-sticker")
     @Operation(summary = "分页查询用户收藏表情包")
@@ -120,5 +139,12 @@ public class ImStickerAdminController {
     @Operation(summary = "删除用户收藏表情包")
     public Boolean deleteUserStickerPack(@PathVariable @NotBlank String id) {
         return stickerAdminService.deleteUserStickerPack(id);
+    }
+
+    @PostMapping("/user/packs/batch-delete")
+    @RequirePermission("im:user-sticker")
+    @Operation(summary = "批量删除用户收藏表情包")
+    public Boolean batchDeleteUserStickerPacks(@Valid @RequestBody StickerAdminRequest.BatchDelete request) {
+        return stickerAdminService.deleteUserStickerPacks(request.ids());
     }
 }

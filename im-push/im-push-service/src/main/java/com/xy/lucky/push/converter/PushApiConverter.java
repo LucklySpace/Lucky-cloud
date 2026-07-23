@@ -20,14 +20,6 @@ public interface PushApiConverter {
     @Mapping(target = "userId", source = "userId")
     PushDeviceRegisterCommand toCommand(PushDeviceRegisterRequest request, String userId);
 
-    default PushDeviceUnregisterCommand toUnregisterCommand(String userId, String deviceId, PushChannel channel) {
-        PushDeviceUnregisterCommand command = new PushDeviceUnregisterCommand();
-        command.setUserId(userId);
-        command.setDeviceId(deviceId);
-        command.setChannel(channel);
-        return command;
-    }
-
     @Mapping(target = "badge", ignore = true)
     @Mapping(target = "silent", ignore = true)
     @Mapping(target = "collapseKey", ignore = true)
@@ -48,5 +40,13 @@ public interface PushApiConverter {
             return "****";
         }
         return trimmed.substring(0, 8) + "****" + trimmed.substring(trimmed.length() - 4);
+    }
+
+    default PushDeviceUnregisterCommand toUnregisterCommand(String userId, String deviceId, PushChannel channel) {
+        PushDeviceUnregisterCommand command = new PushDeviceUnregisterCommand();
+        command.setUserId(userId);
+        command.setDeviceId(deviceId);
+        command.setChannel(channel);
+        return command;
     }
 }

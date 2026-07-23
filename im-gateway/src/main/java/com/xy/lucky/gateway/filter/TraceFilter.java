@@ -122,15 +122,6 @@ public class TraceFilter implements GlobalFilter, Ordered {
     }
 
     private String resolveClientIp(ServerHttpRequest request) {
-        String forwardedFor = request.getHeaders().getFirst("X-Forwarded-For");
-        if (StringUtils.hasText(forwardedFor)) {
-            int comma = forwardedFor.indexOf(',');
-            return comma >= 0 ? forwardedFor.substring(0, comma).trim() : forwardedFor.trim();
-        }
-        String realIp = request.getHeaders().getFirst("X-Real-IP");
-        if (StringUtils.hasText(realIp)) {
-            return realIp.trim();
-        }
         return request.getRemoteAddress() == null ? null : request.getRemoteAddress().getHostString();
     }
 

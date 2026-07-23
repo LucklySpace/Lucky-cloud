@@ -93,9 +93,22 @@ export const VIEW_MODULES: Record<string, ViewModuleDef> = {
   'im/leaf/segments': { name: 'ImLeafSegments', component: imLeaf, permission: 'im:leaf', tab: 'segments' },
   'im/leaf/bizkeys': { name: 'ImLeafBizKeys', component: imLeaf, permission: 'im:leaf', tab: 'bizKeys' },
   'im/release/manage': { name: 'ImAppReleaseManage', component: imRelease, permission: 'im:release' },
+  'im/release/versions': { name: 'ImAppReleaseVersions', component: imRelease, permission: 'im:release', tab: 'versions' },
+  'im/release/assets': { name: 'ImAppReleaseAssets', component: imRelease, permission: 'im:release', tab: 'assets' },
   'im/push/manage': { name: 'ImPushManage', component: imPush, permission: 'im:push' },
+  'im/push/providers': { name: 'ImPushProviders', component: imPush, permission: 'im:push', tab: 'providers' },
+  'im/push/devices': { name: 'ImPushDevices', component: imPush, permission: 'im:push', tab: 'devices' },
+  'im/push/tasks': { name: 'ImPushTasks', component: imPush, permission: 'im:push', tab: 'tasks' },
+  'im/push/attempts': { name: 'ImPushAttempts', component: imPush, permission: 'im:push', tab: 'attempts' },
+  'im/push/templates': { name: 'ImPushTemplates', component: imPush, permission: 'im:push', tab: 'templates' },
+  'im/push/preferences': { name: 'ImPushPreferences', component: imPush, permission: 'im:push', tab: 'preferences' },
+  'im/analytics/overview': { name: 'ImAnalyticsOverview', component: imAnalytics, permission: 'im:analytics', tab: 'overview' },
   'im/analytics/daily': { name: 'ImAnalyticsDaily', component: imAnalytics, permission: 'im:analytics', tab: 'daily' },
   'im/i18n/manage': { name: 'ImI18nManage', component: imI18n, permission: 'im:i18n' },
+  'im/i18n/languages': { name: 'ImI18nLanguages', component: imI18n, permission: 'im:i18n', tab: 'languages' },
+  'im/i18n/namespaces': { name: 'ImI18nNamespaces', component: imI18n, permission: 'im:i18n', tab: 'namespaces' },
+  'im/i18n/messages': { name: 'ImI18nMessages', component: imI18n, permission: 'im:i18n', tab: 'messages' },
+  'im/i18n/bundles': { name: 'ImI18nBundles', component: imI18n, permission: 'im:i18n', tab: 'bundles' },
   // 系统权限（单列表页，无 tab）
   'system/role/manage': {
     name: 'RoleManage',
@@ -111,6 +124,16 @@ export const VIEW_MODULES: Record<string, ViewModuleDef> = {
     name: 'MenuManage',
     component: () => import('@/views/system/SystemMenuManageView.vue'),
     permission: 'system:menu'
+  },
+  'system/config/manage': {
+    name: 'SystemConfigManage',
+    component: () => import('@/views/system/SystemConfigManageView.vue'),
+    permission: 'system:config'
+  },
+  'system/audit/logs': {
+    name: 'SystemAuditLogs',
+    component: () => import('@/views/system/SystemAuditLogView.vue'),
+    permission: 'system:audit'
   },
   'system/login-devices': {
     name: 'SystemLoginDevices',

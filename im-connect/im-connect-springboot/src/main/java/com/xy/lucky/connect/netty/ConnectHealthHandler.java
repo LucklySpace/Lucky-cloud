@@ -20,6 +20,7 @@ import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.HttpVersion;
 import io.netty.handler.codec.http.QueryStringDecoder;
 import io.netty.util.ReferenceCountUtil;
+import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -46,30 +47,44 @@ public class ConnectHealthHandler extends ChannelInboundHandlerAdapter {
 
     /** 健康探测路径，与 im-system 探测端一致。 */
     public static final String HEALTH_PATH = "/health";
+    /** Prometheus 指标抓取路径（连接层无 actuator，由此暴露）。 */
+    public static final String METRICS_PATH = "/metrics";
 
     private final ConnectionLimitHandler connectionLimitHandler;
     private final HeartbeatTimeoutWheel heartbeatTimeoutWheel;
     private final RouteHeartbeatBatcher routeHeartbeatBatcher;
+    private final PrometheusMeterRegistry meterRegistry;
 
     @Override
     public void channelRead(ChannelHandlerContext ctx, Object msg) {
-        if (msg instanceof FullHttpRequest request && isHealthRequest(request)) {
-            try {
-                writeHealthResponse(ctx);
-            } finally {
-                ReferenceCountUtil.release(request);
+        if (msg instanceof FullHttpRequest request && HttpMethod.GET.equals(request.method())) {
+            String path = new QueryStringDecoder(request.uri()).path();
+            if (HEALTH_PATH.equals(path) || METRICS_PATH.equals(path)) {
+                try {
+                    if (METRICS_PATH.equals(path)) {
+                        writeMetricsResponse(ctx);
+                    } else {
+                        writeHealthResponse(ctx);
+                    }
+                } finally {
+                    ReferenceCountUtil.release(request);
+                }
+                return;
             }
-            return;
         }
-        // 非健康探测请求：透传给后续握手鉴权（保留引用所有权，不释放）
+        // 非探测/指标请求：透传给后续握手鉴权（保留引用所有权，不释放）
         ctx.fireChannelRead(msg);
     }
 
-    private boolean isHealthRequest(FullHttpRequest request) {
-        if (!HttpMethod.GET.equals(request.method())) {
-            return false;
-        }
-        return HEALTH_PATH.equals(new QueryStringDecoder(request.uri()).path());
+    /** Prometheus 文本格式指标（text/plain; version=0.0.4）。探测短连接，应答后关闭。 */
+    private void writeMetricsResponse(ChannelHandlerContext ctx) {
+        ByteBuf content = Unpooled.copiedBuffer(meterRegistry.scrape(), StandardCharsets.UTF_8);
+        FullHttpResponse response = new DefaultFullHttpResponse(
+                HttpVersion.HTTP_1_1, HttpResponseStatus.OK, content);
+        response.headers().set(HttpHeaderNames.CONTENT_TYPE, "text/plain; version=0.0.4; charset=utf-8");
+        response.headers().setInt(HttpHeaderNames.CONTENT_LENGTH, content.readableBytes());
+        response.headers().set(HttpHeaderNames.CONNECTION, HttpHeaderValues.CLOSE);
+        ctx.writeAndFlush(response).addListener(ChannelFutureListener.CLOSE);
     }
 
     private void writeHealthResponse(ChannelHandlerContext ctx) {

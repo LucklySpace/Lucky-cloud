@@ -1,6 +1,11 @@
 package com.xy.lucky.system.function.sticker.dto;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Size;
+
+import java.util.List;
 
 public final class StickerAdminRequest {
     private StickerAdminRequest() {
@@ -55,6 +60,15 @@ public final class StickerAdminRequest {
             @Schema(description = "用户 ID") Long userId,
             @Schema(description = "表情包 ID") String packId,
             @Schema(description = "排序") Integer sort
+    ) {
+    }
+
+    @Schema(description = "批量删除表情记录请求")
+    public record BatchDelete(
+            @NotEmpty
+            @Size(max = 500)
+            @Schema(description = "记录 ID 列表，单次最多 500 条")
+            List<@NotBlank String> ids
     ) {
     }
 }

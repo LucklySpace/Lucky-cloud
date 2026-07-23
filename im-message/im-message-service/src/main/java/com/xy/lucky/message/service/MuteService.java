@@ -1,12 +1,11 @@
 package com.xy.lucky.message.service;
 
-import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.message.config.MessageRabbitConstants;
 import com.xy.lucky.message.domain.dto.MuteReleaseEvent;
+import com.xy.lucky.message.mq.MessageBrokerPublisher;
 import com.xy.lucky.utils.json.JacksonUtils;
 import com.xy.lucky.utils.time.DateTimeUtils;
 import lombok.RequiredArgsConstructor;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -25,10 +24,13 @@ public class MuteService {
     private static final long PERMANENT_SECONDS = 315360000L;
 
     private final RedisTemplate<String, Object> redisTemplate;
-    private final RabbitTemplate rabbitTemplate;
+    private final MessageBrokerPublisher messageBrokerPublisher;
 
     @Value("${lucky.im.message.rabbit.mute.delay-routing-key:" + MessageRabbitConstants.MUTE_DELAY_ROUTING_KEY + "}")
     private String muteDelayRoutingKey;
+
+    @Value("${lucky.im.message.kafka.mute-release-topic:im.message.mute.release}")
+    private String muteReleaseKafkaTopic;
 
     /**
      * 判断某个用户是否被禁言
@@ -173,15 +175,10 @@ public class MuteService {
             return;
         }
         long delayMs = Math.max(1000L, ttlSeconds * 1000L);
-        rabbitTemplate.convertAndSend(
-                IMConstant.MQ_EXCHANGE_NAME,
-                muteDelayRoutingKey,
-                payload,
-                message -> {
-                    message.getMessageProperties().setExpiration(String.valueOf(delayMs));
-                    return message;
-                }
-        );
+        String destination = "kafka".equalsIgnoreCase(messageBrokerPublisher.transport())
+                ? muteReleaseKafkaTopic
+                : muteDelayRoutingKey;
+        messageBrokerPublisher.publishDelayed(destination, groupId, payload, delayMs);
     }
 
     private String userGlobalKey(String userId) {

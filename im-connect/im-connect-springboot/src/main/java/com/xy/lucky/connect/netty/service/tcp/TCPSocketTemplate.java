@@ -10,33 +10,26 @@ import com.xy.lucky.connect.netty.service.AbstractRemoteServer;
 import com.xy.lucky.connect.netty.service.CapacityPreflight;
 import com.xy.lucky.connect.netty.service.tcp.codec.json.TcpJsonMessageHandler;
 import com.xy.lucky.connect.netty.service.tcp.codec.proto.TcpProtobufMessageHandler;
-import com.xy.lucky.connect.utils.IPAddressUtil;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.PooledByteBufAllocator;
 import io.netty.channel.*;
 import io.netty.handler.codec.LengthFieldBasedFrameDecoder;
 import io.netty.handler.codec.LengthFieldPrepender;
 import io.netty.handler.timeout.ReadTimeoutHandler;
-import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.stereotype.Component;
 
-import java.net.InetSocketAddress;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * TCP 服务器模板（支持 JSON / Protobuf 协议）
  * <p>
  * - 支持多端口绑定
  * - 支持协议切换（json / proto）
- * - 异步启动，不阻塞主线程
+ * - 启动阶段同步绑定端口，失败时阻止应用以半可用状态启动
  * - 使用长度字段帧解码器实现粘包拆包
  * <p>
  * 协议格式
@@ -58,41 +51,33 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
         PROTOCOL_MAP = Map.of("json", jsonHandler, "proto", protobufHandler);
     }
 
-    // 并发 Map：端口 -> ChannelFuture，便于运行时管理单端口的关闭/重绑定
-    private final ConcurrentHashMap<Integer, ChannelFuture> channelFutures = new ConcurrentHashMap<>();
+    private final NettyProperties nettyProperties;
+    private final AuthHandler authHandler;
+    private final ConnectionLimitHandler connectionLimitHandler;
+    private final NacosRegistrationService nacosRegistrationService;
 
-    // 使用配置类注入配置
-    @Autowired
-    private NettyProperties nettyProperties;
-
-    @Value("${brokerId:}")
-    private String brokerId;
-
-    @Autowired
-    private AuthHandler authHandler;
-
-    @Autowired
-    private ConnectionLimitHandler connectionLimitHandler;
-
-    @Autowired
-    private NacosRegistrationService nacosRegistrationService;
+    public TCPSocketTemplate(NettyProperties nettyProperties,
+                             AuthHandler authHandler,
+                             ConnectionLimitHandler connectionLimitHandler,
+                             NacosRegistrationService nacosRegistrationService) {
+        super("TCP");
+        this.nettyProperties = nettyProperties;
+        this.authHandler = authHandler;
+        this.connectionLimitHandler = connectionLimitHandler;
+        this.nacosRegistrationService = nacosRegistrationService;
+    }
 
     @Override
-    public void run(ApplicationArguments args) throws Exception {
+    public void run(ApplicationArguments args) {
         if (nettyProperties.getTcp().isEnable()) {
             CapacityPreflight.validate(nettyProperties);
         }
-        // 异步启动，不阻塞主线程
-        CompletableFuture.runAsync(this::startAsync)
-                .exceptionally(throwable -> {
-                    log.error("TCP Server 异步启动失败", throwable);
-                    return null;
-                });
+        start();
     }
 
-    private synchronized void startAsync() {
+    private synchronized void start() {
         // 避免重复启动
-        if (ready.get()) {
+        if (isReady()) {
             log.warn("TCP Server 已经处于运行状态，忽略重复启动请求");
             return;
         }
@@ -106,10 +91,6 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
             return;
         }
         List<Integer> tcpPorts = tcpConfig.getPort();
-        if (tcpPorts == null || tcpPorts.isEmpty()) {
-            log.warn("未配置任何 TCP 端口，启动终止");
-            return;
-        }
 
         // 初始化 Netty
         bootstrap = new ServerBootstrap();
@@ -128,7 +109,9 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
                 // 子 Channel 配置（作用于已建立的连接）
                 .childOption(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
                 .childOption(ChannelOption.SO_RCVBUF, nettyProperties.getReceiveBufferBytes())
-                .childOption(ChannelOption.RCVBUF_ALLOCATOR, receiveBufferAllocator())
+                .childOption(ChannelOption.RCVBUF_ALLOCATOR, receiveBufferAllocator(
+                        nettyProperties.getReceiveAllocatorInitialBytes(),
+                        nettyProperties.getReceiveAllocatorMaxBytes()))
                 .childOption(ChannelOption.SO_KEEPALIVE, true)
                 .childOption(ChannelOption.TCP_NODELAY, true)
                 // 出站写缓冲高/低水位：超过高水位 channel 变不可写，推送侧据此背压，防止慢消费者堆积 OOM
@@ -168,189 +151,14 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
                     }
                 });
 
-        // 绑定端口
-        try {
-            bindPorts();
-            ready.set(true);
-            log.info("TCP 服务器启动完毕: ports={}, protocol={}, backlog={}, rcvbuf={}, frameMax={}",
-                    channelFutures.keySet(),
-                    nettyProperties.getProtocol(),
-                    nettyProperties.getSoBacklog(),
-                    nettyProperties.getReceiveBufferBytes(),
-                    nettyProperties.getTcp().getMaxFrameLength());
-        } catch (Exception ex) {
-            log.error("TCP 服务器启动失败", ex);
-            shutdown();
-        }
-    }
-
-    private RecvByteBufAllocator receiveBufferAllocator() {
-        int max = Math.max(1024, nettyProperties.getReceiveAllocatorMaxBytes());
-        int initial = Math.min(max, Math.max(256, nettyProperties.getReceiveAllocatorInitialBytes()));
-        return new AdaptiveRecvByteBufAllocator(256, initial, max);
-    }
-
-    /**
-     * 获取 TCP 端口列表
-     */
-    private List<Integer> getTcpPorts() {
-        return nettyProperties.getTcp().getPort();
-    }
-
-    /**
-     * 验证端口是否可用
-     */
-    private void validatePortListOrThrow() {
-        List<Integer> ports = getTcpPorts();
-        for (Integer port : ports) {
-            if (port == null) {
-                throw new IllegalArgumentException("tcpPort 包含 null 值");
-            }
-            if (port < 1 || port > 65535) {
-                throw new IllegalArgumentException("非法端口: " + port);
-            }
-            if (!IPAddressUtil.isPortAvailable(port)) {
-                throw new IllegalStateException("端口已被占用: " + port);
-            }
-        }
-    }
-
-    /**
-     * 逐个绑定配置的端口
-     */
-    private void bindPorts() {
-        // 先做基础校验
-        validatePortListOrThrow();
-
-        List<Integer> tcpPorts = getTcpPorts();
-        for (Integer port : tcpPorts) {
-            if (channelFutures.containsKey(port)) {
-                log.info("端口 {} 已存在绑定记录，跳过", port);
-                continue;
-            }
-            try {
-                ChannelFuture future = bootstrap.bind(new InetSocketAddress(port)).sync();
-                channelFutures.put(port, future);
-                log.info("TCP 端口绑定成功: {}", port);
-
-                // 添加 close future 监听，channel 关闭时清理 map
-                future.channel().closeFuture().addListener((ChannelFutureListener) cf -> {
-                    log.warn("TCP 端口 [{}] 的 Channel 已关闭", port);
-                    channelFutures.remove(port);
-                });
-
-            } catch (InterruptedException ie) {
-                Thread.currentThread().interrupt();
-                log.error("绑定端口被中断 {}", port, ie);
-            } catch (Exception e) {
-                log.error("TCP 端口绑定失败: {}", port, e);
-            }
-        }
-
-        // 批量注册到 Nacos（仅注册实际绑定成功的端口）
-        try {
-            nacosRegistrationService.registerTcpPorts(List.copyOf(channelFutures.keySet()));
-        } catch (Exception e) {
-            log.error("TCP 端口注册到 Nacos 失败", e);
-        }
-
-        if (channelFutures.isEmpty()) {
-            throw new IllegalStateException("未能绑定任何 TCP 端口，应用无法提供 TCP 服务");
-        }
-    }
-
-    /**
-     * 关闭 Netty 线程组与已绑定的 channel
-     */
-    @PreDestroy
-    public synchronized void shutdown() {
-        if (!ready.get()) {
-            log.info("TCP Server 未运行或已停止");
-        } else {
-            log.info("正在关闭 TCP 服务...");
-        }
-
-        try {
-            // 先关闭所有 channel
-            for (Map.Entry<Integer, ChannelFuture> e : channelFutures.entrySet()) {
-                ChannelFuture f = e.getValue();
-                if (f != null && f.channel().isOpen()) {
-                    try {
-                        f.channel().close().syncUninterruptibly();
-                        log.info("已关闭 port={}", e.getKey());
-                    } catch (Exception ex) {
-                        log.warn("关闭 channel(port={}) 时异常", e.getKey(), ex);
-                    }
-                }
-            }
-            channelFutures.clear();
-
-            // 优雅停止 event loop group
-            if (bossGroup != null) {
-                bossGroup.shutdownGracefully().syncUninterruptibly();
-            }
-            if (workerGroup != null) {
-                workerGroup.shutdownGracefully().syncUninterruptibly();
-            }
-
-            ready.set(false);
-            log.info("TCP 服务器已关闭");
-        } catch (Exception e) {
-            log.error("TCP 服务器关闭失败", e);
-        }
-    }
-
-    /**
-     * 运行时关闭某端口
-     */
-    public boolean closePort(int port) {
-        ChannelFuture f = channelFutures.get(port);
-        if (f == null) {
-            log.warn("尝试关闭未绑定的端口: {}", port);
-            return false;
-        }
-        try {
-            f.channel().close().syncUninterruptibly();
-            channelFutures.remove(port);
-            log.info("已关闭端口 {}", port);
-            return true;
-        } catch (Exception e) {
-            log.error("关闭端口失败: {}", port, e);
-            return false;
-        }
-    }
-
-    /**
-     * 运行时绑定新端口
-     */
-    public boolean bindNewPort(int port) {
-        if (channelFutures.containsKey(port)) {
-            log.warn("端口 {} 已存在绑定", port);
-            return false;
-        }
-        try {
-            ChannelFuture future = bootstrap.bind(new InetSocketAddress(port)).sync();
-            channelFutures.put(port, future);
-            future.channel().closeFuture().addListener((ChannelFutureListener) cf -> channelFutures.remove(port));
-            log.info("动态绑定端口成功 {}", port);
-            return true;
-        } catch (Exception e) {
-            log.error("动态绑定端口失败 {}", port, e);
-            return false;
-        }
-    }
-
-    /**
-     * 查询服务是否就绪
-     */
-    public boolean isReady() {
-        return ready.get();
-    }
-
-    /**
-     * 获取已绑定的端口列表
-     */
-    public List<Integer> getBoundPorts() {
-        return List.copyOf(channelFutures.keySet());
+        bindPorts(tcpPorts);
+        nacosRegistrationService.registerTcpPorts(getBoundPorts());
+        markReady();
+        log.info("TCP 服务器启动完毕: ports={}, protocol={}, backlog={}, rcvbuf={}, frameMax={}",
+                getBoundPorts(),
+                nettyProperties.getProtocol(),
+                nettyProperties.getSoBacklog(),
+                nettyProperties.getReceiveBufferBytes(),
+                nettyProperties.getTcp().getMaxFrameLength());
     }
 }

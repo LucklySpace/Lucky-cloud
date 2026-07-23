@@ -1,7 +1,6 @@
 package com.xy.lucky.database.web.controller;
 
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.xy.lucky.database.web.security.SecurityInner;
 import com.xy.lucky.database.web.service.ImUserService;
 import com.xy.lucky.domain.po.ImUserPo;
@@ -65,9 +64,7 @@ public class ImUserController {
                             schema = @Schema(implementation = ImUserPo.class)))
     })
     public Mono<ImUserPo> getUserByMobile(@RequestParam("mobile") @NotBlank @Size(min = 5, max = 32) String mobile) {
-        QueryWrapper<ImUserPo> wrapper = new QueryWrapper<>();
-        wrapper.eq("mobile", mobile);
-        return Mono.fromCallable(() -> imUserService.getOne(wrapper)).subscribeOn(Schedulers.boundedElastic());
+        return Mono.fromCallable(() -> imUserService.queryOneByMobile(mobile)).subscribeOn(Schedulers.boundedElastic());
     }
 
 

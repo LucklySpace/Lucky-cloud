@@ -68,13 +68,32 @@ class OutboxBatchInserterTest {
     }
 
     @Test
-    void batchFailureShouldReturnFalse() {
+    void batchFailureShouldRetrySameRecordDirectly() {
         ImOutboxDubboService svc = mock(ImOutboxDubboService.class);
         when(svc.createBatch(anyList())).thenReturn(false);
+        when(svc.create(any())).thenReturn(true);
         OutboxBatchInserter inserter = newInserter(svc, true);
         inserter.init();
         try {
-            assertThat(inserter.submit(new ImOutboxPo().setId(1L))).isFalse();
+            ImOutboxPo po = new ImOutboxPo().setId(1L).setShardKey(10L);
+            assertThat(inserter.submit(po)).isTrue();
+            verify(svc).create(po);
+        } finally {
+            inserter.shutdown();
+        }
+    }
+
+    @Test
+    void duplicateOnDirectRetryShouldConfirmPreviouslyCommittedRecord() {
+        ImOutboxDubboService svc = mock(ImOutboxDubboService.class);
+        when(svc.createBatch(anyList())).thenReturn(false);
+        when(svc.create(any())).thenReturn(false);
+        when(svc.queryOneByShard(1L, 10L)).thenReturn(new ImOutboxPo().setId(1L).setShardKey(10L));
+        OutboxBatchInserter inserter = newInserter(svc, true);
+        inserter.init();
+        try {
+            assertThat(inserter.submit(new ImOutboxPo().setId(1L).setShardKey(10L))).isTrue();
+            verify(svc).queryOneByShard(1L, 10L);
         } finally {
             inserter.shutdown();
         }

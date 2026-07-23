@@ -10,10 +10,14 @@
         <el-col :xs="24" :lg="6" class="admin-query-actions">
           <el-button type="primary" :icon="Search" @click="loadData">查询</el-button>
           <el-button :icon="RefreshLeft" @click="reset">重置</el-button>
+          <el-button type="danger" plain :icon="Delete" :disabled="selectedRows.length === 0" @click="batchRemove">
+            批量删除
+          </el-button>
         </el-col>
       </AdminQueryBar>
 
-      <AdminTablePanel :data="records" v-loading="loading" stripe>
+      <AdminTablePanel :data="records" v-loading="loading" stripe row-key="id" @selection-change="handleSelectionChange">
+        <el-table-column type="selection" width="48" reserve-selection />
         <el-table-column prop="userId" label="用户ID" width="110" />
         <el-table-column prop="deviceType" label="设备" width="100">
           <template #default="{ row }">
@@ -46,7 +50,8 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { RefreshLeft, Search } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Delete, RefreshLeft, Search } from '@element-plus/icons-vue'
 import AdminQueryBar from '@/components/common/AdminQueryBar.vue'
 import AdminTablePanel from '@/components/common/AdminTablePanel.vue'
 import AdminTablePagination from '@/components/common/AdminTablePagination.vue'
@@ -59,6 +64,7 @@ import { normalizePageQuery, normalizePageResult } from '@/utils/pagination'
 const query = reactive({ keyword: '' })
 const page = reactive({ pageNum: 1, pageSize: 20, total: 0 })
 const records = ref<LoginDeviceVO[]>([])
+const selectedRows = ref<LoginDeviceVO[]>([])
 const loading = ref(false)
 
 async function loadData() {
@@ -68,6 +74,7 @@ async function loadData() {
     const normalized = normalizePageResult(result, page)
     records.value = normalized.records
     page.total = normalized.total
+    selectedRows.value = []
   } finally {
     loading.value = false
   }
@@ -89,6 +96,20 @@ function changeSize(value: number) {
   page.pageNum = next.pageNum
   page.pageSize = next.pageSize
   void loadData()
+}
+
+function handleSelectionChange(rows: LoginDeviceVO[]) {
+  selectedRows.value = rows
+}
+
+async function batchRemove() {
+  if (selectedRows.value.length === 0) {
+    return
+  }
+  await ElMessageBox.confirm(`确认删除选中的 ${selectedRows.value.length} 条登录记录？删除后不可恢复。`, '批量删除', { type: 'warning' })
+  await userApi.batchRemoveLoginDevices(selectedRows.value.map(row => row.id))
+  ElMessage.success('删除成功')
+  await loadData()
 }
 
 onMounted(loadData)

@@ -46,7 +46,7 @@ public class RedisService {
             stringRedisTemplate.opsForValue().set(key, value);
         } catch (Exception e) {
             log.error("Redis 设置字符串失败: key={}", key, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -62,7 +62,7 @@ public class RedisService {
             stringRedisTemplate.opsForValue().set(key, value, seconds, TimeUnit.SECONDS);
         } catch (Exception e) {
             log.error("Redis 设置字符串（带过期）失败: key={}, seconds={}", key, seconds, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -77,7 +77,7 @@ public class RedisService {
             return stringRedisTemplate.opsForValue().get(key);
         } catch (Exception e) {
             log.error("Redis 获取字符串失败: key={}", key, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -92,7 +92,7 @@ public class RedisService {
             return stringRedisTemplate.opsForValue().increment(key);
         } catch (Exception e) {
             log.error("Redis 自增失败: key={}", key, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -108,7 +108,7 @@ public class RedisService {
             return Boolean.TRUE.equals(result);
         } catch (Exception e) {
             log.error("Redis 判断 key 是否存在失败: key={}", key, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -123,7 +123,7 @@ public class RedisService {
             stringRedisTemplate.expire(key, seconds, TimeUnit.SECONDS);
         } catch (Exception e) {
             log.error("Redis 设置过期时间失败: key={}, seconds={}", key, seconds, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -137,7 +137,7 @@ public class RedisService {
             stringRedisTemplate.persist(key);
         } catch (Exception e) {
             log.error("Redis 移除过期时间失败: key={}", key, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -155,7 +155,7 @@ public class RedisService {
             return Boolean.TRUE.equals(result);
         } catch (Exception e) {
             log.error("Redis setnx 失败: key={}, timeoutSeconds={}", key, timeoutSeconds, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -183,7 +183,7 @@ public class RedisService {
             }
         } catch (Exception e) {
             log.error("Redis 批量 setnx 失败: prefix={}, size={}", prefix, objMap.size(), e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -201,7 +201,7 @@ public class RedisService {
             }
         } catch (Exception e) {
             log.error("Redis 批量设置过期时间失败: keyPrefix={}, size={}", keyPrefix, keys.size(), e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -219,7 +219,7 @@ public class RedisService {
             stringRedisTemplate.delete(fullKeys);
         } catch (Exception e) {
             log.error("Redis 批量删除失败: keyPrefix={}, size={}", keyPrefix, keys.size(), e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -237,7 +237,7 @@ public class RedisService {
             return Boolean.TRUE.equals(result);
         } catch (Exception e) {
             log.error("Redis 删除 key 失败: key={}", key, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -255,7 +255,7 @@ public class RedisService {
             return stringRedisTemplate.opsForList().rightPush(key, value);
         } catch (Exception e) {
             log.error("Redis rpush 失败: key={}", key, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -272,7 +272,7 @@ public class RedisService {
             stringRedisTemplate.opsForHash().putAll(key, map);
         } catch (Exception e) {
             log.error("Redis hmset 失败: key={}", key, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -290,7 +290,7 @@ public class RedisService {
             stringRedisTemplate.opsForZSet().add(key, value, score);
         } catch (Exception e) {
             log.error("Redis zadd 失败: key={}, value={}, score={}", key, value, score, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -306,7 +306,7 @@ public class RedisService {
             return stringRedisTemplate.opsForZSet().remove(key, (Object[]) values);
         } catch (Exception e) {
             log.error("Redis zrem 失败: key={}", key, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -322,7 +322,7 @@ public class RedisService {
             return result != null ? result : 0L;
         } catch (Exception e) {
             log.error("Redis zcard 失败: key={}", key, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -339,7 +339,7 @@ public class RedisService {
             stringRedisTemplate.opsForHyperLogLog().add(key, element);
         } catch (Exception e) {
             log.error("Redis pfadd 失败: key={}", key, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -355,7 +355,7 @@ public class RedisService {
             return result != null ? result : 0L;
         } catch (Exception e) {
             log.error("Redis pfcount 失败: key={}", key, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -397,7 +397,7 @@ public class RedisService {
             redisTemplate.opsForValue().set(key, value);
         } catch (Exception e) {
             log.error("Redis 设置对象失败: key={}", key, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -413,7 +413,7 @@ public class RedisService {
             redisTemplate.opsForValue().set(key, value, seconds, TimeUnit.SECONDS);
         } catch (Exception e) {
             log.error("Redis 设置对象（带过期）失败: key={}, seconds={}", key, seconds, e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
     }
 
@@ -435,7 +435,11 @@ public class RedisService {
             return clazz.cast(value);
         } catch (Exception e) {
             log.error("Redis 获取对象失败: key={}, clazz={}", key, clazz.getName(), e);
-            throw new RuntimeException("Redis 操作异常", e);
+            throw redisFailure(e);
         }
+    }
+
+    private RedisOperationException redisFailure(Exception cause) {
+        return new RedisOperationException("Redis 操作异常", cause);
     }
 }

@@ -1,10 +1,9 @@
 package com.xy.lucky.message.push;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.message.config.MessageRabbitConstants;
 import com.xy.lucky.message.message.outbox.OutboxRecordService;
-import com.xy.lucky.mq.rabbit.core.RabbitTemplateFactory;
+import com.xy.lucky.message.mq.MessageBrokerPublisher;
 import com.xy.lucky.rpc.api.push.dto.OfflinePushCommand;
 import com.xy.lucky.rpc.api.push.enums.PushCategory;
 import com.xy.lucky.rpc.api.push.enums.PushPriority;
@@ -13,9 +12,6 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.core.ReturnedMessage;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
@@ -46,6 +42,9 @@ public class DefaultOfflinePushService implements OfflinePushTrigger {
     @Value("${lucky.im.message.rabbit.push-offline.routing-key:" + MessageRabbitConstants.PUSH_OFFLINE_ROUTING_KEY + "}")
     private String pushOfflineRoutingKey;
 
+    @Value("${lucky.im.push.kafka.offline-topic:im.push.offline}")
+    private String pushOfflineKafkaTopic;
+
     @Value("${lucky.im.push.bridge-confirm-timeout-ms:5000}")
     private long confirmTimeoutMs;
 
@@ -53,16 +52,14 @@ public class DefaultOfflinePushService implements OfflinePushTrigger {
     private long retryDelayMs;
 
     private final OutboxRecordService outboxRecordService;
-    private final RabbitTemplateFactory rabbitTemplateFactory;
+    private final MessageBrokerPublisher messageBrokerPublisher;
     private final AtomicLong eventSeq = new AtomicLong();
 
     /** 独立线程池：推送事件持久化与消息主链路隔离，队列满时由调用线程兜底执行，不丢唤醒事件。 */
     private ExecutorService pushExecutor;
-    private RabbitTemplate rabbitTemplate;
 
     @PostConstruct
     public void init() {
-        this.rabbitTemplate = rabbitTemplateFactory.createRabbitTemplate(this::logUnexpectedConfirm, this::logReturned);
         this.pushExecutor = new ThreadPoolExecutor(
                 2, 4, 60L, TimeUnit.SECONDS,
                 new LinkedBlockingQueue<>(2000),
@@ -97,12 +94,15 @@ public class DefaultOfflinePushService implements OfflinePushTrigger {
         Long shardKey = shardKeyOf(command.getSessionId(), outboxMessageId);
         try {
             String payload = JacksonUtils.toJSONString(command);
+            String destination = "kafka".equalsIgnoreCase(messageBrokerPublisher.transport())
+                    ? pushOfflineKafkaTopic
+                    : pushOfflineRoutingKey;
             Long outboxId = outboxRecordService.createPending(
                     outboxMessageId,
                     command.getSessionId(),
                     payload,
-                    IMConstant.MQ_EXCHANGE_NAME,
-                    pushOfflineRoutingKey
+                    messageBrokerPublisher.transport(),
+                    destination
             );
             publishOutbox(outboxId, shardKey, payload);
         } catch (Exception e) {
@@ -111,30 +111,21 @@ public class DefaultOfflinePushService implements OfflinePushTrigger {
     }
 
     private void publishOutbox(Long outboxId, Long shardKey, String payload) {
-        CorrelationData correlationData = new CorrelationData("push-offline:" + outboxId);
-        try {
-            rabbitTemplate.convertAndSend(IMConstant.MQ_EXCHANGE_NAME, pushOfflineRoutingKey, payload, correlationData);
-        } catch (Exception e) {
-            markPendingForRetry(outboxId, shardKey, "send failed: " + e.getMessage());
-            return;
-        }
-        correlationData.getFuture()
+        String destination = "kafka".equalsIgnoreCase(messageBrokerPublisher.transport())
+                ? pushOfflineKafkaTopic
+                : pushOfflineRoutingKey;
+        messageBrokerPublisher.publishConfirmed(destination, String.valueOf(shardKey), payload, "push-offline:" + outboxId)
                 .orTimeout(Math.max(1000L, confirmTimeoutMs), TimeUnit.MILLISECONDS)
-                .whenComplete((confirm, ex) -> {
+                .whenComplete((result, ex) -> {
                     if (ex != null) {
                         markPendingForRetry(outboxId, shardKey, "confirm timeout: " + ex.getMessage());
                         return;
                     }
-                    ReturnedMessage returned = correlationData.getReturned();
-                    if (returned != null) {
-                        markPendingForRetry(outboxId, shardKey, "returned: " + returned.getReplyText());
-                        return;
-                    }
-                    if (confirm != null && confirm.isAck()) {
+                    if (result != null && result.success()) {
                         outboxRecordService.markSent(outboxId, shardKey, 1);
                         return;
                     }
-                    markPendingForRetry(outboxId, shardKey, confirm == null ? "no confirm" : confirm.getReason());
+                    markPendingForRetry(outboxId, shardKey, result == null ? "no confirm" : result.reason());
                 });
     }
 
@@ -240,16 +231,5 @@ public class DefaultOfflinePushService implements OfflinePushTrigger {
         } catch (NumberFormatException e) {
             return null;
         }
-    }
-
-    private void logUnexpectedConfirm(CorrelationData correlationData, boolean ack, String cause) {
-        if (!ack) {
-            log.warn("离线推送事件未被 Broker 确认: correlationData={}, cause={}", correlationData, cause);
-        }
-    }
-
-    private void logReturned(ReturnedMessage returnedMessage) {
-        log.warn("离线推送事件无法路由: exchange={}, routingKey={}, replyText={}",
-                returnedMessage.getExchange(), returnedMessage.getRoutingKey(), returnedMessage.getReplyText());
     }
 }

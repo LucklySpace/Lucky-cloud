@@ -1,5 +1,6 @@
 package com.xy.lucky.system.function.release.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.xy.lucky.system.framework.common.dto.LookupOption;
@@ -19,16 +20,19 @@ import com.xy.lucky.system.function.release.mapper.ImAppMapper;
 import com.xy.lucky.system.function.release.mapper.ImAppReleaseAssetMapper;
 import com.xy.lucky.system.function.release.mapper.ImAppReleaseDownloadMapper;
 import com.xy.lucky.system.function.release.mapper.ImAppReleaseMapper;
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +45,19 @@ public class AppReleaseService {
     private static final short STATUS_ENABLED = 1;
     private static final short RELEASE_PUBLISHED = 1;
     private static final DateTimeFormatter RFC3339 = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
+    private static final Pattern VERSION_PATTERN = Pattern.compile("^v?\\d+(\\.\\d+){1,3}([+-][0-9A-Za-z.-]+)?$");
+    private static final Pattern COMMIT_PATTERN = Pattern.compile("^[0-9A-Za-z._/-]{1,128}$");
+    private static final Set<String> APP_TYPES = Set.of("desktop", "mobile", "web", "server", "cli");
+    private static final Set<String> CHANNELS = Set.of("stable", "beta", "alpha", "canary", "nightly", "internal", "store");
+    private static final Set<String> PLATFORMS = Set.of(
+            "generic", "windows", "macos", "darwin", "linux", "android", "ios", "web");
+    private static final Set<String> ARCHES = Set.of(
+            "noarch", "universal", "x86", "x64", "x86_64", "amd64", "arm", "armv7",
+            "armeabi-v7a", "arm64", "aarch64", "arm64-v8a");
+    private static final Set<String> ASSET_KINDS = Set.of(
+            "installer", "mobile_package", "manifest", "updater", "symbol", "source", "signature", "other");
+    private static final Set<String> DISTRIBUTION_TYPES = Set.of(
+            "generic", "tauri", "flutter", "android", "ios", "desktop", "store", "enterprise", "internal");
     private static final Set<String> SUPPORTED_PACKAGES = Set.of(
             "apk", "aab", "ipa", "xcarchive", "plist",
             "exe", "msi", "dmg", "pkg", "appimage", "deb", "rpm",
@@ -51,6 +68,7 @@ public class AppReleaseService {
     private final ImAppReleaseAssetMapper assetMapper;
     private final ImAppReleaseDownloadMapper downloadMapper;
     private final OssStorageService ossStorageService;
+    private final ObjectMapper objectMapper;
 
     public Page<ImAppPo> pageApps(AppQuery query) {
         QueryWrapper<ImAppPo> wrapper = new QueryWrapper<ImAppPo>()
@@ -80,8 +98,11 @@ public class AppReleaseService {
 
     @Transactional(transactionManager = "imTransactionManager")
     public boolean saveApp(ImAppPo po) {
+        validateApp(po);
         LocalDateTime now = LocalDateTime.now();
         po.setUpdateTime(now);
+        po.setAppCode(normalizeRequired(po.getAppCode(), "应用编码"));
+        po.setAppType(normalizeRequired(po.getAppType(), "应用类型"));
         if (po.getStatus() == null) {
             po.setStatus(STATUS_ENABLED);
         }
@@ -114,8 +135,12 @@ public class AppReleaseService {
         if (appMapper.selectById(po.getAppId()) == null) {
             throw new IllegalArgumentException("应用不存在");
         }
+        validateRelease(po);
         LocalDateTime now = LocalDateTime.now();
         po.setUpdateTime(now);
+        po.setVersion(normalizeVersionText(po.getVersion()));
+        po.setChannel(normalizeRequired(po.getChannel(), "发布渠道"));
+        po.setTargetCommitish(normalizeNullable(po.getTargetCommitish()));
         if (po.getReleaseStatus() == null) {
             po.setReleaseStatus((short) 0);
         }
@@ -157,6 +182,9 @@ public class AppReleaseService {
         if (po == null) {
             throw new IllegalArgumentException("发布版本不存在");
         }
+        if (request.status() == RELEASE_PUBLISHED && enabledAssets(po.getId()).isEmpty()) {
+            throw new IllegalStateException("发布版本至少需要一个可用安装包资产");
+        }
         po.setReleaseStatus(request.status());
         if (request.status() == RELEASE_PUBLISHED) {
             po.setDraft(false);
@@ -190,6 +218,7 @@ public class AppReleaseService {
     @Transactional(transactionManager = "imTransactionManager")
     public boolean saveAsset(ImAppReleaseAssetPo po) {
         validateAssetOwner(po.getAppId(), po.getReleaseId());
+        validateAssetMetadata(po);
         LocalDateTime now = LocalDateTime.now();
         po.setUpdateTime(now);
         po.setTarget(resolveTarget(po.getPlatform(), po.getArch(), po.getTarget()));
@@ -225,29 +254,37 @@ public class AppReleaseService {
                                            MultipartFile file) {
         validateAssetOwner(appId, releaseId);
         validatePackage(file);
+        validateJson(metadata, "资产元数据");
         String normalizedPlatform = normalize(StringUtils.hasText(platform) ? platform : "generic");
         String normalizedArch = normalize(StringUtils.hasText(arch) ? arch : "noarch");
         String resolvedTarget = resolveTarget(normalizedPlatform, normalizedArch, target);
+        String normalizedPackageType = StringUtils.hasText(packageType) ? normalize(packageType) : inferPackageType(file.getOriginalFilename());
+        String normalizedDistributionType = StringUtils.hasText(distributionType) ? normalize(distributionType) : inferDistributionType(normalizedPlatform);
+        String normalizedAssetKind = StringUtils.hasText(assetKind) ? normalize(assetKind) : inferAssetKind(normalizedPackageType, file.getOriginalFilename());
+        validatePackageFields(normalizedPlatform, normalizedArch, normalizedAssetKind, normalizedDistributionType, normalizedPackageType);
+        String computedChecksum = sha256(file);
+        verifyChecksum(checksumType, checksum, computedChecksum);
+        validateSignatureRequirement(normalizedDistributionType, normalizedAssetKind, normalizedPackageType, signature);
         String prefix = "app-release/" + appId + "/" + releaseId + "/" + normalizedPlatform + "/" + normalizedArch;
-        StoredObject object = ossStorageService.upload(file, prefix, checksum);
+        StoredObject object = ossStorageService.uploadFile(file, prefix, computedChecksum);
         ImAppReleaseAssetPo po = new ImAppReleaseAssetPo();
         po.setAppId(appId);
         po.setReleaseId(releaseId);
         po.setPlatform(normalizedPlatform);
         po.setArch(normalizedArch);
         po.setTarget(resolvedTarget);
-        po.setAssetKind(StringUtils.hasText(assetKind) ? normalize(assetKind) : inferAssetKind(packageType, file.getOriginalFilename()));
-        po.setDistributionType(StringUtils.hasText(distributionType) ? normalize(distributionType) : inferDistributionType(normalizedPlatform));
+        po.setAssetKind(normalizedAssetKind);
+        po.setDistributionType(normalizedDistributionType);
         po.setVariant(normalizeNullable(variant));
-        po.setPackageType(StringUtils.hasText(packageType) ? packageType : inferPackageType(file.getOriginalFilename()));
+        po.setPackageType(normalizedPackageType);
         po.setFileName(file.getOriginalFilename());
         po.setBucketName(object.bucket());
         po.setObjectKey(object.objectKey());
         po.setDownloadUrl(object.url());
         po.setContentType(object.contentType());
         po.setFileSize(object.size());
-        po.setChecksumType(StringUtils.hasText(checksumType) ? checksumType : "sha256");
-        po.setChecksum(checksum);
+        po.setChecksumType("sha256");
+        po.setChecksum(computedChecksum);
         po.setSignature(signature);
         po.setMetadata(metadata);
         po.setStatus(STATUS_ENABLED);
@@ -400,6 +437,9 @@ public class AppReleaseService {
     }
 
     private void validateAssetOwner(Long appId, Long releaseId) {
+        if (appId == null || releaseId == null) {
+            throw new IllegalArgumentException("应用与发布版本不能为空");
+        }
         ImAppReleasePo release = releaseMapper.selectById(releaseId);
         if (release == null || !release.getAppId().equals(appId)) {
             throw new IllegalArgumentException("发布版本与应用不匹配");
@@ -414,6 +454,115 @@ public class AppReleaseService {
         String packageType = inferPackageType(name);
         if (!StringUtils.hasText(name) || !SUPPORTED_PACKAGES.contains(packageType)) {
             throw new IllegalArgumentException("发布资产格式不支持");
+        }
+    }
+
+    private void validateApp(ImAppPo po) {
+        if (po == null) {
+            throw new IllegalArgumentException("应用不能为空");
+        }
+        String appType = normalizeRequired(po.getAppType(), "应用类型");
+        if (!APP_TYPES.contains(appType)) {
+            throw new IllegalArgumentException("应用类型不支持");
+        }
+    }
+
+    private void validateRelease(ImAppReleasePo po) {
+        if (po == null) {
+            throw new IllegalArgumentException("发布版本不能为空");
+        }
+        String version = normalizeVersionText(po.getVersion());
+        if (!VERSION_PATTERN.matcher(version).matches()) {
+            throw new IllegalArgumentException("版本号格式不正确");
+        }
+        String channel = normalizeRequired(po.getChannel(), "发布渠道");
+        if (!CHANNELS.contains(channel)) {
+            throw new IllegalArgumentException("发布渠道不支持");
+        }
+        Integer rollout = po.getRolloutPercent();
+        if (rollout != null && (rollout < 0 || rollout > 100)) {
+            throw new IllegalArgumentException("灰度比例必须在 0~100 之间");
+        }
+        if (StringUtils.hasText(po.getTargetCommitish()) && !COMMIT_PATTERN.matcher(po.getTargetCommitish()).matches()) {
+            throw new IllegalArgumentException("构建来源格式不正确");
+        }
+        if (po.getPublishTime() != null && po.getExpireTime() != null
+                && !po.getExpireTime().isAfter(po.getPublishTime())) {
+            throw new IllegalArgumentException("过期时间必须晚于发布时间");
+        }
+        validateJson(po.getGrayStrategy(), "灰度策略");
+    }
+
+    private void validateAssetMetadata(ImAppReleaseAssetPo po) {
+        if (po == null) {
+            throw new IllegalArgumentException("发布资产不能为空");
+        }
+        String platform = normalizeRequired(po.getPlatform(), "平台");
+        String arch = normalize(StringUtils.hasText(po.getArch()) ? po.getArch() : "noarch");
+        String assetKind = StringUtils.hasText(po.getAssetKind()) ? normalize(po.getAssetKind()) : "installer";
+        String distributionType = StringUtils.hasText(po.getDistributionType()) ? normalize(po.getDistributionType()) : "generic";
+        String packageType = StringUtils.hasText(po.getPackageType()) ? normalize(po.getPackageType()) : inferPackageType(po.getFileName());
+        validatePackageFields(platform, arch, assetKind, distributionType, packageType);
+        validateSignatureRequirement(distributionType, assetKind, packageType, po.getSignature());
+        validateJson(po.getMetadata(), "资产元数据");
+    }
+
+    private void validatePackageFields(String platform, String arch, String assetKind,
+                                       String distributionType, String packageType) {
+        if (!PLATFORMS.contains(platform)) {
+            throw new IllegalArgumentException("平台不支持");
+        }
+        if (StringUtils.hasText(arch) && !ARCHES.contains(arch)) {
+            throw new IllegalArgumentException("CPU 架构不支持");
+        }
+        if (!ASSET_KINDS.contains(assetKind)) {
+            throw new IllegalArgumentException("资产类型不支持");
+        }
+        if (!DISTRIBUTION_TYPES.contains(distributionType)) {
+            throw new IllegalArgumentException("分发类型不支持");
+        }
+        if (StringUtils.hasText(packageType) && !SUPPORTED_PACKAGES.contains(packageType)) {
+            throw new IllegalArgumentException("安装包类型不支持");
+        }
+    }
+
+    private void validateSignatureRequirement(String distributionType, String assetKind,
+                                              String packageType, String signature) {
+        boolean tauriInstaller = "tauri".equals(distributionType)
+                && !"manifest".equals(assetKind)
+                && !"signature".equals(assetKind)
+                && !Set.of("json", "yml", "yaml", "plist", "sig", "sha256", "txt").contains(packageType);
+        if (tauriInstaller && !StringUtils.hasText(signature)) {
+            throw new IllegalArgumentException("Tauri 更新安装包必须提供签名");
+        }
+    }
+
+    private void verifyChecksum(String checksumType, String checksum, String computedChecksum) {
+        if (StringUtils.hasText(checksumType) && !"sha256".equalsIgnoreCase(checksumType.trim())) {
+            throw new IllegalArgumentException("上传资产仅支持 sha256 校验");
+        }
+        if (StringUtils.hasText(checksum) && !computedChecksum.equalsIgnoreCase(checksum.trim())) {
+            throw new IllegalArgumentException("文件 SHA-256 与传入校验值不一致");
+        }
+    }
+
+    private String sha256(MultipartFile file) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(file.getBytes()));
+        } catch (Exception e) {
+            throw new IllegalStateException("计算文件 SHA-256 失败", e);
+        }
+    }
+
+    private void validateJson(String json, String fieldName) {
+        if (!StringUtils.hasText(json)) {
+            return;
+        }
+        try {
+            objectMapper.readTree(json);
+        } catch (Exception e) {
+            throw new IllegalArgumentException(fieldName + "必须是合法 JSON");
         }
     }
 
@@ -468,9 +617,24 @@ public class AppReleaseService {
         return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
     }
 
+    private String normalizeRequired(String value, String fieldName) {
+        String normalized = normalize(value);
+        if (!StringUtils.hasText(normalized)) {
+            throw new IllegalArgumentException(fieldName + "不能为空");
+        }
+        return normalized;
+    }
+
     private String normalizeNullable(String value) {
         String normalized = normalize(value);
         return StringUtils.hasText(normalized) ? normalized : null;
+    }
+
+    private String normalizeVersionText(String value) {
+        if (!StringUtils.hasText(value)) {
+            throw new IllegalArgumentException("版本号不能为空");
+        }
+        return value.trim();
     }
 
     private String rfc3339(LocalDateTime time) {

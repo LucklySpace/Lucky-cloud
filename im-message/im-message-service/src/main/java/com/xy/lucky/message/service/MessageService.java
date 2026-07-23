@@ -5,7 +5,6 @@ import java.util.List;
 import com.xy.lucky.core.model.IMOnlineDevice;
 import com.xy.lucky.core.model.IMSingleMessage;
 import com.xy.lucky.core.model.IMGroupMessage;
-import com.xy.lucky.core.model.IMVideoMessage;
 import com.xy.lucky.core.model.IMGroupAction;
 import com.xy.lucky.core.model.IMessageAction;
 import com.xy.lucky.message.api.dto.MessageHistoryQueryDto;
@@ -33,13 +32,6 @@ public interface MessageService {
      * @return 发送响应（含回填后的协议消息体）
      */
     GroupMessageSendVo sendGroupMessage(IMGroupMessage groupMessageDto);
-
-    /**
-     * 发送视频消息。
-     *
-     * @param videoMessageDto 视频消息内容
-     */
-    void sendVideoMessage(IMVideoMessage videoMessageDto);
 
     /**
      * 处理消息操作。

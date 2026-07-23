@@ -36,6 +36,30 @@ describe('buildSidebarTree', () => {
     expect(leaf.children).toBeUndefined()
   })
 
+  it('把后端 menu.* 编码映射为独立国际化键，避免 tab 显示原始 code', () => {
+    const tree: MenuTreeNode[] = [
+      node({
+        id: 30, code: 'grp.social', name: '社交关系', menuType: 'GROUP', groupCode: 'social',
+        children: [
+          node({
+            id: 31,
+            parentId: 30,
+            code: 'menu.im.relationship.requests',
+            name: '好友申请',
+            menuType: 'MENU',
+            permission: 'im:relationship',
+            routePath: 'im/relationship/requests',
+            groupCode: 'social'
+          })
+        ]
+      })
+    ]
+
+    const result = buildSidebarTree(tree)
+    const leaf = result[0].children![0]
+    expect(leaf.titleKey).toBe('menuCode.menu_im_relationship_requests')
+  })
+
   it('剔除无法解析路由的叶子，并剪掉空容器', () => {
     const tree: MenuTreeNode[] = [
       node({

@@ -27,6 +27,21 @@
       </article>
     </section>
 
+    <section class="governance-strip">
+      <button
+        v-for="item in governanceMetrics"
+        :key="item.key"
+        class="governance-card"
+        :class="item.tone"
+        type="button"
+        @click="go(item.path)"
+      >
+        <span>{{ item.title }}</span>
+        <strong>{{ formatNumber(item.value) }}</strong>
+        <small>{{ item.caption }}</small>
+      </button>
+    </section>
+
     <section class="dashboard-grid">
       <div class="dashboard-column dashboard-column--main">
         <article class="panel message-panel">
@@ -36,6 +51,7 @@
             </div>
             <strong>{{ formatNumber(totalMessages) }}</strong>
           </div>
+          <div class="panel-kicker">今日 {{ formatNumber(current.todayMessages) }} 条，私聊 {{ formatNumber(current.todayPrivateMessages) }}，群聊 {{ formatNumber(current.todayGroupMessages) }}</div>
           <div class="message-summary">
             <div v-for="item in messageMix" :key="item.key" class="message-row">
               <div class="message-row__head">
@@ -53,7 +69,7 @@
         <article class="panel asset-panel">
           <div class="panel__title">
             <div>
-              <h3>资源治理</h3>
+              <h3>平台资源</h3>
             </div>
           </div>
           <div class="asset-list">
@@ -99,7 +115,7 @@
         <article class="panel shortcut-panel">
           <div class="panel__title">
             <div>
-              <h3>常用管理</h3>
+              <h3>常用入口</h3>
             </div>
           </div>
           <div class="shortcut-list">
@@ -142,13 +158,35 @@ const authStore = useAuthStore()
 const emptyOverview: DashboardOverview = {
   totalUsers: 0,
   totalGroups: 0,
+  todayDau: 0,
   privateMessages: 0,
   groupMessages: 0,
   totalMessages: 0,
+  todayPrivateMessages: 0,
+  todayGroupMessages: 0,
+  todayMessages: 0,
   sessions: 0,
   ossFiles: 0,
+  todayUploads: 0,
+  storageBytes: 0,
   stickers: 0,
   systemNotices: 0,
+  pendingFriendRequests: 0,
+  pendingGroupRequests: 0,
+  pendingReviews: 0,
+  highRiskReviews: 0,
+  activeUserBans: 0,
+  riskRules: 0,
+  pushPendingTasks: 0,
+  pushFailedTasks: 0,
+  pushTodaySent: 0,
+  pushTodayFailed: 0,
+  releaseApps: 0,
+  publishedReleases: 0,
+  releaseAssets: 0,
+  i18nLocales: 0,
+  i18nNamespaces: 0,
+  i18nPendingReviews: 0,
   leafSegments: 0,
   serviceCount: 0,
   serviceInstances: 0,
@@ -168,17 +206,28 @@ const current = computed<DashboardOverview>(() => ({ ...emptyOverview, ...(overv
 const totalMessages = computed(() => current.value.totalMessages || current.value.privateMessages + current.value.groupMessages)
 
 const primaryMetrics = computed(() => [
-  { key: 'users', title: '用户总数', value: current.value.totalUsers, caption: `${formatNumber(current.value.sessions)} 个会话`, icon: UserFilled, tone: 'blue' },
+  { key: 'users', title: '用户总数', value: current.value.totalUsers, caption: `今日 DAU ${formatNumber(current.value.todayDau)}`, icon: UserFilled, tone: 'blue' },
   { key: 'groups', title: '群总数', value: current.value.totalGroups, caption: '群资料与成员', icon: User, tone: 'green' },
-  { key: 'messages', title: '消息总量', value: totalMessages.value, caption: '私聊 + 群聊', icon: ChatDotRound, tone: 'amber' },
+  { key: 'messages', title: '消息总量', value: totalMessages.value, caption: `今日 ${formatNumber(current.value.todayMessages)} 条`, icon: ChatDotRound, tone: 'amber' },
   { key: 'services', title: '在线服务', value: current.value.serviceCount, caption: `${formatNumber(current.value.serviceInstances)} 个实例`, icon: DataLine, tone: 'cyan' },
   { key: 'connect', title: '实时连接', value: current.value.liveConnections, caption: `${formatNumber(current.value.connectNodes)} 个节点`, icon: Connection, tone: 'violet' }
 ])
 
+const governanceMetrics = computed(() => [
+  { key: 'review', title: '待审内容', value: current.value.pendingReviews, caption: `高风险 ${formatNumber(current.value.highRiskReviews)}`, path: '/im/review/ai', tone: current.value.highRiskReviews > 0 ? 'danger' : 'default' },
+  { key: 'friendRequests', title: '好友申请', value: current.value.pendingFriendRequests, caption: '待人工处理', path: '/im/relationship/requests', tone: 'default' },
+  { key: 'groupRequests', title: '入群申请', value: current.value.pendingGroupRequests, caption: '待群治理', path: '/im/group/requests', tone: 'default' },
+  { key: 'risk', title: '生效封禁', value: current.value.activeUserBans, caption: `${formatNumber(current.value.riskRules)} 条风控规则`, path: '/im/risk/bans', tone: current.value.activeUserBans > 0 ? 'warning' : 'default' },
+  { key: 'push', title: '推送积压', value: current.value.pushPendingTasks, caption: `失败 ${formatNumber(current.value.pushFailedTasks)}`, path: '/im/push/manage', tone: current.value.pushFailedTasks > 0 ? 'danger' : 'default' },
+  { key: 'i18n', title: '翻译待审', value: current.value.i18nPendingReviews, caption: `${formatNumber(current.value.i18nLocales)} 种语言`, path: '/im/i18n/manage', tone: 'default' }
+])
+
 const resourceMetrics = computed(() => [
   { key: 'ossFiles', title: 'OSS 文件', value: current.value.ossFiles, caption: '文件与媒体' },
-  { key: 'stickers', title: '表情条目', value: current.value.stickers, caption: '表情内容' },
-  { key: 'systemNotices', title: '系统通知', value: current.value.systemNotices, caption: '通知公告' },
+  { key: 'todayUploads', title: '今日上传', value: current.value.todayUploads, caption: `存储 ${formatBytes(current.value.storageBytes)}` },
+  { key: 'stickers', title: '表情条目', value: current.value.stickers, caption: '平台与用户表情' },
+  { key: 'systemNotices', title: '系统通知', value: current.value.systemNotices, caption: '公告与系统消息' },
+  { key: 'releaseAssets', title: '发布资产', value: current.value.releaseAssets, caption: `${formatNumber(current.value.publishedReleases)} 个已发布版本` },
   { key: 'leafSegments', title: 'Leaf 号段', value: current.value.leafSegments, caption: '发号配置' }
 ])
 
@@ -272,12 +321,24 @@ function formatNumber(value: number | undefined) {
   return Number(value ?? 0).toLocaleString('zh-CN')
 }
 
+function formatBytes(value: number | undefined) {
+  const bytes = Number(value ?? 0)
+  if (bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1)
+  const size = bytes / Math.pow(1024, index)
+  return `${size >= 10 || index === 0 ? Math.round(size) : size.toFixed(1)} ${units[index]}`
+}
+
 const cards = [
   { title: '用户管理', description: '账号、资料、令牌', path: '/im/user/list', icon: UserFilled },
   { title: '群管理', description: '群资料、成员、策略', path: '/im/group/list', icon: User },
   { title: '消息审计', description: '私聊、群聊、离线', path: '/im/message/private', icon: ChatDotRound },
+  { title: '推送管理', description: '设备、任务、模板', path: '/im/push/manage', icon: Connection },
   { title: 'OSS 管理', description: '文件、媒体、上传', path: '/im/oss/files', icon: FolderOpened },
-  { title: 'Leaf 发号', description: '号段、水位、Key', path: '/im/leaf/segments', icon: Cpu }
+  { title: '应用发布', description: '版本、安装包、灰度', path: '/im/release/manage', icon: DataLine },
+  { title: '风控中心', description: '登录、反刷、封禁', path: '/im/risk/login', icon: Cpu },
+  { title: '国际化', description: '语言、词条、发布', path: '/im/i18n/manage', icon: Connection }
 ]
 
 function go(path: string) {
@@ -389,6 +450,12 @@ onBeforeUnmount(() => {
   gap: 10px;
 }
 
+.governance-strip {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
 .kpi-card {
   display: flex;
   align-items: center;
@@ -438,6 +505,72 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.governance-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  min-height: 56px;
+  padding: 10px 14px;
+  text-align: left;
+  cursor: pointer;
+  background: #fff;
+  border: 1px solid #e7ebf2;
+  border-radius: 8px;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.governance-card:hover {
+  background: #f7fbff;
+  border-color: #b7d8ff;
+}
+
+.governance-card span,
+.governance-card small {
+  min-width: 0;
+  overflow: hidden;
+  color: #7b8494;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.governance-card span {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.governance-card strong {
+  flex: 0 0 auto;
+  margin: 0 10px;
+  font-size: 22px;
+  line-height: 1;
+  color: #1f2937;
+}
+
+.governance-card small {
+  max-width: 96px;
+  font-size: 12px;
+  text-align: right;
+}
+
+.governance-card.warning {
+  background: #fffdf5;
+  border-color: #ffe7ba;
+}
+
+.governance-card.danger {
+  background: #fff7f6;
+  border-color: #ffccc7;
+}
+
+.governance-card.warning strong {
+  color: #d48806;
+}
+
+.governance-card.danger strong {
+  color: #cf1322;
+}
+
 .dashboard-grid {
   display: grid;
   grid-template-columns: minmax(0, 7fr) minmax(360px, 5fr);
@@ -484,6 +617,12 @@ onBeforeUnmount(() => {
   font-size: 30px;
   line-height: 1;
   color: #1f2937;
+}
+
+.panel-kicker {
+  margin: -6px 0 14px;
+  font-size: 13px;
+  color: #8a94a6;
 }
 
 .message-summary {
@@ -569,6 +708,10 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+
+.asset-list {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .service-list {
@@ -673,8 +816,13 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 1380px) {
-  .kpi-strip {
+  .kpi-strip,
+  .governance-strip {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .asset-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -703,6 +851,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 720px) {
   .kpi-strip,
+  .governance-strip,
   .service-list,
   .asset-list {
     grid-template-columns: 1fr;

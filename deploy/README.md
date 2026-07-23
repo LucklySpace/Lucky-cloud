@@ -17,6 +17,7 @@ deploy/deploy.sh
 - MinIO
 - Nacos
 - RabbitMQ
+- Kafka
 
 PostgreSQL 首次创建数据卷时，会自动执行：
 
@@ -44,6 +45,9 @@ deploy/deploy.sh
 
 # 只启动基础设施
 deploy/deploy.sh infra
+
+# 只启动 Kafka 并初始化 IM topic
+deploy/deploy.sh kafka
 
 # 初始化基础设施后顺手发布 Nacos local 配置
 deploy/deploy.sh up --with-config
@@ -76,9 +80,39 @@ docker compose -p lucky-cloud --env-file deploy/docker/.env \
 | Nacos Console | `http://127.0.0.1:8080/index.html` | 首次按控制台提示初始化管理员密码 |
 | Nacos API | `127.0.0.1:8848` | 本地客户端鉴权默认关闭 |
 | RabbitMQ | `http://127.0.0.1:15672` | `lucky / lucky` |
+| Kafka | 宿主机 `127.0.0.1:9092`，Compose 内 `kafka:29092` | 无鉴权，本地开发 |
 | MinIO Console | `http://127.0.0.1:9090` | `lucky / lucky_admin` |
 | PostgreSQL | `127.0.0.1:5432/im-core` | `lucky / lucky` |
 | Redis | `127.0.0.1:6379` | password `lucky` |
+
+## Kafka 本地部署
+
+`deploy/deploy.sh kafka` 会启动 Kafka，并通过 `kafka-init` 预创建 IM 固定 topic。`deploy/deploy.sh infra` 也会执行相同初始化。
+
+| Topic | 用途 |
+| --- | --- |
+| `im.message.upstream` | connect → message 的上行消息 |
+| `im.live.upstream` | connect → live 的通话信令 |
+| `im.message.mute.release` | 禁言到期释放事件 |
+| `im.push.offline` | 离线推送事件 |
+
+connect 下行 topic 包含运行期 `brokerId`，例如 `im.connect.downlink.<brokerId>`，本地 Docker Kafka 已开启自动建 topic，避免开发环境 broker 动态变化导致发送失败。
+
+常用检查命令：
+
+```bash
+# 查看 Kafka 容器状态
+docker compose -p lucky-cloud --env-file deploy/docker/.env \
+  -f deploy/docker/docker-compose.yml ps kafka
+
+# 查看 topic
+docker exec lucky-cloud-kafka \
+  /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:29092 --list
+
+# 如果移动端或局域网服务直接访问本机 Kafka，把 deploy/docker/.env 的 KAFKA_HOST 改成本机 LAN IP 后重启 Kafka
+docker compose -p lucky-cloud --env-file deploy/docker/.env \
+  -f deploy/docker/docker-compose.yml up -d --force-recreate kafka
+```
 
 ## 配置文件
 
@@ -107,4 +141,6 @@ PostgreSQL 官方镜像只会在数据目录为空时执行 `/docker-entrypoint-
 - Nacos 客户端 403：确认使用 `local` profile，且 `deploy/docker/.env` 中 `NACOS_AUTH_ENABLE=false`；本地应用不应注入 Nacos 用户名密码。
 - Redis 密码错误：确认 `deploy/docker/.env` 与 `deploy/redis/redis.conf` 中密码一致，默认都是 `lucky`。
 - SQL 未执行：通常是 PostgreSQL 数据卷已存在，执行 `down -v` 后重新初始化。
-- 端口冲突：检查本机是否已有服务占用 `6379`、`5432`、`9000`、`9090`、`8848`、`9848`、`15672`、`5672`。
+- Kafka 启动失败：查看 `docker logs lucky-cloud-kafka`；如果改过 `KAFKA_CLUSTER_ID` 且已有 `kafka_data` volume，需要清空 volume 后重建。
+- Kafka topic 缺失：执行 `deploy/deploy.sh infra`，或单独运行 `docker compose -p lucky-cloud --env-file deploy/docker/.env -f deploy/docker/docker-compose.yml up kafka-init`。
+- 端口冲突：检查本机是否已有服务占用 `6379`、`5432`、`9000`、`9090`、`8848`、`9848`、`15672`、`5672`、`9092`。

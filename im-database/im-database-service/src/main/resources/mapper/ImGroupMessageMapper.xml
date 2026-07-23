@@ -27,6 +27,50 @@
         version
     </sql>
 
+    <insert id="insertIgnoreDuplicateRequest">
+        INSERT INTO im_group_message (
+            message_id,
+            session_id,
+            from_id,
+            group_id,
+            message_content_type,
+            message,
+            message_time,
+            sequence,
+            message_temp_id,
+            reply_to_message_id,
+            extra,
+            shard_key,
+            creator,
+            create_time,
+            updater,
+            update_time,
+            deleted,
+            version
+        )
+        VALUES (
+            #{messageId},
+            #{sessionId},
+            #{fromId},
+            #{groupId},
+            #{messageContentType},
+            #{message,typeHandler=com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler},
+            #{messageTime},
+            #{sequence},
+            #{messageTempId},
+            #{replyToMessageId},
+            #{extra,typeHandler=com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler},
+            COALESCE(#{shardKey}, 0),
+            COALESCE(#{creator}, ''),
+            COALESCE(#{createTime}, CURRENT_TIMESTAMP(3)),
+            COALESCE(#{updater}, ''),
+            COALESCE(#{updateTime}, CURRENT_TIMESTAMP(3)),
+            COALESCE(#{deleted}, false),
+            COALESCE(#{version}, 0)
+        )
+        ON CONFLICT ON CONSTRAINT uk_im_group_message_sender_request DO NOTHING
+    </insert>
+
     <select id="selectBySession" resultType="com.xy.lucky.domain.po.ImGroupMessagePo">
         SELECT
         <include refid="groupMessageColumns"/>
@@ -50,5 +94,15 @@
         FROM im_group_message
         WHERE session_id = #{sessionId}
           AND deleted = false
+    </select>
+
+    <select id="selectBySenderRequest" resultType="com.xy.lucky.domain.po.ImGroupMessagePo">
+        SELECT
+        <include refid="groupMessageColumns"/>
+        FROM im_group_message
+        WHERE from_id = #{fromId}
+          AND message_temp_id = #{messageTempId}
+          AND deleted = false
+        LIMIT 1
     </select>
 </mapper>

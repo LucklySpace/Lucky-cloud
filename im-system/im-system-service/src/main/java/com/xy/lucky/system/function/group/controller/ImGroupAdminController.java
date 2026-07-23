@@ -130,6 +130,12 @@ public class ImGroupAdminController {
         return groupAdminService.deleteGroupNotice(id);
     }
 
+    @PostMapping("/notices/batch-delete")
+    @Operation(summary = "批量删除群公告")
+    public Boolean batchDeleteGroupNotices(@Valid @RequestBody GroupAdminRequest.BatchDelete request) {
+        return groupAdminService.deleteGroupNotices(request.ids());
+    }
+
     @PostMapping("/forbids/page")
     @Operation(summary = "分页查询群禁言记录")
     public Page<GroupAdminVo.Forbid> pageForbids(@Valid @RequestBody GroupForbidQuery query) {
@@ -148,10 +154,22 @@ public class ImGroupAdminController {
         return groupAdminService.deleteForbid(id);
     }
 
+    @PostMapping("/forbids/batch-delete")
+    @Operation(summary = "批量删除群禁言记录")
+    public Boolean batchDeleteForbids(@Valid @RequestBody GroupAdminRequest.BatchDelete request) {
+        return groupAdminService.deleteForbids(request.ids());
+    }
+
     @PostMapping("/member-logs/page")
     @Operation(summary = "分页查询群成员变更日志")
     public Page<GroupAdminVo.MemberLog> pageMemberLogs(@Valid @RequestBody GroupMemberLogQuery query) {
         return groupAdminConvert.toMemberLogPage(groupAdminService.pageMemberLogs(query));
+    }
+
+    @PostMapping("/member-logs/batch-delete")
+    @Operation(summary = "批量删除群成员日志")
+    public Boolean batchDeleteMemberLogs(@Valid @RequestBody GroupAdminRequest.BatchDelete request) {
+        return groupAdminService.deleteMemberLogs(request.ids());
     }
 
     @PostMapping("/member-policies/page")
@@ -170,5 +188,11 @@ public class ImGroupAdminController {
     @Operation(summary = "删除群成员策略")
     public Boolean deleteMemberPolicy(@PathVariable @NotNull Long id) {
         return groupAdminService.deleteMemberPolicy(id);
+    }
+
+    @PostMapping("/member-policies/batch-delete")
+    @Operation(summary = "批量删除群成员策略")
+    public Boolean batchDeleteMemberPolicies(@Valid @RequestBody GroupAdminRequest.BatchDelete request) {
+        return groupAdminService.deleteMemberPolicies(request.ids());
     }
 }

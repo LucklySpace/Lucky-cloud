@@ -3,6 +3,7 @@ package com.xy.lucky.system.function.oss.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.xy.lucky.system.framework.auth.RequirePermission;
 import com.xy.lucky.system.function.oss.convert.OssAdminConvert;
+import com.xy.lucky.system.function.oss.dto.OssAdminRequest;
 import com.xy.lucky.system.function.oss.dto.OssAdminVo;
 import com.xy.lucky.system.function.oss.dto.OssFileQuery;
 import com.xy.lucky.system.function.oss.dto.OssImageQuery;
@@ -84,9 +85,21 @@ public class OssAdminController {
         return ossAdminService.deleteFileMetadata(id);
     }
 
+    @PostMapping("/files/batch-delete")
+    @Operation(summary = "批量删除 OSS 文件元数据")
+    public Boolean batchDeleteFileMetadata(@Valid @RequestBody OssAdminRequest.BatchDelete request) {
+        return ossAdminService.deleteFileMetadata(request.ids());
+    }
+
     @DeleteMapping("/images/{id}")
     @Operation(summary = "删除 OSS 图片元数据")
     public Boolean deleteImageMetadata(@PathVariable @NotBlank String id) {
         return ossAdminService.deleteImageMetadata(id);
+    }
+
+    @PostMapping("/images/batch-delete")
+    @Operation(summary = "批量删除 OSS 图片元数据")
+    public Boolean batchDeleteImageMetadata(@Valid @RequestBody OssAdminRequest.BatchDelete request) {
+        return ossAdminService.deleteImageMetadata(request.ids());
     }
 }

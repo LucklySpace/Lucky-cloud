@@ -1,6 +1,7 @@
 package com.xy.lucky.crypto.config;
 
 import com.xy.lucky.crypto.CryptoProperties;
+import com.xy.lucky.crypto.core.crypto.domain.CryptoMode;
 import com.xy.lucky.crypto.core.crypto.annotation.advice.DecryptRequestBodyAdvice;
 import com.xy.lucky.crypto.core.crypto.annotation.advice.EncryptResponseBodyAdvice;
 import com.xy.lucky.crypto.core.crypto.core.CryptoExecutor;
@@ -71,16 +72,22 @@ public class ImCryptoAutoConfiguration {
         // 加密配置检查
         CryptoProperties.Crypto crypto = properties.getCrypto();
         if (crypto != null && crypto.isEnabled()) {
-            // AES 密钥检查
-            if (crypto.getAesKey() != null) {
-                int len = crypto.getAesKey().length();
-                if (len != 16 && len != 24 && len != 32) {
-                    log.warn("⚠ AES 密钥长度为 {}，建议使用 16/24/32 位", len);
-                } else {
-                    log.info("✓ AES 加密已启用，模式: {}", crypto.getAesMode());
+            // AES 密钥校验：默认模式为 AES/HYBRID 却无有效密钥时 fail-fast。
+            // 传输加密缺密钥 = 「自以为加密实则未加密」，绝不能以此不安全配置启动。旧实现只 warn 后放行，
+            // 启用后每个加密请求要到运行期才失败、极难定位，正是此前 dev 被迫「临时禁用加密以排查」的根因。
+            if (usesAes(crypto)) {
+                String aesKey = crypto.getAesKey();
+                if (aesKey == null || aesKey.isBlank()) {
+                    throw new IllegalStateException("加解密已启用且默认模式为 AES/HYBRID，但未配置 "
+                            + "lucky.im.security.crypto.aes-key。请由部署环境注入 16/24/32 位密钥，"
+                            + "或改用 RSA / 关闭加密——拒绝以「无密钥的伪加密」启动。");
                 }
-            } else {
-                log.warn("⚠ 未配置 AES 密钥，将使用默认值，建议在生产环境显式配置");
+                int len = aesKey.length();
+                if (len != 16 && len != 24 && len != 32) {
+                    throw new IllegalStateException("AES 密钥长度非法(" + len
+                            + ")：须为 16/24/32 位，分别对应 AES-128/192/256。");
+                }
+                log.info("✓ AES 加密已启用，模式: {}", crypto.getAesMode());
             }
 
             // RSA 检查
@@ -112,6 +119,15 @@ public class ImCryptoAutoConfiguration {
         }
 
         log.info("======================================");
+    }
+
+    /** 默认加密或解密模式是否会用到 AES 对称密钥（AES 或 HYBRID 中的 AES 段）。 */
+    private static boolean usesAes(CryptoProperties.Crypto crypto) {
+        return isAesMode(crypto.getDefaultEncrypt()) || isAesMode(crypto.getDefaultDecrypt());
+    }
+
+    private static boolean isAesMode(CryptoMode mode) {
+        return mode == CryptoMode.AES || mode == CryptoMode.HYBRID;
     }
 
     /**

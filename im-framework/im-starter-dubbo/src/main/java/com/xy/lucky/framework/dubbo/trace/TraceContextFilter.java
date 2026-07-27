@@ -24,7 +24,8 @@ import java.util.Map;
 @Activate(group = {CommonConstants.PROVIDER, CommonConstants.CONSUMER})
 public class TraceContextFilter implements Filter {
 
-    static final String[] CONTEXT_KEYS = {"traceId", "spanId", "requestId", "userId"};
+    // grayTag：灰度/金丝雀标签随 RPC 透传，provider 回填 MDC 后多跳 RPC 由 GrayTagRoutingFilter 继续标签路由
+    static final String[] CONTEXT_KEYS = {"traceId", "spanId", "requestId", "userId", "grayTag"};
 
     @Override
     public Result invoke(Invoker<?> invoker, Invocation invocation) throws RpcException {

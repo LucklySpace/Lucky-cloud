@@ -30,7 +30,9 @@ ALTER TABLE "public"."im_friend_blacklist" ADD CONSTRAINT "fk_im_friend_blacklis
 -- Foreign Keys structure for table im_friend_relation
 -- ----------------------------
 ALTER TABLE "public"."im_friend_relation" ADD CONSTRAINT "fk_im_friend_relation_friend" FOREIGN KEY ("friend_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+COMMENT ON CONSTRAINT "fk_im_friend_relation_friend" ON "public"."im_friend_relation" IS '好友关系指向好友用户外键';
 ALTER TABLE "public"."im_friend_relation" ADD CONSTRAINT "fk_im_friend_relation_user" FOREIGN KEY ("user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+COMMENT ON CONSTRAINT "fk_im_friend_relation_user" ON "public"."im_friend_relation" IS '好友关系归属用户外键';
 
 -- ----------------------------
 -- Foreign Keys structure for table im_friend_relation_ext
@@ -49,6 +51,7 @@ ALTER TABLE "public"."im_group_apply" ADD CONSTRAINT "fk_im_group_apply_user" FO
 -- Foreign Keys structure for table im_group_base
 -- ----------------------------
 ALTER TABLE "public"."im_group_base" ADD CONSTRAINT "fk_im_group_base_owner" FOREIGN KEY ("owner_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+COMMENT ON CONSTRAINT "fk_im_group_base_owner" ON "public"."im_group_base" IS '群主引用用户外键';
 
 -- ----------------------------
 -- Foreign Keys structure for table im_group_ext
@@ -140,18 +143,10 @@ ALTER TABLE "public"."im_system_notice_user" ADD CONSTRAINT "fk_im_system_notice
 -- Foreign Keys structure for table im_user_data
 -- ----------------------------
 ALTER TABLE "public"."im_user_data" ADD CONSTRAINT "fk_im_user_data_user" FOREIGN KEY ("user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+COMMENT ON CONSTRAINT "fk_im_user_data_user" ON "public"."im_user_data" IS '用户资料归属用户外键';
 
 -- ----------------------------
 -- Foreign Keys structure for table im_user_device
 -- ----------------------------
 ALTER TABLE "public"."im_user_device" ADD CONSTRAINT "fk_im_user_device_user" FOREIGN KEY ("user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
-
--- ----------------------------
--- Foreign Keys structure for table im_enum_dict_item
--- ----------------------------
-ALTER TABLE "public"."im_enum_dict_item" ADD CONSTRAINT "fk_im_enum_dict_item_dict" FOREIGN KEY ("dict_id") REFERENCES "public"."im_enum_dict" ("dict_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
-
--- ----------------------------
--- Foreign Keys structure for table im_sensitive_word
--- ----------------------------
-ALTER TABLE "public"."im_sensitive_word" ADD CONSTRAINT "fk_im_sensitive_word_type" FOREIGN KEY ("type_id") REFERENCES "public"."im_sensitive_word_type" ("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+COMMENT ON CONSTRAINT "fk_im_user_device_user" ON "public"."im_user_device" IS '设备归属用户外键';

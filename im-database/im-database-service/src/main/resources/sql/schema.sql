@@ -1087,6 +1087,27 @@ INSERT INTO "public"."im_schema_version" ("version_tag", "applied_at", "descript
 COMMIT;
 
 -- ----------------------------
+-- Table structure for id_meta_info
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."id_meta_info";
+CREATE TABLE "public"."id_meta_info" (
+                                          "id" varchar(128) COLLATE "pg_catalog"."default" NOT NULL,
+                                          "max_id" int8 NOT NULL DEFAULT 0,
+                                          "step" int4 NOT NULL DEFAULT 1000,
+                                          "update_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+                                          "version" int4 NOT NULL DEFAULT 0,
+                                          CONSTRAINT "pk_id_meta_info" PRIMARY KEY ("id")
+)
+;
+
+COMMENT ON TABLE "public"."id_meta_info" IS '业务含义：Leaf 号段元数据表；取值范围：每个业务标识一行；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."id_meta_info"."id" IS '业务含义：业务标识；取值范围：长度<=128，如 message/user/group；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."id_meta_info"."max_id" IS '业务含义：当前已分配到的最大 ID；取值范围：>=0；单位：个；必填：是；默认值：0';
+COMMENT ON COLUMN "public"."id_meta_info"."step" IS '业务含义：号段步长；取值范围：>0；单位：个；必填：是；默认值：1000';
+COMMENT ON COLUMN "public"."id_meta_info"."update_time" IS '业务含义：更新时间；取值范围：合法时间；单位：毫秒；必填：是；默认值：CURRENT_TIMESTAMP(3)';
+COMMENT ON COLUMN "public"."id_meta_info"."version" IS '业务含义：版本号（乐观锁）；取值范围：>=0；单位：无；必填：是；默认值：0';
+
+-- ----------------------------
 -- Table structure for im_sensitive_word
 -- ----------------------------
 DROP TABLE IF EXISTS "public"."im_sensitive_word";
@@ -2393,6 +2414,12 @@ ALTER TABLE "public"."im_outbox" ADD CONSTRAINT "pk_im_outbox" PRIMARY KEY ("id"
 ALTER TABLE "public"."im_schema_version" ADD CONSTRAINT "im_schema_version_pkey" PRIMARY KEY ("version_tag");
 
 -- ----------------------------
+-- Indexes structure for table id_meta_info
+-- ----------------------------
+CREATE INDEX "idx_id_meta_info_update_time" ON "public"."id_meta_info" USING btree ("update_time");
+COMMENT ON INDEX "public"."idx_id_meta_info_update_time" IS '业务含义：按更新时间巡检 Leaf 号段元数据索引；取值范围：update_time；单位：无；必填：是；默认值：无';
+
+-- ----------------------------
 -- Indexes structure for table im_sensitive_word
 -- ----------------------------
 CREATE INDEX "idx_im_sensitive_word_status" ON "public"."im_sensitive_word" USING btree (
@@ -2632,6 +2659,7 @@ ALTER TABLE "public"."im_user_device" ADD CONSTRAINT "pk_im_user_device" PRIMARY
 -- ----------------------------
 CREATE TABLE "public"."im_oss_file" (
                                        "id" varchar(36) COLLATE "pg_catalog"."default" NOT NULL,
+                                       "owner_id" varchar(64) COLLATE "pg_catalog"."default",
                                        "upload_id" varchar(128) COLLATE "pg_catalog"."default",
                                        "bucket_name" varchar(128) COLLATE "pg_catalog"."default",
                                        "identifier" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
@@ -2644,17 +2672,53 @@ CREATE TABLE "public"."im_oss_file" (
                                        "part_size" int8,
                                        "part_num" int4 NOT NULL,
                                        "is_finish" int4 DEFAULT 0,
+                                       "scan_status" varchar(16) COLLATE "pg_catalog"."default",
                                        "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
 );
 
 ALTER TABLE "public"."im_oss_file" ADD CONSTRAINT "pk_im_oss_file" PRIMARY KEY ("id");
-CREATE UNIQUE INDEX "uk_im_oss_file_identifier" ON "public"."im_oss_file" USING btree ("identifier");
+-- 对象级授权 + 租户维度去重：唯一键为 (owner_id, identifier)，每属主各自一份物理副本
+CREATE UNIQUE INDEX "uk_im_oss_file_owner_identifier" ON "public"."im_oss_file" USING btree ("owner_id", "identifier");
+CREATE INDEX "idx_im_oss_file_identifier" ON "public"."im_oss_file" USING btree ("identifier");
 CREATE INDEX "idx_im_oss_file_finish_time" ON "public"."im_oss_file" USING btree ("is_finish", "create_time");
-CREATE INDEX "idx_im_oss_file_bucket_object" ON "public"."im_oss_file" USING btree ("bucket_name", "object_key");
+-- 物理对象键全局唯一，扫描链路据此精确定位文件行
+CREATE UNIQUE INDEX "uk_im_oss_file_bucket_object" ON "public"."im_oss_file" USING btree ("bucket_name", "object_key");
+CREATE INDEX "idx_im_oss_file_scan_status" ON "public"."im_oss_file" USING btree ("is_finish", "scan_status");
 
-COMMENT ON TABLE "public"."im_oss_file" IS '业务含义：OSS 文件元数据表；取值范围：每个文件/分片上传任务一行；单位：无；必填：是；默认值：无';
-COMMENT ON COLUMN "public"."im_oss_file"."identifier" IS '业务含义：文件唯一标识（MD5）；取值范围：长度<=64；单位：无；必填：是；默认值：无';
+COMMENT ON TABLE "public"."im_oss_file" IS '业务含义：OSS 文件元数据表；取值范围：每个属主每份文件一行；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_oss_file"."owner_id" IS '业务含义：属主用户id（文件所有者）；取值范围：对象级授权与租户去重维度，系统/历史数据可空；单位：无；必填：否；默认值：无';
+COMMENT ON COLUMN "public"."im_oss_file"."identifier" IS '业务含义：文件唯一标识（MD5），与 owner_id 组成唯一键；取值范围：长度<=64；单位：无；必填：是；默认值：无';
 COMMENT ON COLUMN "public"."im_oss_file"."is_finish" IS '业务含义：是否已完成上传；取值范围：0否/1是；单位：无；必填：否；默认值：0';
+COMMENT ON COLUMN "public"."im_oss_file"."scan_status" IS '业务含义：病毒扫描状态；取值范围：PENDING/SCANNING/PASSED/INFECTED/FAILED；单位：无；必填：否；默认值：NULL（未开启扫描/历史数据）';
+
+-- ----------------------------
+-- Table structure for im_oss_scan_task
+-- ----------------------------
+CREATE TABLE "public"."im_oss_scan_task" (
+                                       "id" varchar(36) COLLATE "pg_catalog"."default" NOT NULL,
+                                       "event_id" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
+                                       "identifier" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
+                                       "bucket_name" varchar(128) COLLATE "pg_catalog"."default",
+                                       "object_key" varchar(512) COLLATE "pg_catalog"."default",
+                                       "scan_status" varchar(16) COLLATE "pg_catalog"."default" NOT NULL,
+                                       "signature" varchar(255) COLLATE "pg_catalog"."default",
+                                       "retry_count" int4 NOT NULL DEFAULT 0,
+                                       "scanner_node" varchar(128) COLLATE "pg_catalog"."default",
+                                       "failure_reason" varchar(512) COLLATE "pg_catalog"."default",
+                                       "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+                                       "update_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+);
+
+ALTER TABLE "public"."im_oss_scan_task" ADD CONSTRAINT "pk_im_oss_scan_task" PRIMARY KEY ("id");
+CREATE UNIQUE INDEX "uk_im_oss_scan_task_event_id" ON "public"."im_oss_scan_task" USING btree ("event_id");
+CREATE INDEX "idx_im_oss_scan_task_identifier" ON "public"."im_oss_scan_task" USING btree ("identifier");
+CREATE INDEX "idx_im_oss_scan_task_status_time" ON "public"."im_oss_scan_task" USING btree ("scan_status", "update_time");
+
+COMMENT ON TABLE "public"."im_oss_scan_task" IS '业务含义：OSS 病毒扫描任务台账；取值范围：一次扫描触发一行；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_oss_scan_task"."event_id" IS '业务含义：幂等事件id；取值范围：唯一；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_oss_scan_task"."identifier" IS '业务含义：文件唯一标识（MD5），关联 im_oss_file.identifier；取值范围：长度<=64；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_oss_scan_task"."scan_status" IS '业务含义：任务状态；取值范围：PENDING/SCANNING/PASSED/INFECTED/FAILED；单位：无；必填：是；默认值：无';
+COMMENT ON COLUMN "public"."im_oss_scan_task"."scanner_node" IS '业务含义：领取并执行扫描的节点标识；取值范围：主机:实例短id；单位：无；必填：否；默认值：无';
 
 -- ----------------------------
 -- Table structure for im_oss_file_image
@@ -2674,7 +2738,7 @@ CREATE TABLE "public"."im_oss_file_image" (
                                              "review_status" varchar(32) COLLATE "pg_catalog"."default",
                                              "review_provider" varchar(64) COLLATE "pg_catalog"."default",
                                              "review_label" varchar(64) COLLATE "pg_catalog"."default",
-                                             "review_score" numeric(8, 6),
+                                             "review_score" double precision,
                                              "review_detail" text COLLATE "pg_catalog"."default",
                                              "review_time" timestamp(3),
                                              "create_time" timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)

@@ -37,7 +37,9 @@ spring:
     password: ${DB_PASSWORD:123456} # 数据库密码（prod 走 env 注入真实口令）
   jpa:
     hibernate:
-      ddl-auto: validate  # prod 只校验 schema、不自动改表；建表统一走 deploy/sql 迁移
+      # 外围服务：deploy/sql 暂无其建表迁移，保留「只增不改」的 auto-DDL 以免启动即崩；
+      # 待用 Hibernate schema-export 生成 DDL 并入 deploy/sql 后，再改回 validate（核心业务库不受此影响，已迁移管理）。
+      ddl-auto: update
     show-sql: false
     database-platform: org.hibernate.dialect.PostgreSQLDialect
   data:
@@ -102,11 +104,6 @@ email: # 邮件
     from: ${EMAIL_SMTP_FROM:}
     ssl: ${EMAIL_SMTP_SSL:false}
 
-sms: # 短信
+sms: # 短信（原榛子云供应商已停运移除；接入新供应商时以 SmsSender bean 提供实现后再启用）
   enabled: false
-  default-provider: zhenzi
-  zhenzi:
-    api-url: ${SMS_ZHENZI_API_URL:https://sms_developer.zhenzikj.com}
-    app-id: ${SMS_ZHENZI_APP_ID:}
-    app-secret: ${SMS_ZHENZI_APP_SECRET:}
-    default-template-id: ${SMS_ZHENZI_TEMPLATE_ID:10120}
+  default-provider: ""

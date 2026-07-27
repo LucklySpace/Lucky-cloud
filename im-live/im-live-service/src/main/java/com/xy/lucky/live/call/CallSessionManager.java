@@ -41,8 +41,12 @@ import static com.xy.lucky.live.media.MediaSessionService.PROVIDER;
  * 离开原因反推。媒体面（/live 房间 join/leave）经 {@link #onMediaJoined}/{@link #onMediaLeft}
  * 驱动参与者 CONNECTED/LEFT，双方会合即 ACTIVE。</p>
  *
- * <p><b>多实例前提（方案第 08 节）：</b>会话在本机内存，当前按单实例部署跑通逻辑；
- * 上生产多实例前必须先落亲和路由或状态外置，否则同一 roomId 的意图会分裂到两个状态机。</p>
+ * <p><b>多实例（Kafka 模式已支持）：</b>控制信令与媒体事件均经 Kafka key=roomId 分区亲和,
+ * 同一 roomId 固定落同一实例的状态机(connect 上行发布前补齐 start 帧 roomId;媒体 join/leave 经
+ * {@link CallMediaEventBus} 回环同 topic);入会鉴权与归档去重经 {@link CallParticipantRegistry}
+ * 跨实例可读。实例扩缩容触发 Kafka rebalance 时,进行中通话的内存态在旧实例——新意图落新实例得
+ * not_found,该通话中断(超时/TTL 收敛),新呼叫立即正常,与业界通话类服务的故障语义一致。
+ * <b>RabbitMQ 模式无分区亲和,仍仅支持单实例。</b></p>
  */
 @Slf4j
 @Component
@@ -80,13 +84,16 @@ public class CallSessionManager {
     private final CallStateBroadcaster broadcaster;
     private final CallRecordArchiver callRecordArchiver;
     private final CallMessageNotifier callMessageNotifier;
+    private final CallParticipantRegistry participantRegistry;
 
     public CallSessionManager(CallStateBroadcaster broadcaster,
                               CallRecordArchiver callRecordArchiver,
-                              CallMessageNotifier callMessageNotifier) {
+                              CallMessageNotifier callMessageNotifier,
+                              CallParticipantRegistry participantRegistry) {
         this.broadcaster = broadcaster;
         this.callRecordArchiver = callRecordArchiver;
         this.callMessageNotifier = callMessageNotifier;
+        this.participantRegistry = participantRegistry;
     }
 
     @Value("${lucky.im.live.call.ring-timeout-ms:35000}")
@@ -147,6 +154,8 @@ public class CallSessionManager {
                 }
                 session.setRingTimeout(scheduler.schedule(
                         () -> onRingTimeout(room, session), ringTimeoutMs, TimeUnit.MILLISECONDS));
+                // 多实例:参与者集合落 Redis(入会鉴权/归档去重的跨实例读面);状态机本体仍在本实例
+                participantRegistry.register(room, callerId, calleeId);
                 broadcastState(session);
                 // 双方都已在房（重拨/眩光等边界）：发起即接通，不再等 accept
                 promoteIfAllConnected(session);
@@ -321,7 +330,11 @@ public class CallSessionManager {
 
     /** 该房间是否由权威会话接管（含 ENDED 墓碑期）——是则媒体房间清空时不再各自归档 CDR。 */
     public boolean ownsRoom(String roomId) {
-        return roomId != null && sessions.containsKey(roomId);
+        if (roomId == null) {
+            return false;
+        }
+        // 本机内存是快路径;多实例下会话在分区 owner 实例,本机查不到时以 Redis 登记为准
+        return sessions.containsKey(roomId) || participantRegistry.exists(roomId);
     }
 
     /**
@@ -334,7 +347,11 @@ public class CallSessionManager {
             return false;
         }
         CallSession session = sessions.get(roomId);
-        return session != null && session.isParticipant(userId);
+        if (session != null) {
+            return session.isParticipant(userId);
+        }
+        // 多实例:用户 WS 所连实例 ≠ 会话分区 owner 时本机无会话,以 Redis 登记裁决
+        return participantRegistry.isParticipant(roomId, userId);
     }
 
     /** /live 进房：参与者 → CONNECTED；双方会合 → ACTIVE（记 answerTime、撤接通超时）。 */
@@ -421,9 +438,10 @@ public class CallSessionManager {
         callMessageNotifier.notifyCallEnded(snapshot, result);
 
         String roomId = session.getRoomId();
-        scheduler.schedule(() -> sessions.compute(roomId,
-                        (id, current) -> current == session ? null : current),
-                endedRetentionMs, TimeUnit.MILLISECONDS);
+        scheduler.schedule(() -> {
+            sessions.compute(roomId, (id, current) -> current == session ? null : current);
+            participantRegistry.unregister(roomId);
+        }, endedRetentionMs, TimeUnit.MILLISECONDS);
     }
 
     /** 守卫通用前置（会话存在、操作者是参与者、未终结），转移本体在临界区内执行。 */

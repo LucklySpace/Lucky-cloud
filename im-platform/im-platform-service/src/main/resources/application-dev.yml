@@ -105,11 +105,6 @@ lucky:
           from: ${EMAIL_SMTP_FROM:}
           ssl: ${EMAIL_SMTP_SSL:false}
 
-      sms: # 短信
+      sms: # 短信（原榛子云供应商已停运移除；接入新供应商时以 SmsSender bean 提供实现后再启用）
         enabled: false
-        default-provider: zhenzi
-        zhenzi:
-          api-url: ${SMS_ZHENZI_API_URL:https://sms_developer.zhenzikj.com}
-          app-id: ${SMS_ZHENZI_APP_ID:}
-          app-secret: ${SMS_ZHENZI_APP_SECRET:}
-          default-template-id: ${SMS_ZHENZI_TEMPLATE_ID:10120}
+        default-provider: ""

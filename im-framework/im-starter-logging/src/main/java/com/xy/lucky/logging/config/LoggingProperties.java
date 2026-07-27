@@ -29,10 +29,14 @@ public class LoggingProperties {
     private String spanHeader = "X-Span-Id";
     private String requestHeader = "X-Request-Id";
     private String userHeader = "X-User-Id";
+    // 灰度/金丝雀标签：网关据规则命中后注入下游头 X-Gray-Tag，各服务入站读入 MDC grayTag，
+    // 再由 im-starter-dubbo 的 TraceContextFilter 随 RPC 透传，GrayTagRoutingFilter 据此做标签路由。
+    private String grayHeader = "X-Gray-Tag";
     private String mdcTraceIdKey = "traceId";
     private String mdcSpanIdKey = "spanId";
     private String mdcRequestIdKey = "requestId";
     private String mdcUserIdKey = "userId";
+    private String mdcGrayKey = "grayTag";
     private boolean requestLogEnabled = true;
     private double requestLogSampleRate = 0.01D;
     private long slowRequestThresholdMs = 1000L;

@@ -13,7 +13,6 @@ import com.xy.lucky.platform.repository.NotifyRecordRepository;
 import com.xy.lucky.platform.service.notify.EmailSender;
 import com.xy.lucky.platform.service.notify.SmsSender;
 import com.xy.lucky.platform.service.notify.provider.SmtpEmailSender;
-import com.xy.lucky.platform.service.notify.provider.ZhenziSmsSender;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -97,16 +96,20 @@ public class NotifyService {
     }
 
     /**
-     * 根据配置选择短信供应商
+     * 根据配置选择短信供应商。
+     *
+     * <p>原唯一实现「榛子云」因服务商停运已移除；平台通知短信当前无内置供应商，须以
+     * {@link SmsSender} bean 形式接入新实现（或复用 im-auth 的多渠道体系经 RPC 下发），
+     * 否则按供应商不支持处理。
      *
      * @return 短信供应商
      */
     private SmsSender resolveSmsSender() {
-        String provider = smsProperties.getDefaultProvider();
-        if ("zhenzi".equalsIgnoreCase(provider)) {
-            return smsSender == null ? new ZhenziSmsSender(smsProperties.getZhenzi()) : smsSender;
+        if (smsSender != null) {
+            return smsSender;
         }
-        throw new NotifyException(ResultCode.NOTIFY_PROVIDER_UNSUPPORTED, "不支持的短信供应商: " + provider);
+        throw new NotifyException(ResultCode.NOTIFY_PROVIDER_UNSUPPORTED,
+                "不支持的短信供应商: " + smsProperties.getDefaultProvider());
     }
 
     /**

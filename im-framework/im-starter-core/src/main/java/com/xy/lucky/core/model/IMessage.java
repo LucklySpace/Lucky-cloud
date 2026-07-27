@@ -111,6 +111,7 @@ public abstract class IMessage implements Serializable {
             @JsonSubTypes.Type(value = StickerMessageBody.class, name = "130"), // 表情消息
             @JsonSubTypes.Type(value = FileMessageBody.class, name = "200"),// 文件消息
             @JsonSubTypes.Type(value = LocationMessageBody.class, name = "300"),// 位置消息
+            @JsonSubTypes.Type(value = LocationShareMessageBody.class, name = "301"),// 实时位置共享信令(LOCATION_SHARE=301)
             @JsonSubTypes.Type(value = GroupOperationMessageBody.class, name = "421"),// 群组操作(GROUP_OPERATION=421，与发送端 GroupServiceImpl / 前端一致)
             @JsonSubTypes.Type(value = GroupInviteMessageBody.class, name = "401"),// 群组邀请(INVITE_TO_GROUP=401)
             @JsonSubTypes.Type(value = RecallMessageBody.class, name = "453"),// 撤回消息
@@ -503,6 +504,30 @@ public abstract class IMessage implements Serializable {
         private Double latitude;
 
         private Double longitude;
+    }
+
+    /**
+     * 实时位置共享信令体(LOCATION_SHARE=301):会话内「XX 发起/结束了位置共享」卡片。
+     * 只是入口提示——房间权威状态在 im-lbs Redis(im:lbs:share:{sessionId}),实时坐标不进消息库。
+     */
+    @Getter
+    @Setter
+    @ToString(callSuper = true)
+    @Accessors(chain = true)
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public static class LocationShareMessageBody extends MessageBody implements Serializable {
+        /** 共享房间所在会话(= chatId;冗余承载便于跨端跳转)。 */
+        @NotBlank(message = "会话不能为空")
+        private String sessionId;
+
+        /** start=发起共享,end=结束共享。 */
+        @NotBlank(message = "状态不能为空")
+        private String status;
+
+        /** 发起/结束操作者。 */
+        private String operatorId;
     }
 
     /**

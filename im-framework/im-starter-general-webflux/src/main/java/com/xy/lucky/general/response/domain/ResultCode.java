@@ -106,6 +106,8 @@ public enum ResultCode implements IResult {
     AUTH_ACCOUNT_EXPIRED(201424, "auth.account_expired"),             // 账户已过期
     AUTH_CREDENTIALS_EXPIRED(201425, "auth.credentials_expired"),     // 登录凭证已过期
     AUTH_CAPTCHA_ERROR(201426, "auth.captcha_error"),                 // 验证码错误
+    AUTH_SECOND_VERIFY_REQUIRED(201427, "auth.second_verify_required"), // 异地/新设备登录，需二次验证
+    AUTH_VERIFY_TICKET_INVALID(201428, "auth.verify_ticket_invalid"),   // 二次验证请求无效或已过期
     AUTH_EXCESSIVE_LOGIN_FAILURES(201429, "auth.excessive_login_failures"), // 登录失败次数过多
     AUTH_CAPTCHA_LOCKED(201430, "auth.captcha_locked"),               // 验证码校验失败次数过多，已暂时锁定
     AUTH_SMS_ERROR(201500, "auth.sms_error"),                         // 短信发送失败

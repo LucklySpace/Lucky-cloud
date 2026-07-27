@@ -51,6 +51,8 @@
         <!-- Maven插件版本 -->
         <maven-resources-plugin.version>3.3.1</maven-resources-plugin.version>
         <maven-compiler-plugin.version>3.13.0</maven-compiler-plugin.version>
+        <maven-jar-plugin.version>3.4.2</maven-jar-plugin.version>
+        <maven-surefire-plugin.version>3.5.2</maven-surefire-plugin.version>
         <flatten-maven-plugin.version>1.5.0</flatten-maven-plugin.version>
 
         <!-- Spring Boot / Cloud / Ai  版本 -->
@@ -116,7 +118,6 @@
         <springdoc.version>2.8.15</springdoc.version>
 
         <!-- 额外第三方组件 -->
-        <sms.version>2.0.2</sms.version>
         <zxing.version>3.5.3</zxing.version>
         <thumbnailator.version>0.4.20</thumbnailator.version>
         <commons-imaging.version>1.0-alpha2</commons-imaging.version>
@@ -942,6 +943,46 @@
             </resource>
         </resources>
 
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.springframework.boot</groupId>
+                    <artifactId>spring-boot-maven-plugin</artifactId>
+                    <version>${spring-boot.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.graalvm.buildtools</groupId>
+                    <artifactId>native-maven-plugin</artifactId>
+                    <version>${native-maven-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-jar-plugin</artifactId>
+                    <version>${maven-jar-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-surefire-plugin</artifactId>
+                    <version>${maven-surefire-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <version>${maven-resources-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-compiler-plugin</artifactId>
+                    <version>${maven-compiler-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>flatten-maven-plugin</artifactId>
+                    <version>${flatten-maven-plugin.version}</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -978,9 +1019,19 @@
                     <parameters>true</parameters>
                     <annotationProcessorPaths>
                         <path>
+                            <groupId>org.mapstruct</groupId>
+                            <artifactId>mapstruct-processor</artifactId>
+                            <version>${mapstruct.version}</version>
+                        </path>
+                        <path>
                             <groupId>org.projectlombok</groupId>
                             <artifactId>lombok</artifactId>
                             <version>${lombok.version}</version>
+                        </path>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok-mapstruct-binding</artifactId>
+                            <version>${lombok-mapstruct-binding.version}</version>
                         </path>
                     </annotationProcessorPaths>
                 </configuration>
@@ -1038,6 +1089,7 @@
                 <im-platform.server.port>8090</im-platform.server.port>
                 <im-logging.server.port>8200</im-logging.server.port>
                 <im-lbs.server.port>8201</im-lbs.server.port>
+                <im-quartz.server.port>8202</im-quartz.server.port>
                 <im-wallet.server.port>9600</im-wallet.server.port>
 
                 <im-database.server.port>8100</im-database.server.port>
@@ -1069,7 +1121,7 @@
                 <seata.config.data.id>seataServer.properties</seata.config.data.id>
 
                 <!-- Sentinel 配置 -->
-                <sentinel.dashboard.url>http://localhost:20000</sentinel.dashboard.url>
+                <sentinel.dashboard.url>localhost:8858</sentinel.dashboard.url>
                 
                 <!-- 应用 Profile -->
                 <app.profiles.active>local</app.profiles.active>
@@ -1094,6 +1146,7 @@
                 <im-platform.server.port>8090</im-platform.server.port>
                 <im-logging.server.port>8200</im-logging.server.port>
                 <im-lbs.server.port>8201</im-lbs.server.port>
+                <im-quartz.server.port>8202</im-quartz.server.port>
                 <im-wallet.server.port>9600</im-wallet.server.port>
 
                 <im-database.server.port>8100</im-database.server.port>
@@ -1101,17 +1154,17 @@
                 <im-gateway-ws.server.port>9192</im-gateway-ws.server.port>
 
                 <!-- Nacos 配置中心配置 -->
-                <nacos.config.server-addr>localhost:8848</nacos.config.server-addr>
-                <nacos.config.namespace>public</nacos.config.namespace>
+                <nacos.config.server-addr>139.180.139.212:8848</nacos.config.server-addr>
+                <nacos.config.namespace>dev</nacos.config.namespace>
                 <nacos.config.group>DEFAULT_GROUP</nacos.config.group>
                 <nacos.config.file-extension>yaml</nacos.config.file-extension>
                 <nacos.config.preference>remote</nacos.config.preference>
 
                 <!-- Nacos 服务发现配置 -->
-                <nacos.discovery.server-addr>localhost:8848</nacos.discovery.server-addr>
+                <nacos.discovery.server-addr>139.180.139.212:8848</nacos.discovery.server-addr>
                 <nacos.discovery.username>nacos</nacos.discovery.username>
-                <nacos.discovery.password>nacos</nacos.discovery.password>
-                <nacos.discovery.namespace>public</nacos.discovery.namespace>
+                <nacos.discovery.password>lucky</nacos.discovery.password>
+                <nacos.discovery.namespace>dev</nacos.discovery.namespace>
                 <nacos.discovery.group>DEFAULT_GROUP</nacos.discovery.group>
 
                 <!-- Dubbo 注册中心（与 Spring Cloud Discovery 隔离） -->
@@ -1125,7 +1178,7 @@
                 <seata.config.data.id>seataServer.properties</seata.config.data.id>
 
                 <!-- Sentinel 配置 -->
-                <sentinel.dashboard.url>http://localhost:20000</sentinel.dashboard.url>
+                <sentinel.dashboard.url>139.180.139.212:8858</sentinel.dashboard.url>
 
                 <!-- 应用 Profile -->
                 <app.profiles.active>dev</app.profiles.active>
@@ -1149,6 +1202,7 @@
                 <im-platform.server.port>8090</im-platform.server.port>
                 <im-logging.server.port>8200</im-logging.server.port>
                 <im-lbs.server.port>8201</im-lbs.server.port>
+                <im-quartz.server.port>8202</im-quartz.server.port>
                 <im-wallet.server.port>9600</im-wallet.server.port>
 
                 <im-database.server.port>8100</im-database.server.port>
@@ -1181,7 +1235,7 @@
                 <seata.config.data.id>seataServer.properties</seata.config.data.id>
 
                 <!-- Sentinel 配置 -->
-                <sentinel.dashboard.url>http://localhost:20000</sentinel.dashboard.url>
+                <sentinel.dashboard.url>localhost:8858</sentinel.dashboard.url>
 
                 <!-- 应用 Profile -->
                 <app.profiles.active>test</app.profiles.active>
@@ -1205,6 +1259,7 @@
                 <im-platform.server.port>8090</im-platform.server.port>
                 <im-logging.server.port>8200</im-logging.server.port>
                 <im-lbs.server.port>8201</im-lbs.server.port>
+                <im-quartz.server.port>8202</im-quartz.server.port>
                 <im-wallet.server.port>9600</im-wallet.server.port>
 
                 <im-database.server.port>8100</im-database.server.port>
@@ -1237,7 +1292,7 @@
 
 
                 <!-- Sentinel 配置 -->
-                <sentinel.dashboard.url>http://localhost:20000</sentinel.dashboard.url>
+                <sentinel.dashboard.url>localhost:8858</sentinel.dashboard.url>
 
                 <!-- 应用 Profile -->
                 <app.profiles.active>prod</app.profiles.active>

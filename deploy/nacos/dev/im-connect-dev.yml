@@ -2,9 +2,9 @@ spring:
   data:
     redis:
       redisson:
-        address: redis://124.220.10.188:6379
-      host: 124.220.10.188
-      port: 6379
+        address: redis://${REDIS_HOST}:${REDIS_PORT}
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
       password: ${REDIS_PASSWORD}
       database: 0      # 数据库索引（默认为0）
       timeout: 1800000 # 连接超时时间（毫秒）
@@ -15,10 +15,23 @@ spring:
           max-idle: 5     # 最大空闲连接数
           min-idle: 0     # 最小空闲连接数
   rabbitmq:
-    host: 124.220.10.188
-    port: 5672
-    username: guest
-    password: ${RABBITMQ_DEFAULT_PASS}
+    host: ${RABBITMQ_HOST}
+    port: ${RABBITMQ_PORT}
+    username: ${RABBITMQ_USERNAME}
+    password: ${RABBITMQ_PASSWORD}
     virtualHost: /
     publisher-returns: true #设置publisher-returns消息成功则会向发布者发送成功，失败时不会将消息丢弃，而是返回给发布者，发布者根据需求处理
     publisher-confirm-type: correlated #开启发布确认模式，具体有三个值，具体的可以去百度
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+
+lucky:
+  im:
+    mq:
+      type: ${LUCKY_IM_MQ_TYPE}
+    message:
+      kafka:
+        upstream-topic: ${IM_MESSAGE_KAFKA_UPSTREAM_TOPIC}
+    live:
+      kafka:
+        upstream-topic: ${IM_LIVE_KAFKA_UPSTREAM_TOPIC}

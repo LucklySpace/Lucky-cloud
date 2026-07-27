@@ -21,6 +21,12 @@
             <artifactId>im-starter-logging</artifactId>
         </dependency>
 
+        <!-- 分布式任务执行器 SPI(im-quartz REMOTE 任务经 Dubbo 调到本服务) -->
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-quartz-rpc-api</artifactId>
+        </dependency>
+
         <!-- 通用 -->
         <dependency>
             <groupId>com.xy.lucky</groupId>
@@ -121,6 +127,11 @@
         <dependency>
             <groupId>com.alibaba.cloud</groupId>
             <artifactId>spring-cloud-starter-alibaba-sentinel</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.alibaba.csp</groupId>
+            <artifactId>sentinel-datasource-nacos</artifactId>
         </dependency>
 
         <dependency>

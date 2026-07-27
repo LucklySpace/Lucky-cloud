@@ -14,7 +14,7 @@ print_help() {
     '主要参数:' \
     '  --host --port --ports --path --protocol=json|proto' \
     '  --connections --rampSeconds --holdSeconds --heartbeatIntervalMs' \
-    '  --sendRegister=true|false --ioThreads --msgIntervalMs' \
+    '  --sendRegister=true|false --ioThreads --connectConcurrency --connectTimeoutMs --msgIntervalMs' \
     '  --strict=true|false --minHandshakeSuccessRate=0.995' \
     '  --maxUnexpectedDisconnectRate=0.001' \
     '' \
@@ -51,6 +51,8 @@ for arg in "$@"; do
     --heartbeatIntervalMs=*) MAVEN_ARGS+=("-Dlt.heartbeatIntervalMs=${arg#*=}") ;;
     --sendRegister=*) MAVEN_ARGS+=("-Dlt.sendRegister=${arg#*=}") ;;
     --ioThreads=*) MAVEN_ARGS+=("-Dlt.ioThreads=${arg#*=}") ;;
+    --connectConcurrency=*) MAVEN_ARGS+=("-Dlt.connectConcurrency=${arg#*=}") ;;
+    --connectTimeoutMs=*) MAVEN_ARGS+=("-Dlt.connectTimeoutMs=${arg#*=}") ;;
     --msgIntervalMs=*) MAVEN_ARGS+=("-Dlt.msgIntervalMs=${arg#*=}") ;;
     --handshakeWaitSeconds=*) MAVEN_ARGS+=("-Dlt.handshakeWaitSeconds=${arg#*=}") ;;
     --strict=*) MAVEN_ARGS+=("-Dlt.strict=${arg#*=}") ;;

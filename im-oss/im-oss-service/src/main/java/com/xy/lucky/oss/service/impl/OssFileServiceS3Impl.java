@@ -6,9 +6,11 @@ import com.xy.lucky.oss.domain.OssFileUploadProgress;
 import com.xy.lucky.oss.domain.mapper.FileVoMapper;
 import com.xy.lucky.oss.domain.po.OssFilePo;
 import com.xy.lucky.oss.enums.BoolEnum;
+import com.xy.lucky.oss.enums.ScanStatus;
 import com.xy.lucky.oss.enums.StorageBucketEnum;
 import com.xy.lucky.oss.exception.FileException;
 import com.xy.lucky.oss.repository.OssFileRepository;
+import com.xy.lucky.oss.scan.FileScanService;
 import com.xy.lucky.oss.service.OssFileService;
 import com.xy.lucky.oss.util.FileTypeDetector;
 import com.xy.lucky.oss.util.MD5Utils;
@@ -19,6 +21,7 @@ import com.xy.lucky.rpc.api.oss.vo.FileUploadProgressVo;
 import com.xy.lucky.rpc.api.oss.vo.FileVo;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -30,6 +33,14 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+/**
+ * S3 兼容对象存储的文件服务。
+ * <p>
+ * <b>对象级授权（租户维度）</b>：文件记录以 {@code (owner_id, identifier)} 为唯一维度，所有查找都按
+ * 属主收口（{@link #findExisting}）。因此调用者只能命中自己属主下的文件——「凭 MD5 读他人文件」的
+ * IDOR 在查询层即被杜绝；秒传/去重限定在同一属主内（对齐文档「默认按租户维度去重」）。
+ * 文件的对外分享由消息层的会话 ACL + 内嵌预签名 URL 承载，不经本服务的 by-identifier 端点，故不受影响。
+ */
 @Slf4j
 @Service
 public class OssFileServiceS3Impl implements OssFileService {
@@ -37,9 +48,16 @@ public class OssFileServiceS3Impl implements OssFileService {
     private static final int CACHE_TTL_SECONDS = 30 * 60;
     private static final String FILE_CACHE_KEY_PREFIX = "im:oss:file:";
     private static final String UPLOAD_LOCK_KEY_PREFIX = "im:oss:upload:lock:";
+    private static final String MERGE_LOCK_KEY_PREFIX = "im:oss:merge:lock:";
     private static final String EXPIRED_CLEANUP_LOCK_KEY = "im:oss:multipart:cleanup:lock";
     private static final int EXPIRED_CLEANUP_LOCK_SECONDS = 55;
     private static final int UPLOAD_LOCK_SECONDS = 60;
+    /** 合并锁 TTL：需覆盖大文件 complete 与合并后 Content-Type 重写（服务端拷贝）的耗时。 */
+    private static final int MERGE_LOCK_SECONDS = 5 * 60;
+    /** S3/OSS 协议约束：单次分片上传最多 10000 个分片。 */
+    private static final int S3_MAX_PART_COUNT = 10_000;
+    /** S3/OSS 协议约束：除最后一片外，每个分片至少 5 MiB，否则 complete 会被对象存储拒绝。 */
+    private static final long S3_MIN_PART_SIZE_BYTES = 5L * 1024 * 1024;
     /** 合并后类型探测读取的头部字节数（足以覆盖魔数，无需完整文件）。 */
     private static final int CONTENT_SNIFF_BYTES = 64 * 1024;
 
@@ -61,10 +79,13 @@ public class OssFileServiceS3Impl implements OssFileService {
     @Resource
     private FileTypeDetector fileTypeDetector;
 
+    @Resource
+    private FileScanService fileScanService;
+
     @Override
-    public FileUploadProgressVo getMultipartUploadProgress(String identifier) {
-        log.info("查询文件上传进度 - identifier:{}", identifier);
-        OssFilePo ossFilePo = findExistingByIdentifier(identifier);
+    public FileUploadProgressVo getMultipartUploadProgress(String identifier, String ownerId) {
+        log.info("查询文件上传进度 - owner:{}, identifier:{}", ownerId, identifier);
+        OssFilePo ossFilePo = findExisting(ownerId, identifier);
         OssFileUploadProgress uploadProgress = new OssFileUploadProgress();
 
         if (Objects.isNull(ossFilePo)) {
@@ -78,8 +99,11 @@ public class OssFileServiceS3Impl implements OssFileService {
         uploadProgress.setIsFinish(isFinish);
 
         if (BoolEnum.YES.equals(isFinish)) {
-            String filePath = ossUtils.getPresignedGetUrl(ossFilePo.getBucketName(), ossFilePo.getObjectKey());
-            uploadProgress.setPath(filePath);
+            // 已完成合并：暴露扫描状态；仅在扫描通过（可服务）时才下发下载地址
+            uploadProgress.setScanStatus(ossFilePo.getScanStatus());
+            if (isServable(ossFilePo)) {
+                uploadProgress.setPath(ossUtils.getPresignedGetUrl(ossFilePo.getBucketName(), ossFilePo.getObjectKey()));
+            }
             return fileVoMapper.toVo(uploadProgress);
         }
 
@@ -87,16 +111,18 @@ public class OssFileServiceS3Impl implements OssFileService {
     }
 
     @Override
-    public FileChunkVo initMultiPartUpload(OssFilePo reqOssFilePo) {
+    public FileChunkVo initMultiPartUpload(OssFilePo reqOssFilePo, String ownerId) {
         validateInitInput(reqOssFilePo);
+        requireOwner(ownerId);
+        reqOssFilePo.setOwnerId(ownerId);
         String identifier = reqOssFilePo.getIdentifier();
-        log.info("初始化文件上传 - identifier:{}, fileName:{}", identifier, reqOssFilePo.getFileName());
-        if (!tryLockIdentifier(identifier)) {
+        log.info("初始化文件上传 - owner:{}, identifier:{}, fileName:{}", ownerId, identifier, reqOssFilePo.getFileName());
+        if (!tryLockUpload(ownerId, identifier)) {
             throw new FileException(ResultCode.FILE_INITIALIZING, "上传任务正在初始化，请稍后重试 - identifier:" + identifier);
         }
 
         try {
-            OssFilePo existingFile = findExistingByIdentifier(identifier);
+            OssFilePo existingFile = findExisting(ownerId, identifier);
             if (existingFile != null) {
                 throw new FileException(ResultCode.FILE_ALREADY_UPLOADING, "文件已在上传中 - identifier:" + identifier);
             }
@@ -115,55 +141,106 @@ public class OssFileServiceS3Impl implements OssFileService {
             reqOssFilePo.setCreateTime(LocalDateTime.now());
             saveOssFileToRedis(reqOssFilePo);
             if (!tryPersist(reqOssFilePo)) {
-                evictFileCache(identifier);
+                evictFileCache(reqOssFilePo);
                 ossUtils.abortMultipartUpload(reqOssFilePo);
                 throw new FileException(ResultCode.FILE_OPERATION_FAILED, "上传任务元数据保存失败");
             }
             return result;
         } finally {
-            unlockIdentifier(identifier);
+            unlockUpload(ownerId, identifier);
         }
     }
 
+    /**
+     * 完成分片上传（合并）。
+     * <p>
+     * 幂等与并发安全依赖三层（对齐文档「完成上传幂等性」）：
+     * <ol>
+     *   <li>Redis 合并锁按 (owner, identifier) 串行化，避免同一文件被并发 complete 两次；</li>
+     *   <li>锁外快路径 + 锁内二次确认 {@code isFinish}，把「已合并」视为成功重放而非报错，
+     *       让客户端超时重试天然幂等；</li>
+     *   <li>合并后基于对象真实内容复核类型，再落库并放行。</li>
+     * </ol>
+     *
+     * @param identifier 文件 md5
+     * @param ownerId    属主用户id
+     * @return 文件信息（含下载地址）
+     */
     @Override
-    public FileVo mergeMultipartUpload(String identifier) {
-        OssFilePo ossFilePo = getRequiredFileByIdentifier(identifier);
-        if (BoolEnum.YES.equals(ossFilePo.getIsFinish())) {
-            throw new FileException(ResultCode.FILE_ALREADY_MERGED, "文件已完成合并，identifier=" + identifier);
+    public FileVo mergeMultipartUpload(String identifier, String ownerId) {
+        requireOwner(ownerId);
+        OssFilePo existing = getRequiredFile(ownerId, identifier);
+        // 快路径：已完成合并的请求按成功重放返回，无需加锁与重复合并
+        if (BoolEnum.YES.equals(existing.getIsFinish())) {
+            return buildFileVo(existing);
         }
 
-        String path = ossUtils.mergeOssFileUpload(ossFilePo);
-        enforceMergedContentType(ossFilePo);
-        ossFilePo.setIsFinish(BoolEnum.YES);
-        saveOssFileToRedis(ossFilePo);
-        if (!tryPersist(ossFilePo)) {
-            evictFileCache(identifier);
-            ossUtils.deleteObjectQuietly(ossFilePo.getBucketName(), ossFilePo.getObjectKey());
-            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "文件元数据保存失败");
+        if (!tryLockMerge(ownerId, identifier)) {
+            throw new FileException(ResultCode.FILE_INITIALIZING, "合并任务进行中，请稍后重试 - identifier:" + identifier);
         }
-        FileVo vo = fileVoMapper.toVo(ossFilePo);
-        vo.setPath(path);
-        return vo;
+        try {
+            OssFilePo ossFilePo = getRequiredFile(ownerId, identifier);
+            // 锁内二次确认：并发窗口内可能已被其他请求合并完成
+            if (BoolEnum.YES.equals(ossFilePo.getIsFinish())) {
+                return buildFileVo(ossFilePo);
+            }
+
+            String path = ossUtils.mergeOssFileUpload(ossFilePo);
+            enforceMergedContentType(ossFilePo);
+            ossFilePo.setIsFinish(BoolEnum.YES);
+            // 合并后进入扫描状态机：开启扫描则 PENDING（异步扫描通过前不可消费），否则 PASSED
+            ossFilePo.setScanStatus(fileScanService.initialStatusForMerge().name());
+            saveOssFileToRedis(ossFilePo);
+            if (!tryPersist(ossFilePo)) {
+                evictFileCache(ossFilePo);
+                ossUtils.deleteObjectQuietly(ossFilePo.getBucketName(), ossFilePo.getObjectKey());
+                throw new FileException(ResultCode.FILE_OPERATION_FAILED, "文件元数据保存失败");
+            }
+            // 异步投递病毒扫描（未开启扫描时为空操作）
+            fileScanService.submit(ossFilePo);
+            FileVo vo = fileVoMapper.toVo(ossFilePo);
+            if (isServable(ossFilePo)) {
+                vo.setPath(path);
+            }
+            return vo;
+        } finally {
+            unlockMerge(ownerId, identifier);
+        }
     }
 
+    /**
+     * 秒传命中检查（属主维度）。
+     * <p>
+     * 仅当「调用者属主下存在该文件、已完成合并（通过合并后魔数校验）、扫描通过且物理对象仍在」时命中。
+     * 因查找按属主收口，跨属主无法命中他人文件（秒传即租户维度去重）；未命中统一以 FILE_NOT_FOUND 返回，
+     * 让调用方回退到正常上传流程。
+     *
+     * @param identifier 文件 md5
+     * @param ownerId    属主用户id
+     * @return 文件信息（含下载地址）
+     */
     @Override
-    public FileVo isExits(String identifier) {
-        OssFilePo ossFilePo = findExistingByIdentifier(identifier);
-        if (ossFilePo != null && ossUtils.checkObjectExists(ossFilePo)) {
+    public FileVo isExits(String identifier, String ownerId) {
+        OssFilePo ossFilePo = findExisting(ownerId, identifier);
+        if (ossFilePo != null
+                && BoolEnum.YES.equals(ossFilePo.getIsFinish())
+                && isServable(ossFilePo)
+                && ossUtils.checkObjectExists(ossFilePo)) {
             return buildFileVo(ossFilePo);
         }
         throw new FileException(ResultCode.FILE_NOT_FOUND, "文件不存在");
     }
 
     @Override
-    public FileVo uploadFile(String identifier, MultipartFile file) {
+    public FileVo uploadFile(String identifier, MultipartFile file, String ownerId) {
         validateUploadInput(identifier, file);
+        requireOwner(ownerId);
         String originalFilename = file.getOriginalFilename();
-        log.info("[文件上传] 开始上传文件 文件名: {}, 文件大小: {}", originalFilename, file.getSize());
+        log.info("[文件上传] 开始上传文件 owner:{}, 文件名: {}, 文件大小: {}", ownerId, originalFilename, file.getSize());
 
-        OssFilePo ossFilePoByIdentifier = findExistingByIdentifier(identifier);
-        if (Objects.nonNull(ossFilePoByIdentifier)) {
-            return buildFileVo(ossFilePoByIdentifier);
+        OssFilePo existing = findExisting(ownerId, identifier);
+        if (Objects.nonNull(existing)) {
+            return buildFileVo(existing);
         }
 
         FileTypeDetector.DetectedFileType detectedFileType = fileTypeDetector.detect(file);
@@ -178,6 +255,7 @@ public class OssFileServiceS3Impl implements OssFileService {
             ossUtils.uploadFile(bucketName, objectName, file.getInputStream(), detectedFileType.mimeType(), file.getSize());
 
             OssFilePo ossFilePo = OssFilePo.builder()
+                    .ownerId(ownerId)
                     .identifier(identifier)
                     .fileName(originalFilename)
                     .fileType(detectedFileType.bucketCode())
@@ -188,30 +266,38 @@ public class OssFileServiceS3Impl implements OssFileService {
                     .fileSize(file.getSize())
                     .partNum(1)
                     .isFinish(BoolEnum.YES)
+                    .scanStatus(fileScanService.initialStatusForMerge().name())
                     .build();
 
             saveOssFileToRedis(ossFilePo);
             if (!tryPersist(ossFilePo)) {
-                evictFileCache(identifier);
+                evictFileCache(ossFilePo);
                 ossUtils.deleteObjectQuietly(bucketName, objectName);
                 throw new FileException(ResultCode.FILE_OPERATION_FAILED, "文件元数据保存失败");
             }
+            fileScanService.submit(ossFilePo);
             return buildFileVo(ossFilePo);
+        } catch (FileException e) {
+            throw e;
         } catch (Exception e) {
             throw new FileException(ResultCode.FILE_OPERATION_FAILED, "文件上传失败: " + e.getMessage());
         }
     }
 
     @Override
-    public ResponseEntity<?> downloadFile(String identifier, String range) {
-        if (!StringUtils.hasText(identifier)) {
+    public ResponseEntity<?> downloadFile(String identifier, String range, String ownerId) {
+        if (!StringUtils.hasText(identifier) || !StringUtils.hasText(ownerId)) {
             return ResponseEntity.badRequest().build();
         }
-        OssFilePo ossFilePo = findExistingByIdentifier(identifier);
-        if (ossFilePo != null && ossUtils.checkObjectExists(ossFilePo)) {
-            return ossUtils.download(ossFilePo, range);
+        OssFilePo ossFilePo = findExisting(ownerId, identifier);
+        if (ossFilePo == null || !ossUtils.checkObjectExists(ossFilePo)) {
+            return ResponseEntity.notFound().build();
         }
-        return ResponseEntity.notFound().build();
+        if (!isServable(ossFilePo)) {
+            // 扫描通过前（PENDING/SCANNING）或命中/失败（INFECTED/FAILED）一律禁止下载
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).build();
+        }
+        return ossUtils.download(ossFilePo, range);
     }
 
     @Override
@@ -219,18 +305,28 @@ public class OssFileServiceS3Impl implements OssFileService {
         return FileVo.builder().identifier(MD5Utils.getMD5(file)).build();
     }
 
-    @Override
-    public FileVo getPresignedPutUrl(String identifier) {
-        OssFilePo file = getRequiredFileByIdentifier(identifier);
-        return FileVo.builder()
-                .identifier(identifier)
-                .path(ossUtils.getPresignedUrl(file.getBucketName(), file.getObjectKey(), ossProperties.getPresignedUrlExpiry()))
-                .build();
+    private FileVo buildFileVo(OssFilePo entity) {
+        FileVo vo = fileVoMapper.toVo(entity);
+        // 仅在扫描通过（可服务）时下发下载地址，扫描态一并透出供客户端轮询
+        if (isServable(entity)) {
+            vo.setPath(ossUtils.getPresignedUrl(entity.getBucketName(), entity.getObjectKey(), ossProperties.getPresignedUrlExpiry()));
+        }
+        return vo;
     }
 
-    private FileVo buildFileVo(OssFilePo entity) {
-        return fileVoMapper.toVo(entity)
-                .setPath(ossUtils.getPresignedUrl(entity.getBucketName(), entity.getObjectKey(), ossProperties.getPresignedUrlExpiry()));
+    /**
+     * 文件是否可对外消费（下载 / 秒传）：扫描状态为 PASSED 或未开启扫描（null）。
+     *
+     * @param ossFilePo 文件记录
+     */
+    private boolean isServable(OssFilePo ossFilePo) {
+        return ossFilePo != null && ScanStatus.isServable(ossFilePo.getScanStatus());
+    }
+
+    private void requireOwner(String ownerId) {
+        if (!StringUtils.hasText(ownerId)) {
+            throw new FileException(ResultCode.PARAM_ERROR, "缺少属主身份，拒绝访问");
+        }
     }
 
     /**
@@ -246,6 +342,15 @@ public class OssFileServiceS3Impl implements OssFileService {
         MD5Utils.checkMD5(identifier, file);
     }
 
+    /**
+     * 初始化分片上传请求的参数硬校验。
+     * <p>
+     * 基础字段（md5/文件名/分片数）为空快速失败；同时对齐对象存储的分片上传协议约束，
+     * 把「单个分片小于 5MiB」「分片数超过 1 万」「分片数与文件大小不自洽」这类必然导致
+     * 后续 complete 失败的请求在初始化阶段挡下，避免创建出无法收敛的上传会话。
+     *
+     * @param reqOssFilePo 初始化请求
+     */
     private void validateInitInput(OssFilePo reqOssFilePo) {
         if (reqOssFilePo == null) {
             throw new FileException(ResultCode.PARAM_ERROR, "初始化参数不能为空");
@@ -256,8 +361,36 @@ public class OssFileServiceS3Impl implements OssFileService {
         if (!StringUtils.hasText(reqOssFilePo.getFileName())) {
             throw new FileException(ResultCode.PARAM_ERROR, "文件名不能为空");
         }
-        if (reqOssFilePo.getPartNum() == null || reqOssFilePo.getPartNum() < 1) {
+        Integer partNum = reqOssFilePo.getPartNum();
+        if (partNum == null || partNum < 1) {
             throw new FileException(ResultCode.PARAM_ERROR, "分片数量必须大于0");
+        }
+        if (partNum > S3_MAX_PART_COUNT) {
+            throw new FileException(ResultCode.FILE_CHUNK_INVALID,
+                    "分片数量超过对象存储上限（最多 " + S3_MAX_PART_COUNT + " 片）- partNum:" + partNum);
+        }
+        Long fileSize = reqOssFilePo.getFileSize();
+        if (fileSize != null && fileSize <= 0) {
+            throw new FileException(ResultCode.PARAM_ERROR, "文件大小必须大于0");
+        }
+        Long partSize = reqOssFilePo.getPartSize();
+        if (partSize != null && partSize <= 0) {
+            throw new FileException(ResultCode.PARAM_ERROR, "分片大小必须大于0");
+        }
+        // 单分片走整体 PUT，不受分片大小/数量一致性约束；仅多分片场景需要满足 S3 协议约束
+        if (partNum > 1) {
+            if (partSize != null && partSize < S3_MIN_PART_SIZE_BYTES) {
+                throw new FileException(ResultCode.FILE_CHUNK_INVALID,
+                        "分片大小不得小于 5MiB（对象存储分片上传约束）- partSize:" + partSize);
+            }
+            if (fileSize != null && partSize != null) {
+                long expectedParts = (fileSize + partSize - 1) / partSize;
+                if (expectedParts != partNum) {
+                    throw new FileException(ResultCode.FILE_CHUNK_INVALID,
+                            "分片数量与文件大小不匹配 - fileSize:" + fileSize + ", partSize:" + partSize
+                                    + ", partNum:" + partNum + ", expected:" + expectedParts);
+                }
+            }
         }
     }
 
@@ -317,20 +450,20 @@ public class OssFileServiceS3Impl implements OssFileService {
      */
     private void discardRejectedUpload(OssFilePo ossFilePo) {
         ossUtils.deleteObjectQuietly(ossFilePo.getBucketName(), ossFilePo.getObjectKey());
-        evictFileCache(ossFilePo.getIdentifier());
+        evictFileCache(ossFilePo);
         try {
-            ossFileRepository.deleteByIdentifier(ossFilePo.getIdentifier());
+            ossFileRepository.deleteByOwnerIdAndIdentifier(ossFilePo.getOwnerId(), ossFilePo.getIdentifier());
         } catch (Exception e) {
             log.warn("删除非法上传记录失败 - identifier:{}, error:{}", ossFilePo.getIdentifier(), e.getMessage());
         }
     }
 
-    private OssFilePo findExistingByIdentifier(String identifier) {
-        if (!StringUtils.hasText(identifier)) {
+    private OssFilePo findExisting(String ownerId, String identifier) {
+        if (!StringUtils.hasText(identifier) || !StringUtils.hasText(ownerId)) {
             return null;
         }
-        OssFilePo ossFilePo = Optional.ofNullable((OssFilePo) redisUtils.get(fileCacheKey(identifier)))
-                .or(() -> ossFileRepository.findByIdentifier(identifier))
+        OssFilePo ossFilePo = Optional.ofNullable((OssFilePo) redisUtils.get(fileCacheKey(ownerId, identifier)))
+                .or(() -> ossFileRepository.findByOwnerIdAndIdentifier(ownerId, identifier))
                 .orElse(null);
         if (ossFilePo != null) {
             saveOssFileToRedis(ossFilePo);
@@ -343,13 +476,13 @@ public class OssFileServiceS3Impl implements OssFileService {
         return ossFilePo;
     }
 
-    private OssFilePo getRequiredFileByIdentifier(String identifier) {
-        return Optional.ofNullable(findExistingByIdentifier(identifier))
+    private OssFilePo getRequiredFile(String ownerId, String identifier) {
+        return Optional.ofNullable(findExisting(ownerId, identifier))
                 .orElseThrow(() -> new FileException(ResultCode.FILE_NOT_FOUND, "文件不存在"));
     }
 
     private void saveOssFileToRedis(OssFilePo ossFilePo) {
-        redisUtils.set(fileCacheKey(ossFilePo.getIdentifier()), ossFilePo, CACHE_TTL_SECONDS);
+        redisUtils.set(fileCacheKey(ossFilePo.getOwnerId(), ossFilePo.getIdentifier()), ossFilePo, CACHE_TTL_SECONDS);
     }
 
     @Scheduled(fixedDelay = 60000, initialDelay = 60000)
@@ -374,7 +507,7 @@ public class OssFileServiceS3Impl implements OssFileService {
 
     private boolean tryPersist(OssFilePo ossFilePo) {
         try {
-            ossFileRepository.findByIdentifier(ossFilePo.getIdentifier())
+            ossFileRepository.findByOwnerIdAndIdentifier(ossFilePo.getOwnerId(), ossFilePo.getIdentifier())
                     .map(OssFilePo::getId)
                     .ifPresent(ossFilePo::setId);
             ossFileRepository.save(ossFilePo);
@@ -414,31 +547,47 @@ public class OssFileServiceS3Impl implements OssFileService {
         } catch (Exception e) {
             log.warn("中止过期分片任务失败 - source:{}, identifier:{}, error:{}", source, ossFilePo.getIdentifier(), e.getMessage());
         }
-        evictFileCache(ossFilePo.getIdentifier());
+        evictFileCache(ossFilePo);
         try {
-            ossFileRepository.deleteByIdentifier(ossFilePo.getIdentifier());
+            ossFileRepository.deleteByOwnerIdAndIdentifier(ossFilePo.getOwnerId(), ossFilePo.getIdentifier());
         } catch (Exception e) {
             log.warn("删除过期分片任务记录失败 - source:{}, identifier:{}, error:{}", source, ossFilePo.getIdentifier(), e.getMessage());
         }
     }
 
-    private boolean tryLockIdentifier(String identifier) {
-        return redisUtils.setIfAbsent(uploadLockKey(identifier), "1", UPLOAD_LOCK_SECONDS);
+    private boolean tryLockUpload(String ownerId, String identifier) {
+        return redisUtils.setIfAbsent(uploadLockKey(ownerId, identifier), "1", UPLOAD_LOCK_SECONDS);
     }
 
-    private void unlockIdentifier(String identifier) {
-        redisUtils.del(uploadLockKey(identifier));
+    private void unlockUpload(String ownerId, String identifier) {
+        redisUtils.del(uploadLockKey(ownerId, identifier));
     }
 
-    private void evictFileCache(String identifier) {
-        redisUtils.del(fileCacheKey(identifier));
+    private boolean tryLockMerge(String ownerId, String identifier) {
+        return redisUtils.setIfAbsent(mergeLockKey(ownerId, identifier), "1", MERGE_LOCK_SECONDS);
     }
 
-    private String fileCacheKey(String identifier) {
-        return FILE_CACHE_KEY_PREFIX + identifier;
+    private void unlockMerge(String ownerId, String identifier) {
+        redisUtils.del(mergeLockKey(ownerId, identifier));
     }
 
-    private String uploadLockKey(String identifier) {
-        return UPLOAD_LOCK_KEY_PREFIX + identifier;
+    private void evictFileCache(OssFilePo ossFilePo) {
+        redisUtils.del(fileCacheKey(ossFilePo.getOwnerId(), ossFilePo.getIdentifier()));
+    }
+
+    private String fileCacheKey(String ownerId, String identifier) {
+        return FILE_CACHE_KEY_PREFIX + normalizeOwner(ownerId) + ":" + identifier;
+    }
+
+    private String uploadLockKey(String ownerId, String identifier) {
+        return UPLOAD_LOCK_KEY_PREFIX + normalizeOwner(ownerId) + ":" + identifier;
+    }
+
+    private String mergeLockKey(String ownerId, String identifier) {
+        return MERGE_LOCK_KEY_PREFIX + normalizeOwner(ownerId) + ":" + identifier;
+    }
+
+    private static String normalizeOwner(String ownerId) {
+        return StringUtils.hasText(ownerId) ? ownerId : "-";
     }
 }

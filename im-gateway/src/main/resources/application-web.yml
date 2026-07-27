@@ -17,7 +17,8 @@ spring:
     sentinel:
       eager: true
       transport:
-        dashboard: @sentinel.dashboard.url@
+        dashboard: ${SENTINEL_DASHBOARD:@sentinel.dashboard.url@}
+        port: ${SENTINEL_TRANSPORT_PORT:8719}
       # 规则持久化：从 Nacos 读取网关限流(gw-flow)与熔断降级(degrade)规则。
       # 对应 dataId 需在 Nacos 用 JSON 数组维护（不存在时规则为空、不影响启动）：
       #   im-gateway-gw-flow-rules  例: [{"resource":"im-message-route","count":2000,"intervalSec":1}]
@@ -65,3 +66,14 @@ lucky:
     gateway:
       route-cache:
         data-id: gateway-routes-web.yml
+    # 灰度 / 金丝雀发布。默认关闭 = 全部走稳定版；灰度实例部署后开启并逐步放量。
+    # 建议托管到 Nacos 配置(im-gateway-${profile}.yml)以便改比例热更、无需重启。
+    gray:
+      enabled: false
+      version: gray            # 须与灰度实例的 LUCKY_GRAY_VERSION 一致
+      gray-header: X-Gray      # 显式定向:带此头(非 false/0)即进灰度,供 QA/内测
+      tag-header: X-Gray-Tag   # 贯穿全链路的标签头,须与 im-starter-logging 的 grayHeader 一致
+      user-header: X-User-Id
+      uid-param: uid           # WS 握手(/im、/live)从查询参数取 uid,使长连接灰度按白名单/比例生效
+      uid-whitelist: []        # 白名单 uid 进灰度(内部员工/种子用户)
+      percentage: 0            # 0~100 按 uid 哈希放量,逐步调大即渐进放量

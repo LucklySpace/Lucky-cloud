@@ -26,6 +26,9 @@ public class OssFileUploadProgress {
     @Schema(description = "文件地址")
     private String path;
 
+    @Schema(description = "病毒扫描状态：PENDING/SCANNING/PASSED/INFECTED/FAILED，null=未开启扫描")
+    private String scanStatus;
+
     @Schema(description = "上传id")
     private String uploadId;
 

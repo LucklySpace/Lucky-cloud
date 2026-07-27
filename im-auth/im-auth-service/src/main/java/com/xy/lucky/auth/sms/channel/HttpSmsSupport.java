@@ -1,0 +1,124 @@
+package com.xy.lucky.auth.sms.channel;
+
+import com.xy.lucky.auth.sms.SmsChannel.SmsChannelException;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+/**
+ * 内置 HTTP 渠道的公共支撑：带超时的 JDK HttpClient + 各服务商签名所需的原语
+ * （percent-encode / HMAC / SHA-256）。集中在此避免每个渠道重复且口径不一。
+ *
+ * <p>刻意不引各厂商 SDK：五家 SDK 的传递依赖体积与版本冲突远大于这几段标准签名代码；
+ * 签名算法均为厂商公开规范，正确性由单测向量锁定。
+ */
+public final class HttpSmsSupport {
+
+    private HttpSmsSupport() {
+    }
+
+    /** 构造带连接超时的 HttpClient（每渠道一个实例复用，连接池由 JDK 管理）。 */
+    public static HttpClient newClient(Duration connectTimeout) {
+        return HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(connectTimeout)
+                .build();
+    }
+
+    /** 发送请求并要求 2xx；非 2xx 时抛异常，消息含状态码与截断的响应体（不含凭证）。 */
+    public static String expect2xx(HttpClient client, HttpRequest request, String channel)
+            throws SmsChannelException {
+        try {
+            HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() / 100 != 2) {
+                throw new SmsChannelException(channel + " HTTP " + response.statusCode()
+                        + ": " + truncate(response.body()));
+            }
+            return response.body();
+        } catch (IOException | InterruptedException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new SmsChannelException(channel + " 请求失败: " + e.getMessage(), e);
+        }
+    }
+
+    /** application/x-www-form-urlencoded 编码。 */
+    public static String formEncode(Map<String, String> form) {
+        return form.entrySet().stream()
+                .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8)
+                        + "=" + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
+                .collect(Collectors.joining("&"));
+    }
+
+    /**
+     * 阿里云 RPC 签名要求的 percent-encode（RFC 3986）：在 URLEncoder 基础上
+     * {@code + → %20}、{@code * → %2A}、{@code %7E → ~}。
+     */
+    public static String aliyunPercentEncode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8)
+                .replace("+", "%20")
+                .replace("*", "%2A")
+                .replace("%7E", "~");
+    }
+
+    public static String hmacSha1Base64(String secret, String data) {
+        return Base64.getEncoder().encodeToString(hmac("HmacSHA1",
+                secret.getBytes(StandardCharsets.UTF_8), data));
+    }
+
+    public static byte[] hmacSha256(byte[] key, String data) {
+        return hmac("HmacSHA256", key, data);
+    }
+
+    public static String sha256Hex(String data) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(data.getBytes(StandardCharsets.UTF_8));
+            return toHex(digest);
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 不可用", e);
+        }
+    }
+
+    public static String toHex(byte[] bytes) {
+        StringBuilder sb = new StringBuilder(bytes.length * 2);
+        for (byte b : bytes) {
+            sb.append(Character.forDigit((b >> 4) & 0xF, 16)).append(Character.forDigit(b & 0xF, 16));
+        }
+        return sb.toString();
+    }
+
+    public static HttpRequest.Builder request(String url, Duration readTimeout) {
+        return HttpRequest.newBuilder(URI.create(url)).timeout(readTimeout);
+    }
+
+    private static byte[] hmac(String algorithm, byte[] key, String data) {
+        try {
+            Mac mac = Mac.getInstance(algorithm);
+            mac.init(new SecretKeySpec(key, algorithm));
+            return mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            throw new IllegalStateException(algorithm + " 计算失败", e);
+        }
+    }
+
+    private static String truncate(String body) {
+        if (body == null) {
+            return "";
+        }
+        return body.length() <= 300 ? body : body.substring(0, 300) + "...";
+    }
+}

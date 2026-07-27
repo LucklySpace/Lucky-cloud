@@ -40,17 +40,11 @@ public class LocationController {
      * @return 用户ID
      */
     private String getCurrentUserId() {
-        try {
-            Object principal = "";
-            if (principal instanceof String) {
-                return (String) principal;
-            }
-            // 兼容其他类型的 Principal，视具体 Auth 实现而定
-            return principal.toString();
-        } catch (Exception e) {
-            log.warn("从上下文获取当前用户失败", e);
+        // 网关认证注入 X-User-Id → im-starter-logging TraceIdFilter 写入 MDC(修复:此前为占位实现恒返回空串)
+        String userId = org.slf4j.MDC.get("userId");
+        if (userId != null && !userId.isBlank()) {
+            return userId;
         }
-        // 这里抛出异常会被全局异常处理器捕获，建议使用自定义业务异常
         throw new LbsException(ResultCode.LBS_CONTEXT_INVALID, "用户未认证或上下文为空");
     }
 

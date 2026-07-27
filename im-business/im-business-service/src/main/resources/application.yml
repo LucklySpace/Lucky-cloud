@@ -30,7 +30,29 @@ spring:
     sentinel:
       eager: true
       transport:
-        dashboard: @sentinel.dashboard.url@
+        dashboard: ${SENTINEL_DASHBOARD:@sentinel.dashboard.url@}
+        port: ${SENTINEL_TRANSPORT_PORT:8719}
+      datasource:
+        flow:
+          nacos:
+            server-addr: @nacos.config.server-addr@
+            username: @nacos.discovery.username@
+            password: @nacos.discovery.password@
+            namespace: @nacos.config.namespace@
+            group-id: @nacos.config.group@
+            data-id: ${spring.application.name}-flow-rules
+            data-type: json
+            rule-type: flow
+        degrade:
+          nacos:
+            server-addr: @nacos.config.server-addr@
+            username: @nacos.discovery.username@
+            password: @nacos.discovery.password@
+            namespace: @nacos.config.namespace@
+            group-id: @nacos.config.group@
+            data-id: ${spring.application.name}-degrade-rules
+            data-type: json
+            rule-type: degrade
     nacos:
       discovery: # 服务注册发现
         server-addr: @nacos.config.server-addr@
@@ -38,6 +60,9 @@ spring:
         password: @nacos.discovery.password@
         namespace: @nacos.discovery.namespace@
         group: @nacos.discovery.group@
+        metadata:
+          # 灰度/金丝雀泳道标记，供网关按实例元数据筛选；默认空=稳定版
+          gray-version: ${LUCKY_GRAY_VERSION:}
       config: # 配置中心
         enabled: true
         import-check:

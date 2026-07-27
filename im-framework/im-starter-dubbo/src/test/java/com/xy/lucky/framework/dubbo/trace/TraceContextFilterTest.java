@@ -27,12 +27,15 @@ class TraceContextFilterTest {
     void exportsPresentMdcContextToAttachments() {
         MDC.put("traceId", "t1");
         MDC.put("userId", "u1");
+        MDC.put("grayTag", "gray");
         Invocation invocation = mock(Invocation.class);
 
         TraceContextFilter.exportToAttachments(invocation);
 
         verify(invocation).setAttachment("traceId", "t1");
         verify(invocation).setAttachment("userId", "u1");
+        // 灰度标签随 RPC 透传:provider 侧回填 MDC 后，多跳 RPC 由 GrayTagRoutingFilter 继续标签路由
+        verify(invocation).setAttachment("grayTag", "gray");
         verify(invocation, never()).setAttachment(eq("spanId"), any());
     }
 

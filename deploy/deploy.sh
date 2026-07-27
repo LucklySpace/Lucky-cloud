@@ -15,6 +15,7 @@ Actions:
   up              Start Docker infrastructure and initialize PostgreSQL data volume (default)
   infra           Start infrastructure only
   kafka           Start Kafka only and initialize IM topics
+  sentinel        Start Sentinel Dashboard only
   config          Publish Nacos config only
   status          Show compose service status
   logs            Follow compose logs
@@ -60,7 +61,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "${ACTION}" in
-  up|infra|kafka|config|status|logs|down) ;;
+  up|infra|kafka|sentinel|config|status|logs|down) ;;
   *)
     echo "Unsupported action: ${ACTION}" >&2
     usage >&2
@@ -132,9 +133,24 @@ wait_kafka() {
   return 1
 }
 
+prepare_sentinel_dashboard() {
+  local version="${SENTINEL_DASHBOARD_VERSION:-1.8.8}"
+  local jar_path="${SCRIPT_DIR}/sentinel/sentinel-dashboard-${version}.jar"
+  local url="https://github.com/alibaba/Sentinel/releases/download/${version}/sentinel-dashboard-${version}.jar"
+
+  if [[ -f "${jar_path}" ]]; then
+    return 0
+  fi
+
+  mkdir -p "${SCRIPT_DIR}/sentinel"
+  echo "Downloading Sentinel Dashboard ${version}..."
+  curl -fL --retry 3 --retry-delay 2 -o "${jar_path}" "${url}"
+}
+
 start_infra() {
   echo "Starting infrastructure..."
-  compose up -d redis postgres minio nacos rabbitmq kafka
+  prepare_sentinel_dashboard
+  compose up -d redis postgres minio nsfw nacos sentinel-dashboard rabbitmq kafka livekit
   wait_http "Nacos" "http://127.0.0.1:8080/v3/console/health/readiness" 90
   wait_kafka 90
   compose up kafka-init
@@ -145,6 +161,12 @@ start_kafka() {
   compose up -d kafka
   wait_kafka 90
   compose up kafka-init
+}
+
+start_sentinel() {
+  echo "Starting Sentinel Dashboard..."
+  prepare_sentinel_dashboard
+  compose up -d sentinel-dashboard
 }
 
 publish_config() {
@@ -167,6 +189,10 @@ case "${ACTION}" in
   kafka)
     start_kafka
     compose ps kafka kafka-init
+    ;;
+  sentinel)
+    start_sentinel
+    compose ps sentinel-dashboard
     ;;
   config)
     publish_config

@@ -46,7 +46,11 @@ public final class JacksonUtil {
      */
     private static final PolymorphicTypeValidator POLYMORPHIC_TYPE_VALIDATOR = BasicPolymorphicTypeValidator.builder()
             .allowIfSubType("com.xy.lucky.")
-            .allowIfSubType("java.")
+            // 收窄至 DTO 字段实际会用到的 JDK 子包，而非放行整个 java.*（已知 gadget 均在此范围外）
+            .allowIfSubType("java.util.")
+            .allowIfSubType("java.lang.")
+            .allowIfSubType("java.time.")
+            .allowIfSubType("java.math.")
             .allowIfSubTypeIsArray()
             .build();
 

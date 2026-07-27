@@ -41,7 +41,9 @@ spring:
     password: ${DB_PASSWORD:123456} # 数据库密码（prod 走 env 注入真实口令）
   jpa:
     hibernate:
-      ddl-auto: validate  # prod 只校验 schema、不自动改表；建表统一走 deploy/sql 迁移
+      # 外围服务：deploy/sql 暂无其建表迁移，保留「只增不改」的 auto-DDL 以免启动即崩；
+      # 待用 Hibernate schema-export 生成 DDL 并入 deploy/sql 后，再改回 validate（核心业务库不受此影响，已迁移管理）。
+      ddl-auto: update
     show-sql: false
     database-platform: org.hibernate.dialect.PostgreSQLDialect
   data:

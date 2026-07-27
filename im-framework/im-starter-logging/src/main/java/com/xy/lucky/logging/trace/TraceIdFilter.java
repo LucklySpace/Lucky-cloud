@@ -17,10 +17,12 @@ public class TraceIdFilter implements Filter {
     private String spanHeader = "X-Span-Id";
     private String requestHeader = "X-Request-Id";
     private String userHeader = "X-User-Id";
+    private String grayHeader = "X-Gray-Tag";
     private String mdcTraceKey = "traceId";
     private String mdcSpanKey = "spanId";
     private String mdcRequestKey = "requestId";
     private String mdcUserKey = "userId";
+    private String mdcGrayKey = "grayTag";
     private boolean requestLogEnabled = true;
     private double requestLogSampleRate = 0.01D;
     private long slowRequestThresholdMs = 1000L;
@@ -52,8 +54,19 @@ public class TraceIdFilter implements Filter {
                          String mdcTraceKey, String mdcSpanKey, String mdcRequestKey, String mdcUserKey,
                          boolean requestLogEnabled, double requestLogSampleRate,
                          long slowRequestThresholdMs, int maxUserAgentLength) {
+        this(traceHeader, spanHeader, requestHeader, userHeader, null, mdcTraceKey, mdcSpanKey,
+                mdcRequestKey, mdcUserKey, null, requestLogEnabled, requestLogSampleRate,
+                slowRequestThresholdMs, maxUserAgentLength);
+    }
+
+    public TraceIdFilter(String traceHeader, String spanHeader, String requestHeader, String userHeader, String grayHeader,
+                         String mdcTraceKey, String mdcSpanKey, String mdcRequestKey, String mdcUserKey, String mdcGrayKey,
+                         boolean requestLogEnabled, double requestLogSampleRate,
+                         long slowRequestThresholdMs, int maxUserAgentLength) {
         this(traceHeader, spanHeader, requestHeader, userHeader,
                 mdcTraceKey, mdcSpanKey, mdcRequestKey, mdcUserKey);
+        if (grayHeader != null && !grayHeader.isBlank()) this.grayHeader = grayHeader;
+        if (mdcGrayKey != null && !mdcGrayKey.isBlank()) this.mdcGrayKey = mdcGrayKey;
         this.requestLogEnabled = requestLogEnabled;
         this.requestLogSampleRate = normalizeSampleRate(requestLogSampleRate);
         this.slowRequestThresholdMs = Math.max(0L, slowRequestThresholdMs);
@@ -66,18 +79,22 @@ public class TraceIdFilter implements Filter {
         String sh = filterConfig.getInitParameter("spanHeader");
         String rh = filterConfig.getInitParameter("requestHeader");
         String uh = filterConfig.getInitParameter("userHeader");
+        String gh = filterConfig.getInitParameter("grayHeader");
         String tk = filterConfig.getInitParameter("mdcTraceKey");
         String sk = filterConfig.getInitParameter("mdcSpanKey");
         String rk = filterConfig.getInitParameter("mdcRequestKey");
         String uk = filterConfig.getInitParameter("mdcUserKey");
+        String gk = filterConfig.getInitParameter("mdcGrayKey");
         if (th != null && !th.isBlank()) traceHeader = th;
         if (sh != null && !sh.isBlank()) spanHeader = sh;
         if (rh != null && !rh.isBlank()) requestHeader = rh;
         if (uh != null && !uh.isBlank()) userHeader = uh;
+        if (gh != null && !gh.isBlank()) grayHeader = gh;
         if (tk != null && !tk.isBlank()) mdcTraceKey = tk;
         if (sk != null && !sk.isBlank()) mdcSpanKey = sk;
         if (rk != null && !rk.isBlank()) mdcRequestKey = rk;
         if (uk != null && !uk.isBlank()) mdcUserKey = uk;
+        if (gk != null && !gk.isBlank()) mdcGrayKey = gk;
     }
 
     @Override
@@ -91,6 +108,11 @@ public class TraceIdFilter implements Filter {
         String userId = req.getHeader(userHeader);
         if (userId != null && !userId.isBlank()) {
             MDC.put(mdcUserKey, userId);
+        }
+        // 灰度标签仅透传（网关已据规则决策并注入 X-Gray-Tag），未命中时不写，保持稳定链路无标签
+        String grayTag = req.getHeader(grayHeader);
+        if (grayTag != null && !grayTag.isBlank()) {
+            MDC.put(mdcGrayKey, grayTag);
         }
         long start = System.nanoTime();
         try {
@@ -118,6 +140,7 @@ public class TraceIdFilter implements Filter {
             MDC.remove(mdcSpanKey);
             MDC.remove(mdcRequestKey);
             MDC.remove(mdcUserKey);
+            MDC.remove(mdcGrayKey);
         }
     }
 

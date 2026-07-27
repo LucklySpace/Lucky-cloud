@@ -5,6 +5,8 @@ import com.xy.lucky.oss.domain.mapper.FileVoMapper;
 import com.xy.lucky.oss.domain.po.OssFileImagePo;
 import com.xy.lucky.oss.repository.OssFileImageRepository;
 import com.xy.lucky.oss.repository.OssFileRepository;
+import com.xy.lucky.oss.review.ImageContentReviewService;
+import com.xy.lucky.oss.review.ImageReviewResult;
 import com.xy.lucky.oss.util.FileTypeDetector;
 import com.xy.lucky.oss.util.MD5Utils;
 import com.xy.lucky.oss.util.OssUtils;
@@ -48,6 +50,8 @@ class OssFileMediaServiceS3ImplTest {
     private RedisUtils redisUtils;
     @Mock
     private FileTypeDetector fileTypeDetector;
+    @Mock
+    private ImageContentReviewService imageContentReviewService;
 
     private OssFileMediaServiceS3Impl service;
 
@@ -65,6 +69,7 @@ class OssFileMediaServiceS3ImplTest {
         ReflectionTestUtils.setField(service, "redisUtils", redisUtils);
         ReflectionTestUtils.setField(service, "executor", executor);
         ReflectionTestUtils.setField(service, "fileTypeDetector", fileTypeDetector);
+        ReflectionTestUtils.setField(service, "imageContentReviewService", imageContentReviewService);
         ReflectionTestUtils.setField(service, "imageProcessingStrategyMap", Map.of());
     }
 
@@ -75,6 +80,7 @@ class OssFileMediaServiceS3ImplTest {
         String identifier = MD5Utils.getMD5(file);
 
         when(ossFileImageRepository.findByIdentifier(identifier)).thenReturn(Optional.empty());
+        when(imageContentReviewService.review(any(), any(), any())).thenReturn(ImageReviewResult.skipped());
         when(fileTypeDetector.detect(file)).thenReturn(new FileTypeDetector.DetectedFileType("image/png", "png", "image"));
         when(ossUtils.getOrCreateBucketByAvatar()).thenReturn("avatar-bucket");
         when(ossFileImageRepository.save(any(OssFileImagePo.class))).thenAnswer(invocation -> invocation.getArgument(0));

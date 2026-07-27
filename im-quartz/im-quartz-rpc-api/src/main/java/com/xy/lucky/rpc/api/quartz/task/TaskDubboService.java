@@ -1,8 +1,10 @@
 package com.xy.lucky.rpc.api.quartz.task;
 
 import com.xy.lucky.rpc.api.quartz.dto.TaskInfoDto;
+import com.xy.lucky.rpc.api.quartz.dto.TaskLogQueryDto;
 import com.xy.lucky.rpc.api.quartz.dto.TaskQueryDto;
 import com.xy.lucky.rpc.api.quartz.vo.TaskInfoVo;
+import com.xy.lucky.rpc.api.quartz.vo.TaskLogVo;
 import org.apache.dubbo.common.constants.LoadbalanceRules;
 import org.apache.dubbo.config.annotation.DubboService;
 
@@ -121,6 +123,21 @@ public interface TaskDubboService {
      * @return 是否成功
      */
     Boolean pauseTask(Long id);
+
+    /**
+     * 任务总数(与 findByPage 同条件,补齐分页契约的 total)。
+     */
+    Long countByQuery(TaskQueryDto queryDto);
+
+    /**
+     * 执行日志分页。
+     */
+    List<TaskLogVo> findLogsByPage(TaskLogQueryDto queryDto);
+
+    /**
+     * 执行日志总数(与 findLogsByPage 同条件)。
+     */
+    Long countLogs(TaskLogQueryDto queryDto);
 
     /**
      * 恢复任务

@@ -27,8 +27,11 @@ public class FileUploadProgressVo implements Serializable {
     @Schema(description = "是否已完成上传 （是否已经合并分片）,1是 0否")
     private Integer isFinish;
 
-    @Schema(description = "文件地址")
+    @Schema(description = "文件地址（扫描未通过时为空）")
     private String path;
+
+    @Schema(description = "病毒扫描状态：PENDING/SCANNING/PASSED/INFECTED/FAILED，null=未开启扫描")
+    private String scanStatus;
 
     @Schema(description = "上传id")
     private String uploadId;

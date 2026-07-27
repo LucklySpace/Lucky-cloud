@@ -141,11 +141,14 @@ render_file() {
     return
   fi
   perl -Mstrict -Mwarnings -pe '
-    s/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::([^}]*))?\}/
+    my $round = 0;
+    while (s/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::([^{}]*))?\}/
       exists $ENV{$1} && $ENV{$1} ne "" ? $ENV{$1} :
       defined $2 ? $2 :
       die "Missing required env var: $1\n"
-    /gex
+    /gex) {
+      die "Too many placeholder render rounds\n" if ++$round > 20;
+    }
   ' "${src}" > "${dst}"
 }
 
@@ -199,6 +202,7 @@ publish_config() {
   local file="$1"
   local data_id="$2"
   local token="$3"
+  local type="${4:-yaml}"
   local response http_code response_file
   response_file="${TMP_DIR}/response-${data_id}.txt"
 
@@ -209,7 +213,7 @@ publish_config() {
     -X POST "$(nacos_url 'cs/configs')"
     -d "dataId=${data_id}"
     -d "group=${GROUP}"
-    -d "type=yaml"
+    -d "type=${type}"
     --data-urlencode "content@${file}"
   )
   if [[ -n "${NAMESPACE}" ]]; then
@@ -269,5 +273,27 @@ for src in "${CONFIG_FILES[@]}"; do
   fi
   publish_config "${rendered}" "${data_id}" "${TOKEN}"
 done
+
+# JSON 配置（如 Sentinel 网关流控/熔断规则）：dataId = 文件名去掉 .json、type=json，
+# 与 Sentinel 数据源约定一致（im-gateway-gw-flow-rules.json -> dataId im-gateway-gw-flow-rules）。
+while IFS= read -r src; do
+  data_id="$(basename "${src}" .json)"
+  rendered="${TMP_DIR}/${data_id}.json"
+  render_file "${src}" "${rendered}"
+
+  if grep -nE '\$\{[A-Za-z_][A-Za-z0-9_]*(:[^}]*)?\}' "${rendered}" >/dev/null; then
+    echo "Unresolved placeholders remain in ${data_id}:" >&2
+    grep -nE '\$\{[A-Za-z_][A-Za-z0-9_]*(:[^}]*)?\}' "${rendered}" >&2
+    exit 1
+  fi
+
+  checksum="$(shasum -a 256 "${rendered}" | awk '{print $1}')"
+  echo "  -> ${data_id} (json) sha256=${checksum:0:12}"
+  if [[ "${DRY_RUN}" == "true" ]]; then
+    sed 's/^/     /' "${rendered}"
+    continue
+  fi
+  publish_config "${rendered}" "${data_id}" "${TOKEN}" "json"
+done < <(find "${CONFIG_DIR}" -maxdepth 1 -type f -name '*.json' | sort)
 
 echo "Nacos config deploy finished."

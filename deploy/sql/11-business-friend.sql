@@ -330,5 +330,3 @@ CREATE TRIGGER "trg_im_friend_relation_ext_set_update_time" BEFORE UPDATE ON "pu
 -- Primary Key structure for table im_friend_relation_ext
 -- ----------------------------
 ALTER TABLE "public"."im_friend_relation_ext" ADD CONSTRAINT "pk_im_friend_relation_ext" PRIMARY KEY ("id");
-COMMENT ON CONSTRAINT "fk_im_friend_relation_friend" ON "public"."im_friend_relation" IS '好友关系指向好友用户外键';
-COMMENT ON CONSTRAINT "fk_im_friend_relation_user" ON "public"."im_friend_relation" IS '好友关系归属用户外键';

@@ -1,16 +1,18 @@
 # 🍀 Lucky-Cloud - 高性能即时通讯服务端
 
 [![Java](https://img.shields.io/badge/Java-21-orange.svg)](https://www.oracle.com/java/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2.4-green.svg)](https://spring.io/projects/spring-boot)
-[![Spring Cloud Alibaba](https://img.shields.io/badge/Spring%20Cloud%20Alibaba-2023.0.0.0-RC1-blue.svg)](https://github.com/alibaba/spring-cloud-alibaba)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.9-green.svg)](https://spring.io/projects/spring-boot)
+[![Spring Cloud Alibaba](https://img.shields.io/badge/Spring%20Cloud%20Alibaba-2025.0.0.0-blue.svg)](https://github.com/alibaba/spring-cloud-alibaba)
+[![Dubbo](https://img.shields.io/badge/Apache%20Dubbo-3.3.6-blueviolet.svg)](https://dubbo.apache.org/)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 简体中文 | [English](README_EN.md)
 
 ## 📖 项目简介
 
-Lucky-Cloud 是一个基于 **Spring Cloud Alibaba + Spring Boot 3**
-构建的高性能、高可用的即时通讯服务端系统。本系统采用微服务架构设计，支持大规模用户并发连接，提供完整的即时通讯解决方案，包括消息推送、音视频通话、文件传输等核心功能。
+Lucky-Cloud 是一个基于 **Spring Cloud Alibaba + Spring Boot 3** 构建的高性能、高可用即时通讯服务端。
+微服务架构设计，支持大规模长连接并发，提供完整的 IM 解决方案：可靠消息投递、音视频通话、定位与实时位置共享、
+文件传输、多渠道短信、灰度发布与管理后台。配套 [Tauri 桌面端](../lucky-client) 与 [Flutter 移动端](../lucky-mobile)，三端同源。
 
 ## ✨ 核心特性
 
@@ -24,33 +26,37 @@ Lucky-Cloud 是一个基于 **Spring Cloud Alibaba + Spring Boot 3**
 - **Apache Seata**: 分布式事务管理
 - **Google ProtoBuf**: 高效序列化协议
 - **Netty**: 基于Netty的异步网络通信框架
-- **RabbitMQ**: 集成消息队列，支持高可用、高吞吐量
+- **Kafka / RabbitMQ**: 双 MQ 支持（默认 Kafka），上行分区亲和保证会话内有序
 - **MinIO**: 集成对象存储，支持文件上传、下载、管理
 - **微服务架构**: 模块化设计，支持独立部署和扩展
-- **高并发支持**: 基于WebSocket的长连接管理，支持亿万级并发
+- **高并发支持**: 基于 WebSocket 的长连接管理，消息表 256 分片水平扩展
 
 ### 💬 通讯功能
 
-- **即时消息**: 支持文本、图片、语音、视频、文件等多种消息类型
-- **群组聊天**: 完整的群组管理，支持群聊头像自动生成
-- **音视频通话**: WebRTC + SRS 技术，支持一对一和群组通话
-- **消息推送**: 实时消息推送，支持离线消息存储
-- **文件传输**: 基于MinIO的文件存储和管理
+- **即时消息**: 文本、图片、语音、视频、文件、表情包；引用回复、@提及、撤回重编辑、合并转发
+- **群组聊天**: 完整的群组管理与成员策略（禁言/媒体权限运行时生效），群聊头像自动生成
+- **音视频通话**: LiveKit 媒体引擎 + 服务端权威呼叫状态机（振铃回执 / callId+seq 防乱序）
+- **定位与地图**: 位置消息（地图选点 / 静态图）与多人实时位置共享；高德主 + OSM 兜底，密钥不下发客户端
+- **可靠投递**: 上行确认门控 + 下行 outbox 补投 + 离线消息，会话内严格有序，不丢不重不乱
+- **消息推送**: APNs / FCM / 厂商通道离线推送
+- **文件传输**: 基于 MinIO 的分片上传、秒传与病毒扫描门控
 
 ### 🔒 安全特性
 
-- **身份认证**: JWT Token 认证机制
+- **身份认证**: JWT 双令牌 + 令牌版本批量失效；异地/新设备登录二次验证（短信挑战）
 - **密码加密**: RSA 非对称加密，确保传输安全
-- **权限控制**: 细粒度的功能权限管理
-- **数据安全**: 敏感数据加密存储
+- **人机对抗**: 滑块验证码 + 多维限流（手机号/IP/设备）+ DDoS 分层防御
+- **短信服务**: 多渠道路由与故障转移（阿里云/腾讯云/Twilio/Vonage），后台热配置
+- **内容安全**: 敏感词过滤（DFA + Redis 词库热更）、图片 NSFW 审查
+- **权限控制**: 管理后台 RBAC 细粒度权限，用户禁用运行时生效
 
 ### 🎯 系统特性
 
-- **高可用性**: 服务注册发现、负载均衡、熔断降级
-- **可扩展性**: 水平扩展，支持动态扩容
-- **监控告警**: 集成Sentinel，实时监控系统状态
-- **配置管理**: 动态配置，支持热更新
-- **动态数据源**: 支持动态添加、移除、切换数据源，支持健康检查
+- **灰度发布**: 端到端金丝雀——灰度标签贯穿网关负载均衡与多跳 Dubbo RPC，白名单/比例放量，无灰度实例自动回退
+- **高可用性**: 服务注册发现、负载均衡、熔断降级；长连接按用户 HRW 定向路由
+- **可扩展性**: 消息表 256 分片、上行分区亲和、块式发号，支持动态扩容
+- **可观测性**: traceId 跨 HTTP/Dubbo 全链路透传，Prometheus 指标集中暴露，告警 webhook 外呼
+- **配置管理**: Nacos 动态配置 + 业务库 im_config 运行时配置（管理后台可视化，Redis 快照秒级下发）
 
 ## 🏗️ 系统架构
 
@@ -74,43 +80,53 @@ Lucky-Cloud 是一个基于 **Spring Cloud Alibaba + Spring Boot 3**
 
 ### 3. im-connect - 连接服务 (端口: 19000-19002)
 
-**功能**: WebSocket长连接管理和消息推送
+**功能**: WebSocket 长连接管理和消息推送
 
 - 管理客户端长连接，支持心跳机制
-- 通过RabbitMQ接收消息并推送给用户
-- 支持多实例部署，自动负载均衡
-- 增加连接限流与消息速率限制、监控与日志、虚拟线程优化
+- 通过 Kafka（默认）/ RabbitMQ 接收下行消息并推送给用户
+- 支持多实例部署，用户按 HRW 定向路由 + broker 亲和
+- 连接限流与消息速率限制、监控与日志、虚拟线程优化
 
-### 4. im-chat - 业务服务 (端口: 8085)
+### 4. im-message - 消息服务 (端口: 8083)
 
-**功能**: 核心业务逻辑处理
+**功能**: 消息链路核心
 
-- 消息发送、接收、存储和查询
-- 群组管理、文件上传、群聊头像生成
-- 消息分发到对应的im-connect服务
-- 基于Redisson与Redis的并发锁与热点缓存优化
+- 上行消费（分区亲和保序）、序号发放、outbox 可靠投递与补投
+- 群发送策略门控（禁言/媒体权限/@全体）、敏感词过滤、用户禁用拦截
+- 离线消息存储与多端同步
 
-### 5. 模块总览
+### 5. im-business - 业务服务 (端口: 8085)
 
+**功能**: 社交业务逻辑
+
+- 好友关系、群组管理、会话管理、群聊头像生成
+- 通知编排（NotificationCenter）
+- 基于 Redisson 与 Redis 的并发锁与热点缓存优化
+
+### 6. 模块总览
+
+- `im-live`（端口: 19100 WebSocket）: 音视频信令服务（Netty WS + LiveKit 媒体，服务端权威呼叫状态机）
+- `im-lbs`: 定位服务（位置上报/附近搜索、地图数据 SPI：高德主/OSM 兜底、静态图代理、实时位置共享房间）
+- `im-push`: 离线推送服务（APNs / FCM / 厂商通道）
+- `im-system`（端口: 18088）: 管理后台（用户/群组/内容/风控/发布/运行时配置 im_config，双数据源）
+- `im-oss`（端口: 8087）: MinIO 文件服务，分片上传、秒传、断点续传、图像压缩/缩略图/水印、NSFW 审查、病毒扫描门控
+- `im-platform`（端口: 8090）: 应用更新与短链服务，版本检查与预签名下载、Bloom 去重 + Caffeine LRU + Redis 短链缓存
+- `im-leaf`（端口: 8086）: 分布式 ID 服务（Segment、Snowflake、UID、UUID），支持 Nacos 工作 ID 分配
+- `im-database`（端口: 8100）: 数据访问服务（Dubbo 统一出入口，256 分片路由）
 - `im-ai`（端口: 8088）: AI 服务（对话、嵌入、Prompt 管理、工具调用）
-- `im-oss`（端口: 8087）: MinIO 文件服务，支持分片上传、断点续传、图像压缩/缩略图/水印、nsfw图片审查
-- `im-platform`（端口: 8090）: 应用更新与短链服务（应用更新与短链），支持版本检查与预签名下载、Bloom去重 + Caffeine LRU +
-  Redis短链缓存
-- `im-leaf`（端口: 8086）: 分布式ID服务（Segment、Snowflake、UID、UUID），支持Nacos工作ID分配
-- `im-database`（端口: 8100）: 数据库初始化与元数据服务
-- `im-meet`（端口: 19100 WebSocket）: 实时会话服务（Netty WS）
 - `im-analysis`（端口: 8089）: 文本分析服务（HanLP 分词、关键词、依存句法）
-- `im-proxy`: 代理配置管理（Nginx 模板），辅助WebSocket代理与负载
-- `im-framework`: 基础框架聚合（core/domain/common/crypto/spring/grpc/security/mq 等）
+- `im-quartz`: 定时任务调度
+- `im-logging`: 日志采集与查询
+- `im-framework`: 基础框架聚合（starter：core/general/logging/dubbo/redis/mq/security/crypto/sensitive 等）
 
 ## 🔄 消息流转
 
 ```
 用户发送消息流程:
-1. 客户端 → im-gateway → im-chat
-2. im-chat 处理业务逻辑
-3. im-chat → RabbitMQ → im-connect
-4. im-connect → 用户长连接 → 客户端
+1. 客户端 → WebSocket(im-connect) 上行 → Kafka 分区(会话亲和)
+2. im-message 消费、发号、落库(outbox)
+3. im-message → Kafka 下行 topic → 目标用户所在 im-connect
+4. im-connect → 用户长连接 → 客户端(ACK 确认,失败补投)
 
 长连接管理流程:
 1. 客户端通过im-gateway建立WebSocket连接
@@ -121,9 +137,9 @@ Lucky-Cloud 是一个基于 **Spring Cloud Alibaba + Spring Boot 3**
 
 ## 🔄 端到端消息流程（详细步骤）
 
-客户端 → im-gateway → im-chat → RabbitMQ → im-connect → 客户端
+客户端 → im-connect → Kafka → im-message → Kafka → im-connect → 客户端
 
-### 发送方（im-chat）
+### 发送方（im-message）
 
 1. **构造消息 DTO**（含 `messageId` — 全局唯一，建议 Snowflake 或 UUID；`messageTempId` 仅客户端使用）。
 2. **持久化消息 + 写 outbox（同一事务）**：
@@ -135,7 +151,7 @@ Lucky-Cloud 是一个基于 **Spring Cloud Alibaba + Spring Boot 3**
     - 若 publish 失败或无确认，保持 outbox 状态为 `PENDING`，后台任务会重试（见下）。
 5. **后台补偿任务**：周期性扫描 `outbox` 状态为 `PENDING/FAILED` 的记录，重试 publish，或人工介入。
 
-### Broker（RabbitMQ）配置要点
+### Broker（Kafka 默认 / RabbitMQ 可选）配置要点
 
 - 交换机/队列都设置为 **durable**
 - 发布消息时设置 `persistent=true`
@@ -152,7 +168,7 @@ Lucky-Cloud 是一个基于 **Spring Cloud Alibaba + Spring Boot 3**
 3. **路由到客户端**：找到用户对应的 WebSocket 连接（从 Redis 注册表），将消息发送到客户端
 4. **等待客户端 ACK（可选但强烈建议）**：
     - 客户端收到后返回 `DELIVERY_ACK(messageId)` 给 im-connect
-    - im-connect 更新 DB（或通过 RPC/HTTP 回调 im-chat）把消息状态标为 `DELIVERED`
+    - im-connect 更新 DB（或通过 RPC 回调 im-message）把消息状态标为 `DELIVERED`
     - 若客户端未 ACK，im-connect 可重试若干次后将状态设为 `UNDELIVERED` 并进入重试策略/告警
 
 ### 客户端
@@ -173,10 +189,11 @@ Lucky-Cloud 是一个基于 **Spring Cloud Alibaba + Spring Boot 3**
 ### 中间件服务
 
 - **Nacos**: 服务注册发现、配置管理
-- **Redis**: 缓存、会话管理
-- **RabbitMQ**: 消息队列、异步通信
+- **PostgreSQL**: 主存储（消息表 256 分片）
+- **Redis**: 缓存、会话路由、运行时配置快照
+- **Kafka / RabbitMQ**: 消息队列、上行下行链路
 - **MinIO**: 对象存储、文件管理
-- **SRS**: 流媒体服务、WebRTC支持
+- **LiveKit**: 音视频媒体引擎（SFU）
 
 ### 部署环境
 
@@ -212,7 +229,7 @@ rabbitmq-plugins enable rabbitmq_management
 # 启动 MinIO
 docker run -p 9000:9000 -p 9090:9090 --name minio -d --restart=always -e "MINIO_ROOT_USER=${MINIO_ROOT_USER}" -e "MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD}" -v /root/minio/data:/data -v /root/minio/config:/root/.minio minio/minio server /data --console-address ":9090" --address ":9000"
 
-# 启动 SRS (注意: CANDIDATE必须设置为物理机IP)
+# 启动 LiveKit (音视频媒体)
 docker run -it -p 1935:1935 -p 1985:1985 -p 8080:8080 -p 1990:1990 -p 8088:8088 --env CANDIDATE=192.168.1.9 -p 8000:8000/udp registry.cn-hangzhou.aliyuncs.com/ossrs/srs:6.0-d2
 
 # 启动 PostgreSQL
@@ -249,10 +266,9 @@ minio:
   secretKey: ${MINIO_SECRET_KEY}
   bucket: im-files
 
-# SRS配置
-srs:
-  webrtc: http://localhost:8080
-  rtmp: rtmp://localhost:1935
+# LiveKit 配置(音视频媒体)
+livekit:
+  server-url: ws://localhost:7880
 ```
 
 ### 3. 启动应用服务
@@ -264,7 +280,7 @@ srs:
 ```bash
 1. im-database (端口：8086)
 2. im-auth (端口: 8084)
-3. im-chat (端口: 8085)
+3. im-message (端口: 8083) / im-business (端口: 8085)
 4. im-connect (端口: 19000-19002)
 5. im-gateway (端口: 9191)
 6. im-oss (端口: 8087)
@@ -286,7 +302,8 @@ deploy-all.bat
 
 - **网关服务**: http://localhost:9191
 - **认证服务**: http://localhost:8084
-- **业务服务（im-chat）**: http://localhost:8085
+- **消息服务（im-message）**: http://localhost:8083
+- **业务服务（im-business）**: http://localhost:8085
 - **文件服务（im-oss）**: http://localhost:8087
 - **ID服务**: http://localhost:8086
 - **AI服务**: http://localhost:8088
@@ -295,10 +312,10 @@ deploy-all.bat
 - **Nacos控制台**: http://localhost:8848/nacos (账号: nacos/nacos)
 - **RabbitMQ管理**: http://localhost:15672 (账号: guest/guest)
 - **MinIO控制台**: http://localhost:9090 (账号: minioadmin/minioadmin)
-- **SRS服务**: http://localhost:8080
+- **LiveKit 媒体**: ws://localhost:7880
 - **PostgreSQL**: localhost:35432
 - **连接服务 WebSocket**: ws://localhost:19000/im、ws://localhost:19001/im、ws://localhost:19002/im
-- **实时会话 WebSocket**: ws://localhost:19100
+- **音视频信令 WebSocket（im-live）**: ws://localhost:19100/live
 
 ## 🔧 开发指南
 
@@ -308,14 +325,17 @@ deploy-all.bat
 ├── im-gateway/          # 网关服务
 ├── im-auth/             # 认证服务
 ├── im-connect/          # 长连接连接服务
-├── im-chat/             # 业务服务
+├── im-message/          # 消息服务(发号/outbox/离线)
+├── im-business/         # 业务服务(好友/群组/会话)
 ├── im-leaf/             # ID生成服务
 ├── im-oss/              # 文件管理服务
 ├── im-platform/         # 平台服务
 ├── im-ai/               # AI 服务
 ├── im-analysis/         # 文本分析服务
 ├── im-database/         # 数据库服务
-├── im-meet/             # 实时会话服务
+├── im-live/             # 音视频信令服务(LiveKit)
+├── im-push/             # 离线推送服务
+├── im-system/           # 管理后台
 ├── im-logging/          # 日志服务
 ├── im-lbs/              # 地理位置服务
 ├── im-quartz/           # 定时任务服务
@@ -393,14 +413,14 @@ docker-compose up -d
     - `im-leaf`: 集成多策略ID生成与Nacos工作ID分配
     - `im-ai`: 接入 Spring AI（对话/嵌入/工具），完善Prompt与Session管理
     - `im-analysis`: 提供分词/关键词/依存句法等文本分析能力
-    - `im-proxy`: Nginx代理模板生成与维护
-    - `im-meet`: 基于Netty的实时会话服务（WebSocket）
+    - `im-live`: 音视频信令服务（Netty WS + LiveKit，权威呼叫状态机）
+    - `im-lbs`: 定位与地图服务（高德/OSM 双供应商、实时位置共享）
 - 网关增强
     - 新增全局签名校验、JWT认证、黑名单拦截、动态降级过滤器与路由缓存（见 `im-gateway` 目录）
 - 连接服务增强
     - 引入连接/消息限流、监控服务与虚拟线程优化；完善消息处理管线（见 `im-connect` 目录）
 - 业务服务优化
-    - 基于Redisson的并发锁与Redis热点缓存；完善群聊/好友等操作的幂等与性能日志（见 `im-chat` 目录）
+    - 基于Redisson的并发锁与Redis热点缓存；完善群聊/好友等操作的幂等与性能日志（见 `im-business` 目录）
 - 文件服务修复
     - 修复 MinIO 客户端签名问题并增强稳定性（见 `im-oss` 中 `PearlMinioClient.java`）
 
@@ -418,7 +438,7 @@ docker-compose up -d
 
 - [MinIO](https://min.io/) - 对象存储
 
-- [SRS](https://github.com/ossrs/srs) - 流媒体服务器
+- [LiveKit](https://github.com/livekit/livekit) - 音视频媒体引擎
 
   
 

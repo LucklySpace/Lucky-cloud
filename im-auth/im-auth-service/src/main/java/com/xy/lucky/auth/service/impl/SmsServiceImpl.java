@@ -3,16 +3,15 @@ package com.xy.lucky.auth.service.impl;
 import com.xy.lucky.auth.config.SmsCodeProperties;
 import com.xy.lucky.auth.service.RateLimitService;
 import com.xy.lucky.auth.service.SmsService;
+import com.xy.lucky.auth.sms.SmsChannelRouter;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.crypto.CryptoProperties;
 import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.security.exception.AuthenticationFailException;
-import com.zhenzi.sms.ZhenziSmsClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.binary.Hex;
 import org.apache.commons.codec.digest.DigestUtils;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.context.config.annotation.RefreshScope;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -24,15 +23,14 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 /**
- * 榛子云发送 + Redis 验证码（HMAC 存储、Lua 原子消费）。
+ * 多渠道发送（{@link SmsChannelRouter} 分域路由 + 故障转移）+ Redis 验证码（HMAC 存储、Lua 原子消费）。
  *
- * <p>{@link RefreshScope}：短信网关配置可由 Nacos 热更新。
+ * <p>{@link RefreshScope}：短信配置可由 Nacos 热更新；渠道凭证与路由另支持 im-system 后台（DB）热管理。
  */
 @Slf4j
 @Service
@@ -40,7 +38,6 @@ import java.util.Objects;
 @RequiredArgsConstructor
 public class SmsServiceImpl implements SmsService {
 
-    private static final String TEMPLATE_ID = "10120";
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private static final String FIELD_HASH = "h";
@@ -94,13 +91,7 @@ public class SmsServiceImpl implements SmsService {
     private final StringRedisTemplate stringRedisTemplate;
     private final CryptoProperties cryptoProperties;
     private final SmsCodeProperties smsCodeProperties;
-
-    @Value("${lucky.im.sms.apiUrl}")
-    private String apiUrl;
-    @Value("${lucky.im.sms.appId}")
-    private String appId;
-    @Value("${lucky.im.sms.appSecret}")
-    private String appSecret;
+    private final SmsChannelRouter smsChannelRouter;
 
     private static String hmacSha256(String secret, String message) {
         if (!StringUtils.hasText(secret)) {
@@ -178,23 +169,14 @@ public class SmsServiceImpl implements SmsService {
         rateLimitService.allowSmsSend(phone, clientIp, deviceId);
         String plainCode = generateAndStore(phone, clientIp, deviceId);
         try {
-            sendViaSmsGateway(phone, plainCode);
+            long validMinutes = Math.max(1, smsCodeProperties.getTtl().toMinutes());
+            smsChannelRouter.send(phone, plainCode, validMinutes);
             return true;
         } catch (Exception e) {
             log.error("短信发送失败: phone={}, error={}", phone, e.getMessage());
             deleteCode(phone);
             return false;
         }
-    }
-
-    private void sendViaSmsGateway(String phone, String plainCode) throws Exception {
-        long validMinutes = Math.max(1, smsCodeProperties.getTtl().toMinutes());
-        ZhenziSmsClient client = new ZhenziSmsClient(apiUrl, appId, appSecret);
-        Map<String, Object> params = new HashMap<>();
-        params.put("number", phone);
-        params.put("templateId", TEMPLATE_ID);
-        params.put("templateParams", new String[]{plainCode, validMinutes + "分钟"});
-        client.send(params);
     }
 
     private String buildKey(String phone) {

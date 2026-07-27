@@ -40,6 +40,8 @@ class WsLoadTest {
         c.sendRegister = Boolean.parseBoolean(System.getProperty("lt.sendRegister", Boolean.toString(c.sendRegister)));
         c.msgIntervalMs = Integer.getInteger("lt.msgIntervalMs", c.msgIntervalMs);
         c.ioThreads = Integer.getInteger("lt.ioThreads", c.ioThreads);
+        c.connectConcurrency = Integer.getInteger("lt.connectConcurrency", c.connectConcurrency);
+        c.connectTimeoutMs = Integer.getInteger("lt.connectTimeoutMs", c.connectTimeoutMs);
         c.handshakeWaitSeconds = Integer.getInteger("lt.handshakeWaitSeconds", c.handshakeWaitSeconds);
         c.strict = Boolean.parseBoolean(System.getProperty("lt.strict", Boolean.toString(c.strict)));
         c.minHandshakeSuccessRate = Double.parseDouble(

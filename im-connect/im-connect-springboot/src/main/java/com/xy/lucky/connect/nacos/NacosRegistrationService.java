@@ -11,13 +11,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -30,6 +28,17 @@ import java.util.concurrent.ConcurrentMap;
 @Slf4j(topic = LogConstant.Nacos)
 @Component
 public class NacosRegistrationService {
+
+    private static final Set<String> DYNAMIC_METADATA_KEYS = Set.of(
+            "connection",
+            "connections",
+            "nodeConnections",
+            "onlineUsers",
+            "heartbeatTracked",
+            "maxConnections",
+            "connectMetricVersion",
+            "metricUpdatedAt"
+    );
 
     private final NamingService namingService;
 
@@ -54,52 +63,6 @@ public class NacosRegistrationService {
      */
     public void registerWebsocketPorts(List<Integer> ports) {
         registerPorts(ports, "ws");
-    }
-
-    public void publishConnectionMetrics(Map<Integer, Integer> portConnections,
-                                         int nodeConnections,
-                                         int onlineUsers,
-                                         long heartbeatTracked,
-                                         int maxConnections) {
-        if (registeredPorts.isEmpty() || !nacosDiscoveryProperties.isRegisterEnabled()) {
-            return;
-        }
-
-        String serviceName = serviceName();
-        String groupName = groupName();
-        String ip = resolveIp();
-        List<Instance> existingInstances = existingInstances(serviceName, groupName);
-        List<Instance> updates = new ArrayList<>();
-        long updatedAt = Instant.now().toEpochMilli();
-
-        registeredPorts.entrySet().stream()
-                .sorted(Comparator.comparingInt(Map.Entry::getKey))
-                .forEach(entry -> {
-                    int port = entry.getKey();
-                    String protocol = entry.getValue();
-                    Instance existing = findExisting(existingInstances, ip, port);
-                    Instance instance = buildInstance(ip, port, protocol, existing);
-                    Map<String, String> metadata = new HashMap<>(metadataOf(instance));
-                    metadata.put("connections", String.valueOf(Math.max(0, portConnections.getOrDefault(port, 0))));
-                    metadata.put("connection", metadata.get("connections"));
-                    metadata.put("nodeConnections", String.valueOf(Math.max(0, nodeConnections)));
-                    metadata.put("onlineUsers", String.valueOf(Math.max(0, onlineUsers)));
-                    metadata.put("heartbeatTracked", String.valueOf(Math.max(0L, heartbeatTracked)));
-                    metadata.put("maxConnections", String.valueOf(Math.max(0, maxConnections)));
-                    metadata.put("connectMetricVersion", "1");
-                    metadata.put("metricUpdatedAt", String.valueOf(updatedAt));
-                    instance.setMetadata(metadata);
-                    updates.add(instance);
-                });
-
-        try {
-            namingService.batchRegisterInstance(serviceName, groupName, updates);
-            log.debug("已刷新 Nacos 长连接统计: service={}, group={}, ip={}, ports={}, nodeConnections={}, onlineUsers={}",
-                    serviceName, groupName, ip, registeredPorts.keySet(), nodeConnections, onlineUsers);
-        } catch (Exception e) {
-            log.warn("刷新 Nacos 长连接统计失败: service={}, group={}, ip={}, ports={}",
-                    serviceName, groupName, ip, registeredPorts.keySet(), e);
-        }
     }
 
     private void registerPorts(List<Integer> ports, String nettyType) {
@@ -153,31 +116,11 @@ public class NacosRegistrationService {
         } else if (nacosDiscoveryProperties.getMetadata() != null) {
             metadata.putAll(nacosDiscoveryProperties.getMetadata());
         }
+        DYNAMIC_METADATA_KEYS.forEach(metadata::remove);
         metadata.put("netty", nettyType);
         metadata.put("protocol", nettyType);
         instance.setMetadata(metadata);
         return instance;
-    }
-
-    private List<Instance> existingInstances(String serviceName, String groupName) {
-        try {
-            List<Instance> instances = namingService.getAllInstances(serviceName, groupName, false);
-            return instances == null ? List.of() : instances;
-        } catch (Exception e) {
-            log.debug("读取 Nacos 已注册实例失败，将按当前配置刷新 metadata: service={}, group={}", serviceName, groupName, e);
-            return List.of();
-        }
-    }
-
-    private Instance findExisting(List<Instance> instances, String ip, int port) {
-        return instances.stream()
-                .filter(instance -> port == instance.getPort() && ip.equals(instance.getIp()))
-                .findFirst()
-                .orElse(null);
-    }
-
-    private Map<String, String> metadataOf(Instance instance) {
-        return instance.getMetadata() == null ? Map.of() : instance.getMetadata();
     }
 
     private String serviceName() {

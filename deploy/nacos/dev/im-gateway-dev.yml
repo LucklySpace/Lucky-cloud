@@ -7,9 +7,9 @@ spring:
   data:
     redis:
       redisson:
-        address: redis://124.220.10.188:6379
-      host: 124.220.10.188
-      port: 6379
+        address: redis://${REDIS_HOST}:${REDIS_PORT}
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
       password: ${REDIS_PASSWORD}
       #      username:
       database: 0      # 数据库索引（默认为0）
@@ -106,7 +106,7 @@ lucky:
         timeout-ms: 5000
 # TODO: log settings
 logging:
-  config: classpath:logback-plus.xml  # 统一日志配置，默认写入 ${LOG_DIR:-${user.home}/logs/lucky-cloud}/<service>
+  config: classpath:logback-plus.xml  # 统一日志配置，默认写入 LOG_DIR/<service>
   level:
     com.xy.lucky.*: info
     org.springframework: warn

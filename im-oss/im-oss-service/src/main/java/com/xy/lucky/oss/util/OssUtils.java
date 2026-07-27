@@ -29,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 
 /**
@@ -361,6 +362,29 @@ public class OssUtils {
             return total == maxBytes ? buffer : Arrays.copyOf(buffer, total);
         } catch (Exception e) {
             log.error("读取对象头部失败 {}/{}", bucketName, objectName, e);
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED, "读取文件内容失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 全量读取对象内容并交给 {@code reader} 处理（如病毒扫描），读取完毕自动释放底层连接。
+     * <p>
+     * 把 S3 类型与流生命周期收敛在本工具内，向上层交付中性的「输入流 + 大小」，避免大文件读取时的连接泄漏，
+     * 也让上层逻辑（扫描器）保持与对象存储解耦、便于单测。
+     *
+     * @param bucketName 存储桶名称
+     * @param objectName 对象名称
+     * @param reader     内容处理器，入参为对象输入流与字节数（未知时为 -1）
+     * @param <T>        处理结果类型
+     * @return 处理器返回值
+     */
+    public <T> T readObject(String bucketName, String objectName, BiFunction<InputStream, Long, T> reader) {
+        try (S3Object s3Object = ossTemplate.getObject(bucketName, objectName);
+             InputStream is = s3Object.getObjectContent()) {
+            long size = s3Object.getObjectMetadata() != null ? s3Object.getObjectMetadata().getContentLength() : -1L;
+            return reader.apply(is, size);
+        } catch (Exception e) {
+            log.error("读取对象内容失败 {}/{}", bucketName, objectName, e);
             throw new FileException(ResultCode.FILE_OPERATION_FAILED, "读取文件内容失败: " + e.getMessage());
         }
     }

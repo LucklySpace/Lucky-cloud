@@ -87,6 +87,16 @@ lucky:
           - Porn
           - Hentai
           - Sexy
+      virus-scan: # 异步病毒扫描（ClamAV/clamd），默认关闭；开启后合并文件先隔离(PENDING)，扫描通过才可下载/秒传
+        enabled: ${IM_OSS_VIRUS_SCAN_ENABLED:false}
+        host: ${IM_OSS_VIRUS_SCAN_HOST:localhost}
+        port: ${IM_OSS_VIRUS_SCAN_PORT:3310}
+        connect-timeout: ${IM_OSS_VIRUS_SCAN_CONNECT_TIMEOUT:5s}
+        read-timeout: ${IM_OSS_VIRUS_SCAN_READ_TIMEOUT:60s}
+        chunk-size: ${IM_OSS_VIRUS_SCAN_CHUNK_SIZE:65536}
+        max-scan-size-bytes: ${IM_OSS_VIRUS_SCAN_MAX_BYTES:0}
+        fail-closed: ${IM_OSS_VIRUS_SCAN_FAIL_CLOSED:true}
+        recovery-stuck-seconds: ${IM_OSS_VIRUS_SCAN_RECOVERY_STUCK_SECONDS:300}
 
     upload:
       whitelist:

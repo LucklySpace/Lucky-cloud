@@ -16,6 +16,18 @@ WHERE NOT EXISTS (
 
 \c "im-system"
 
+CREATE OR REPLACE FUNCTION "public"."fn_im_set_update_time"()
+    RETURNS "pg_catalog"."trigger" AS $BODY$
+BEGIN
+    NEW.update_time := CURRENT_TIMESTAMP(3);
+RETURN NEW;
+END;
+$BODY$
+LANGUAGE plpgsql VOLATILE
+  COST 100;
+
+COMMENT ON FUNCTION "public"."fn_im_set_update_time"() IS '统一维护 update_time（更新时间）触发器函数（单位：毫秒）';
+
 -- ----------------------------
 -- Table structure for sys_user（后台管理员账号）
 -- ----------------------------

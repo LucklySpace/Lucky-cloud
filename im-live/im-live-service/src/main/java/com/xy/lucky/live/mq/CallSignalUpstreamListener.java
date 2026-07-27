@@ -33,11 +33,18 @@ public class CallSignalUpstreamListener {
 
     private final CallSignalRouter callSignalRouter;
     private final LiveDownlinkPublisher downlinkPublisher;
+    private final com.xy.lucky.live.call.CallSessionManager callSessionManager;
 
     void handle(String body) {
         IMessageWrap<Object> wrap = JacksonUtils.parseObject(body, IMessageWrap.class);
         if (wrap == null || wrap.getCode() == null) {
             log.warn("上行呼叫信令反序列化失败或 code 为空: body={}", body);
+            return;
+        }
+        // 媒体在房事件(im-live 自产自销的回环,key=roomId 与控制信令同分区保序;见 CallMediaEventBus)
+        if (wrap.getCode() == com.xy.lucky.live.call.CallMediaEventBus.CODE_MEDIA_JOINED
+                || wrap.getCode() == com.xy.lucky.live.call.CallMediaEventBus.CODE_MEDIA_LEFT) {
+            handleMediaEvent(wrap);
             return;
         }
         if (!IMessageType.VIDEO_MESSAGE.getCode().equals(wrap.getCode())) {
@@ -90,5 +97,22 @@ public class CallSignalUpstreamListener {
             implements Serializable {
         @Serial
         private static final long serialVersionUID = 1L;
+    }
+
+    /** 媒体在房事件:直接进本实例状态机(能消费到即本实例是该 roomId 的分区 owner)。 */
+    private void handleMediaEvent(IMessageWrap<Object> wrap) {
+        java.util.Map<?, ?> data = wrap.getData() instanceof java.util.Map<?, ?> m ? m : null;
+        if (data == null) {
+            log.warn("媒体回环事件缺 data: code={}", wrap.getCode());
+            return;
+        }
+        String roomId = String.valueOf(data.get("roomId"));
+        String userId = String.valueOf(data.get("userId"));
+        if (com.xy.lucky.live.call.CallMediaEventBus.CODE_MEDIA_JOINED == wrap.getCode()) {
+            callSessionManager.onMediaJoined(roomId, userId);
+        } else {
+            Object reason = data.get("reason");
+            callSessionManager.onMediaLeft(roomId, userId, reason == null ? null : String.valueOf(reason));
+        }
     }
 }

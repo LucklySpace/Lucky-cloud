@@ -6,6 +6,7 @@ import com.alibaba.nacos.api.naming.NamingService;
 import com.alibaba.nacos.api.naming.pojo.Instance;
 import com.alibaba.nacos.api.naming.pojo.ListView;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xy.lucky.system.function.monitor.dto.ServiceInstanceEnabledRequest;
 import com.xy.lucky.system.function.monitor.dto.ServiceInstancePageQuery;
 import com.xy.lucky.system.function.monitor.dto.ServiceInstanceVo;
@@ -26,21 +27,11 @@ import static org.mockito.Mockito.when;
 class MonitorAdminServiceTest {
 
     @Test
-    void metadataConnections_readsCurrentAndLegacyKeysSafely() {
-        MonitorAdminService service = new MonitorAdminService(mock(NacosServiceManager.class), new NacosDiscoveryProperties());
-
-        assertThat(connections(service, Map.of("connections", "12"))).isEqualTo(12);
-        assertThat(connections(service, Map.of("connection", "7"))).isEqualTo(7);
-        assertThat(connections(service, Map.of("connections", "-3"))).isZero();
-        assertThat(connections(service, Map.of("connections", "bad"))).isZero();
-        assertThat(connections(service, Map.of())).isZero();
-    }
-
-    @Test
     void servicesShouldUseShortCacheToAvoidNacosStorm() throws Exception {
         NamingService namingService = mock(NamingService.class);
         MonitorAdminService service = nacosBackedService(namingService);
         ReflectionTestUtils.setField(service, "cacheTtlMs", 60_000L);
+        ReflectionTestUtils.setField(service, "connectHealthEnabled", false);
         when(namingService.getServicesOfServer(anyInt(), anyInt(), eq("DEFAULT_GROUP")))
                 .thenReturn(listView("im-connect"));
         when(namingService.getAllInstances(eq("im-connect"), eq("DEFAULT_GROUP"), eq(false)))
@@ -57,6 +48,7 @@ class MonitorAdminServiceTest {
     void pageInstancesShouldExposeNacosMetadataAndConnectionCount() throws Exception {
         NamingService namingService = mock(NamingService.class);
         MonitorAdminService service = nacosBackedService(namingService);
+        ReflectionTestUtils.setField(service, "connectHealthEnabled", false);
         when(namingService.getAllInstances(eq("im-connect"), eq("DEFAULT_GROUP"), eq(false)))
                 .thenReturn(List.of(
                         instance("10.0.0.1", 18082, true, true, Map.of("connections", "12")),
@@ -69,7 +61,7 @@ class MonitorAdminServiceTest {
         assertThat(page.getRecords()).hasSize(1);
         assertThat(page.getRecords().getFirst().host()).isEqualTo("10.0.0.1");
         assertThat(page.getRecords().getFirst().status()).isEqualTo("UP");
-        assertThat(page.getRecords().getFirst().connections()).isEqualTo(12);
+        assertThat(page.getRecords().getFirst().connections()).isNull();
     }
 
     @Test
@@ -77,6 +69,7 @@ class MonitorAdminServiceTest {
         NamingService namingService = mock(NamingService.class);
         MonitorAdminService service = nacosBackedService(namingService);
         ReflectionTestUtils.setField(service, "cacheTtlMs", 60_000L);
+        ReflectionTestUtils.setField(service, "connectHealthEnabled", false);
         Instance first = instance("10.0.0.1", 18082, true, true, Map.of("connections", "3"));
         Instance second = instance("10.0.0.1", 18082, true, true, Map.of("connections", "5"));
         when(namingService.getServicesOfServer(anyInt(), anyInt(), eq("DEFAULT_GROUP")))
@@ -85,25 +78,19 @@ class MonitorAdminServiceTest {
                 .thenReturn(List.of(first))
                 .thenReturn(List.of(second));
 
-        assertThat(service.services().getFirst().connections()).isEqualTo(3);
+        assertThat(service.services().getFirst().connections()).isZero();
         ServiceInstanceVo updated = service.setEnabled(new ServiceInstanceEnabledRequest("im-connect", "10.0.0.1", 18082, false));
         assertThat(updated.enabled()).isFalse();
-        assertThat(service.services().getFirst().connections()).isEqualTo(5);
+        assertThat(service.services().getFirst().connections()).isZero();
 
         verify(namingService).registerInstance(eq("im-connect"), eq("DEFAULT_GROUP"), eq(second));
         verify(namingService, times(3)).getAllInstances(eq("im-connect"), eq("DEFAULT_GROUP"), eq(false));
     }
 
-    private Integer connections(MonitorAdminService service, Map<String, String> metadata) {
-        Instance instance = new Instance();
-        instance.setMetadata(metadata);
-        return ReflectionTestUtils.invokeMethod(service, "metadataConnections", instance);
-    }
-
     private MonitorAdminService nacosBackedService(NamingService namingService) {
         NacosServiceManager manager = mock(NacosServiceManager.class);
         when(manager.getNamingService()).thenReturn(namingService);
-        return new MonitorAdminService(manager, new NacosDiscoveryProperties());
+        return new MonitorAdminService(manager, new NacosDiscoveryProperties(), new ObjectMapper());
     }
 
     private ListView<String> listView(String... services) {

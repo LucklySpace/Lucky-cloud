@@ -1,0 +1,6 @@
+[
+  {"resource": "im-auth", "grade": 1, "count": 0.5, "timeWindow": 10, "minRequestAmount": 20, "statIntervalMs": 10000},
+  {"resource": "im-message", "grade": 1, "count": 0.5, "timeWindow": 10, "minRequestAmount": 20, "statIntervalMs": 10000},
+  {"resource": "im-business", "grade": 1, "count": 0.5, "timeWindow": 10, "minRequestAmount": 20, "statIntervalMs": 10000},
+  {"resource": "im-oss", "grade": 1, "count": 0.5, "timeWindow": 10, "minRequestAmount": 20, "statIntervalMs": 10000}
+]

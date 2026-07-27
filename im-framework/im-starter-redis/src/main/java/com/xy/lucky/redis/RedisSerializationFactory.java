@@ -44,7 +44,12 @@ public final class RedisSerializationFactory {
      */
     private static final PolymorphicTypeValidator POLYMORPHIC_TYPE_VALIDATOR = BasicPolymorphicTypeValidator.builder()
             .allowIfSubType("com.xy.lucky.")
-            .allowIfSubType("java.")
+            // 收窄至缓存 DTO 字段实际会用到的 JDK 子包，而非放行整个 java.*：
+            // 集合/UUID/Date、基础包装/String、时间、精确数值。已知反序列化 gadget 均在此范围外。
+            .allowIfSubType("java.util.")
+            .allowIfSubType("java.lang.")
+            .allowIfSubType("java.time.")
+            .allowIfSubType("java.math.")
             .allowIfSubTypeIsArray()
             .build();
 

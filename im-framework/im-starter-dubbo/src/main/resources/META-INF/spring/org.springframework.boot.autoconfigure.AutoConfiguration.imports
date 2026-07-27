@@ -1,1 +1,2 @@
 com.xy.lucky.framework.dubbo.autoconfigure.DubboJacksonJsonAutoConfiguration
+com.xy.lucky.framework.dubbo.gray.GrayDubboAutoConfiguration

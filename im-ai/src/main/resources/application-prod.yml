@@ -7,7 +7,9 @@ spring:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
     generate-ddl: false
     hibernate:
-      ddl-auto: validate  # prod 只校验 schema、不自动改表；建表统一走 deploy/sql 迁移
+      # 外围服务(pgvector 向量库)：deploy/sql 暂无其建表迁移，保留「只增不改」的 auto-DDL 以免启动即崩；
+      # 待生成 DDL(含 vector 扩展/列)并入 deploy/sql 后再改回 validate（核心业务库不受此影响，已迁移管理）。
+      ddl-auto: update
     show-sql: false
   #向量库
   datasource:

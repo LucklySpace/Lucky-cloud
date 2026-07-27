@@ -5,9 +5,12 @@ ALTER TABLE "public"."im_oss_file_image"
     ADD COLUMN IF NOT EXISTS "review_status" varchar(32) COLLATE "pg_catalog"."default",
     ADD COLUMN IF NOT EXISTS "review_provider" varchar(64) COLLATE "pg_catalog"."default",
     ADD COLUMN IF NOT EXISTS "review_label" varchar(64) COLLATE "pg_catalog"."default",
-    ADD COLUMN IF NOT EXISTS "review_score" numeric(8, 6),
+    ADD COLUMN IF NOT EXISTS "review_score" double precision,
     ADD COLUMN IF NOT EXISTS "review_detail" text COLLATE "pg_catalog"."default",
     ADD COLUMN IF NOT EXISTS "review_time" timestamp(3);
+
+ALTER TABLE "public"."im_oss_file_image"
+    ALTER COLUMN "review_score" TYPE double precision USING "review_score"::double precision;
 
 CREATE INDEX IF NOT EXISTS "idx_im_oss_file_image_review_status"
     ON "public"."im_oss_file_image" USING btree ("review_status", "review_time");

@@ -1,0 +1,11 @@
+[
+  {"resource": "im-auth", "count": 800, "intervalSec": 1},
+  {"resource": "im-message", "count": 5000, "intervalSec": 1},
+  {"resource": "im-business", "count": 3000, "intervalSec": 1},
+  {"resource": "im-connect", "count": 3000, "intervalSec": 1},
+  {"resource": "im-live", "count": 1500, "intervalSec": 1},
+  {"resource": "im-oss", "count": 1000, "intervalSec": 1},
+  {"resource": "im-platform", "count": 1500, "intervalSec": 1},
+  {"resource": "im-lbs", "count": 1000, "intervalSec": 1},
+  {"resource": "im-logging", "count": 2000, "intervalSec": 1}
+]

@@ -26,7 +26,17 @@ class OssSchemaContractTest {
                     .contains("identifier")
                     .contains("object_key")
                     .contains("part_num")
-                    .contains("uk_im_oss_file_identifier");
+                    .contains("scan_status")
+                    .contains("owner_id")
+                    .contains("uk_im_oss_file_owner_identifier");
+            assertThat(sql)
+                    .as("%s should create OSS scan task ledger table", sqlFile)
+                    .contains("im_oss_scan_task")
+                    .contains("event_id")
+                    .contains("retry_count")
+                    .contains("scanner_node")
+                    .contains("uk_im_oss_scan_task_event_id")
+                    .contains("idx_im_oss_scan_task_status_time");
             assertThat(sql)
                     .as("%s should create OSS image metadata table", sqlFile)
                     .contains("im_oss_file_image")

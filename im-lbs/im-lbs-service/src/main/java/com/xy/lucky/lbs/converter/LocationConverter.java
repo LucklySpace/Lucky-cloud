@@ -12,7 +12,9 @@ public interface LocationConverter {
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "createTime", ignore = true)
     @Mapping(target = "geohash", ignore = true)
-    @Mapping(target = "ownerId", ignore = true)
+    // userId 由鉴权上下文注入、非取自 DTO；distance 为查询期瞬态展示字段，均不从 DTO 映射
+    @Mapping(target = "userId", ignore = true)
+    @Mapping(target = "distance", ignore = true)
     LocationHistoryPo toPo(LocationUpdateDto dto);
 
     @Mapping(target = "distance", ignore = true)

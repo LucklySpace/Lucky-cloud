@@ -76,7 +76,7 @@ lucky:
         expiration: 30                                                      #JWT过期时间 单位：min
         refresh-expiration: 168                                             #refreshToken 过期时间 单位：hour
         reuse-refresh-tokens: true
-        secret: 'dasfdffdsfgfadgfshfghfgdsfgxcxfdghhfh'                     #JWT盐值
+        secret: ${IM_AUTH_JWT_SECRET:dev-only-insecure-change-me}           #JWT盐值：dev 默认仅供本地；staging/prod 必须由环境变量注入 ≥32 字节强随机密钥
         ignore:
           - '/api/v1/auth/login'
           - '/api/v1/auth/encrypt'
@@ -99,11 +99,30 @@ lucky:
           - '/favicon.ico'
           - '/.well-known/**'
 
-    # 榛子云短信服务
+    # 短信多渠道:国内链 aliyun→tencent,国际链 twilio→vonage,按序故障转移;
+    # 亦可由 im-system 后台(系统参数 sms.channels)热管理覆盖。dev 可开 console 渠道联调。
     sms:
-      apiUrl: https://sms_developer.zhenzikj.com
-      appId: 112181
-      appSecret: ${IM_SMS_APP_SECRET:}
+      default-country-code: "86"
+      console:
+        enabled: ${IM_SMS_CONSOLE_ENABLED:false}
+      aliyun:
+        access-key-id: ${IM_SMS_ALIYUN_AK:}
+        access-key-secret: ${IM_SMS_ALIYUN_SK:}
+        sign-name: ${IM_SMS_ALIYUN_SIGN:}
+        template-code: ${IM_SMS_ALIYUN_TEMPLATE:}
+      tencent:
+        secret-id: ${IM_SMS_TENCENT_SECRET_ID:}
+        secret-key: ${IM_SMS_TENCENT_SECRET_KEY:}
+        sdk-app-id: ${IM_SMS_TENCENT_SDK_APP_ID:}
+        sign-name: ${IM_SMS_TENCENT_SIGN:}
+        template-id: ${IM_SMS_TENCENT_TEMPLATE:}
+      twilio:
+        account-sid: ${IM_SMS_TWILIO_SID:}
+        auth-token: ${IM_SMS_TWILIO_TOKEN:}
+        from: ${IM_SMS_TWILIO_FROM:}
+      vonage:
+        api-key: ${IM_SMS_VONAGE_KEY:}
+        api-secret: ${IM_SMS_VONAGE_SECRET:}
       code:
         ttl: 5m
         maxRetry: 3

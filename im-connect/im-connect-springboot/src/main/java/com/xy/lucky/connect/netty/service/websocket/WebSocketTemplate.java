@@ -6,6 +6,7 @@ import com.xy.lucky.connect.nacos.NacosRegistrationService;
 import com.xy.lucky.connect.netty.AuthHandler;
 import com.xy.lucky.connect.netty.ConnectHealthHandler;
 import com.xy.lucky.connect.netty.ConnectionLimitHandler;
+import com.xy.lucky.connect.netty.PerIpConnectionLimitHandler;
 import com.xy.lucky.connect.netty.WebSocketPostHandshakeHandler;
 import com.xy.lucky.connect.netty.factory.NettyEventLoopFactory;
 import com.xy.lucky.connect.netty.service.AbstractRemoteServer;
@@ -50,18 +51,21 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
     private final NettyProperties nettyProperties;
     private final AuthHandler authHandler;
     private final ConnectionLimitHandler connectionLimitHandler;
+    private final PerIpConnectionLimitHandler perIpConnectionLimitHandler;
     private final ConnectHealthHandler connectHealthHandler;
     private final NacosRegistrationService nacosRegistrationService;
 
     public WebSocketTemplate(NettyProperties nettyProperties,
                              AuthHandler authHandler,
                              ConnectionLimitHandler connectionLimitHandler,
+                             PerIpConnectionLimitHandler perIpConnectionLimitHandler,
                              ConnectHealthHandler connectHealthHandler,
                              NacosRegistrationService nacosRegistrationService) {
         super("WebSocket");
         this.nettyProperties = nettyProperties;
         this.authHandler = authHandler;
         this.connectionLimitHandler = connectionLimitHandler;
+        this.perIpConnectionLimitHandler = perIpConnectionLimitHandler;
         this.connectHealthHandler = connectHealthHandler;
         this.nacosRegistrationService = nacosRegistrationService;
     }
@@ -136,6 +140,11 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
 
                         // 过载保护：最大连接数护栏（管线首位，握手前即拒绝超限连接）
                         pipeline.addLast("conn-limit", connectionLimitHandler);
+                        // 全局护栏之后、握手之前：每来源 IP 的并发/新建速率护栏（直连兜底；反代后让位边缘）。
+                        // 由开关控制：关闭时根本不入 pipeline，零每连接开销。
+                        if (nettyProperties.isPerIpLimitEnabled()) {
+                            pipeline.addLast("per-ip-limit", perIpConnectionLimitHandler);
+                        }
 
                         // 握手/鉴权阶段读空闲超时；鉴权成功后由 AuthHandler 移除，之后交由心跳治理
                         pipeline.addLast("handshake-timeout",

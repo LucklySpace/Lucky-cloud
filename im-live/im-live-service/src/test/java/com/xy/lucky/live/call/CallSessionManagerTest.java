@@ -50,6 +50,9 @@ class CallSessionManagerTest {
     @Mock
     private CallMessageNotifier notifier;
 
+    @Mock
+    private CallParticipantRegistry participantRegistry;
+
     @InjectMocks
     private CallSessionManager manager;
 

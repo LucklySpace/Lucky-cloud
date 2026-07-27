@@ -1,7 +1,11 @@
 package com.xy.lucky.auth.service.impl;
 
+import com.xy.lucky.address.AreaUtils;
+import com.xy.lucky.address.IPUtils;
+import com.xy.lucky.address.enums.AreaTypeEnum;
 import com.xy.lucky.auth.api.dto.ChangePasswordDto;
 import com.xy.lucky.auth.api.dto.LoginDto;
+import com.xy.lucky.auth.api.dto.LoginVerifyDto;
 import com.xy.lucky.auth.api.dto.QrCodeScanDto;
 import com.xy.lucky.auth.api.vo.AuthRefreshTokenVo;
 import com.xy.lucky.auth.api.vo.ConnectEndpointVo;
@@ -25,6 +29,7 @@ import com.xy.lucky.auth.security.token.QrScanAuthenticationToken;
 import com.xy.lucky.auth.security.token.UserAuthenticationToken;
 import com.xy.lucky.auth.service.AuthService;
 import com.xy.lucky.auth.service.AuthTokenService;
+import com.xy.lucky.auth.service.LoginSecurityService;
 import com.xy.lucky.auth.service.RateLimitService;
 import com.xy.lucky.auth.service.SliderCaptchaService;
 import com.xy.lucky.auth.service.SmsService;
@@ -123,6 +128,8 @@ public class AuthServiceImpl implements AuthService {
     private final UserDataAuthMapper userDataAuthMapper;
     private final AuthTokenMapper authTokenMapper;
     private final ConnectEndpointMapper connectEndpointMapper;
+    private final ConnectEndpointDirector connectEndpointDirector;
+    private final LoginSecurityService loginSecurityService;
     private final QRCodeMapper qrCodeMapper;
 
     @Autowired(required = false)
@@ -176,6 +183,27 @@ public class AuthServiceImpl implements AuthService {
             Authentication auth = runTimed(watch, "authenticate", () ->
                     doAuthenticate(req, ctx.ip(), ctx.id()));
 
+            // 登录安全：异地 / 换设备评估。仅 form 需评估（sms 本身即手机验证、scan 由已登录移动端确认，
+            // 二者只记录画像）。触发挑战时不签发令牌，返回 verifyTicket 走短信二次验证。
+            LoginSecurityService.LoginContext securityCtx =
+                    buildSecurityContext(req, auth.getPrincipal().toString(), ctx);
+            if (IMConstant.AUTH_TYPE_FORM.equals(req.getAuthType())) {
+                LoginSecurityService.Assessment assessment = runTimed(watch, "security", () ->
+                        loginSecurityService.assess(securityCtx));
+                if (assessment.needVerify()) {
+                    logLoginTiming("challenge", req, auth.getPrincipal().toString(), watch, authTypeLabel,
+                            "reason_" + assessment.reason());
+                    recordLoginMeter(meterSample, authTypeLabel, "challenge");
+                    return new LoginVo()
+                            .setNeedVerify(true)
+                            .setVerifyTicket(assessment.ticket())
+                            .setVerifyReason(assessment.reason().name())
+                            .setMaskedMobile(assessment.maskedMobile());
+                }
+            } else {
+                loginSecurityService.recordLogin(securityCtx);
+            }
+
             Long versionHint = IMConstant.AUTH_TYPE_FORM.equals(req.getAuthType())
                     ? formTokenVersionHint.get()
                     : null;
@@ -183,7 +211,7 @@ public class AuthServiceImpl implements AuthService {
                     buildLoginResult(auth, ctx.id(), ctx.ip(), versionHint));
 
             runTimed(watch, "endpoints", () ->
-                    result.setConnectEndpoints(fetchEndpointsFast()));
+                    result.setConnectEndpoints(fetchEndpointsFast(auth.getPrincipal().toString())));
 
             logLoginTiming("success", req, auth.getPrincipal().toString(), watch, authTypeLabel, null);
             recordLoginMeter(meterSample, authTypeLabel, "success");
@@ -329,22 +357,83 @@ public class AuthServiceImpl implements AuthService {
         return authTokenMapper.toLoginVo(userId != null ? Long.valueOf(userId) : null, pair);
     }
 
+    // ==================== 登录安全（异地 / 换设备二次验证） ====================
+
+    /**
+     * 构造登录安全上下文：设备键取客户端指纹（稳定硬件标识）优先，缺省退化为 X-Device-Id
+     * （老客户端不传指纹即向后兼容）；IP 归属解析失败（内网/未知段）时 regionId 为 null，跳过异地判断。
+     */
+    private LoginSecurityService.LoginContext buildSecurityContext(LoginDto req, String userId, IpDevice ctx) {
+        String deviceKey = StringUtils.hasText(req.getDeviceFingerprint())
+                ? req.getDeviceFingerprint().trim()
+                : ctx.id();
+        return new LoginSecurityService.LoginContext(
+                userId, deviceKey, req.getDeviceName(), req.getDeviceType(), ctx.ip(), resolveRegionId(ctx.ip()));
+    }
+
+    /**
+     * 解析 IP 的省级区划 ID。归一化到省级：跨市不算异地（通勤/出差高频，拦了全是误伤），跨省才触发。
+     * ip2region 对内网/未收录段抛异常或返回非正值，一律视为不可判定（null → fail-open）。
+     */
+    private Integer resolveRegionId(String ip) {
+        try {
+            Integer areaId = IPUtils.getAreaId(ip);
+            if (areaId == null || areaId <= 0) {
+                return null;
+            }
+            Integer province = AreaUtils.getParentIdByType(areaId, AreaTypeEnum.PROVINCE);
+            return (province != null && province > 0) ? province : areaId;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * 登录二次验证：校验短信验证码并补签令牌（挑战流第二步）。
+     *
+     * <p>票据由 {@link LoginSecurityService} 在密码认证通过后签出，故此处<b>无需也不能</b>再走一次
+     * 密码认证（客户端不重放密码）；验证码通过即代表「密码 + 手机」双因素完成，直接签发令牌，
+     * 并按用户定向返回长连接端点。
+     */
+    @Override
+    public LoginVo verifyLogin(LoginVerifyDto dto) {
+        LoginSecurityService.LoginContext ctx =
+                loginSecurityService.verifyAndConsume(dto.getTicket(), dto.getCode());
+        AuthTokenPair pair = authTokenService.issueTokens(ctx.userId(), ctx.deviceKey(), ctx.clientIp(), null);
+        LoginVo result = authTokenMapper.toLoginVo(Long.valueOf(ctx.userId()), pair);
+        result.setConnectEndpoints(fetchEndpointsFast(ctx.userId()));
+        return result;
+    }
+
+    /** 登录二次验证：按票据发送短信验证码（客户端全程不接触明文手机号）。 */
+    @Override
+    public Boolean sendLoginVerifySms(String ticket) {
+        return loginSecurityService.sendVerifySms(ticket);
+    }
+
     // ==================== 连接端点 ====================
 
     /**
-     * 快速返回连接端点（优先命中本地内存缓存，过期后异步刷新）
+     * 快速返回连接端点（优先命中本地内存缓存，过期后异步刷新）。
      *
-     * <p>缓存未命中时立即返回旧值，不阻塞当前请求。
+     * <p>缓存存的是<b>原始实例列表</b>(全体 broker),按用户定向在读侧进行:同一 uid 经
+     * {@link ConnectEndpointDirector} 会合哈希恒得同一首选节点(定向),列表顺序即优先级,
+     * {@code priority} 按序回填覆盖元数据静态值。缓存未命中时立即返回旧值,不阻塞登录主链路。
      */
-    private List<ConnectEndpointVo> fetchEndpointsFast() {
+    private List<ConnectEndpointVo> fetchEndpointsFast(String userId) {
         long ttlMs = Math.max(1L, connectEndpointCacheSeconds) * 1000L;
         long now = System.currentTimeMillis();
         EndpointCache current = endpointCache;
-        if (current.expireAtMs > now) {
-            return current.endpoints;
+        if (current.expireAtMs <= now) {
+            triggerAsyncEndpointRefresh(ttlMs);
         }
-        triggerAsyncEndpointRefresh(ttlMs);
-        return current.endpoints;
+        List<ServiceInstance> directed = connectEndpointDirector.direct(
+                current.instances, userId, org.slf4j.MDC.get("grayTag"));
+        List<ConnectEndpointVo> endpoints = new java.util.ArrayList<>(directed.size());
+        for (int i = 0; i < directed.size(); i++) {
+            endpoints.add(toEndpointMetadata(directed.get(i)).setPriority(i));
+        }
+        return endpoints;
     }
 
     private void triggerAsyncEndpointRefresh(long ttlMs) {
@@ -357,7 +446,7 @@ public class AuthServiceImpl implements AuthService {
                 if (endpointCache.expireAtMs > now) {
                     return;
                 }
-                List<ConnectEndpointVo> fresh = loadEndpointsFromDiscovery();
+                List<ServiceInstance> fresh = loadEndpointsFromDiscovery();
                 endpointCache = new EndpointCache(fresh, now + ttlMs);
             } catch (Exception ex) {
                 log.warn("异步刷新连接端点失败: {}", ex.getMessage());
@@ -368,27 +457,15 @@ public class AuthServiceImpl implements AuthService {
     }
 
     /**
-     * 从注册中心加载 im-connect 实例，每个 Broker 随机取一个，最多返回 3 个
+     * 从注册中心加载 im-connect 全量实例。
      *
-     * <p>按 brokerId 分组可避免同一物理节点被重复选中，实现简单的负载均衡。
+     * <p>「每 broker 选代表 + 按用户定向排序 + 截断」移到读侧 {@link ConnectEndpointDirector}:
+     * 缓存保留全量才能让会合哈希在节点视图一致的前提下对<b>每个用户</b>稳定定向;
+     * 此前「随机取一 + 全局打乱」的全局缓存对所有用户返回同一份随机列表,无法定向。
      */
-    private List<ConnectEndpointVo> loadEndpointsFromDiscovery() {
+    private List<ServiceInstance> loadEndpointsFromDiscovery() {
         List<ServiceInstance> instances = discoveryClient.getInstances(ServiceNameConstants.SVC_IM_CONNECT);
-        if (CollectionUtils.isEmpty(instances)) {
-            return Collections.emptyList();
-        }
-        return instances.stream()
-                .collect(Collectors.groupingBy(inst ->
-                        inst.getMetadata().getOrDefault(NacosMetadataConstants.BROKER_ID, inst.getHost())))
-                .values().stream()
-                .map(group -> group.get(ThreadLocalRandom.current().nextInt(group.size())))
-                .collect(Collectors.collectingAndThen(Collectors.toList(), list -> {
-                    Collections.shuffle(list);
-                    return list.stream();
-                }))
-                .limit(3)
-                .map(this::toEndpointMetadata)
-                .toList();
+        return CollectionUtils.isEmpty(instances) ? Collections.emptyList() : List.copyOf(instances);
     }
 
     private ConnectEndpointVo toEndpointMetadata(ServiceInstance instance) {
@@ -747,6 +824,6 @@ public class AuthServiceImpl implements AuthService {
     /**
      * 连接端点本地缓存条目（不可变，天然线程安全）
      */
-    private record EndpointCache(List<ConnectEndpointVo> endpoints, long expireAtMs) {
+    private record EndpointCache(List<ServiceInstance> instances, long expireAtMs) {
     }
 }

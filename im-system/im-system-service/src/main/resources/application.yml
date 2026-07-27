@@ -29,7 +29,29 @@ spring:
     sentinel:
       eager: true
       transport:
-        dashboard: @sentinel.dashboard.url@
+        dashboard: ${SENTINEL_DASHBOARD:@sentinel.dashboard.url@}
+        port: ${SENTINEL_TRANSPORT_PORT:8719}
+      datasource:
+        flow:
+          nacos:
+            server-addr: @nacos.config.server-addr@
+            username: @nacos.discovery.username@
+            password: @nacos.discovery.password@
+            namespace: @nacos.config.namespace@
+            group-id: @nacos.config.group@
+            data-id: ${spring.application.name}-flow-rules
+            data-type: json
+            rule-type: flow
+        degrade:
+          nacos:
+            server-addr: @nacos.config.server-addr@
+            username: @nacos.discovery.username@
+            password: @nacos.discovery.password@
+            namespace: @nacos.config.namespace@
+            group-id: @nacos.config.group@
+            data-id: ${spring.application.name}-degrade-rules
+            data-type: json
+            rule-type: degrade
     nacos:
       discovery:
         server-addr: @nacos.config.server-addr@
@@ -37,6 +59,9 @@ spring:
         password: @nacos.discovery.password@
         namespace: @nacos.discovery.namespace@
         group: @nacos.discovery.group@
+        metadata:
+          # 灰度/金丝雀泳道标记，供网关按实例元数据筛选；默认空=稳定版
+          gray-version: ${LUCKY_GRAY_VERSION:}
       config:
         enabled: true
         import-check:
@@ -70,3 +95,26 @@ lucky:
         allow-unsigned-user-header: ${IM_SYSTEM_ALLOW_UNSIGNED_USER_HEADER:false}
       cors:
         allowed-origin-patterns: ${IM_SYSTEM_CORS_ALLOWED_ORIGIN_PATTERNS:http://localhost:5173,http://127.0.0.1:5173}
+
+# Dubbo 仅作消费方(任务调度管理调 im-quartz);registry 与全仓一致(独立 namespace)
+dubbo:
+  application:
+    serialize-check-status: WARN
+    register-mode: interface
+    service-discovery:
+      migration: FORCE_INTERFACE
+  protocol:
+    name: dubbo
+    port: -1
+  consumer:
+    retries: 0
+    check: false
+    timeout: 10000
+  registry:
+    address: nacos://@nacos.config.server-addr@
+    register-mode: interface
+    group: @nacos.discovery.group@
+    username: @nacos.discovery.username@
+    password: @nacos.discovery.password@
+    parameters:
+      namespace: @dubbo.registry.namespace@

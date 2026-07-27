@@ -1,13 +1,14 @@
 # im-live 信令服务：直连 connect 所需基础设施（与 im-connect 对齐）。
 #  - Redis：读 connect 写入的在线注册表(im:user:*)，据此把 call.state 下发到用户所在 broker
-#  - RabbitMQ：消费 connect 直投的上行呼叫信令(IM-LIVE)、发布下行帧到各 broker 队列(IM-SERVER)
+#  - Kafka：消费 connect 直投的上行呼叫信令、发布下行帧到各 broker topic
+#  - RabbitMQ：保留可切换配置，默认不启用
 spring:
   data:
     redis:
       redisson:
-        address: redis://124.220.10.188:6379
-      host: 124.220.10.188
-      port: 6379
+        address: redis://${REDIS_HOST}:${REDIS_PORT}
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
       password: ${REDIS_PASSWORD}
       database: 0
       timeout: 1800000
@@ -18,10 +19,24 @@ spring:
           max-idle: 5
           min-idle: 0
   rabbitmq:
-    host: 124.220.10.188
-    port: 5672
-    username: guest
-    password: ${RABBITMQ_DEFAULT_PASS}
+    host: ${RABBITMQ_HOST}
+    port: ${RABBITMQ_PORT}
+    username: ${RABBITMQ_USERNAME}
+    password: ${RABBITMQ_PASSWORD}
     virtualHost: /
     publisher-returns: true
     publisher-confirm-type: correlated
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+
+lucky:
+  im:
+    mq:
+      type: ${LUCKY_IM_MQ_TYPE}
+    live:
+      kafka:
+        upstream-topic: ${IM_LIVE_KAFKA_UPSTREAM_TOPIC}
+      livekit:
+        server-url: ${LIVEKIT_SERVER_URL}
+        api-key: ${LIVEKIT_API_KEY}
+        api-secret: ${LIVEKIT_API_SECRET}

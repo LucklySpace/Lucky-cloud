@@ -6,6 +6,7 @@ import com.xy.lucky.connect.domain.proto.IMessageProto;
 import com.xy.lucky.core.utils.JwtUtil;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelOption;
 import io.netty.channel.EventLoopGroup;
@@ -22,8 +23,10 @@ import io.netty.handler.codec.http.websocketx.WebSocketVersion;
 import java.net.URI;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicLongArray;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -62,6 +65,7 @@ public final class WsLoadClient {
         public boolean sendRegister = true;
         public int msgIntervalMs = 0;      // 0 = 只保活测最大在线
         public int ioThreads = Math.max(4, Runtime.getRuntime().availableProcessors());
+        public int connectConcurrency = 512;
         public int connectTimeoutMs = 10_000;
         public int handshakeWaitSeconds = 30;
         public boolean strict = true;
@@ -79,6 +83,7 @@ public final class WsLoadClient {
     private final AtomicLong active = new AtomicLong();
     private final AtomicLong unexpectedClosed = new AtomicLong();
     private final AtomicBoolean teardown = new AtomicBoolean();
+    private final ConcurrentHashMap<String, AtomicLong> connectFailReasons = new ConcurrentHashMap<>();
 
     // 时延直方图（毫秒桶，0..CAP，末桶为溢出）
     private static final int LAT_CAP_MS = 10_000;
@@ -91,7 +96,7 @@ public final class WsLoadClient {
             throw new IllegalArgumentException("proto 当前支持建连/注册/心跳容量场景；消息吞吐场景请使用 json");
         }
         EventLoopGroup group = new NioEventLoopGroup(c.ioThreads);
-        List<Channel> channels = new ArrayList<>(c.connections);
+        List<Channel> channels = Collections.synchronizedList(new ArrayList<>(c.connections));
         long t0 = System.currentTimeMillis();
         long steadyOnline = 0L;
         try {
@@ -104,6 +109,7 @@ public final class WsLoadClient {
             long rampDelayNanosPerConn = c.rampSeconds <= 0 ? 0
                     : TimeUnit.SECONDS.toNanos(c.rampSeconds) / Math.max(1, c.connections);
 
+            List<ChannelFuture> connectBatch = new ArrayList<>(Math.max(1, c.connectConcurrency));
             for (int i = 0; i < c.connections; i++) {
                 final String userId = userId(c, i);
                 final String token = JwtUtil.createToken(userId, 1L, 2, ChronoUnit.HOURS);
@@ -115,27 +121,28 @@ public final class WsLoadClient {
                         uri, WebSocketVersion.V13, c.protocol, true, new DefaultHttpHeaders(), 1 << 20);
 
                 final int userNo = i;
-                b.handler(new ChannelInitializer<SocketChannel>() {
-                    @Override
-                    protected void initChannel(SocketChannel ch) {
-                        ch.pipeline().addLast(new HttpClientCodec());
-                        ch.pipeline().addLast(new HttpObjectAggregator(1 << 20));
-                        ch.pipeline().addLast(new WsConnectionHandler(handshaker, c, userId, userNo, token));
-                    }
-                });
+                ChannelFuture future = b.clone()
+                        .handler(new ChannelInitializer<SocketChannel>() {
+                            @Override
+                            protected void initChannel(SocketChannel ch) {
+                                ch.pipeline().addLast(new HttpClientCodec());
+                                ch.pipeline().addLast(new HttpObjectAggregator(1 << 20));
+                                ch.pipeline().addLast(new WsConnectionHandler(handshaker, c, userId, userNo, token));
+                            }
+                        })
+                        .connect(c.host, port);
+                connectBatch.add(future);
 
-                try {
-                    Channel ch = b.connect(c.host, port).sync().channel();
-                    channels.add(ch);
-                    connectOk.incrementAndGet();
-                } catch (Exception e) {
-                    connectFail.incrementAndGet();
+                if (connectBatch.size() >= Math.max(1, c.connectConcurrency)) {
+                    awaitConnectBatch(connectBatch, channels, c.connectTimeoutMs);
+                    connectBatch.clear();
                 }
 
                 if (rampDelayNanosPerConn > 0) {
                     java.util.concurrent.locks.LockSupport.parkNanos(rampDelayNanosPerConn);
                 }
             }
+            awaitConnectBatch(connectBatch, channels, c.connectTimeoutMs);
 
             awaitHandshakes(c.handshakeWaitSeconds);
             long rampDoneMs = System.currentTimeMillis();
@@ -158,6 +165,40 @@ public final class WsLoadClient {
         assertAcceptance(c);
     }
 
+    private void awaitConnectBatch(List<ChannelFuture> batch, List<Channel> channels, int connectTimeoutMs) {
+        long waitMs = Math.max(1_000L, connectTimeoutMs + 1_000L);
+        for (ChannelFuture future : batch) {
+            if (!future.awaitUninterruptibly(waitMs)) {
+                future.cancel(true);
+                connectFail.incrementAndGet();
+                recordConnectFailure("connect-timeout");
+                continue;
+            }
+            if (future.isSuccess()) {
+                channels.add(future.channel());
+                connectOk.incrementAndGet();
+            } else {
+                connectFail.incrementAndGet();
+                recordConnectFailure(failureKey(future.cause()));
+            }
+        }
+    }
+
+    private void recordConnectFailure(String reason) {
+        connectFailReasons.computeIfAbsent(reason, ignored -> new AtomicLong()).incrementAndGet();
+    }
+
+    private String failureKey(Throwable cause) {
+        if (cause == null) {
+            return "unknown";
+        }
+        String message = cause.getMessage();
+        if (message == null || message.isBlank()) {
+            return cause.getClass().getSimpleName();
+        }
+        return cause.getClass().getSimpleName() + ": " + message;
+    }
+
     private void awaitHandshakes(int waitSeconds) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(Math.max(1, waitSeconds));
         while (System.nanoTime() < deadline) {
@@ -173,6 +214,12 @@ public final class WsLoadClient {
         System.out.println("======== WS 压测报告 ========");
         System.out.printf("目标连接      : %,d%n", c.connections);
         System.out.printf("建连成功/失败 : %,d / %,d%n", connectOk.get(), connectFail.get());
+        if (!connectFailReasons.isEmpty()) {
+            System.out.println("建连失败原因  :");
+            connectFailReasons.entrySet().stream()
+                    .sorted((left, right) -> Long.compare(right.getValue().get(), left.getValue().get()))
+                    .forEach(entry -> System.out.printf("  - %s = %,d%n", entry.getKey(), entry.getValue().get()));
+        }
         System.out.printf("握手成功(在线): %,d%n", handshakeOk.get());
         System.out.printf("稳态在线      : %,d%n", steadyOnline);
         System.out.printf("握手失败/意外断开 : %,d / %,d%n", handshakeFail.get(), unexpectedClosed.get());

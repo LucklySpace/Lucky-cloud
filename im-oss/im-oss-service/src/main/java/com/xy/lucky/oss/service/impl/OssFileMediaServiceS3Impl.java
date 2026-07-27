@@ -483,7 +483,7 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
             putLocalMeta(localFileMetaCache, identifier, cached);
             return cached;
         }
-        OssFilePo dbEntity = ossFileRepository.findByIdentifier(identifier).orElse(null);
+        OssFilePo dbEntity = ossFileRepository.findFirstByIdentifierOrderByCreateTimeAsc(identifier).orElse(null);
         if (dbEntity != null) {
             safeCacheFile(dbEntity);
         }

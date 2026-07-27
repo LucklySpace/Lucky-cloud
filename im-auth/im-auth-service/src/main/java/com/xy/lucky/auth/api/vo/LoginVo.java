@@ -58,4 +58,20 @@ public class LoginVo implements Serializable {
     @Schema(description = "im-connect endpoints")
     private List<ConnectEndpointVo> connectEndpoints = Collections.emptyList();
 
+    // ==================== 二次验证挑战（异地 / 换设备登录） ====================
+    // 触发时本响应不含令牌：needVerify=true，客户端凭 verifyTicket 走
+    // POST /login/verify/sms（发码）→ POST /login/verify（校验并签发令牌）。
+
+    @Schema(description = "是否需要二次验证（异地/新设备）；为 true 时本响应不含令牌")
+    private Boolean needVerify;
+
+    @Schema(description = "二次验证票据（短 TTL，一次性）")
+    private String verifyTicket;
+
+    @Schema(description = "触发原因", example = "NEW_DEVICE | NEW_REGION")
+    private String verifyReason;
+
+    @Schema(description = "验证码接收手机号掩码（如 138****8000）")
+    private String maskedMobile;
+
 }

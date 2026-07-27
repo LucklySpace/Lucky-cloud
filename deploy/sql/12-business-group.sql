@@ -619,4 +619,3 @@ CREATE TRIGGER "trg_im_group_notice_set_update_time" BEFORE UPDATE ON "public"."
 -- Primary Key structure for table im_group_notice
 -- ----------------------------
 ALTER TABLE "public"."im_group_notice" ADD CONSTRAINT "pk_im_group_notice" PRIMARY KEY ("id");
-COMMENT ON CONSTRAINT "fk_im_group_base_owner" ON "public"."im_group_base" IS '群主引用用户外键';

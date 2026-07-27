@@ -15,9 +15,12 @@ deploy/deploy.sh
 - Redis
 - PostgreSQL
 - MinIO
+- NSFW 审核服务
 - Nacos
+- Sentinel Dashboard
 - RabbitMQ
 - Kafka
+- LiveKit
 
 PostgreSQL 首次创建数据卷时，会自动执行：
 
@@ -49,6 +52,9 @@ deploy/deploy.sh infra
 # 只启动 Kafka 并初始化 IM topic
 deploy/deploy.sh kafka
 
+# 只启动 Sentinel Dashboard
+deploy/deploy.sh sentinel
+
 # 初始化基础设施后顺手发布 Nacos local 配置
 deploy/deploy.sh up --with-config
 
@@ -79,8 +85,11 @@ docker compose -p lucky-cloud --env-file deploy/docker/.env \
 | --- | --- | --- |
 | Nacos Console | `http://127.0.0.1:8080/index.html` | 首次按控制台提示初始化管理员密码 |
 | Nacos API | `127.0.0.1:8848` | 本地客户端鉴权默认关闭 |
+| Sentinel Dashboard | `http://127.0.0.1:8858` | `deploy/docker/.env` 中的 `SENTINEL_DASHBOARD_USERNAME / SENTINEL_DASHBOARD_PASSWORD` |
 | RabbitMQ | `http://127.0.0.1:15672` | `lucky / lucky` |
 | Kafka | 宿主机 `127.0.0.1:9092`，Compose 内 `kafka:29092` | 无鉴权，本地开发 |
+| NSFW | `http://127.0.0.1:3333` | 无鉴权，仅本地开发 |
+| LiveKit | `ws://127.0.0.1:7880` | `deploy/docker/livekit.yaml` |
 | MinIO Console | `http://127.0.0.1:9090` | `lucky / lucky_admin` |
 | PostgreSQL | `127.0.0.1:5432/im-core` | `lucky / lucky` |
 | Redis | `127.0.0.1:6379` | password `lucky` |
@@ -116,8 +125,10 @@ docker compose -p lucky-cloud --env-file deploy/docker/.env \
 
 ## 配置文件
 
+- 配置与脚本总览：`deploy/CONFIGURATION.md`
 - Docker 基础设施变量：`deploy/docker/.env`
 - Redis 配置：`deploy/redis/redis.conf`
+- Sentinel Dashboard：`deploy/sentinel/sentinel-dashboard-*.jar`，由 `deploy/deploy.sh` 自动下载
 - 数据库初始化：`deploy/sql/*.sql`（按数字前缀序：00 函数 → 1x 业务 → 3x 管理 → 50 外键 → 9x 种子）
 - Nacos 配置发布：`deploy/nacos/deploy-nacos-config.sh`
 
@@ -139,8 +150,9 @@ PostgreSQL 官方镜像只会在数据目录为空时执行 `/docker-entrypoint-
 
 - Nacos readiness 超时：访问 `http://127.0.0.1:8080/v3/console/health/readiness`，并查看 `docker logs lucky-cloud-nacos`。
 - Nacos 客户端 403：确认使用 `local` profile，且 `deploy/docker/.env` 中 `NACOS_AUTH_ENABLE=false`；本地应用不应注入 Nacos 用户名密码。
+- Sentinel 启动失败：确认 `deploy/sentinel/sentinel-dashboard-*.jar` 已下载；执行 `deploy/deploy.sh sentinel` 会自动补齐。
 - Redis 密码错误：确认 `deploy/docker/.env` 与 `deploy/redis/redis.conf` 中密码一致，默认都是 `lucky`。
 - SQL 未执行：通常是 PostgreSQL 数据卷已存在，执行 `down -v` 后重新初始化。
 - Kafka 启动失败：查看 `docker logs lucky-cloud-kafka`；如果改过 `KAFKA_CLUSTER_ID` 且已有 `kafka_data` volume，需要清空 volume 后重建。
 - Kafka topic 缺失：执行 `deploy/deploy.sh infra`，或单独运行 `docker compose -p lucky-cloud --env-file deploy/docker/.env -f deploy/docker/docker-compose.yml up kafka-init`。
-- 端口冲突：检查本机是否已有服务占用 `6379`、`5432`、`9000`、`9090`、`8848`、`9848`、`15672`、`5672`、`9092`。
+- 端口冲突：检查本机是否已有服务占用 `6379`、`5432`、`9000`、`9090`、`8848`、`9848`、`8858`、`15672`、`5672`、`9092`、`3333`、`7880`、`7881`、`3478/udp`、`50000/udp`。

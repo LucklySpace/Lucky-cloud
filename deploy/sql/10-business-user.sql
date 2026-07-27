@@ -309,5 +309,3 @@ CREATE TRIGGER "trg_im_user_device_set_update_time" BEFORE UPDATE ON "public"."i
 -- Primary Key structure for table im_user_device
 -- ----------------------------
 ALTER TABLE "public"."im_user_device" ADD CONSTRAINT "pk_im_user_device" PRIMARY KEY ("device_id");
-COMMENT ON CONSTRAINT "fk_im_user_data_user" ON "public"."im_user_data" IS '用户资料归属用户外键';
-COMMENT ON CONSTRAINT "fk_im_user_device_user" ON "public"."im_user_device" IS '设备归属用户外键';

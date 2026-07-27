@@ -1,0 +1,94 @@
+server:
+  port: ${SERVER_PORT:@im-quartz.server.port@}
+
+# 统一可观测端点(对齐全仓约定)
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+spring:
+  application:
+    name: im-quartz
+  profiles:
+    active: @app.profiles.active@
+  config:
+    import:
+      - optional:nacos:${spring.application.name}-${spring.profiles.active}.yml
+  cloud:
+    nacos:
+      discovery:
+        server-addr: @nacos.config.server-addr@
+        username: @nacos.discovery.username@
+        password: @nacos.discovery.password@
+        namespace: @nacos.discovery.namespace@
+        group: @nacos.discovery.group@
+        metadata:
+          gray-version: ${LUCKY_GRAY_VERSION:}
+      config:
+        enabled: true
+        import-check:
+          enabled: false
+        server-addr: @nacos.config.server-addr@
+        namespace: @nacos.config.namespace@
+        group: @nacos.config.group@
+        file-extension: @nacos.config.file-extension@
+        preference: @nacos.config.preference@
+  # 调度元数据(管理库 im-system:Quartz QRTZ_ 集群表 + 任务/日志表;DDL 见 deploy/sql/40-scheduler.sql)
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${IM_SYSTEM_DB_URL:jdbc:postgresql://127.0.0.1:5432/im-system}
+    username: ${DB_USERNAME:lucky}
+    password: ${DB_PASSWORD:lucky}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # 显式 DDL(deploy/sql)为权威,启动只校验——与 im-oss 的两份 DDL 同步纪律一致
+      ddl-auto: validate
+  # Quartz JDBC JobStore 集群模式:多实例经数据库行锁抢触发,即「分布式调度」本体
+  quartz:
+    job-store-type: jdbc
+    jdbc:
+      initialize-schema: never   # QRTZ_ 表由 deploy/sql 显式建,禁止运行时自建
+    properties:
+      org.quartz.scheduler.instanceName: LuckySchedulerCluster
+      org.quartz.scheduler.instanceId: AUTO
+      org.quartz.jobStore.isClustered: true
+      org.quartz.jobStore.clusterCheckinInterval: 15000
+      org.quartz.jobStore.driverDelegateClass: org.quartz.impl.jdbcjobstore.PostgreSQLDelegate
+      org.quartz.jobStore.acquireTriggersWithinLock: true
+      org.quartz.jobStore.misfireThreshold: 60000
+      org.quartz.threadPool.threadCount: 10
+
+dubbo:
+  scan:
+    base-packages: com.xy.lucky.quartz.service
+  application:
+    serialize-check-status: WARN
+    register-mode: interface
+    service-discovery:
+      migration: FORCE_INTERFACE
+  protocol:
+    name: dubbo
+    port: -1
+  consumer:
+    # 任务重试由调度中心按任务定义控制,Dubbo 层一律不重试(非幂等任务重复执行=事故)
+    retries: 0
+    check: false
+    timeout: 10000
+  provider:
+    delay: -1
+    timeout: 10000
+  registry:
+    address: nacos://@nacos.config.server-addr@
+    register-mode: interface
+    group: @nacos.discovery.group@
+    username: @nacos.discovery.username@
+    password: @nacos.discovery.password@
+    parameters:
+      namespace: @dubbo.registry.namespace@

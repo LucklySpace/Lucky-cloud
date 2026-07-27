@@ -1,0 +1,244 @@
+# ============================================================
+# Lucky Cloud - Application Services
+# ============================================================
+# Usage on server:
+#   docker compose -f /opt/lucky-cloud/apps/docker-compose.apps.yml -p lucky-cloud-apps up -d
+#
+# Notes:
+# - App containers use host network so Nacos / Dubbo / WebSocket registrations expose
+#   the real server address instead of Docker bridge addresses.
+# - Middleware credentials are loaded from /opt/lucky-cloud/apps/env/common.env.
+# ============================================================
+
+x-app-common: &app-common
+  image: eclipse-temurin:21-jre
+  restart: unless-stopped
+  network_mode: host
+  env_file:
+    - /opt/lucky-cloud/apps/env/common.env
+  environment: &app-env
+    TZ: Asia/Kuala_Lumpur
+    SPRING_PROFILES_ACTIVE: dev
+    LOG_DIR: /var/log/lucky-cloud
+    LUCKY_IM_MQ_TYPE: kafka
+    LOGGING_LEVEL_ORG_SPRINGFRAMEWORK: INFO
+    LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_KAFKA: INFO
+    LOGGING_LEVEL_ORG_APACHE_KAFKA: WARN
+    SENTINEL_DASHBOARD: ${SENTINEL_DASHBOARD:-139.180.139.212:8858}
+    SPRING_CLOUD_NACOS_DISCOVERY_IP: ${DEPLOY_PUBLIC_IP:-66.42.60.74}
+    DUBBO_IP_TO_REGISTRY: ${DEPLOY_PUBLIC_IP:-66.42.60.74}
+    DUBBO_PROTOCOL_HOST: ${DEPLOY_PUBLIC_IP:-66.42.60.74}
+    DUBBO_APPLICATION_QOS_ENABLE: "false"
+    DUBBO_QOS_ENABLE: "false"
+  command: ["sh", "-lc", "exec java $${JAVA_OPTS:-} -jar /app/app.jar"]
+
+services:
+  im-database:
+    <<: *app-common
+    container_name: lucky-im-database
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8100
+      JAVA_OPTS: >-
+        -Xms128m -Xmx384m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-database
+    volumes:
+      - /opt/lucky-cloud/apps/im-database/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-database:/var/log/lucky-cloud/im-database
+
+  im-leaf:
+    <<: *app-common
+    container_name: lucky-im-leaf
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8086
+      JAVA_OPTS: >-
+        -Xms128m -Xmx384m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-leaf
+    volumes:
+      - /opt/lucky-cloud/apps/im-leaf/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-leaf:/var/log/lucky-cloud/im-leaf
+    depends_on:
+      - im-database
+
+  im-oss:
+    <<: *app-common
+    container_name: lucky-im-oss
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8087
+      JAVA_OPTS: >-
+        -Xms128m -Xmx384m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-oss
+    volumes:
+      - /opt/lucky-cloud/apps/im-oss/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-oss:/var/log/lucky-cloud/im-oss
+    depends_on:
+      - im-database
+
+  im-auth:
+    <<: *app-common
+    container_name: lucky-im-auth
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8084
+      JAVA_OPTS: >-
+        -Xms128m -Xmx384m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-auth
+    volumes:
+      - /opt/lucky-cloud/apps/im-auth/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-auth:/var/log/lucky-cloud/im-auth
+    depends_on:
+      - im-database
+
+  im-message:
+    <<: *app-common
+    container_name: lucky-im-message
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8083
+      JAVA_OPTS: >-
+        -Xms256m -Xmx512m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=150
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-message
+    volumes:
+      - /opt/lucky-cloud/apps/im-message/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-message:/var/log/lucky-cloud/im-message
+    depends_on:
+      - im-database
+
+  im-business:
+    <<: *app-common
+    container_name: lucky-im-business
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8085
+      JAVA_OPTS: >-
+        -Xms256m -Xmx512m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=150
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-business
+    volumes:
+      - /opt/lucky-cloud/apps/im-business/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-business:/var/log/lucky-cloud/im-business
+    depends_on:
+      - im-database
+      - im-leaf
+
+  im-live:
+    <<: *app-common
+    container_name: lucky-im-live
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8091
+      LIVEKIT_SERVER_URL: ws://139.180.139.212:7880
+      JAVA_OPTS: >-
+        -Xms128m -Xmx384m
+        -XX:MaxDirectMemorySize=256m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=150
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-live
+    volumes:
+      - /opt/lucky-cloud/apps/im-live/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-live:/var/log/lucky-cloud/im-live
+    depends_on:
+      - im-database
+      - im-message
+
+  im-connect:
+    <<: *app-common
+    container_name: lucky-im-connect
+    environment:
+      <<: *app-env
+      SERVER_PORT: 18084
+      LUCKY_IM_CONNECT_NETTY_PROTOCOL: proto
+      LUCKY_IM_CONNECT_NETTY_BOSS_THREAD_SIZE: 2
+      LUCKY_IM_CONNECT_NETTY_WORK_THREAD_SIZE: 8
+      LUCKY_IM_CONNECT_NETTY_SO_BACKLOG: 65535
+      LUCKY_IM_CONNECT_NETTY_WRITE_BUFFER_LOW_WATER_MARK: 32768
+      LUCKY_IM_CONNECT_NETTY_WRITE_BUFFER_HIGH_WATER_MARK: 65536
+      LUCKY_IM_CONNECT_NETTY_WEBSOCKET_ENABLE: "true"
+      LUCKY_IM_CONNECT_NETTY_WEBSOCKET_PATH: /im
+      LUCKY_IM_CONNECT_NETTY_WEBSOCKET_MAX_FRAME_PAYLOAD_LENGTH: 655360
+      LUCKY_IM_CONNECT_NETTY_TCP_ENABLE: "false"
+      IM_CONNECT_KAFKA_DOWNLINK_CONCURRENCY: 8
+      JAVA_OPTS: >-
+        -Xms512m -Xmx1536m
+        -XX:MaxDirectMemorySize=768m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=100
+        -XX:+ParallelRefProcEnabled
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-connect
+    volumes:
+      - /opt/lucky-cloud/apps/im-connect/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-connect:/var/log/lucky-cloud/im-connect
+    command:
+      - sh
+      - -lc
+      - >-
+        exec java $${JAVA_OPTS:-} -jar /app/app.jar
+        --lucky.im.connect.netty.websocket.port[0]=19000
+        --lucky.im.connect.netty.websocket.port[1]=19001
+        --lucky.im.connect.netty.websocket.port[2]=19002
+        --lucky.im.connect.netty.tcp.port[0]=9000
+        --lucky.im.connect.netty.tcp.port[1]=9001
+        --lucky.im.connect.netty.tcp.port[2]=9002
+    depends_on:
+      - im-message
+      - im-live
+
+  # 分布式任务调度中心(Quartz JDBC 集群;多副本横向扩即集群互备)。连 im-system 库(QRTZ_+任务表,见 40-scheduler.sql)
+  im-quartz:
+    <<: *app-common
+    container_name: lucky-im-quartz
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8202
+      JAVA_OPTS: >-
+        -Xms128m -Xmx384m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-quartz
+    volumes:
+      - /opt/lucky-cloud/apps/im-quartz/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-quartz:/var/log/lucky-cloud/im-quartz
+    depends_on:
+      - im-database
+
+  im-system:
+    <<: *app-common
+    container_name: lucky-im-system
+    environment:
+      <<: *app-env
+      SERVER_PORT: 18088
+      JAVA_OPTS: >-
+        -Xms256m -Xmx512m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-system
+    volumes:
+      - /opt/lucky-cloud/apps/im-system/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-system:/var/log/lucky-cloud/im-system
+    depends_on:
+      - im-database
+      - im-auth
+      - im-business
+      - im-message
+
+  im-gateway:
+    <<: *app-common
+    container_name: lucky-im-gateway
+    environment:
+      <<: *app-env
+      SERVER_PORT: 9191
+      JAVA_OPTS: >-
+        -Xms256m -Xmx512m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=150
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-gateway
+    volumes:
+      - /opt/lucky-cloud/apps/im-gateway/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-gateway:/var/log/lucky-cloud/im-gateway
+    depends_on:
+      - im-auth
+      - im-business
+      - im-system
+      - im-connect

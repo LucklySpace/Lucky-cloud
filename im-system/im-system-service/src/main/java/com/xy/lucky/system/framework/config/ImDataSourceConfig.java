@@ -38,7 +38,8 @@ import javax.sql.DataSource;
                 "com.xy.lucky.system.function.review.mapper",
                 "com.xy.lucky.system.function.release.mapper",
                 "com.xy.lucky.system.function.i18n.mapper",
-                "com.xy.lucky.system.function.push.mapper"
+                "com.xy.lucky.system.function.push.mapper",
+                "com.xy.lucky.system.function.imconfig.mapper"
         },
         sqlSessionFactoryRef = "imSqlSessionFactory",
         sqlSessionTemplateRef = "imSqlSessionTemplate"

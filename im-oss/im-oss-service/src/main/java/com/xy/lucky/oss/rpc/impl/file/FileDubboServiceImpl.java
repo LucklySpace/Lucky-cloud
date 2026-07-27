@@ -32,26 +32,26 @@ public class FileDubboServiceImpl implements FileDubboService {
     @Override
     public FileUploadProgressVo getMultipartUploadProgress(String identifier) {
         log.info("Dubbo调用 - 获取分片上传进度: {}", identifier);
-        return ossFileService.getMultipartUploadProgress(identifier);
+        return ossFileService.getMultipartUploadProgress(identifier, OssFileService.SYSTEM_OWNER);
     }
 
     @Override
     public FileChunkVo initMultiPartUpload(OssFileDto ossFileDto) {
         log.info("Dubbo调用 - 初始化分片上传: {}", ossFileDto.getIdentifier());
-        return ossFileService.initMultiPartUpload(toOssFilePo(ossFileDto));
+        return ossFileService.initMultiPartUpload(toOssFilePo(ossFileDto), OssFileService.SYSTEM_OWNER);
     }
 
     @Override
     public FileVo mergeMultipartUpload(String identifier) {
         log.info("Dubbo调用 - 合并分片上传: {}", identifier);
-        return ossFileService.mergeMultipartUpload(identifier);
+        return ossFileService.mergeMultipartUpload(identifier, OssFileService.SYSTEM_OWNER);
     }
 
     @Override
     public FileVo isExits(String identifier) {
         log.info("Dubbo调用 - 检查文件是否存在: {}", identifier);
         try {
-            return ossFileService.isExits(identifier);
+            return ossFileService.isExits(identifier, OssFileService.SYSTEM_OWNER);
         } catch (Exception e) {
             log.warn("文件不存在: {}", identifier);
             return null;
@@ -65,13 +65,13 @@ public class FileDubboServiceImpl implements FileDubboService {
             throw new IllegalArgumentException("文件字节数组不能为空");
         }
         MultipartFile multipartFile = new ByteArrayMultipartFile(fileName, contentType, fileBytes);
-        return ossFileService.uploadFile(identifier, multipartFile);
+        return ossFileService.uploadFile(identifier, multipartFile, OssFileService.SYSTEM_OWNER);
     }
 
     @Override
     public FileDownloadRangeDto downloadFile(String identifier, String range) {
         log.info("Dubbo调用 - 下载文件: identifier={}, range={}", identifier, range);
-        ResponseEntity<?> response = ossFileService.downloadFile(identifier, range);
+        ResponseEntity<?> response = ossFileService.downloadFile(identifier, range, OssFileService.SYSTEM_OWNER);
         if (response.getStatusCode().is2xxSuccessful() && response.getBody() instanceof FileDownloadRangeDto body) {
             return body;
         }

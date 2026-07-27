@@ -1,0 +1,118 @@
+# ============================================================
+# Lucky Cloud · 灰度 / 金丝雀实例(canary overlay)
+# ============================================================
+# 与稳定版并存,独立 compose 项目启动:
+#   docker compose -f /opt/lucky-cloud/apps/docker-compose.gray.yml -p lucky-cloud-gray up -d
+# 下线金丝雀(一键回滚):
+#   docker compose -f /opt/lucky-cloud/apps/docker-compose.gray.yml -p lucky-cloud-gray down
+#
+# 关键点:
+# - LUCKY_GRAY_VERSION=gray 让实例在 Nacos 注册 metadata.gray-version=gray、Dubbo provider URL 带 dubbo.tag=gray,
+#   于是网关与 Dubbo 只把「命中灰度」的流量导到这里,其余流量不受影响;无灰度实例时自动回退稳定版。
+# - host 网络下端口不能与稳定版冲突:金丝雀用独立 SERVER_PORT(下方 8183/8185);Dubbo 端口 -1(随机)不冲突。
+# - 金丝雀跑「新版本」jar:挂载 apps-gray/ 下的新构建产物与独立日志目录,与稳定版物理隔离。
+# - 只需给要验证的服务起金丝雀;其余服务无灰度实例时,灰度流量对它们自动回退稳定版,链路不断。
+#
+# 放量与提升由网关 Nacos 配置 lucky.im.gray.* 控制(见 deploy/docs/gray-release.md),本文件只负责「起一个打了标的新版本实例」。
+# ============================================================
+
+x-gray-common: &gray-common
+  image: eclipse-temurin:21-jre
+  restart: unless-stopped
+  network_mode: host
+  env_file:
+    - /opt/lucky-cloud/apps/env/common.env
+  environment: &gray-env
+    TZ: Asia/Kuala_Lumpur
+    SPRING_PROFILES_ACTIVE: dev
+    LOG_DIR: /var/log/lucky-cloud
+    LUCKY_IM_MQ_TYPE: kafka
+    SENTINEL_DASHBOARD: ${SENTINEL_DASHBOARD:-139.180.139.212:8858}
+    SPRING_CLOUD_NACOS_DISCOVERY_IP: ${DEPLOY_PUBLIC_IP:-66.42.60.74}
+    DUBBO_IP_TO_REGISTRY: ${DEPLOY_PUBLIC_IP:-66.42.60.74}
+    DUBBO_PROTOCOL_HOST: ${DEPLOY_PUBLIC_IP:-66.42.60.74}
+    DUBBO_APPLICATION_QOS_ENABLE: "false"
+    DUBBO_QOS_ENABLE: "false"
+    # ↓↓↓ 唯一的「灰度开关」:打标进金丝雀泳道 ↓↓↓
+    LUCKY_GRAY_VERSION: gray
+  command: ["sh", "-lc", "exec java $${JAVA_OPTS:-} -jar /app/app.jar"]
+
+services:
+  # 金丝雀:消息服务新版本(HTTP 8183;Dubbo provider 打 dubbo.tag=gray)
+  im-message-gray:
+    <<: *gray-common
+    container_name: lucky-im-message-gray
+    environment:
+      <<: *gray-env
+      SERVER_PORT: 8183
+      JAVA_OPTS: >-
+        -Xms256m -Xmx512m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=150
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-message-gray
+    volumes:
+      - /opt/lucky-cloud/apps-gray/im-message/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-message-gray:/var/log/lucky-cloud/im-message-gray
+
+  # 金丝雀:业务服务新版本(HTTP 8185)
+  im-business-gray:
+    <<: *gray-common
+    container_name: lucky-im-business-gray
+    environment:
+      <<: *gray-env
+      SERVER_PORT: 8185
+      JAVA_OPTS: >-
+        -Xms256m -Xmx512m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=150
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-business-gray
+    volumes:
+      - /opt/lucky-cloud/apps-gray/im-business/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-business-gray:/var/log/lucky-cloud/im-business-gray
+
+  # 金丝雀:长连接服务新版本。host 网络下所有端口都要与稳定版错开:
+  # SERVER_PORT + 命令行覆盖的 WS/TCP 端口(NacosRegistrationService 注册的正是这些 WS 端口,并带 gray-version 元数据)。
+  # 灰度用户握手 wss://.../im?uid=xxx 命中后,网关按 gray-version 把连接路由到这里。
+  im-connect-gray:
+    <<: *gray-common
+    container_name: lucky-im-connect-gray
+    environment:
+      <<: *gray-env
+      SERVER_PORT: 18184
+      LUCKY_IM_CONNECT_NETTY_PROTOCOL: proto
+      LUCKY_IM_CONNECT_NETTY_WEBSOCKET_ENABLE: "true"
+      LUCKY_IM_CONNECT_NETTY_WEBSOCKET_PATH: /im
+      LUCKY_IM_CONNECT_NETTY_TCP_ENABLE: "false"
+      JAVA_OPTS: >-
+        -Xms512m -Xmx1536m
+        -XX:MaxDirectMemorySize=768m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=100
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-connect-gray
+    volumes:
+      - /opt/lucky-cloud/apps-gray/im-connect/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-connect-gray:/var/log/lucky-cloud/im-connect-gray
+    command:
+      - sh
+      - -lc
+      - >-
+        exec java $${JAVA_OPTS:-} -jar /app/app.jar
+        --lucky.im.connect.netty.websocket.port[0]=19010
+        --lucky.im.connect.netty.websocket.port[1]=19011
+        --lucky.im.connect.netty.websocket.port[2]=19012
+
+  # 金丝雀:音视频信令服务新版本。WS 信令端口错开(默认稳定版 19100 → 灰度 19110);
+  # 该端口经 NacosRegistrationService 注册为 netty=ws 实例并带 gray-version,供网关 lb:ws://im-live 灰度路由。
+  im-live-gray:
+    <<: *gray-common
+    container_name: lucky-im-live-gray
+    environment:
+      <<: *gray-env
+      SERVER_PORT: 18191
+      LIVEKIT_SERVER_URL: ws://139.180.139.212:7880
+      LUCKY_IM_LIVE_NETTY_CONFIG_WEBSOCKET_PORT: "19110"
+      JAVA_OPTS: >-
+        -Xms128m -Xmx384m
+        -XX:MaxDirectMemorySize=256m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=150
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-live-gray
+    volumes:
+      - /opt/lucky-cloud/apps-gray/im-live/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-live-gray:/var/log/lucky-cloud/im-live-gray

@@ -14,17 +14,6 @@ public class SmsProperties {
     @Schema(description = "是否启用短信功能")
     private boolean enabled = false;
 
-    @Schema(description = "默认供应商")
-    private String defaultProvider = "zhenzi";
-
-    @Schema(description = "榛子短信配置")
-    private Zhenzi zhenzi = new Zhenzi();
-
-    @Data
-    public static class Zhenzi {
-        private String apiUrl;
-        private String appId;
-        private String appSecret;
-        private String defaultTemplateId = "10120";
-    }
+    @Schema(description = "默认供应商（原榛子云已停运移除；接入新供应商时以 SmsSender bean 提供实现）")
+    private String defaultProvider = "";
 }

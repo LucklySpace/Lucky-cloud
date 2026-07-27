@@ -39,4 +39,15 @@ public class LoginDto implements Serializable {
     @NotBlank(message = "认证类型不能为空")
     @Schema(description = "认证类型", example = "form | sms | scan", allowableValues = {"form", "sms", "scan"})
     private String authType;
+
+    // ==================== 登录环境（安全画像，全部可选，老客户端不传即向后兼容） ====================
+
+    @Schema(description = "设备指纹：客户端采集的稳定硬件/环境标识，用于换设备识别；缺省退化为 X-Device-Id")
+    private String deviceFingerprint;
+
+    @Schema(description = "设备名称（展示用，如 “Dennis 的 MacBook Pro” / “Xiaomi 14”）")
+    private String deviceName;
+
+    @Schema(description = "设备类型", example = "desktop | mobile | web")
+    private String deviceType;
 }

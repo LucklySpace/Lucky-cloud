@@ -17,6 +17,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
 
+import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.PrivateKey;
 import java.security.PublicKey;
@@ -24,6 +25,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -113,15 +115,16 @@ public class RSAKeyProperties {
         if (config != null && !config.isEmpty()) {
             // 从 Nacos 加载 YAML 配置
             RSAKeyConfig keyConfig = parseYaml(config);
-            this.current = parseKeyData(keyConfig.getCurrent());
-            if (keyConfig.getPrevious() != null) {
-                this.previous = parseKeyData(keyConfig.getPrevious());
+            if (isUsableKeyStorage(keyConfig.getCurrent())) {
+                this.current = parseKeyData(keyConfig.getCurrent());
+                this.previous = parseOptionalKeyData(keyConfig.getPrevious());
+                log.info("从 Nacos 加载 RSA 密钥，版本: {}", current.getVersion());
+                return;
             }
-            log.info("从 Nacos 加载 RSA 密钥，版本: {}", current.getVersion());
-        } else {
-            // 生成新密钥并发布
-            generateAndPublish();
+            log.warn("Nacos RSA 密钥配置未初始化或不完整，dataId: {}, group: {}，将生成新密钥并回写", dataId, group);
         }
+        // 生成新密钥并发布
+        generateAndPublish();
     }
 
     /**
@@ -179,8 +182,15 @@ public class RSAKeyProperties {
             public void receiveConfigInfo(String configInfo) {
                 try {
                     RSAKeyConfig keyConfig = parseYaml(configInfo);
+                    if (!isUsableKeyStorage(keyConfig.getCurrent())) {
+                        log.warn("忽略不完整的 RSA 密钥刷新配置，dataId: {}, group: {}", dataId, group);
+                        return;
+                    }
                     // 仅当版本不同时更新
-                    if (!keyConfig.getCurrent().getVersion().equals(current.getVersion())) {
+                    String newVersion = hasText(keyConfig.getCurrent().getVersion())
+                            ? keyConfig.getCurrent().getVersion()
+                            : "";
+                    if (!Objects.equals(newVersion, current.getVersion())) {
                         previous = current;
                         current = parseKeyData(keyConfig.getCurrent());
                         log.info("RSA 密钥已刷新，新版本: {}", current.getVersion());
@@ -370,6 +380,9 @@ public class RSAKeyProperties {
         Map<String, Object> map = yaml.load(yamlContent);
 
         RSAKeyConfig config = new RSAKeyConfig();
+        if (map == null) {
+            return config;
+        }
         if (map.containsKey("current")) {
             config.setCurrent(mapToStorage((Map<String, Object>) map.get("current")));
         }
@@ -398,9 +411,13 @@ public class RSAKeyProperties {
     }
 
     private RSAKeyStorage mapToStorage(Map<String, Object> map) {
+        if (map == null) {
+            return null;
+        }
         RSAKeyStorage storage = new RSAKeyStorage();
         storage.setVersion((String) map.get("version"));
-        storage.setCreatedAt(((Number) map.get("createdAt")).longValue());
+        Object createdAt = map.get("createdAt");
+        storage.setCreatedAt(createdAt instanceof Number ? ((Number) createdAt).longValue() : 0);
         storage.setPublicKey((String) map.get("publicKey"));
         storage.setPrivateKey((String) map.get("privateKey"));
         return storage;
@@ -418,14 +435,21 @@ public class RSAKeyProperties {
     // ============== 数据转换 ==============
 
     private RSAKeyData parseKeyData(RSAKeyStorage storage) throws Exception {
+        if (!isUsableKeyStorage(storage)) {
+            throw new IllegalStateException("RSA 密钥配置不完整，请检查 " + dataId + " 中 current.publicKey/current.privateKey");
+        }
         RSAKeyData data = new RSAKeyData();
-        data.setVersion(storage.getVersion());
-        data.setCreatedAt(storage.getCreatedAt());
+        data.setVersion(hasText(storage.getVersion()) ? storage.getVersion() : Instant.now().toString());
+        data.setCreatedAt(storage.getCreatedAt() > 0 ? storage.getCreatedAt() : System.currentTimeMillis());
         data.setPublicKeyStr(storage.getPublicKey());
         data.setPrivateKeyStr(storage.getPrivateKey());
-        data.setPublicKey(RSAUtil.getPublicKey(storage.getPublicKey().getBytes()));
-        data.setPrivateKey(RSAUtil.getPrivateKey(storage.getPrivateKey().getBytes()));
+        data.setPublicKey(RSAUtil.getPublicKey(storage.getPublicKey().getBytes(StandardCharsets.UTF_8)));
+        data.setPrivateKey(RSAUtil.getPrivateKey(storage.getPrivateKey().getBytes(StandardCharsets.UTF_8)));
         return data;
+    }
+
+    private RSAKeyData parseOptionalKeyData(RSAKeyStorage storage) throws Exception {
+        return isUsableKeyStorage(storage) ? parseKeyData(storage) : null;
     }
 
     private RSAKeyStorage toStorageData(RSAKeyData data) {
@@ -435,6 +459,14 @@ public class RSAKeyProperties {
         storage.setPublicKey(data.getPublicKeyStr());
         storage.setPrivateKey(data.getPrivateKeyStr());
         return storage;
+    }
+
+    private boolean isUsableKeyStorage(RSAKeyStorage storage) {
+        return storage != null && hasText(storage.getPublicKey()) && hasText(storage.getPrivateKey());
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.trim().isEmpty();
     }
 
     // ============== 内部类 ==============

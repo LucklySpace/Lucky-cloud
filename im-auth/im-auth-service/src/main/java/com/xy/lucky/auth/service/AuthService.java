@@ -154,4 +154,20 @@ public interface AuthService {
      * @return true 表示成功撤销了至少一个令牌
      */
     Boolean logout(HttpServletRequest request);
+
+    /**
+     * 登录二次验证（异地 / 换设备挑战第二步）：校验短信验证码，通过后签发令牌。
+     *
+     * @param request 票据 + 验证码
+     * @return 完整登录结果（含令牌与定向的连接端点）
+     */
+    LoginVo verifyLogin(com.xy.lucky.auth.api.dto.LoginVerifyDto request);
+
+    /**
+     * 登录二次验证：按票据向账号绑定手机发送验证码（客户端不接触明文手机号）。
+     *
+     * @param ticket 登录响应返回的 verifyTicket
+     * @return true 表示发送成功
+     */
+    Boolean sendLoginVerifySms(String ticket);
 }

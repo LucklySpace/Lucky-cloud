@@ -37,6 +37,7 @@ public class TraceWebFilter implements WebFilter, Ordered {
         String spanId = getOrGenerate(request, props.getSpanHeader());
         String requestId = getOrGenerate(request, props.getRequestHeader());
         String userId = request.getHeaders().getFirst(props.getUserHeader());
+        String grayTag = request.getHeaders().getFirst(props.getGrayHeader());
         long start = System.nanoTime();
 
         ServerHttpRequest mutatedRequest = request.mutate()
@@ -51,13 +52,13 @@ public class TraceWebFilter implements WebFilter, Ordered {
         mutatedExchange.getResponse().getHeaders().set(props.getSpanHeader(), spanId);
         mutatedExchange.getResponse().getHeaders().set(props.getRequestHeader(), requestId);
 
-        putMdc(traceId, spanId, requestId, userId);
+        putMdc(traceId, spanId, requestId, userId, grayTag);
         return chain.filter(mutatedExchange)
                 .doFinally(signalType -> {
                     String resolvedUserId = (String) mutatedExchange.getAttributes().getOrDefault(USER_ID_ATTRIBUTE, userId);
                     long costMs = (System.nanoTime() - start) / 1_000_000L;
                     Integer status = resolveStatus(mutatedExchange);
-                    putMdc(traceId, spanId, requestId, resolvedUserId);
+                    putMdc(traceId, spanId, requestId, resolvedUserId, grayTag);
                     if (shouldLog(status, costMs)) {
                         log.info("接口请求完成: method={}, uri={}, status={}, costMs={}, clientIp={}, userAgent={}, traceId={}, spanId={}, requestId={}, userId={}",
                                 request.getMethod(),
@@ -120,12 +121,15 @@ public class TraceWebFilter implements WebFilter, Ordered {
         return request.getRemoteAddress() == null ? null : request.getRemoteAddress().getHostString();
     }
 
-    private void putMdc(String traceId, String spanId, String requestId, String userId) {
+    private void putMdc(String traceId, String spanId, String requestId, String userId, String grayTag) {
         MDC.put(props.getMdcTraceIdKey(), traceId);
         MDC.put(props.getMdcSpanIdKey(), spanId);
         MDC.put(props.getMdcRequestIdKey(), requestId);
         if (StringUtils.hasText(userId)) {
             MDC.put(props.getMdcUserIdKey(), userId);
+        }
+        if (StringUtils.hasText(grayTag)) {
+            MDC.put(props.getMdcGrayKey(), grayTag);
         }
     }
 
@@ -134,6 +138,7 @@ public class TraceWebFilter implements WebFilter, Ordered {
         MDC.remove(props.getMdcSpanIdKey());
         MDC.remove(props.getMdcRequestIdKey());
         MDC.remove(props.getMdcUserIdKey());
+        MDC.remove(props.getMdcGrayKey());
     }
 
     private String trim(String value, int maxLength) {

@@ -17,13 +17,26 @@ if [ -n "$ENV_FILE" ]; then
   set +a
 fi
 
-# 必须非空的密钥（未注入即不合规）
+# Compose 与应用配置里有少量历史别名，这里统一归一，避免同一密码字段重复维护。
+DB_PASSWORD="${DB_PASSWORD:-${POSTGRES_PASSWORD:-}}"
+IM_DATABASE_DB_PASSWORD="${IM_DATABASE_DB_PASSWORD:-${DB_PASSWORD:-}}"
+IM_LEAF_DB_PASSWORD="${IM_LEAF_DB_PASSWORD:-${DB_PASSWORD:-}}"
+IM_OSS_DB_PASSWORD="${IM_OSS_DB_PASSWORD:-${DB_PASSWORD:-}}"
+RABBITMQ_PASSWORD="${RABBITMQ_PASSWORD:-${RABBITMQ_DEFAULT_PASS:-}}"
+MINIO_ACCESS_KEY="${MINIO_ACCESS_KEY:-${MINIO_ROOT_USER:-}}"
+MINIO_SECRET_KEY="${MINIO_SECRET_KEY:-${MINIO_ROOT_PASSWORD:-}}"
+IM_OSS_ACCESS_KEY="${IM_OSS_ACCESS_KEY:-${MINIO_ACCESS_KEY:-}}"
+IM_OSS_SECRET_KEY="${IM_OSS_SECRET_KEY:-${MINIO_SECRET_KEY:-}}"
+
+# 必须非空的密钥（未注入即不合规）。本脚本按生产发布口径检查，本地开发弱值会被拦截。
 REQUIRED="
   IM_AUTH_AES_KEY IM_AUTH_SIGN_SECRET IM_AUTH_RSA_SECRET IM_AUTH_JWT_SECRET JWT_SECRET
   IM_RSA_CURRENT_PUBLIC_KEY IM_RSA_CURRENT_PRIVATE_KEY
   DB_PASSWORD IM_DATABASE_DB_PASSWORD IM_LEAF_DB_PASSWORD IM_OSS_DB_PASSWORD AI_DB_PASSWORD
   REDIS_PASSWORD RABBITMQ_PASSWORD
   MINIO_ACCESS_KEY MINIO_SECRET_KEY IM_OSS_ACCESS_KEY IM_OSS_SECRET_KEY
+  NACOS_AUTH_TOKEN NACOS_AUTH_IDENTITY_KEY NACOS_AUTH_IDENTITY_VALUE
+  SENTINEL_DASHBOARD_PASSWORD
 "
 
 # 已知弱默认值（沿用即等于裸奔）
@@ -31,11 +44,33 @@ weak_value_of() {
   case "$1" in
     DB_PASSWORD) echo "123456" ;;
     IM_DATABASE_DB_PASSWORD) echo "lucky" ;;
+    IM_LEAF_DB_PASSWORD|IM_OSS_DB_PASSWORD) echo "lucky" ;;
     AI_DB_PASSWORD) echo "postgres" ;;
     RABBITMQ_PASSWORD) echo "guest" ;;
     MINIO_ACCESS_KEY|REDIS_PASSWORD) echo "lucky" ;;
     MINIO_SECRET_KEY) echo "lucky_admin" ;;
+    NACOS_AUTH_TOKEN) echo "SecretKey012345678901234567890123456789012345678901234567890123456789" ;;
+    NACOS_AUTH_IDENTITY_KEY) echo "lucky-nacos" ;;
+    NACOS_AUTH_IDENTITY_VALUE) echo "lucky-cloud" ;;
+    SENTINEL_DASHBOARD_PASSWORD) echo "lucky_sentinel" ;;
     *) echo "" ;;
+  esac
+}
+
+is_weak_value() {
+  name="$1"
+  val="$2"
+  weak="$(weak_value_of "$name")"
+  if [ -n "$weak" ] && [ "$val" = "$weak" ]; then
+    return 0
+  fi
+  case "$val" in
+    123456|admin|password|guest|nacos|postgres|lucky|lucky_admin|lucky_sentinel|change_me|CHANGE_ME|changeme)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
   esac
 }
 
@@ -48,9 +83,8 @@ for name in $REQUIRED; do
     fail=1
     continue
   fi
-  weak="$(weak_value_of "$name")"
-  if [ -n "$weak" ] && [ "$val" = "$weak" ]; then
-    echo "✗ 弱默认值(必须覆盖): $name=$weak"
+  if is_weak_value "$name" "$val"; then
+    echo "✗ 弱默认值(必须覆盖): $name=$val"
     fail=1
   fi
 done
@@ -68,6 +102,6 @@ fi
 if [ "$fail" = 0 ]; then
   echo "✓ 生产密钥校验通过：必需项齐全、无弱默认值。"
 else
-  echo "—— 校验未通过：请对照 deploy/env/prod.secrets.example 补齐后重试 ——"
+  echo "—— 校验未通过：请对照 deploy/docker/.env、deploy/nacos/.env.prod 或运维密钥文件补齐后重试 ——"
 fi
 exit "$fail"

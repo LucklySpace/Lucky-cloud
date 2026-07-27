@@ -15,6 +15,7 @@ public interface FileVoMapper {
     @Mapping(target = "identifier", source = "identifier")
     @Mapping(target = "type", source = "fileType")
     @Mapping(target = "size", source = "fileSize")
+    @Mapping(target = "scanStatus", source = "scanStatus")
     @Mapping(target = "path", ignore = true)
     @Mapping(target = "thumbnailPath", ignore = true)
     @Mapping(target = "reviewStatus", ignore = true)
@@ -30,6 +31,7 @@ public interface FileVoMapper {
     @Mapping(target = "size", source = "fileSize")
     @Mapping(target = "path", ignore = true)
     @Mapping(target = "thumbnailPath", ignore = true)
+    @Mapping(target = "scanStatus", ignore = true)
     FileVo toVo(OssFileImagePo entity);
 
     FileUploadProgressVo toVo(OssFileUploadProgress entity);

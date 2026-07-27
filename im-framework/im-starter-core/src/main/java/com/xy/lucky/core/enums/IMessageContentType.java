@@ -47,6 +47,7 @@ public enum IMessageContentType {
      * 富媒体 / 结构化内容（300-399）
      */
     LOCATION(300, "位置 / 地理位置信息"),
+    LOCATION_SHARE(301, "实时位置共享信令（发起/结束卡片，房间状态在 im-lbs Redis）"),
     CONTACT_CARD(310, "名片 / 联系人卡片"),
     URL_PREVIEW(320, "链接预览（网页摘要）"),
     POLL(330, "投票 / 问卷"),

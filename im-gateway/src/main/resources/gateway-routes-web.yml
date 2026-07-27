@@ -20,6 +20,13 @@ spring:
                 - Path=/message/**
               filters:
                 - StripPrefix=1
+                # 按 IP 分布式令牌桶：稳态 30 r/s，突发 60（消息量大，阈值偏高）
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@ipKeyResolver}"
+                    redis-rate-limiter.replenishRate: 30
+                    redis-rate-limiter.burstCapacity: 60
+                    redis-rate-limiter.requestedTokens: 1
 
             - id: im-business # 业务服务
               uri: lb://im-business
@@ -27,6 +34,12 @@ spring:
                 - Path=/business/**
               filters:
                 - StripPrefix=1
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@ipKeyResolver}"
+                    redis-rate-limiter.replenishRate: 20
+                    redis-rate-limiter.burstCapacity: 40
+                    redis-rate-limiter.requestedTokens: 1
 
             - id: im-auth # 认证服务
               uri: lb://im-auth
@@ -34,6 +47,13 @@ spring:
                 - Path=/auth/**
               filters:
                 - StripPrefix=1
+                # 无鉴权热点(登录/发码/公钥)：最严格，按 IP 稳态 5 r/s，突发 10
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@ipKeyResolver}"
+                    redis-rate-limiter.replenishRate: 5
+                    redis-rate-limiter.burstCapacity: 10
+                    redis-rate-limiter.requestedTokens: 1
 
             - id: im-platform # 平台服务
               uri: lb://im-platform
@@ -48,6 +68,13 @@ spring:
                 - Path=/oss/**
               filters:
                 - StripPrefix=1
+                # 文件上传/下载：按 IP 稳态 20 r/s，突发 40
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@ipKeyResolver}"
+                    redis-rate-limiter.replenishRate: 20
+                    redis-rate-limiter.burstCapacity: 40
+                    redis-rate-limiter.requestedTokens: 1
 
             - id: im-lbs # 定位服务
               uri: lb://im-lbs

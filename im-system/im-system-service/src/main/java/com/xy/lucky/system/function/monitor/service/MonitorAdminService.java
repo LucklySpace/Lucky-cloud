@@ -7,6 +7,8 @@ import com.alibaba.nacos.api.naming.NamingService;
 import com.alibaba.nacos.api.naming.pojo.Instance;
 import com.alibaba.nacos.api.naming.pojo.ListView;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xy.lucky.system.function.monitor.dto.MonitorOverviewVo;
 import com.xy.lucky.system.function.monitor.dto.ServiceInstanceEnabledRequest;
 import com.xy.lucky.system.function.monitor.dto.ServiceInstanceKeyRequest;
@@ -19,17 +21,24 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 
 /**
  * 集群/长连接健康监控。
  * <p>
- * 服务、节点、健康状态与连接数均来源于 Nacos 注册中心，不主动探测业务节点。
- * 这样可以避免大集群下管理页刷新触发探测风暴，也避免跨服务端口、鉴权和网络分区带来的误判。
+ * 服务、节点与健康状态来源于 Nacos 注册中心；im-connect 的连接数来源于节点本地 /health 短缓存采样。
+ * 连接数属于高频运行指标，不写入 Nacos metadata，避免注册中心被指标刷新拖慢。
  */
 @Slf4j
 @Service
@@ -41,12 +50,28 @@ public class MonitorAdminService {
 
     private final NacosServiceManager nacosServiceManager;
     private final NacosDiscoveryProperties nacosDiscoveryProperties;
+    private final ObjectMapper objectMapper;
+
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofMillis(500))
+            .version(HttpClient.Version.HTTP_1_1)
+            .build();
 
     @Value("${lucky.im.system.monitor.cache-ttl-ms:3000}")
     private long cacheTtlMs;
 
+    @Value("${lucky.im.system.monitor.connect-health.enabled:true}")
+    private boolean connectHealthEnabled;
+
+    @Value("${lucky.im.system.monitor.connect-health.timeout-ms:500}")
+    private int connectHealthTimeoutMs;
+
+    @Value("${lucky.im.system.monitor.connect-health.cache-ttl-ms:2000}")
+    private long connectHealthCacheTtlMs;
+
     private volatile List<ServiceHealthVo> cachedServices;
     private volatile long cachedServicesAt;
+    private final ConcurrentMap<InstanceKey, CachedConnections> connectHealthCache = new ConcurrentHashMap<>();
 
     public List<ServiceHealthVo> services() {
         long now = System.currentTimeMillis();
@@ -71,7 +96,9 @@ public class MonitorAdminService {
         List<ServiceHealthVo> result = new ArrayList<>();
         for (String name : serviceNames()) {
             List<Instance> instances = instancesOf(name);
-            int connections = instances.stream().mapToInt(this::metadataConnections).sum();
+            int connections = isConnect(name)
+                    ? instances.stream().mapToInt(instance -> connectionsOf(instance, 0)).sum()
+                    : 0;
             String status = serviceStatus(instances);
             result.add(new ServiceHealthVo(name, instances.size(), connections, status, List.of()));
         }
@@ -80,7 +107,8 @@ public class MonitorAdminService {
 
     public Page<ServiceInstanceVo> pageInstances(ServiceInstancePageQuery query) {
         List<ServiceInstanceVo> all = instancesOf(query.service()).stream()
-                .map(instance -> instanceVo(instance, instanceStatus(instance), isConnect(query.service()) ? metadataConnections(instance) : null))
+                .map(instance -> instanceVo(instance, instanceStatus(instance),
+                        isConnect(query.service()) ? connectionsOf(instance, null) : null))
                 .toList();
         long start = Math.max(0, (query.current() - 1) * query.size());
         long end = Math.min(all.size(), start + query.size());
@@ -110,7 +138,7 @@ public class MonitorAdminService {
         instance.setEnabled(Boolean.TRUE.equals(request.enabled()));
         registerInstance(request.service(), instance);
         invalidateCache();
-        return instanceVo(instance, instanceStatus(instance), isConnect(request.service()) ? metadataConnections(instance) : null);
+        return instanceVo(instance, instanceStatus(instance), isConnect(request.service()) ? connectionsOf(instance, null) : null);
     }
 
     public boolean deregister(ServiceInstanceKeyRequest request) {
@@ -193,19 +221,33 @@ public class MonitorAdminService {
         }
     }
 
-    private int metadataConnections(Instance instance) {
-        Map<String, String> metadata = metadata(instance);
-        return parseNonNegativeInt(metadata.getOrDefault("connections", metadata.get("connection")));
-    }
-
-    private int parseNonNegativeInt(String value) {
-        if (!StringUtils.hasText(value)) {
-            return 0;
+    private Integer connectionsOf(Instance instance, Integer fallback) {
+        if (!connectHealthEnabled || instance == null || !instance.isEnabled()) {
+            return fallback;
+        }
+        InstanceKey key = new InstanceKey(instance.getIp(), instance.getPort());
+        long now = System.currentTimeMillis();
+        CachedConnections cached = connectHealthCache.get(key);
+        if (cached != null && now - cached.cachedAt < connectHealthCacheTtlMs) {
+            return cached.connections;
         }
         try {
-            return Math.max(0, Integer.parseInt(value));
-        } catch (NumberFormatException e) {
-            return 0;
+            URI uri = URI.create((isSecure(instance) ? "https" : "http") + "://" + instance.getIp() + ":" + instance.getPort() + "/health");
+            HttpRequest request = HttpRequest.newBuilder(uri)
+                    .timeout(Duration.ofMillis(Math.max(100, connectHealthTimeoutMs)))
+                    .GET()
+                    .build();
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                return cached == null ? fallback : cached.connections;
+            }
+            JsonNode root = objectMapper.readTree(response.body());
+            int connections = Math.max(0, root.path("connections").asInt(0));
+            connectHealthCache.put(key, new CachedConnections(connections, now));
+            return connections;
+        } catch (Exception e) {
+            log.debug("读取 im-connect 节点连接数失败: {}:{}", instance.getIp(), instance.getPort(), e);
+            return cached == null ? fallback : cached.connections;
         }
     }
 
@@ -241,6 +283,12 @@ public class MonitorAdminService {
         return StringUtils.hasText(nacosDiscoveryProperties.getGroup())
                 ? nacosDiscoveryProperties.getGroup()
                 : "DEFAULT_GROUP";
+    }
+
+    private record InstanceKey(String host, int port) {
+    }
+
+    private record CachedConnections(int connections, long cachedAt) {
     }
 
 }

@@ -5,6 +5,8 @@
 -- ----------------------------
 -- Table structure for im_schema_version
 -- ----------------------------
+\c "im-system"
+
 DROP TABLE IF EXISTS "public"."im_schema_version";
 CREATE TABLE "public"."im_schema_version" (
     "version_tag" varchar(64) COLLATE "pg_catalog"."default" NOT NULL,
@@ -27,8 +29,9 @@ ALTER TABLE "public"."im_schema_version" ADD CONSTRAINT "im_schema_version_pkey"
 -- ----------------------------
 -- Table structure for id_meta_info（Leaf 号段分配：分布式 ID 的号段元数据）
 -- ----------------------------
-DROP TABLE IF EXISTS "public"."id_meta_info";
-CREATE TABLE "public"."id_meta_info" (
+\c "im-core"
+
+CREATE TABLE IF NOT EXISTS "public"."id_meta_info" (
     "id"          varchar(128) COLLATE "pg_catalog"."default" NOT NULL,
     "max_id"      int8         NOT NULL DEFAULT 0,
     "step"        int4         NOT NULL DEFAULT 1000,
@@ -42,5 +45,5 @@ COMMENT ON COLUMN "public"."id_meta_info"."max_id" IS '当前已分配到的最�
 COMMENT ON COLUMN "public"."id_meta_info"."step" IS '号段步长：一次分配的 ID 个数（单位：个）';
 COMMENT ON COLUMN "public"."id_meta_info"."update_time" IS '更新时间';
 COMMENT ON COLUMN "public"."id_meta_info"."version" IS '版本号（乐观锁，防号段并发重复分配）';
-CREATE INDEX "idx_id_meta_info_update_time" ON "public"."id_meta_info" ("update_time");
+CREATE INDEX IF NOT EXISTS "idx_id_meta_info_update_time" ON "public"."id_meta_info" ("update_time");
 COMMENT ON INDEX "public"."idx_id_meta_info_update_time" IS '按更新时间巡检索引';

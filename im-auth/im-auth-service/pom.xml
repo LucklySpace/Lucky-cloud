@@ -62,6 +62,13 @@
             <artifactId>im-starter-common</artifactId>
         </dependency>
 
+        <!-- ip2region：登录 IP 归属地解析（异地登录识别） -->
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-address</artifactId>
+            <version>${revision}</version>
+        </dependency>
+
         <dependency>
             <groupId>commons-io</groupId>
             <artifactId>commons-io</artifactId>
@@ -71,13 +78,6 @@
         <dependency>
             <groupId>commons-codec</groupId>
             <artifactId>commons-codec</artifactId>
-        </dependency>
-
-        <!-- 短信服务依赖 -->
-        <dependency>
-            <groupId>com.zhenzikj</groupId>
-            <artifactId>zhenzisms</artifactId>
-            <version>${sms.version}</version>
         </dependency>
 
         <!-- zxing生成二维码 -->
@@ -167,6 +167,11 @@
         <dependency>
             <groupId>com.alibaba.cloud</groupId>
             <artifactId>spring-cloud-starter-alibaba-sentinel</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.alibaba.csp</groupId>
+            <artifactId>sentinel-datasource-nacos</artifactId>
         </dependency>
 
         <dependency>

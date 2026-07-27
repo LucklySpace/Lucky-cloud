@@ -2,7 +2,7 @@
 -- Lucky Cloud · 管理 · 枚举字典（各业务码值的权威出处）
 -- 列注释：业务含义[：码值][（单位…）]；默认值/必填见 DDL。
 -- ============================================================
-COMMENT ON INDEX "public"."idx_im_enum_dict_item_dict_status" IS '字典项按字典与状态查询索引';
+\c "im-system"
 
 -- ============================================================
 -- Lucky Cloud · 管理/配置库 Schema（后台可配：枚举字典、敏感词；运维：schema 版本）
@@ -108,6 +108,7 @@ CREATE INDEX "idx_im_enum_dict_item_dict_status" ON "public"."im_enum_dict_item"
     "dict_id" "pg_catalog"."int8_ops" ASC NULLS LAST,
     "status" "pg_catalog"."int2_ops" ASC NULLS LAST
     );
+COMMENT ON INDEX "public"."idx_im_enum_dict_item_dict_status" IS '字典项按字典与状态查询索引';
 
 -- ----------------------------
 -- Uniques structure for table im_enum_dict_item
@@ -119,4 +120,5 @@ ALTER TABLE "public"."im_enum_dict_item" ADD CONSTRAINT "uk_im_enum_dict_item_co
 -- Primary Key structure for table im_enum_dict_item
 -- ----------------------------
 ALTER TABLE "public"."im_enum_dict_item" ADD CONSTRAINT "pk_im_enum_dict_item" PRIMARY KEY ("item_id");
+ALTER TABLE "public"."im_enum_dict_item" ADD CONSTRAINT "fk_im_enum_dict_item_dict" FOREIGN KEY ("dict_id") REFERENCES "public"."im_enum_dict" ("dict_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 COMMENT ON CONSTRAINT "fk_im_enum_dict_item_dict" ON "public"."im_enum_dict_item" IS '字典项归属字典外键';

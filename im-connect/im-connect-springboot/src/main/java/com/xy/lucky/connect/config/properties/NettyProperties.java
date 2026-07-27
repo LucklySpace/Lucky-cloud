@@ -116,11 +116,32 @@ public class NettyProperties {
      */
     private int maxConnections = 0;
 
-    /** 是否将长连接统计写入 Nacos metadata，供 im-system 按注册中心口径聚合。 */
-    private boolean nacosMetadataPublishEnabled = true;
+    /**
+     * 每来源 IP 连接护栏（{@link com.xy.lucky.connect.netty.PerIpConnectionLimitHandler}）总开关。
+     * 关闭（默认）时该 handler 根本不加入 pipeline，零每连接开销；开启后用下面两项阈值治理。
+     * 与 {@link #getMaxConnections()} 同风格由部署侧显式启用。
+     */
+    private boolean perIpLimitEnabled = false;
 
-    /** Nacos 连接统计刷新间隔。只更新本节点已注册端口的轻量 metadata，避免管理端主动探测。 */
-    private int nacosMetadataPublishIntervalMs = 5000;
+    /**
+     * 单个来源 IP 的最大并发连接数（仅当 {@link #isPerIpLimitEnabled()} 开启时生效；0 表示该子项不限制）。
+     * <p>
+     * 直连场景(未经反代)下防单 IP 连接洪水耗尽 fd/内存；<b>一旦前置 Nginx/CDN，Netty 只看到回源 IP</b>，
+     * 每 IP 应以边缘 {@code limit_conn} 为权威，本项对回源/环回地址自动跳过（见 PerIpConnectionLimitHandler）。
+     */
+    private int maxConnectionsPerIp = 30;
+
+    /**
+     * 单个来源 IP 每秒最大新建连接数(固定 1 秒窗口，仅当护栏开启时生效；0 表示该子项不限制)。
+     * 防 connect/disconnect 抖动式洪水。与 {@link #getMaxConnectionsPerIp()} 同样在代理场景下让位给边缘 {@code limit_req}。
+     */
+    private int maxNewConnectionsPerIpPerSecond = 20;
+
+    /**
+     * 每 IP 限流跟踪表的最大条目数（内存护栏）。distinct 源 IP 超过此值视为伪源洪水，
+     * 新 IP 的连接直接拒绝，避免跟踪表本身被打爆成内存 DoS。
+     */
+    private int maxTrackedIps = 200_000;
 
     /** 启动时强校验单机 fd、堆内存和 epoll；生产百万连接必须开启。 */
     private boolean capacityPreflightEnabled = false;

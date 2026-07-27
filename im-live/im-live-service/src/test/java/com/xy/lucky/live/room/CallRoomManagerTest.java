@@ -37,6 +37,9 @@ class CallRoomManagerTest {
     @Mock
     private com.xy.lucky.live.call.CallSessionManager callSessionManager;
 
+    @Mock
+    private com.xy.lucky.live.call.CallMediaEventBus callMediaEventBus;
+
     @InjectMocks
     private CallRoomManager manager;
 

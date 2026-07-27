@@ -59,6 +59,19 @@ lucky:
         other: default
       create-watermark: true
       create-thumbnail: true
+      nsfw:
+        enabled: ${IM_OSS_NSFW_ENABLED}
+        endpoint: ${IM_OSS_NSFW_ENDPOINT}
+        connect-timeout: ${IM_OSS_NSFW_CONNECT_TIMEOUT}
+        read-timeout: ${IM_OSS_NSFW_READ_TIMEOUT}
+        max-bytes: ${IM_OSS_NSFW_MAX_BYTES}
+        block-threshold: ${IM_OSS_NSFW_BLOCK_THRESHOLD}
+        review-threshold: ${IM_OSS_NSFW_REVIEW_THRESHOLD}
+        fail-open: ${IM_OSS_NSFW_FAIL_OPEN}
+        block-classes:
+          - Porn
+          - Hentai
+          - Sexy
 
     upload:
       whitelist:

@@ -313,6 +313,19 @@ export const imAdminApi = {
     removeImage: (id: string | number) => remove(`/api/v1/im-admin/oss/images/${id}`),
     batchRemoveImages: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/oss/images/batch-delete', ids)
   },
+  quartz: {
+    tasks: (data: AdminQuery) => page('/api/v1/im-admin/quartz/tasks/page', data),
+    taskDetail: (id: string | number) => get(`/api/v1/im-admin/quartz/tasks/${id}`),
+    addTask: (data: AdminRecord) => post('/api/v1/im-admin/quartz/tasks', data),
+    updateTask: (data: AdminRecord) => save('/api/v1/im-admin/quartz/tasks', data),
+    removeTask: (id: string | number) => remove(`/api/v1/im-admin/quartz/tasks/${id}`),
+    startTask: (id: string | number) => post(`/api/v1/im-admin/quartz/tasks/${id}/start`, {}),
+    stopTask: (id: string | number) => post(`/api/v1/im-admin/quartz/tasks/${id}/stop`, {}),
+    pauseTask: (id: string | number) => post(`/api/v1/im-admin/quartz/tasks/${id}/pause`, {}),
+    resumeTask: (id: string | number) => post(`/api/v1/im-admin/quartz/tasks/${id}/resume`, {}),
+    triggerTask: (id: string | number) => post(`/api/v1/im-admin/quartz/tasks/${id}/trigger`, {}),
+    logs: (data: AdminQuery) => page('/api/v1/im-admin/quartz/logs/page', data)
+  },
   leaf: {
     segments: (data: AdminQuery) => page('/api/v1/im-admin/leaf/segments/page', data),
     detail: (id: string | number) => get(`/api/v1/im-admin/leaf/segments/${id}`),

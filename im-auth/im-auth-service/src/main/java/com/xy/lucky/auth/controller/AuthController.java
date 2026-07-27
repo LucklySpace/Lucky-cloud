@@ -61,9 +61,22 @@ public class AuthController {
     private final RSAKeyProperties rsaKeyProperties;
 
     @PostMapping("/login")
-    @Operation(summary = "统一登录", description = "支持表单(form)、短信(sms)、扫码(scan)等多种认证方式")
+    @Operation(summary = "统一登录", description = "支持表单(form)、短信(sms)、扫码(scan)等多种认证方式；"
+            + "检测到异地/新设备时返回 needVerify=true 与 verifyTicket，须走二次验证补签令牌")
     public LoginVo login(@Valid @RequestBody LoginDto loginRequest, HttpServletRequest request) {
         return authService.login(loginRequest, request);
+    }
+
+    @PostMapping("/login/verify/sms")
+    @Operation(summary = "登录二次验证-发送短信", description = "凭 verifyTicket 向账号绑定手机发送验证码，客户端不接触明文手机号")
+    public Boolean loginVerifySms(@Valid @RequestBody com.xy.lucky.auth.api.dto.LoginVerifyDto request) {
+        return authService.sendLoginVerifySms(request.getTicket());
+    }
+
+    @PostMapping("/login/verify")
+    @Operation(summary = "登录二次验证-校验并签发", description = "校验短信验证码，通过后返回完整登录结果（令牌+连接端点）")
+    public LoginVo loginVerify(@Valid @RequestBody com.xy.lucky.auth.api.dto.LoginVerifyDto request) {
+        return authService.verifyLogin(request);
     }
 
     @GetMapping("/qrcode")

@@ -65,6 +65,7 @@ public class CallRoomManager {
      * 依赖单向（session manager 不回指此类），无环。
      */
     private final CallSessionManager callSessionManager;
+    private final com.xy.lucky.live.call.CallMediaEventBus callMediaEventBus;
 
     public Room getRoom(String roomId) {
         return roomId == null ? null : rooms.get(roomId);
@@ -115,8 +116,9 @@ public class CallRoomManager {
             return room;
         });
         log.info("用户 {} 加入房间 {}（当前 {} 人）", userId, roomId, joined.getUsers().size());
-        // 临界区外通知权威会话（它有自己的 per-key 临界区，不嵌套锁）
-        callSessionManager.onMediaJoined(roomId, userId);
+        // 临界区外通知权威会话。多实例:事件经总线按 roomId 回环到分区 owner 实例的状态机
+        // (本实例未必持有该会话;Rabbit 单实例模式退化为直调,见 CallMediaEventBus)
+        callMediaEventBus.mediaJoined(roomId, userId);
         return new JoinOutcome(joined, previousLeave);
     }
 
@@ -170,8 +172,8 @@ public class CallRoomManager {
         });
         LeaveOutcome result = outcome.get();
         if (result != null) {
-            // 成员真正离开才通知（非成员/channel 已接管的 no-op 不算）；同 join，在临界区外
-            callSessionManager.onMediaLeft(roomId, userId, reason);
+            // 成员真正离开才通知（非成员/channel 已接管的 no-op 不算）；同 join，经总线回环到分区 owner
+            callMediaEventBus.mediaLeft(roomId, userId, reason);
         }
         return result;
     }

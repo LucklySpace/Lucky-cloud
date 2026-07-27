@@ -78,6 +78,7 @@ public class ClientUpstreamMessageProcessor {
     }
 
     public void process(ChannelHandlerContext ctx, IMessageWrap<Object> message, String userId, IMessageType messageType) {
+        ensureCallRoomId(message, messageType);
         String payload = JacksonUtil.toPlainJSONString(message);
         if (!StringUtils.hasText(payload)) {
             log.warn("客户端上行消息序列化为空: type={}, userId={}", messageType, userId);
@@ -188,6 +189,33 @@ public class ClientUpstreamMessageProcessor {
             return base;
         }
         return SessionPartitionResolver.partitionedName(base, resolveShard(message, userId, upstreamPartitionCount));
+    }
+
+    /**
+     * 呼叫发起帧(700/701)缺 roomId 时在 connect 侧补齐(与客户端 newP2PRoomId 同口径:
+     * call-p2p-&lt;media&gt;-&lt;uuid&gt;,前缀须与 im-live Constants.P2P_ROOM_PREFIX 一致)。
+     *
+     * <p><b>多实例正确性的关键</b>:im-live 按 Kafka key=roomId 分区亲和(同 roomId 固定落同一实例
+     * 的状态机)。若把 roomId 生成留给 im-live 兜底,「生成 roomId 的实例」由 fallback key 随机决定,
+     * 与后续按 roomId 分区选中的实例大概率不同——同一通话裂到两个状态机。在发布<b>之前</b>补齐,
+     * 首帧与后续帧就用同一个 key,主叫从 INVITING 帧回读该 roomId,链路自洽。
+     */
+    @SuppressWarnings("unchecked")
+    private void ensureCallRoomId(IMessageWrap<Object> message, IMessageType messageType) {
+        if (messageType != IMessageType.VIDEO_MESSAGE) {
+            return;
+        }
+        Object data = message == null ? null : message.getData();
+        if (!(data instanceof Map<?, ?> m)) {
+            return;
+        }
+        Object type = m.get("type");
+        boolean isStart = type != null && ("700".equals(String.valueOf(type)) || "701".equals(String.valueOf(type)));
+        if (!isStart || StringUtils.hasText(asString(m.get("roomId")))) {
+            return;
+        }
+        String media = "700".equals(String.valueOf(type)) ? "voice" : "video";
+        ((Map<String, Object>) m).put("roomId", "call-p2p-" + media + "-" + java.util.UUID.randomUUID());
     }
 
     private String resolveMessageKey(IMessageWrap<Object> message, String userId, IMessageType messageType) {

@@ -4,7 +4,6 @@ import com.alibaba.nacos.api.exception.NacosException;
 import com.alibaba.nacos.api.naming.NamingFactory;
 import com.alibaba.nacos.api.naming.NamingService;
 import com.alibaba.nacos.api.naming.pojo.Instance;
-import com.xy.lucky.connect.channel.UserChannelMap;
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.config.properties.NacosProperties;
 import com.xy.lucky.connect.utils.IPAddressUtil;
@@ -29,8 +28,6 @@ import java.util.concurrent.atomic.AtomicReference;
 @Component
 public class NacosTemplate {
 
-    // 连接数上报间隔（可改为从配置读取）
-    private static final long REPORT_INTERVAL_SECONDS = 10L;
     // 重试注册的初始延迟（ms）与上限（ms）
     private static final long RETRY_BASE_DELAY_MS = 2000L;
     private static final long RETRY_MAX_DELAY_MS = 60_000L;
@@ -57,14 +54,8 @@ public class NacosTemplate {
     @Value("${lucky.im.connect.netty.config.path:/im}")
     protected String wsPath;
 
-
-    // 上报任务句柄（用于停止）
-    private volatile ScheduledFuture<?> reporterFuture;
     // 最多尝试创建 NamingService 多少次？这里我们采用无限重试，直到成功或 shutdown。
     private volatile boolean shutdown = false;
-
-    @Autowired
-    private UserChannelMap userChannelMap;
 
     /**
      * 注册服务到 Nacos（为指定端口注册一个实例）
@@ -109,7 +100,6 @@ public class NacosTemplate {
 
         // # TODO 待完善
         meta.put(NacosMetadataConstants.PROTOCOLS, "[\"proto\"]"); // json array format
-        meta.put(NacosMetadataConstants.CONNECTION, "0");
         meta.put(NacosMetadataConstants.REGION, "cn-shanghai");
         meta.put(NacosMetadataConstants.PRIORITY, "1");
 
@@ -118,9 +108,6 @@ public class NacosTemplate {
 
         // 尝试立即注册（若失败会在后台按指数回退重试）
         scheduler.execute(() -> tryRegisterWithRetry(port, instance, 0L));
-
-        // 确保 reporter 在首次注册请求后启动
-        startReporterIfNeeded();
 
         return false; // 注册是否成功由 tryRegisterWithRetry 最终决定并会被日志记录
     }
@@ -158,7 +145,6 @@ public class NacosTemplate {
 
             // # TODO 待完善
             meta.put(NacosMetadataConstants.PROTOCOLS, "[\"proto\"]"); // json array format
-            meta.put(NacosMetadataConstants.CONNECTION, "0");
             meta.put(NacosMetadataConstants.REGION, "cn-shanghai");
             meta.put(NacosMetadataConstants.PRIORITY, "1");
 
@@ -254,94 +240,6 @@ public class NacosTemplate {
             log.warn("Failed to deregister instance (port={}), will ignore: {}", port, e.getMessage());
         }
         return true;
-    }
-
-    /**
-     * 手动更新某个实例的 connection metadata 并向 Nacos 注册（更新）
-     *
-     * @param port  端口
-     * @param count 连接数
-     * @return true 成功
-     */
-    public boolean updateConnectionCount(int port, int count) {
-        Instance inst = instances.get(port);
-        if (inst == null) {
-            log.warn("updateConnectionCount: no instance registered for port={}", port);
-            return false;
-        }
-        inst.getMetadata().put("connection", String.valueOf(count));
-        try {
-            NamingService ns = namingServiceRef.get();
-            if (ns != null) {
-                ns.registerInstance(nacosProperties.getConfig().getName(), inst); // registerInstance 会更新已有实例的 metadata
-                return true;
-            } else {
-                log.debug("NamingService not ready, updateConnectionCount will be retried by reporter");
-                return false;
-            }
-        } catch (Exception e) {
-            log.warn("Failed to update connection count to Nacos for port={}: {}", port, e.getMessage());
-            return false;
-        }
-    }
-
-    /**
-     * 启动周期性上报任务（如果尚未启动）
-     */
-    private synchronized void startReporterIfNeeded() {
-        if (reporterFuture == null || reporterFuture.isCancelled() || reporterFuture.isDone()) {
-            reporterFuture = scheduler.scheduleAtFixedRate(this::reportAllConnectionCounts, 5, REPORT_INTERVAL_SECONDS, TimeUnit.SECONDS);
-            log.info("Nacos connection reporter started, interval={}s", REPORT_INTERVAL_SECONDS);
-        }
-    }
-
-    /**
-     * 上报所有已注册 instance 的连接数（会遍历 instances map 并逐个更新 metadata）
-     * 注意: 这里演示使用全局连接数；根据你的 UserChannelCtxMap 能力，可以改为按端口统计。
-     */
-    private void reportAllConnectionCounts() {
-        if (shutdown) return;
-        try {
-            NamingService ns = namingServiceRef.get();
-            if (ns == null) {
-                // 不要频繁创建 NamingService；reporter 不直接初始化，但可以调用 ensureNamingService 如果希望
-                ensureNamingService(); // 尝试懒初始化
-                ns = namingServiceRef.get();
-                if (ns == null) {
-                    log.debug("NamingService not available yet, skip reporting");
-                    return;
-                }
-            }
-
-            // 当前所有连接（全局示例），如果你能按端口统计，请替换这里
-            int total = safeGetCurrentConnectionCount();
-
-            for (Map.Entry<Integer, Instance> e : instances.entrySet()) {
-                Instance inst = e.getValue();
-                if (inst == null) continue;
-                inst.getMetadata().put("connection", String.valueOf(total));
-                try {
-                    ns.registerInstance(nacosProperties.getConfig().getName(), inst); // 注册会更新 metadata
-                } catch (Exception regEx) {
-                    log.debug("Failed to update connection metadata for port={} : {}", e.getKey(), regEx.getMessage());
-                    // 不做立即重试，下一次 report 会再尝试
-                }
-            }
-        } catch (Throwable t) {
-            log.warn("Unexpected error in Nacos reporter", t);
-        }
-    }
-
-    /**
-     * 安全获取当前连接数（封装 UserChannelCtxMap），避免异常影响主流程
-     */
-    private int safeGetCurrentConnectionCount() {
-        try {
-            return userChannelMap.getOnlineUserCount();
-        } catch (Throwable t) {
-            log.debug("Failed to get connection count, fallback to 0", t);
-            return 0;
-        }
     }
 
     /**
@@ -454,4 +352,3 @@ public class NacosTemplate {
         }
     }
 }
-

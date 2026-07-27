@@ -1,0 +1,4 @@
+[
+  {"resource": "im-connect", "count": 5000, "intervalSec": 1},
+  {"resource": "im-live", "count": 2500, "intervalSec": 1}
+]

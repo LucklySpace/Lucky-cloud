@@ -34,11 +34,14 @@ public class FileVo implements Serializable {
     @Schema(description = "文件类型")
     private String type;
 
-    @Schema(description = "文件地址")
+    @Schema(description = "文件地址（扫描未通过时为空）")
     private String path;
 
     @Schema(description = "缩略图文件地址")
     private String thumbnailPath;
+
+    @Schema(description = "病毒扫描状态：PENDING/SCANNING/PASSED/INFECTED/FAILED，null=未开启扫描")
+    private String scanStatus;
 
     @Schema(description = "图片审核状态：SKIPPED/PASS/REVIEW/BLOCK/ERROR")
     private String reviewStatus;

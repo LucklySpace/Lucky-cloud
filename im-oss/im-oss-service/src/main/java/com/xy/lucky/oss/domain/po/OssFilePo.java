@@ -29,9 +29,14 @@ import java.time.LocalDateTime;
 @Schema(description = "文件")
 @Entity
 @Table(name = "im_oss_file", indexes = {
-        @Index(name = "uk_im_oss_file_identifier", columnList = "identifier", unique = true),
+        // 对象级授权 + 租户维度去重：唯一键由 identifier 改为 (owner_id, identifier)，
+        // 使每个属主拥有各自的物理副本行，跨属主无法命中彼此的记录（IDOR 从查询层杜绝）。
+        @Index(name = "uk_im_oss_file_owner_identifier", columnList = "owner_id,identifier", unique = true),
+        @Index(name = "idx_im_oss_file_identifier", columnList = "identifier"),
         @Index(name = "idx_im_oss_file_finish_time", columnList = "is_finish,create_time"),
-        @Index(name = "idx_im_oss_file_bucket_object", columnList = "bucket_name,object_key")
+        // 物理对象键全局唯一（服务端随机 token 生成），扫描链路据此精确定位文件行
+        @Index(name = "uk_im_oss_file_bucket_object", columnList = "bucket_name,object_key", unique = true),
+        @Index(name = "idx_im_oss_file_scan_status", columnList = "is_finish,scan_status")
 })
 public class OssFilePo {
 
@@ -39,6 +44,10 @@ public class OssFilePo {
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     private String id;
+
+    @Schema(description = "属主用户id（文件所有者，对象级授权与租户维度去重的维度；系统/历史数据可为空）")
+    @Column(name = "owner_id", length = 64)
+    private String ownerId;
 
     @Schema(description = "分片上传的uploadId")
     @Column(name = "upload_id", length = 128)
@@ -92,6 +101,10 @@ public class OssFilePo {
     @Column(name = "is_finish")
     @ColumnDefault("0")
     private Integer isFinish;
+
+    @Schema(description = "病毒扫描状态：PENDING/SCANNING/PASSED/INFECTED/FAILED，null=未开启扫描/历史数据")
+    @Column(name = "scan_status", length = 16)
+    private String scanStatus;
 
     @Schema(description = "创建时间（插入时自动填充）")
     @CreationTimestamp

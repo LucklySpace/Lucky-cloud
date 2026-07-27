@@ -1,5 +1,5 @@
 # ============================================================
-# Lucky Cloud - Infrastructure Services (Redis / Postgres / MinIO / NSFW / Nacos / RabbitMQ / Kafka)
+# Lucky Cloud - Infrastructure Services (Redis / Postgres / MinIO / NSFW / Nacos / RabbitMQ / Kafka / Sentinel)
 # ============================================================
 # Usage:
 #   docker compose -f docker-compose.yml --env-file .env up -d
@@ -12,7 +12,7 @@ services:
     container_name: lucky-cloud-redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "${REDIS_BIND:-127.0.0.1}:6379:6379"
     volumes:
       - ../redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
       - redis_data:/data
@@ -37,7 +37,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "5432:5432"
+      - "${POSTGRES_BIND:-127.0.0.1}:5432:5432"
     volumes:
       - ../sql:/docker-entrypoint-initdb.d:ro
       - postgres_data:/var/lib/postgresql/data
@@ -57,8 +57,8 @@ services:
     container_name: lucky-cloud-minio
     restart: unless-stopped
     ports:
-      - "9000:9000"
-      - "9090:9090"
+      - "${MINIO_BIND:-127.0.0.1}:9000:9000"
+      - "${MINIO_CONSOLE_BIND:-127.0.0.1}:9090:9090"
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
@@ -81,7 +81,7 @@ services:
     container_name: lucky-cloud-nsfw
     restart: unless-stopped
     ports:
-      - "${NSFW_PORT:-3333}:3333"
+      - "${NSFW_BIND:-127.0.0.1}:${NSFW_PORT:-3333}:3333"
     deploy:
       resources:
         limits:
@@ -92,9 +92,9 @@ services:
     container_name: lucky-cloud-nacos
     restart: unless-stopped
     ports:
-      - "8080:8080"
-      - "8848:8848"
-      - "9848:9848"
+      - "${NACOS_CONSOLE_BIND:-127.0.0.1}:8080:8080"
+      - "${NACOS_BIND:-127.0.0.1}:8848:8848"
+      - "${NACOS_GRPC_BIND:-127.0.0.1}:9848:9848"
     environment:
       PREFER_HOST_MODE: hostname
       MODE: standalone
@@ -114,13 +114,47 @@ services:
         limits:
           memory: 1G
 
+  sentinel-dashboard:
+    image: eclipse-temurin:8-jre
+    container_name: lucky-cloud-sentinel
+    restart: unless-stopped
+    ports:
+      - "${SENTINEL_BIND:-127.0.0.1}:${SENTINEL_DASHBOARD_PORT:-8858}:8858"
+    environment:
+      TZ: ${TZ:-Asia/Shanghai}
+      SENTINEL_DASHBOARD_USERNAME: ${SENTINEL_DASHBOARD_USERNAME:-sentinel}
+      SENTINEL_DASHBOARD_PASSWORD: ${SENTINEL_DASHBOARD_PASSWORD}
+    volumes:
+      - ${SENTINEL_DASHBOARD_JAR:-../sentinel/sentinel-dashboard-1.8.8.jar}:/app/sentinel-dashboard.jar:ro
+    command:
+      - sh
+      - -c
+      - |
+        : "$${SENTINEL_DASHBOARD_PASSWORD:?SENTINEL_DASHBOARD_PASSWORD is required}"
+        exec java \
+          -Dserver.port=8858 \
+          -Dproject.name=sentinel-dashboard \
+          -Dsentinel.dashboard.auth.username="$${SENTINEL_DASHBOARD_USERNAME:-sentinel}" \
+          -Dsentinel.dashboard.auth.password="$${SENTINEL_DASHBOARD_PASSWORD}" \
+          -jar /app/sentinel-dashboard.jar
+    healthcheck:
+      test: ["CMD-SHELL", "bash -ec 'exec 3<>/dev/tcp/127.0.0.1/8858'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     container_name: lucky-cloud-mq
     restart: unless-stopped
     ports:
-      - "15672:15672"
-      - "5672:5672"
+      - "${RABBITMQ_CONSOLE_BIND:-127.0.0.1}:15672:15672"
+      - "${RABBITMQ_BIND:-127.0.0.1}:5672:5672"
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
@@ -161,8 +195,8 @@ services:
     container_name: lucky-cloud-kafka
     restart: unless-stopped
     ports:
-      - "9092:9092"
-      - "9093:9093"
+      - "${KAFKA_BIND:-127.0.0.1}:9092:9092"
+      - "${KAFKA_CONTROLLER_BIND:-127.0.0.1}:9093:9093"
     environment:
       # ========================
       # KRaft

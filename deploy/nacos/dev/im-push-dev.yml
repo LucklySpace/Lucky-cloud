@@ -1,0 +1,103 @@
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${IM_PUSH_DATASOURCE_URL}
+    username: ${IM_PUSH_DATASOURCE_USERNAME}
+    password: ${IM_PUSH_DATASOURCE_PASSWORD}
+    hikari:
+      maximum-pool-size: ${IM_PUSH_DB_POOL_MAX:30}
+      minimum-idle: ${IM_PUSH_DB_POOL_MIN:6}
+      connection-timeout: 3000
+      validation-timeout: 1000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
+      password: ${REDIS_PASSWORD}
+      database: ${REDIS_DATABASE}
+      timeout: ${REDIS_TIMEOUT}
+      lettuce:
+        pool:
+          max-active: ${IM_PUSH_REDIS_POOL_MAX_ACTIVE:256}
+          max-idle: ${IM_PUSH_REDIS_POOL_MAX_IDLE:64}
+          min-idle: ${IM_PUSH_REDIS_POOL_MIN_IDLE:16}
+          max-wait: ${IM_PUSH_REDIS_POOL_MAX_WAIT:2000ms}
+  rabbitmq:
+    host: ${RABBITMQ_HOST}
+    port: ${RABBITMQ_PORT}
+    username: ${RABBITMQ_USERNAME}
+    password: ${RABBITMQ_PASSWORD}
+    virtual-host: ${RABBITMQ_VIRTUAL_HOST:/}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+
+lucky:
+  im:
+    push:
+      enabled: ${IM_PUSH_ENABLED}
+      token-crypto-enabled: ${IM_PUSH_TOKEN_CRYPTO_ENABLED}
+      token-crypto-key: ${IM_PUSH_TOKEN_CRYPTO_KEY:}
+      apns:
+        enabled: ${IM_PUSH_APNS_ENABLED}
+        dry-run: ${IM_PUSH_APNS_DRY_RUN:false}
+        team-id: ${IM_PUSH_APNS_TEAM_ID:}
+        key-id: ${IM_PUSH_APNS_KEY_ID:}
+        bundle-id: ${IM_PUSH_APNS_BUNDLE_ID:}
+        topic: ${IM_PUSH_APNS_TOPIC:}
+        auth-key-path: ${IM_PUSH_APNS_AUTH_KEY_PATH:}
+        auth-key-content: ${IM_PUSH_APNS_AUTH_KEY_CONTENT:}
+        production: ${IM_PUSH_APNS_PRODUCTION:false}
+      apns-voip:
+        enabled: ${IM_PUSH_APNS_VOIP_ENABLED}
+        dry-run: ${IM_PUSH_APNS_VOIP_DRY_RUN:false}
+        team-id: ${IM_PUSH_APNS_VOIP_TEAM_ID:}
+        key-id: ${IM_PUSH_APNS_VOIP_KEY_ID:}
+        bundle-id: ${IM_PUSH_APNS_VOIP_BUNDLE_ID:}
+        topic: ${IM_PUSH_APNS_VOIP_TOPIC:}
+        auth-key-path: ${IM_PUSH_APNS_VOIP_AUTH_KEY_PATH:}
+        auth-key-content: ${IM_PUSH_APNS_VOIP_AUTH_KEY_CONTENT:}
+        production: ${IM_PUSH_APNS_VOIP_PRODUCTION:false}
+      fcm:
+        enabled: ${IM_PUSH_FCM_ENABLED}
+        dry-run: ${IM_PUSH_FCM_DRY_RUN:false}
+        project-id: ${IM_PUSH_FCM_PROJECT_ID:}
+        credentials-path: ${IM_PUSH_FCM_CREDENTIALS_PATH:}
+        credentials-json: ${IM_PUSH_FCM_CREDENTIALS_JSON:}
+      huawei:
+        enabled: ${IM_PUSH_HUAWEI_ENABLED}
+        dry-run: ${IM_PUSH_HUAWEI_DRY_RUN:false}
+        app-id: ${IM_PUSH_HUAWEI_APP_ID:}
+        app-secret: ${IM_PUSH_HUAWEI_APP_SECRET:}
+      xiaomi:
+        enabled: ${IM_PUSH_XIAOMI_ENABLED}
+        dry-run: ${IM_PUSH_XIAOMI_DRY_RUN:false}
+        app-secret: ${IM_PUSH_XIAOMI_APP_SECRET:}
+        package-name: ${IM_PUSH_XIAOMI_PACKAGE_NAME:}
+        region: ${IM_PUSH_XIAOMI_REGION:cn}
+      oppo:
+        enabled: ${IM_PUSH_OPPO_ENABLED}
+        dry-run: ${IM_PUSH_OPPO_DRY_RUN:false}
+        endpoint: ${IM_PUSH_OPPO_ENDPOINT:}
+        authorization: ${IM_PUSH_OPPO_AUTHORIZATION:}
+      vivo:
+        enabled: ${IM_PUSH_VIVO_ENABLED}
+        dry-run: ${IM_PUSH_VIVO_DRY_RUN:false}
+        endpoint: ${IM_PUSH_VIVO_ENDPOINT:}
+        authorization: ${IM_PUSH_VIVO_AUTHORIZATION:}
+      honor:
+        enabled: ${IM_PUSH_HONOR_ENABLED}
+        dry-run: ${IM_PUSH_HONOR_DRY_RUN:false}
+        endpoint: ${IM_PUSH_HONOR_ENDPOINT:}
+        authorization: ${IM_PUSH_HONOR_AUTHORIZATION:}
+      meizu:
+        enabled: ${IM_PUSH_MEIZU_ENABLED}
+        dry-run: ${IM_PUSH_MEIZU_DRY_RUN:false}
+        endpoint: ${IM_PUSH_MEIZU_ENDPOINT:}
+        authorization: ${IM_PUSH_MEIZU_AUTHORIZATION:}
+      web-push:
+        enabled: ${IM_PUSH_WEB_PUSH_ENABLED}
+        dry-run: ${IM_PUSH_WEB_PUSH_DRY_RUN:false}
+        endpoint: ${IM_PUSH_WEB_PUSH_ENDPOINT:}
+        authorization: ${IM_PUSH_WEB_PUSH_AUTHORIZATION:}

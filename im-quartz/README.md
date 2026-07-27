@@ -1,62 +1,54 @@
-# Lucky Cloud Scheduler
+# im-quartz · 分布式任务调度中心
 
-Distributed Task Scheduler Module based on Spring Boot 3, Quartz, and JPA.
+对标 xxl-job 的调度架构,贴合本仓技术栈落地:
 
-## Features
+| xxl-job 概念 | 本仓实现 |
+|---|---|
+| 调度中心(admin) | im-quartz-service:**Quartz JDBC JobStore 集群模式**(多实例经数据库行锁抢触发,单任务同刻只被一个节点调度) |
+| 执行器(executor) | 业务服务实现 `JobHandlerService` 并以**自身应用名作 Dubbo group** 暴露;调度中心按任务 `appName` **泛化调用**(不依赖业务 jar) |
+| 路由策略 | Dubbo cluster 天然负载均衡/故障转移 |
+| 阻塞处理(串行) | `ConcurrencyStrategy.SERIAL` → `@DisallowConcurrentExecution`(集群级不并发) |
+| 调度日志 | `scheduler_task_log`:每次触发一行(含重试轮次、执行节点、耗时、异常栈) |
+| 失败重试 | 按任务定义 `retryCount/retryInterval`,one-shot 触发器延后补跑,每轮独立成日志 |
+| 管理界面 | **统一在 im-system**(`/im-admin/quartz`,权限码 `im:quartz`,菜单:运维中心→任务调度/调度日志)——本服务不带独立 UI 与独立认证 |
 
-- **Distributed Scheduling**: Uses Quartz JDBC JobStore with clustering support.
-- **Task Management**: Add, Edit, Delete, Start, Stop, Trigger tasks.
-- **Schedule Types**: Cron, Fixed Rate, Fixed Delay.
-- **Concurrency Control**: Serial (DisallowConcurrentExecution) or Parallel execution per task.
-- **Monitoring**: Execution logs, success/failure status, duration.
-- **Security**: Role-based access control (ADMIN/OPS).
-- **UI**: Thymeleaf + Tailwind CSS for easy management.
+## 调度类型
 
-## Architecture
+- `CRON`:Quartz CronTrigger(misfire 合并补一次);
+- `FIXED_RATE`:SimpleTrigger 固定频率;
+- `FIXED_DELAY`:执行完起算间隔(Quartz 无原生支持,由 DispatchJob 执行完自排下一枪)。
 
-- **Controller**: `TaskController` (API), `PageController` (UI).
-- **Service**: `TaskService` manages Quartz Scheduler and Metadata.
-- **Domain**: `TaskInfo` stores task definitions; `TaskLog` stores execution history.
-- **Job**: `ParallelJob` and `SerialJob` wrapper classes that execute the target logic.
+## 执行器接入(REMOTE 任务)
 
-## Prerequisites
+```java
+@DubboService(interfaceClass = JobHandlerService.class, group = "im-message")
+public class MessageJobHandlerService implements JobHandlerService {
+    @Override
+    public String execute(String handlerName, String params) {
+        return switch (handlerName) {
+            case "cleanExpiredMessages" -> doClean(params);
+            default -> throw new IllegalArgumentException("未知处理器: " + handlerName);
+        };
+    }
+}
+```
 
-- Java 21
-- PostgreSQL (Default) or MySQL
-- Maven
+任务定义:`triggerType=REMOTE, appName=im-message, jobHandler=cleanExpiredMessages`。
+**失败请抛异常**——调度中心据此判定失败并走重试/告警,靠返回串区分成败不可靠。
 
-## Setup
+LOCAL 任务(逻辑跑在调度中心进程内):实现 `com.xy.lucky.quartz.core.LocalJob`,任务 `jobClass` 填 Bean 名或类全名。
 
-1. **Database Initialization**:
-    - Create a database `im_scheduler`.
-    - Run `src/main/resources/sql/init_postgres.sql` (for Postgres) or `init_mysql.sql`.
-    - The application will automatically create `scheduler_task_info` and `scheduler_task_log` tables via JPA.
+## 数据与部署
 
-2. **Configuration**:
-    - Edit `src/main/resources/application.yml` to set your database credentials.
+- 库:**管理库 `im-system`**(QRTZ_ 集群表 + `scheduler_task_info`/`scheduler_task_log`),DDL 见 `deploy/sql/40-scheduler.sql`(JPA `ddl-auto: validate`,显式 DDL 为权威);
+- 端口:8202;多实例直接横向部署即集群(QRTZ 行锁互备,须时钟同步);
+- 管理端菜单/权限种子:`deploy/sql/95-seed-quartz-menu.sql`。
 
-3. **Run**:
-   ```bash
-   mvn spring-boot:run
-   ```
+## 关键语义(严谨性)
 
-4. **Access**:
-    - UI: `http://localhost:9090/`
-    - Login: `admin/admin` or `ops/ops`
-    - Swagger API: `http://localhost:9090/doc.html` or `/swagger-ui.html`
-
-## Creating a Job
-
-1. Go to **New Task**.
-2. **Job Class**: Enter the fully qualified class name of a Bean or Class that has a `execute(String)` method or
-   implements `Runnable`.
-    - Example: Create a Bean in the project and use its class name.
-3. **Schedule**: Choose Cron or Fixed Rate.
-4. **Concurrency**: Select Serial if you don't want the same job running multiple times simultaneously.
-
-## Deployment
-
-- This module is part of the Lucky-cloud project.
-- Can be deployed as a standalone JAR or containerized.
-- For clustering, ensure all nodes point to the same database and have time synchronized.
-
+- 新建任务一律**停止态**,显式启动才进调度(对标 xxl-job);
+- 定义校验在入口做死(CRON 合法性/FIXED 间隔/REMOTE 的 appName+jobHandler/LOCAL 的 jobClass);
+- 任务定义每次触发**现读**:管理端改参数,下一次触发即生效;非 RUNNING 状态的触发被丢弃(暂停竞态窗口零副作用);
+- 写操作先落库再动调度器,失败回滚,元数据与 Quartz 状态不漂移;
+- 启动对账:节点就绪时把 RUNNING 任务补注册(幂等),集群冷启动/新节点加入自动收敛;
+- Dubbo 层 `retries=0`:任务重试只由调度中心按定义控制,非幂等任务不被无声重复执行。

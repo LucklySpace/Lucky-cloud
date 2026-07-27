@@ -62,6 +62,16 @@
             <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
         </dependency>
 
+        <!-- Sentinel：音视频信令接口/下游依赖熔断，规则从 Nacos 动态加载 -->
+        <dependency>
+            <groupId>com.alibaba.cloud</groupId>
+            <artifactId>spring-cloud-starter-alibaba-sentinel</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.csp</groupId>
+            <artifactId>sentinel-datasource-nacos</artifactId>
+        </dependency>
+
         <!-- Dubbo 消费者：通话记录落库调用 im-database（版本由根 BOM 管理） -->
         <dependency>
             <groupId>com.xy.lucky</groupId>

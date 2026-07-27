@@ -1,11 +1,14 @@
 package com.xy.lucky.oss.service.impl;
 
 import com.xy.lucky.general.response.domain.ResultCode;
+import com.xy.lucky.oss.client.OssProperties;
 import com.xy.lucky.oss.domain.mapper.FileVoMapper;
 import com.xy.lucky.oss.domain.po.OssFilePo;
 import com.xy.lucky.oss.enums.BoolEnum;
+import com.xy.lucky.oss.enums.ScanStatus;
 import com.xy.lucky.oss.exception.FileException;
 import com.xy.lucky.oss.repository.OssFileRepository;
+import com.xy.lucky.oss.scan.FileScanService;
 import com.xy.lucky.oss.util.FileTypeDetector;
 import com.xy.lucky.oss.util.OssUtils;
 import com.xy.lucky.oss.util.RedisUtils;
@@ -23,6 +26,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -35,8 +39,13 @@ class OssFileServiceS3ImplTest {
 
     private static final int SNIFF_BYTES = 64 * 1024;
     private static final String IDENTIFIER = "md5";
+    private static final String OWNER = "u1";
     private static final String BUCKET = "2026-image";
     private static final String OBJECT = "2026/07/18/OBJTOKEN.gif";
+    // 缓存/锁键均按 (owner, identifier) 维度
+    private static final String FILE_CACHE_KEY = "im:oss:file:u1:md5";
+    private static final String MERGE_LOCK_KEY = "im:oss:merge:lock:u1:md5";
+    private static final String UPLOAD_LOCK_KEY = "im:oss:upload:lock:u1:md5";
 
     @Mock
     private OssUtils ossUtils;
@@ -48,6 +57,10 @@ class OssFileServiceS3ImplTest {
     private FileTypeDetector fileTypeDetector;
     @Mock
     private FileVoMapper fileVoMapper;
+    @Mock
+    private OssProperties ossProperties;
+    @Mock
+    private FileScanService fileScanService;
 
     private OssFileServiceS3Impl service;
 
@@ -59,11 +72,14 @@ class OssFileServiceS3ImplTest {
         ReflectionTestUtils.setField(service, "ossFileRepository", ossFileRepository);
         ReflectionTestUtils.setField(service, "fileTypeDetector", fileTypeDetector);
         ReflectionTestUtils.setField(service, "fileVoMapper", fileVoMapper);
+        ReflectionTestUtils.setField(service, "ossProperties", ossProperties);
+        ReflectionTestUtils.setField(service, "fileScanService", fileScanService);
     }
 
     @Test
     void cleanupExpiredMultipartUploadsShouldAbortAndDeleteMetadata() {
         OssFilePo expired = OssFilePo.builder()
+                .ownerId(OWNER)
                 .identifier(IDENTIFIER)
                 .bucketName("bucket")
                 .objectKey("object")
@@ -79,8 +95,8 @@ class OssFileServiceS3ImplTest {
         service.cleanupExpiredMultipartUploads();
 
         verify(ossUtils).abortMultipartUpload(expired);
-        verify(redisUtils).del("im:oss:file:md5");
-        verify(ossFileRepository).deleteByIdentifier(IDENTIFIER);
+        verify(redisUtils).del(FILE_CACHE_KEY);
+        verify(ossFileRepository).deleteByOwnerIdAndIdentifier(OWNER, IDENTIFIER);
         verify(redisUtils).del("im:oss:multipart:cleanup:lock");
     }
 
@@ -93,22 +109,23 @@ class OssFileServiceS3ImplTest {
                 .partNum(2)
                 .build();
 
-        when(redisUtils.setIfAbsent(eq("im:oss:upload:lock:md5"), eq("1"), eq(60L))).thenReturn(true);
+        when(redisUtils.setIfAbsent(eq(UPLOAD_LOCK_KEY), eq("1"), eq(60L))).thenReturn(true);
         when(fileTypeDetector.resolveDeclaredMimeType("text/html", "evil.html")).thenReturn("text/html");
         doThrow(new FileException(ResultCode.FILE_OPERATION_FAILED, "文件不支持该文件类型"))
                 .when(fileTypeDetector).validateByScene(eq("text/html"), eq(FileTypeDetector.UploadScene.FILE));
 
-        assertThatThrownBy(() -> service.initMultiPartUpload(req)).isInstanceOf(FileException.class);
+        assertThatThrownBy(() -> service.initMultiPartUpload(req, OWNER)).isInstanceOf(FileException.class);
 
         verify(ossUtils, never()).initUpload(any());
         verify(ossUtils, never()).initMultiPartUpload(any());
-        verify(redisUtils).del("im:oss:upload:lock:md5");
+        verify(redisUtils).del(UPLOAD_LOCK_KEY);
     }
 
     @Test
     void mergeShouldRejectAndDeleteObjectWhenRealContentNotWhitelisted() {
         OssFilePo po = pendingUpload();
-        when(redisUtils.get("im:oss:file:md5")).thenReturn(po);
+        when(redisUtils.get(FILE_CACHE_KEY)).thenReturn(po);
+        when(redisUtils.setIfAbsent(eq(MERGE_LOCK_KEY), eq("1"), eq(300L))).thenReturn(true);
         when(ossUtils.mergeOssFileUpload(po)).thenReturn("http://presigned");
         when(ossUtils.readObjectHead(eq(BUCKET), eq(OBJECT), eq(SNIFF_BYTES)))
                 .thenReturn(new byte[]{'<', 'h', 't', 'm', 'l', '>'});
@@ -118,41 +135,183 @@ class OssFileServiceS3ImplTest {
                 .when(fileTypeDetector)
                 .validateByScene(any(FileTypeDetector.DetectedFileType.class), eq(FileTypeDetector.UploadScene.FILE));
 
-        assertThatThrownBy(() -> service.mergeMultipartUpload(IDENTIFIER)).isInstanceOf(FileException.class);
+        assertThatThrownBy(() -> service.mergeMultipartUpload(IDENTIFIER, OWNER)).isInstanceOf(FileException.class);
 
         verify(ossUtils).deleteObjectQuietly(BUCKET, OBJECT);
-        verify(ossFileRepository).deleteByIdentifier(IDENTIFIER);
+        verify(ossFileRepository).deleteByOwnerIdAndIdentifier(OWNER, IDENTIFIER);
         verify(ossUtils, never()).setObjectContentType(anyString(), anyString(), anyString());
     }
 
     @Test
     void mergeShouldPinDetectedContentTypeWhenRealContentWhitelisted() {
         OssFilePo po = pendingUpload();
-        when(redisUtils.get("im:oss:file:md5")).thenReturn(po);
+        when(redisUtils.get(FILE_CACHE_KEY)).thenReturn(po);
+        when(redisUtils.setIfAbsent(eq(MERGE_LOCK_KEY), eq("1"), eq(300L))).thenReturn(true);
         when(ossUtils.mergeOssFileUpload(po)).thenReturn("http://presigned");
         when(ossUtils.readObjectHead(eq(BUCKET), eq(OBJECT), eq(SNIFF_BYTES)))
                 .thenReturn(new byte[]{'G', 'I', 'F', '8', '9', 'a'});
         when(fileTypeDetector.detect(any(byte[].class)))
                 .thenReturn(new FileTypeDetector.DetectedFileType("image/gif", "gif", "image"));
+        when(fileScanService.initialStatusForMerge()).thenReturn(ScanStatus.PASSED);
         when(fileVoMapper.toVo(po)).thenReturn(new FileVo());
 
-        FileVo vo = service.mergeMultipartUpload(IDENTIFIER);
+        FileVo vo = service.mergeMultipartUpload(IDENTIFIER, OWNER);
 
         verify(ossUtils).setObjectContentType(BUCKET, OBJECT, "image/gif");
         verify(ossUtils, never()).deleteObjectQuietly(anyString(), anyString());
+        verify(fileScanService).submit(po);
+        // 扫描关闭：合并即 PASSED，可服务，下发下载地址
         assertThat(vo.getPath()).isEqualTo("http://presigned");
         assertThat(po.getContentType()).isEqualTo("image/gif");
         assertThat(po.getIsFinish()).isEqualTo(BoolEnum.YES);
+        assertThat(po.getScanStatus()).isEqualTo(ScanStatus.PASSED.name());
+    }
+
+    @Test
+    void mergeShouldWithholdPathAndSubmitScanWhenScanEnabled() {
+        OssFilePo po = pendingUpload();
+        when(redisUtils.get(FILE_CACHE_KEY)).thenReturn(po);
+        when(redisUtils.setIfAbsent(eq(MERGE_LOCK_KEY), eq("1"), eq(300L))).thenReturn(true);
+        when(ossUtils.mergeOssFileUpload(po)).thenReturn("http://presigned");
+        when(ossUtils.readObjectHead(eq(BUCKET), eq(OBJECT), eq(SNIFF_BYTES)))
+                .thenReturn(new byte[]{'G', 'I', 'F', '8', '9', 'a'});
+        when(fileTypeDetector.detect(any(byte[].class)))
+                .thenReturn(new FileTypeDetector.DetectedFileType("image/gif", "gif", "image"));
+        when(fileScanService.initialStatusForMerge()).thenReturn(ScanStatus.PENDING);
+        when(fileVoMapper.toVo(po)).thenReturn(new FileVo());
+
+        FileVo vo = service.mergeMultipartUpload(IDENTIFIER, OWNER);
+
+        verify(fileScanService).submit(po);
+        // 扫描开启：合并进入 PENDING，扫描通过前不下发下载地址
+        assertThat(po.getScanStatus()).isEqualTo(ScanStatus.PENDING.name());
+        assertThat(vo.getPath()).isNull();
+    }
+
+    @Test
+    void mergeShouldReplayAsSuccessWhenAlreadyFinished() {
+        OssFilePo finished = finishedUpload();
+        when(redisUtils.get(FILE_CACHE_KEY)).thenReturn(finished);
+        when(ossProperties.getPresignedUrlExpiry()).thenReturn(3600);
+        when(ossUtils.getPresignedUrl(BUCKET, OBJECT, 3600)).thenReturn("http://presigned-get");
+        when(fileVoMapper.toVo(finished)).thenReturn(new FileVo());
+
+        FileVo vo = service.mergeMultipartUpload(IDENTIFIER, OWNER);
+
+        assertThat(vo.getPath()).isEqualTo("http://presigned-get");
+        // 幂等重放：既不重复合并，也不抢合并锁
+        verify(ossUtils, never()).mergeOssFileUpload(any());
+        verify(redisUtils, never()).setIfAbsent(anyString(), any(), anyLong());
+    }
+
+    @Test
+    void isExitsShouldRejectUnfinishedUpload() {
+        OssFilePo pending = pendingUpload();
+        when(redisUtils.get(FILE_CACHE_KEY)).thenReturn(pending);
+
+        assertThatThrownBy(() -> service.isExits(IDENTIFIER, OWNER)).isInstanceOf(FileException.class);
+        // 未完成合并（未做内容校验）的会话不得触达对象存在性检查，更不得直链发出
+        verify(ossUtils, never()).checkObjectExists(any());
+    }
+
+    @Test
+    void isExitsShouldTreatInfectedFileAsMiss() {
+        OssFilePo infected = finishedUpload();
+        infected.setScanStatus(ScanStatus.INFECTED.name());
+        when(redisUtils.get(FILE_CACHE_KEY)).thenReturn(infected);
+
+        assertThatThrownBy(() -> service.isExits(IDENTIFIER, OWNER)).isInstanceOf(FileException.class);
+        // 命中病毒/未通过扫描的文件不得被秒传复用，且短路不触达对象存在性检查
+        verify(ossUtils, never()).checkObjectExists(any());
+    }
+
+    @Test
+    void isExitsShouldReturnFileWhenFinishedAndObjectPresent() {
+        OssFilePo finished = finishedUpload();
+        when(redisUtils.get(FILE_CACHE_KEY)).thenReturn(finished);
+        when(ossUtils.checkObjectExists(finished)).thenReturn(true);
+        when(ossProperties.getPresignedUrlExpiry()).thenReturn(3600);
+        when(ossUtils.getPresignedUrl(BUCKET, OBJECT, 3600)).thenReturn("http://presigned-get");
+        when(fileVoMapper.toVo(finished)).thenReturn(new FileVo());
+
+        FileVo vo = service.isExits(IDENTIFIER, OWNER);
+
+        assertThat(vo.getPath()).isEqualTo("http://presigned-get");
+    }
+
+    @Test
+    void isExitsShouldMissWhenAnotherOwner() {
+        // 属主维度隔离：调用者属主下无该文件（缓存/仓储均查不到）→ 秒传未命中，杜绝凭 MD5 读他人文件
+        when(redisUtils.get("im:oss:file:u2:md5")).thenReturn(null);
+        when(ossFileRepository.findByOwnerIdAndIdentifier("u2", IDENTIFIER)).thenReturn(java.util.Optional.empty());
+
+        assertThatThrownBy(() -> service.isExits(IDENTIFIER, "u2")).isInstanceOf(FileException.class);
+        verify(ossUtils, never()).checkObjectExists(any());
+    }
+
+    @Test
+    void initShouldRejectPartNumExceedingObjectStorageLimit() {
+        OssFilePo req = OssFilePo.builder()
+                .identifier(IDENTIFIER)
+                .fileName("big.zip")
+                .partNum(10001)
+                .build();
+
+        assertThatThrownBy(() -> service.initMultiPartUpload(req, OWNER)).isInstanceOf(FileException.class);
+        // 参数校验发生在加锁与创建上传会话之前
+        verify(redisUtils, never()).setIfAbsent(anyString(), any(), anyLong());
+        verify(ossUtils, never()).initMultiPartUpload(any());
+    }
+
+    @Test
+    void initShouldRejectPartSizeBelowFiveMiBForMultipart() {
+        OssFilePo req = OssFilePo.builder()
+                .identifier(IDENTIFIER)
+                .fileName("big.zip")
+                .partNum(2)
+                .partSize(1024L * 1024) // 1MiB < 5MiB
+                .build();
+
+        assertThatThrownBy(() -> service.initMultiPartUpload(req, OWNER)).isInstanceOf(FileException.class);
+        verify(ossUtils, never()).initMultiPartUpload(any());
+    }
+
+    @Test
+    void initShouldRejectPartCountInconsistentWithFileSize() {
+        OssFilePo req = OssFilePo.builder()
+                .identifier(IDENTIFIER)
+                .fileName("big.zip")
+                .fileSize(100L * 1024 * 1024) // 100MiB
+                .partSize(16L * 1024 * 1024)  // 16MiB -> 需要 7 片
+                .partNum(3)                    // 声明 3 片，不自洽
+                .build();
+
+        assertThatThrownBy(() -> service.initMultiPartUpload(req, OWNER)).isInstanceOf(FileException.class);
+        verify(ossUtils, never()).initMultiPartUpload(any());
     }
 
     private OssFilePo pendingUpload() {
         return OssFilePo.builder()
+                .ownerId(OWNER)
                 .identifier(IDENTIFIER)
                 .bucketName(BUCKET)
                 .objectKey(OBJECT)
                 .uploadId("UPLOAD1")
                 .partNum(2)
                 .isFinish(BoolEnum.NO)
+                .createTime(LocalDateTime.now())
+                .build();
+    }
+
+    private OssFilePo finishedUpload() {
+        return OssFilePo.builder()
+                .ownerId(OWNER)
+                .identifier(IDENTIFIER)
+                .bucketName(BUCKET)
+                .objectKey(OBJECT)
+                .uploadId("UPLOAD1")
+                .partNum(2)
+                .isFinish(BoolEnum.YES)
                 .createTime(LocalDateTime.now())
                 .build();
     }

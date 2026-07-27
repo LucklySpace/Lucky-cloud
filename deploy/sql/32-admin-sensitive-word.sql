@@ -2,9 +2,7 @@
 -- Lucky Cloud · 管理 · 敏感词（类型 / 词条）
 -- 列注释：业务含义[：码值][（单位…）]；默认值/必填见 DDL。
 -- ============================================================
-COMMENT ON INDEX "public"."idx_im_sensitive_word_status" IS '按状态查询敏感词索引';
-COMMENT ON INDEX "public"."idx_im_sensitive_word_type_id" IS '按类型查询敏感词索引';
-COMMENT ON INDEX "public"."uk_im_sensitive_word_word" IS '敏感词唯一索引（软删除可复用）';
+\c "im-system"
 
 -- ----------------------------
 -- Table structure for im_sensitive_word
@@ -98,12 +96,15 @@ COMMENT ON TABLE "public"."im_sensitive_word_type" IS '敏感词类型表';
 CREATE INDEX "idx_im_sensitive_word_status" ON "public"."im_sensitive_word" USING btree (
     "status" "pg_catalog"."int2_ops" ASC NULLS LAST
     ) WHERE deleted = false;
+COMMENT ON INDEX "public"."idx_im_sensitive_word_status" IS '按状态查询敏感词索引';
 CREATE INDEX "idx_im_sensitive_word_type_id" ON "public"."im_sensitive_word" USING btree (
     "type_id" "pg_catalog"."int8_ops" ASC NULLS LAST
     ) WHERE deleted = false;
+COMMENT ON INDEX "public"."idx_im_sensitive_word_type_id" IS '按类型查询敏感词索引';
 CREATE UNIQUE INDEX "uk_im_sensitive_word_word" ON "public"."im_sensitive_word" USING btree (
     "word" COLLATE "pg_catalog"."default" "pg_catalog"."text_ops" ASC NULLS LAST
     ) WHERE deleted = false;
+COMMENT ON INDEX "public"."uk_im_sensitive_word_word" IS '敏感词唯一索引（软删除可复用）';
 
 -- ----------------------------
 -- Triggers structure for table im_sensitive_word
@@ -133,4 +134,5 @@ ALTER TABLE "public"."im_sensitive_word_type" ADD CONSTRAINT "uk_im_sensitive_wo
 -- Primary Key structure for table im_sensitive_word_type
 -- ----------------------------
 ALTER TABLE "public"."im_sensitive_word_type" ADD CONSTRAINT "pk_im_sensitive_word_type" PRIMARY KEY ("id");
+ALTER TABLE "public"."im_sensitive_word" ADD CONSTRAINT "fk_im_sensitive_word_type" FOREIGN KEY ("type_id") REFERENCES "public"."im_sensitive_word_type" ("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 COMMENT ON CONSTRAINT "fk_im_sensitive_word_type" ON "public"."im_sensitive_word" IS '敏感词类型外键';

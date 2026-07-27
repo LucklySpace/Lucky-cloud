@@ -28,6 +28,7 @@ const imSecurity = () => import('@/views/im/ImSecurityManageView.vue')
 const imMonitor = () => import('@/views/im/ImMonitorView.vue')
 const imCall = () => import('@/views/im/ImCallManageView.vue')
 const imLivekit = () => import('@/views/im/ImLivekitManageView.vue')
+const imQuartz = () => import('@/views/im/ImQuartzManageView.vue')
 const imOss = () => import('@/views/im/ImOssManageView.vue')
 const imLeaf = () => import('@/views/im/ImLeafManageView.vue')
 const imRisk = () => import('@/views/im/ImRiskManageView.vue')
@@ -96,6 +97,8 @@ export const VIEW_MODULES: Record<string, ViewModuleDef> = {
   'im/release/versions': { name: 'ImAppReleaseVersions', component: imRelease, permission: 'im:release', tab: 'versions' },
   'im/release/assets': { name: 'ImAppReleaseAssets', component: imRelease, permission: 'im:release', tab: 'assets' },
   'im/push/manage': { name: 'ImPushManage', component: imPush, permission: 'im:push' },
+  'im/quartz/tasks': { name: 'ImQuartzTasks', component: imQuartz, permission: 'im:quartz', tab: 'tasks' },
+  'im/quartz/logs': { name: 'ImQuartzLogs', component: imQuartz, permission: 'im:quartz', tab: 'logs' },
   'im/push/providers': { name: 'ImPushProviders', component: imPush, permission: 'im:push', tab: 'providers' },
   'im/push/devices': { name: 'ImPushDevices', component: imPush, permission: 'im:push', tab: 'devices' },
   'im/push/tasks': { name: 'ImPushTasks', component: imPush, permission: 'im:push', tab: 'tasks' },

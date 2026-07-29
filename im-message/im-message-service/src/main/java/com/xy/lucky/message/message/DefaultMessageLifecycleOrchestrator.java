@@ -10,9 +10,14 @@ import com.xy.lucky.message.message.dispatch.LightweightTimeWheel;
 import com.xy.lucky.message.message.dispatch.MessageDispatchTask;
 import com.xy.lucky.message.message.monitor.MessageMetricsRecorder;
 import com.fasterxml.jackson.databind.util.RawValue;
+import com.xy.lucky.core.enums.IMDeviceType;
+import com.xy.lucky.core.enums.IMDeviceType.DeviceGroup;
+import com.xy.lucky.message.config.MessageSyncProperties;
+import com.xy.lucky.message.message.offline.DeviceSyncStore;
 import com.xy.lucky.message.message.offline.OfflineMessageRecord;
 import com.xy.lucky.message.message.offline.OfflineMessageService;
 import com.xy.lucky.message.message.offline.PendingOfflineMessage;
+import jakarta.annotation.Resource;
 import com.xy.lucky.message.message.outbox.OutboxRecordService;
 import com.xy.lucky.message.mq.BrokerPublishResult;
 import com.xy.lucky.message.mq.MessageBrokerPublisher;
@@ -67,6 +72,15 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     private final ExecutorService messagePushExecutor;
     private final ScheduledExecutorService scheduledExecutor;
     private final OfflinePushTrigger offlinePushTrigger;
+
+    /**
+     * per-device 同步态（P2 双写观察，默认关=零变化）。用字段注入而非构造器，避免改动既有构造器与其单测；
+     * {@code syncProperties} 默认初始化为「关」，即便未注入也不 NPE（现有测试不设置它）。
+     */
+    @Resource
+    private MessageSyncProperties syncProperties = new MessageSyncProperties();
+    @Resource
+    private DeviceSyncStore deviceSyncStore;
 
     private volatile List<BlockingQueue<MessageDispatchTask>> dispatchQueues = List.of();
     private final AtomicLong notificationSeq = new AtomicLong();
@@ -214,9 +228,40 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                     .build()));
         }
         offlineMessageService.storeBatch(items);
+        // P2 双写观察：per-device 开启时，额外把每条记录按收件用户设备槽扇出。现状 per-user 补投仍是权威，
+        // per-device 仅供观察与后续关档切换，且默认关，故不影响上面的补投主链路。
+        fanOutToDeviceSyncStore(offlineUsers, numericMessageId, messageType, rawData);
         // 离线库已落，重连补投有保障；同时触发系统推送唤起 App（被杀/后台时的唯一触达）。
         // 异步 + 不抛异常，绝不影响上面的离线补投主链路。
         offlinePushTrigger.onOffline(offlineUsers, messageType, payload, messageId);
+    }
+
+    /**
+     * P2 双写观察：per-device 开启时把离线记录按收件用户设备槽全扇出到 {@link DeviceSyncStore}，
+     * 且<b>每个设备槽单独构建烘入 {@code targetDeviceGroup} 的 payload</b>——这样重连补投（{@link #replayForDevice}）
+     * 直接派发存量 payload 即可「按槽推」，无需重序列化。
+     * <p>离线端设备槽不可知（在线注册表只含在线端），故对 {@link DeviceGroup#values()} 全扇出、靠 TTL 兜底放大。
+     * 默认关=空操作、零变化。
+     */
+    private void fanOutToDeviceSyncStore(List<String> offlineUsers, Long numericMessageId, Integer messageType, RawValue rawData) {
+        if (!syncProperties.getPerDevice().isEnabled() || deviceSyncStore == null || CollectionUtils.isEmpty(offlineUsers)) {
+            return;
+        }
+        List<DeviceSyncStore.DeviceSyncItem> deviceItems = new ArrayList<>();
+        for (String userId : offlineUsers) {
+            // 精确扇出：只发用户「用过的设备槽」（im-connect 登录记录）；未知（尚未登录/集合过期）→ 回退全扇出、不漏端。
+            Set<DeviceGroup> known = deviceSyncStore.knownSlots(userId);
+            Set<DeviceGroup> slots = (known != null && !known.isEmpty()) ? known : java.util.EnumSet.allOf(DeviceGroup.class);
+            for (DeviceGroup group : slots) {
+                String slotPayload = buildPayload(messageType, rawData, List.of(userId), group.name());
+                deviceItems.add(new DeviceSyncStore.DeviceSyncItem(userId, group, OfflineMessageRecord.builder()
+                        .messageId(numericMessageId)
+                        .messageType(messageType)
+                        .payload(slotPayload)
+                        .build()));
+            }
+        }
+        deviceSyncStore.storeBatch(deviceItems);
     }
 
     /**
@@ -342,6 +387,49 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
             if (records.size() < OFFLINE_REPLAY_BATCH_SIZE) {
                 break;
             }
+        }
+    }
+
+    /**
+     * per-device 补投（P2，为后续 im-connect 按设备槽触发预留；<b>当前不在默认补投链路上</b>）。
+     * 从该设备槽同步队列非破坏性拉取一批并投递；ACK 前重复拉返回同批，故单批后即停，靠
+     * {@link #acknowledgeForDevice} 删除后由客户端再次触发翻页。
+     */
+    @Override
+    public void replayForDevice(String userId, String deviceType) {
+        if (!StringUtils.hasText(userId) || !StringUtils.hasText(deviceType) || deviceSyncStore == null) {
+            return;
+        }
+        DeviceGroup group = IMDeviceType.ofOrDefault(deviceType, IMDeviceType.WEB).getGroup();
+        IMRegisterUser onlineUser = getOnlineUser(userId);
+        Set<String> brokers = onlineUser == null ? Set.of() : onlineUser.allBrokerIds();
+        if (brokers.isEmpty()) {
+            return;
+        }
+        // 存量 payload 已烘入 targetDeviceGroup（见 fanOutToDeviceSyncStore），下行天然「按槽推」。
+        List<OfflineMessageRecord> records = deviceSyncStore.pull(userId, group, OFFLINE_REPLAY_BATCH_SIZE);
+        for (OfflineMessageRecord record : records) {
+            for (String broker : brokers) {
+                enqueueDispatch(String.valueOf(record.messageId()), null, broker, List.of(userId),
+                        record.payload(), 0, System.currentTimeMillis());
+            }
+        }
+    }
+
+    /** per-device ACK：客户端确认后从对应设备槽删除该 messageId（P2），让 per-device 队列自清。 */
+    @Override
+    public void acknowledgeForDevice(String messageId, String userId, String deviceType) {
+        if (!StringUtils.hasText(messageId) || !StringUtils.hasText(userId) || !StringUtils.hasText(deviceType)
+                || deviceSyncStore == null) {
+            return;
+        }
+        DeviceGroup group = IMDeviceType.ofOrDefault(deviceType, IMDeviceType.WEB).getGroup();
+        deviceSyncStore.acknowledgeDelivered(userId, group, messageId);
+        // 推进该设备槽同步水位到已 ACK 的 messageId（雪花全局单调，用于观测该端同步进度）；非数字则跳过，不影响 ACK 主链路
+        try {
+            deviceSyncStore.advanceCursor(userId, group, Long.parseLong(messageId));
+        } catch (NumberFormatException ignore) {
+            // messageId 理论上是数字雪花，异常仅跳过水位推进
         }
     }
 
@@ -476,10 +564,19 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
      * 构建发送给 connect 节点的标准消息载荷。
      */
     private String buildPayload(Integer messageType, Object payload, List<String> userIds) {
+        return buildPayload(messageType, payload, userIds, null);
+    }
+
+    /**
+     * @param targetDeviceGroup 非空时把「按槽推」定向烘进信封（per-device 同步批），下行只投该设备槽；
+     *                          为空=现状全通道投递（{@code IMessageWrap} 的 {@code @JsonInclude(NON_NULL)} 保证不出现在报文里）。
+     */
+    private String buildPayload(Integer messageType, Object payload, List<String> userIds, String targetDeviceGroup) {
         IMessageWrap<Object> wrapper = new IMessageWrap<>()
                 .setCode(messageType)
                 .setData(payload)
-                .setIds(userIds);
+                .setIds(userIds)
+                .setTargetDeviceGroup(targetDeviceGroup);
         return JacksonUtils.toJSONString(wrapper);
     }
 

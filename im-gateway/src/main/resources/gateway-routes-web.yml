@@ -28,6 +28,13 @@ spring:
                     redis-rate-limiter.burstCapacity: 60
                     redis-rate-limiter.requestedTokens: 1
 
+            - id: im-translation # 翻译服务
+              uri: lb://im-translation
+              predicates:
+                - Path=/translation/**
+              filters:
+                - StripPrefix=1
+
             - id: im-business # 业务服务
               uri: lb://im-business
               predicates:

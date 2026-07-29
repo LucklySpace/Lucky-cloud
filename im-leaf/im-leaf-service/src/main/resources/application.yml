@@ -82,9 +82,11 @@ dubbo: # dubbo
       migration: FORCE_INTERFACE
   protocol: # dubbo协议
     name: dubbo
-    # -1 会回落到 Dubbo 默认 20880，容易与其他 provider 冲突。
-    # leaf 默认使用独立端口；部署时可通过 DUBBO_PROTOCOL_PORT 覆盖。
-    port: ${DUBBO_PROTOCOL_PORT:20885}
+    # -1：Dubbo 3.x 从默认 20880 起自动探测可用端口（NetUtils.getAvailablePort），单机多服务不冲突，
+    # 真实端口注册进 Nacos 供消费者发现，无需固定端口。与其余服务统一为 -1。
+    # 反例：**固定端口**（如旧值 20885）不会让位——多服务同机时可能被别的服务 -1 自动扫描先占走，导致 leaf 反而绑不上；
+    # **完全不配 port** 也不行——Dubbo 会用固定 20880 且不让位。故此处必须显式 -1。
+    port: -1
   consumer:
     # 写幂等：retries=0——Dubbo 同级下 consumer 优先于 provider，此为权威控制点。超时重试对非幂等写=重复副作用
     # （Dubbo 超时≠未执行）；幂等读/发号的重试由上层兜底（客户端重发 + messageId 去重）。个别幂等操作可 @DubboReference 单独放开。

@@ -3,7 +3,7 @@
 -- Database: im-system（管理库；数据表 im_config 本体在业务库 im-core，见 19-business-config.sql）
 -- ============================================================
 
-\c "im-system"
+
 
 -- 菜单：运维中心 → IM 配置（权限码 im:config，对应 ImConfigAdminController @RequirePermission）
 WITH menu_items(parent_code, code, name, permission, route_path, icon, group_code, sort_order) AS (

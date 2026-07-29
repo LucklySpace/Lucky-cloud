@@ -16,4 +16,11 @@ public class MessageAckDto implements Serializable {
     @NotNull(message = "messageId 不能为空")
     @Schema(description = "消息 ID")
     private Long messageId;
+
+    /**
+     * 可选：本端 deviceType（android/ios/mac/win/linux/web）。per-device 同步开启时据此从对应设备槽的
+     * 同步队列删除该消息，让 per-device 队列自清（否则只能靠 TTL、每次重连重投整批）；未开启/不传时无副作用。
+     */
+    @Schema(description = "本端设备类型（per-device ACK 用，可空）")
+    private String deviceType;
 }

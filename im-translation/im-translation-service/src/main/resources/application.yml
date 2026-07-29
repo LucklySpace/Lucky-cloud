@@ -1,0 +1,130 @@
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+
+server:
+  http2:
+    enabled: true
+  port: ${SERVER_PORT:18094}
+
+logging:
+  config: classpath:logback-plus.xml
+
+spring:
+  application:
+    name: im-translation
+  profiles:
+    active: @app.profiles.active@
+  jackson:
+    default-property-inclusion: non_null
+  config:
+    import: optional:nacos:${spring.application.name}-${spring.profiles.active}.yml
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${IM_TRANSLATION_DATASOURCE_URL:jdbc:postgresql://localhost:5432/lucky_im}
+    username: ${IM_TRANSLATION_DATASOURCE_USERNAME:postgres}
+    password: ${IM_TRANSLATION_DATASOURCE_PASSWORD:postgres}
+  cloud:
+    sentinel:
+      eager: true
+      transport:
+        dashboard: ${SENTINEL_DASHBOARD:@sentinel.dashboard.url@}
+        port: ${SENTINEL_TRANSPORT_PORT:8719}
+      datasource:
+        flow:
+          nacos:
+            server-addr: @nacos.config.server-addr@
+            username: @nacos.discovery.username@
+            password: @nacos.discovery.password@
+            namespace: @nacos.config.namespace@
+            group-id: @nacos.config.group@
+            data-id: ${spring.application.name}-flow-rules
+            data-type: json
+            rule-type: flow
+        degrade:
+          nacos:
+            server-addr: @nacos.config.server-addr@
+            username: @nacos.discovery.username@
+            password: @nacos.discovery.password@
+            namespace: @nacos.config.namespace@
+            group-id: @nacos.config.group@
+            data-id: ${spring.application.name}-degrade-rules
+            data-type: json
+            rule-type: degrade
+    nacos:
+      discovery:
+        server-addr: @nacos.config.server-addr@
+        username: @nacos.discovery.username@
+        password: @nacos.discovery.password@
+        namespace: @nacos.discovery.namespace@
+        group: @nacos.discovery.group@
+      config:
+        enabled: true
+        import-check:
+          enabled: false
+        server-addr: @nacos.config.server-addr@
+        namespace: @nacos.config.namespace@
+        group: @nacos.config.group@
+        file-extension: @nacos.config.file-extension@
+        preference: @nacos.config.preference@
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      logic-delete-field: deleted
+      logic-delete-value: true
+      logic-not-delete-value: false
+
+dubbo:
+  application:
+    serialize-check-status: WARN
+    register-mode: interface
+    service-discovery:
+      migration: FORCE_INTERFACE
+  protocol:
+    name: dubbo
+    port: -1
+  consumer:
+    retries: 0
+    check: @dubbo.consumer.check@
+    timeout: 5000
+  provider:
+    delay: -1
+    timeout: 10000
+  registry:
+    address: nacos://@nacos.config.server-addr@
+    register-mode: interface
+    group: @nacos.discovery.group@
+    username: @nacos.discovery.username@
+    password: @nacos.discovery.password@
+    parameters:
+      namespace: @dubbo.registry.namespace@
+
+lucky:
+  im:
+    translation:
+      enabled: ${IM_TRANSLATION_ENABLED:true}
+      default-provider: ${IM_TRANSLATION_DEFAULT_PROVIDER:NOOP}
+      cache-ttl: ${IM_TRANSLATION_CACHE_TTL:30d}
+      max-text-length: ${IM_TRANSLATION_MAX_TEXT_LENGTH:5000}
+      openai-compatible:
+        enabled: ${IM_TRANSLATION_OPENAI_ENABLED:false}
+        endpoint: ${IM_TRANSLATION_OPENAI_ENDPOINT:}
+        api-key: ${IM_TRANSLATION_OPENAI_API_KEY:}
+        model-name: ${IM_TRANSLATION_OPENAI_MODEL:}
+      custom-http:
+        enabled: ${IM_TRANSLATION_CUSTOM_HTTP_ENABLED:false}
+        endpoint: ${IM_TRANSLATION_CUSTOM_HTTP_ENDPOINT:}
+        api-key: ${IM_TRANSLATION_CUSTOM_HTTP_API_KEY:}
+        model-name: ${IM_TRANSLATION_CUSTOM_HTTP_MODEL:}
+        response-path: ${IM_TRANSLATION_CUSTOM_HTTP_RESPONSE_PATH:translatedText}
+      adapters: {}

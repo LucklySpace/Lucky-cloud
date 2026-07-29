@@ -5,7 +5,7 @@
 # 功能：
 #   1) 创建应用角色（与 sharding-config 的 username/password 对齐）
 #   2) 创建数据库（幂等：已存在则跳过）
-#   3) 在每个库中执行 init.sql 初始化表结构
+#   3) 在每个库中执行 schema.sql 初始化表结构
 #
 # 依赖：postgresql-client（psql）。macOS: brew install libpq / Linux: apt install postgresql-client
 #
@@ -14,9 +14,9 @@
 #   PROFILE=prod ./init-db.sh           # 单库 lucky_cloud
 #   PGHOST=10.0.0.5 PG_SUPERUSER=postgres PGPASSWORD_SUPER=xxx ./init-db.sh
 #   DB_NAMES="my_db" ./init-db.sh       # 自定义库列表（覆盖 PROFILE）
-#   SQL_FILE=./schema.sql ./init-db.sh  # 换用其它 SQL
+#   SQL_FILE=./custom.sql ./init-db.sh  # 换用其它 SQL 文件（默认 schema.sql）
 #
-# 注意：init.sql 内含 DROP TABLE IF EXISTS，会重建同名表 —— 请勿对生产库误跑。
+# 注意：schema.sql 内含 DROP TABLE IF EXISTS，会重建同名表 —— 请勿对生产库误跑。
 # =============================================================================
 
 # 严格模式：命令出错即退出 / 使用未定义变量即报错 / 管道任一环节失败即失败
@@ -45,9 +45,9 @@ if [ -z "${DB_NAMES:-}" ]; then
   esac
 fi
 
-# ---------- 初始化 SQL 文件（默认取脚本同目录的 init.sql）----------
+# ---------- 初始化 SQL 文件（默认取脚本同目录的 schema.sql）----------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SQL_FILE="${SQL_FILE:-$SCRIPT_DIR/init.sql}"
+SQL_FILE="${SQL_FILE:-$SCRIPT_DIR/schema.sql}"
 
 # ---------- 前置检查 ----------
 command -v psql >/dev/null 2>&1 || { echo "错误：未找到 psql，请先安装 postgresql-client" >&2; exit 1; }
@@ -79,7 +79,7 @@ END
 \$do\$;
 SQL
 
-# ---------- 2. 逐库：创建（幂等）+ 执行 init.sql ----------
+# ---------- 2. 逐库：创建（幂等）+ 执行 schema.sql ----------
 for db in $DB_NAMES; do
   echo ""
   echo ">> [${db}] 检查/创建数据库"
@@ -93,7 +93,7 @@ for db in $DB_NAMES; do
     echo "   已创建（owner=${APP_ROLE}）"
   fi
 
-  echo ">> [${db}] 执行 init.sql 初始化表结构"
+  echo ">> [${db}] 执行 schema.sql 初始化表结构"
   # 用应用角色连到目标库执行；ON_ERROR_STOP=1 保证任一语句失败即整体失败
   PGPASSWORD="$APP_PASSWORD" psql -v ON_ERROR_STOP=1 -q \
     -h "$PGHOST" -p "$PGPORT" -U "$APP_ROLE" -d "${db}" -f "$SQL_FILE"
@@ -102,5 +102,5 @@ done
 
 echo ""
 echo ">> 全部完成。"
-# 提示：init.sql 只建「逻辑表」。若启用 ShardingSphere 分表，物理子表（如 im_user_0..N、
+# 提示：schema.sql 只建「逻辑表」。若启用 ShardingSphere 分表，物理子表（如 im_user_0..N、
 #       im_group_message_0..255、im_outbox_0..255）需按分片规则另行生成，本脚本不负责。

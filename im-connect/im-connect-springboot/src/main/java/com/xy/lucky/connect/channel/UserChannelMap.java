@@ -137,6 +137,18 @@ public class UserChannelMap {
     }
 
     /**
+     * 获取用户在指定设备分组上的在线 Channel（至多一条，因每组互斥）。
+     * 用于 per-device 同步批「按槽推」：只把该批投给对应设备槽的通道。
+     */
+    public Collection<Channel> getChannelsByUserAndGroup(String userId, IMDeviceType.DeviceGroup group) {
+        if (userId == null || group == null) return Collections.emptyList();
+        IMUserChannel im = userChannels.get(userId);
+        if (im == null) return Collections.emptyList();
+        Channel channel = im.get(group);
+        return channel == null ? Collections.emptyList() : List.of(channel);
+    }
+
+    /**
      * 移除用户特定分组的通道
      */
     public void removeChannel(String userId, String deviceTypeStr, boolean close) {

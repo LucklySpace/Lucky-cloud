@@ -1,0 +1,54 @@
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${IM_TRANSLATION_DATASOURCE_URL}
+    username: ${IM_TRANSLATION_DATASOURCE_USERNAME}
+    password: ${IM_TRANSLATION_DATASOURCE_PASSWORD}
+    hikari:
+      maximum-pool-size: ${IM_TRANSLATION_DB_POOL_MAX:20}
+      minimum-idle: ${IM_TRANSLATION_DB_POOL_MIN:4}
+      connection-timeout: 3000
+      validation-timeout: 1000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
+      password: ${REDIS_PASSWORD}
+      database: ${REDIS_DATABASE}
+      timeout: ${REDIS_TIMEOUT}
+      lettuce:
+        pool:
+          max-active: ${IM_TRANSLATION_REDIS_POOL_MAX_ACTIVE:128}
+          max-idle: ${IM_TRANSLATION_REDIS_POOL_MAX_IDLE:32}
+          min-idle: ${IM_TRANSLATION_REDIS_POOL_MIN_IDLE:8}
+          max-wait: ${IM_TRANSLATION_REDIS_POOL_MAX_WAIT:2000ms}
+
+lucky:
+  im:
+    translation:
+      enabled: ${IM_TRANSLATION_ENABLED:true}
+      default-provider: ${IM_TRANSLATION_DEFAULT_PROVIDER:NOOP}
+      cache-ttl: ${IM_TRANSLATION_CACHE_TTL:30d}
+      max-text-length: ${IM_TRANSLATION_MAX_TEXT_LENGTH:5000}
+      openai-compatible:
+        enabled: ${IM_TRANSLATION_OPENAI_ENABLED:false}
+        endpoint: ${IM_TRANSLATION_OPENAI_ENDPOINT:}
+        api-key: ${IM_TRANSLATION_OPENAI_API_KEY:}
+        model-name: ${IM_TRANSLATION_OPENAI_MODEL:}
+      custom-http:
+        enabled: ${IM_TRANSLATION_CUSTOM_HTTP_ENABLED:false}
+        endpoint: ${IM_TRANSLATION_CUSTOM_HTTP_ENDPOINT:}
+        api-key: ${IM_TRANSLATION_CUSTOM_HTTP_API_KEY:}
+        model-name: ${IM_TRANSLATION_CUSTOM_HTTP_MODEL:}
+        response-path: ${IM_TRANSLATION_CUSTOM_HTTP_RESPONSE_PATH:translatedText}
+      # 多套自定义翻译中间件示例：
+      # adapters:
+      #   internal-ai:
+      #     enabled: true
+      #     endpoint: http://internal-ai/translate
+      #     api-key: ${IM_TRANSLATION_INTERNAL_AI_KEY:}
+      #     model-name: internal-router
+      #     response-path: data.translatedText
+      adapters: {}

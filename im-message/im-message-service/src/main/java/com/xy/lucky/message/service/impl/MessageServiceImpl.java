@@ -390,6 +390,16 @@ public class MessageServiceImpl implements MessageService {
     }
 
     @Override
+    public void replayForDevice(String userId, String deviceType) {
+        messageLifecycleOrchestrator.replayForDevice(userId, deviceType);
+    }
+
+    @Override
+    public void acknowledgeForDevice(String messageId, String userId, String deviceType) {
+        messageLifecycleOrchestrator.acknowledgeForDevice(messageId, userId, deviceType);
+    }
+
+    @Override
     public MessageHistoryListVo singleList(MessageHistoryQueryDto query) {
         validateChatQuery(query);
         validateSessionAccess(query.getSessionId(), query.getUserId(), SESSION_TYPE_SINGLE);

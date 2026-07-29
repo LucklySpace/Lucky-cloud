@@ -199,10 +199,6 @@ public class OssStorageService {
     }
 
     private String validateImage(MultipartFile file) {
-        long limitBytes = maxImageBytes();
-        if (limitBytes <= 0 || file.getSize() > limitBytes) {
-            throw new IllegalArgumentException("图片大小超过限制");
-        }
         String contentType = file.getContentType() == null ? "" : file.getContentType().toLowerCase(Locale.ROOT);
         if (!("image/jpeg".equals(contentType) || "image/png".equals(contentType)
                 || "image/gif".equals(contentType))) {
@@ -210,9 +206,6 @@ public class OssStorageService {
         }
         try {
             byte[] bytes = file.getBytes();
-            if (bytes.length > limitBytes) {
-                throw new IllegalArgumentException("图片大小超过限制");
-            }
             BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
             if (image == null || image.getWidth() <= 0 || image.getHeight() <= 0
                     || image.getWidth() > 8192 || image.getHeight() > 8192

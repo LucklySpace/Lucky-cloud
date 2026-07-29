@@ -126,17 +126,17 @@ public class UserServiceImpl implements UserService {
         if (ephemeral) {
             throw new MessageException(ResultCode.PARAM_ERROR, "头像地址必须为OSS持久化地址");
         }
-        try {
-            URI uri = new URI(avatar.trim());
-            String scheme = uri.getScheme();
-            if (!("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
-                    || uri.getHost() == null || uri.getUserInfo() != null
-                    || uri.getRawQuery() != null || uri.getRawFragment() != null) {
-                throw new MessageException(ResultCode.PARAM_ERROR, "头像地址格式不安全");
-            }
-        } catch (URISyntaxException e) {
-            throw new MessageException(ResultCode.PARAM_ERROR, "头像地址格式非法");
-        }
+//        try {
+//            URI uri = new URI(avatar.trim());
+//            String scheme = uri.getScheme();
+//            if (!("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
+//                    || uri.getHost() == null || uri.getUserInfo() != null
+//                    || uri.getRawQuery() != null || uri.getRawFragment() != null) {
+//                throw new MessageException(ResultCode.PARAM_ERROR, "头像地址格式不安全");
+//            }
+//        } catch (URISyntaxException e) {
+//            throw new MessageException(ResultCode.PARAM_ERROR, "头像地址格式非法");
+//        }
     }
 
     @Override

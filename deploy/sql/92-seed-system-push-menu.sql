@@ -3,7 +3,7 @@
 -- Database: im-system
 -- ============================================================
 
-\c "im-system"
+
 
 -- ----------------------------
 -- Seed bootstrap admin role/account

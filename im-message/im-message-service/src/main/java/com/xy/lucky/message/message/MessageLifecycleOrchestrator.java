@@ -63,10 +63,19 @@ public interface MessageLifecycleOrchestrator {
      */
     void acknowledge(String messageId, String userId);
 
+    /** per-device ACK（P2）：从收件人对应设备槽的同步队列删除该 messageId，让 per-device 队列自清。 */
+    void acknowledgeForDevice(String messageId, String userId, String deviceType);
+
     /**
      * 将用户离线消息重放到实时通道。
      *
      * @param userId 用户 ID
      */
     void replayOfflineMessages(String userId);
+
+    /**
+     * per-device 补投（P2）：按设备槽从 DeviceSyncStore 拉取并「按槽推」。{@code deviceType→DeviceGroup} 内部映射。
+     * per-device 未开启时对应队列为空、天然无副作用。
+     */
+    void replayForDevice(String userId, String deviceType);
 }

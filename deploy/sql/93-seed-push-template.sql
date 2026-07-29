@@ -1,3 +1,8 @@
+-- ============================================================
+-- Lucky Cloud · 种子 · 离线推送默认文案模板（参考数据，非演示）
+-- 幂等：ON CONFLICT DO NOTHING；依赖 20-business-push.sql 的 im_push_template。
+-- ============================================================
+
 INSERT INTO im_push_template (
     template_code,
     category,

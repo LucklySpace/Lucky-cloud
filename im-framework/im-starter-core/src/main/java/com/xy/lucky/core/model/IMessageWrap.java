@@ -57,6 +57,13 @@ public class IMessageWrap<T> implements Serializable {
     private Map<String, String> metadata;
 
     /**
+     * 可选：定向设备槽（{@code IMDeviceType.DeviceGroup} 的 name：MOBILE/DESKTOP/WEB）。
+     * 非空时下行只投该用户对应设备槽的通道，用于 per-device 同步批「按槽推」；
+     * 为空=现状全设备通道投递（{@code @JsonInclude(NON_NULL)} 保证不出现在既有报文中）。
+     */
+    private String targetDeviceGroup;
+
+    /**
      * 可选：信息
      */
     private String message;

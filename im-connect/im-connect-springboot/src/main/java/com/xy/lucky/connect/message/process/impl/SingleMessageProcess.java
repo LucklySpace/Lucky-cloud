@@ -40,7 +40,8 @@ public class SingleMessageProcess implements MessageProcess<Object> {
 
         try {
             for (String userId : ids) {
-                Collection<Channel> channels = userChannelMap.getChannelsByUser(userId);
+                // per-device 同步批带 targetDeviceGroup 时只投该设备槽；否则投全部通道（现状）
+                Collection<Channel> channels = MessageUtils.resolveTargetChannels(userChannelMap, messageWrap, userId);
                 if (channels.isEmpty()) {
                     log.debug("用户 {} 在线通道为空，无法推送 [{}] 消息", userId, typeName);
                     continue;

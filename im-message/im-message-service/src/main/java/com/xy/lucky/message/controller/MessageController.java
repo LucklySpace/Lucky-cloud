@@ -91,17 +91,29 @@ public class MessageController {
     })
     public Result<Void> acknowledge(@Valid @RequestBody MessageAckDto request,
                                     @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
-        messageService.acknowledge(
-                request.getMessageId() != null ? String.valueOf(request.getMessageId()) : null,
-                requireAuthenticatedUserId(userId));
+        String authedUserId = requireAuthenticatedUserId(userId);
+        String messageId = request.getMessageId() != null ? String.valueOf(request.getMessageId()) : null;
+        // per-user ACK（现状不变，权威）
+        messageService.acknowledge(messageId, authedUserId);
+        // per-device ACK（P2）：带 deviceType 时从对应设备槽同步队列删除，让 per-device 队列自清；per-device 未开启无副作用
+        if (org.springframework.util.StringUtils.hasText(request.getDeviceType())) {
+            messageService.acknowledgeForDevice(messageId, authedUserId, request.getDeviceType());
+        }
         return Result.success();
     }
 
     @PostMapping("/offline/replay")
-    @Operation(summary = "离线补发", description = "触发当前登录用户的离线消息补发；用户取自网关鉴权，无需请求体")
+    @Operation(summary = "离线补发", description = "触发当前登录用户的离线消息补发；用户取自网关鉴权。带 deviceType 时额外触发 per-device 同步批「按槽推」")
     public Result<Void> replayOfflineMessages(
-            @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
-        messageService.replayOfflineMessages(requireAuthenticatedUserId(userId));
+            @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId,
+            @RequestParam(name = "deviceType", required = false) String deviceType) {
+        String authedUserId = requireAuthenticatedUserId(userId);
+        // per-user 补投仍是权威主链路（现状不变）
+        messageService.replayOfflineMessages(authedUserId);
+        // P2 双写观察：带上本端设备类型时，额外按设备槽补投同步批（per-device 未开启时服务端天然无副作用，队列为空）
+        if (org.springframework.util.StringUtils.hasText(deviceType)) {
+            messageService.replayForDevice(authedUserId, deviceType);
+        }
         return Result.success();
     }
 

@@ -545,4 +545,152 @@ class DefaultMessageLifecycleOrchestratorTest {
                 .firstEnqueueAt(System.currentTimeMillis())
                 .build();
     }
+
+    // ==================== P2 per-device 双写扇出（默认关=零变化） ====================
+
+    @Test
+    void fanOutIsNoOpWhenPerDeviceDisabled() {
+        var deviceSyncStore = org.mockito.Mockito.mock(
+                com.xy.lucky.message.message.offline.DeviceSyncStore.class);
+        ReflectionTestUtils.setField(orchestrator, "deviceSyncStore", deviceSyncStore);
+        // syncProperties 默认关
+
+        ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
+                List.of("1"), 9L, 1000, new com.fasterxml.jackson.databind.util.RawValue("{}"));
+
+        verify(deviceSyncStore, never()).storeBatch(any());
+    }
+
+    @Test
+    void fanOutFansEachUserToAllThreeSlotsWithTargetGroupBakedWhenEnabled() {
+        var deviceSyncStore = org.mockito.Mockito.mock(
+                com.xy.lucky.message.message.offline.DeviceSyncStore.class);
+        var props = new com.xy.lucky.message.config.MessageSyncProperties();
+        props.getPerDevice().setEnabled(true);
+        ReflectionTestUtils.setField(orchestrator, "deviceSyncStore", deviceSyncStore);
+        ReflectionTestUtils.setField(orchestrator, "syncProperties", props);
+
+        ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
+                List.of("1", "2"), 9L, 1000, new com.fasterxml.jackson.databind.util.RawValue("{}"));
+
+        var captor = ArgumentCaptor.forClass(List.class);
+        verify(deviceSyncStore).storeBatch(captor.capture());
+        List<?> items = captor.getValue();
+        // 2 收件人 × 3 设备槽（MOBILE/DESKTOP/WEB）= 6 项
+        assertThat(items).hasSize(6);
+        // 每项 payload 已烘入对应设备槽（targetDeviceGroup），供 replayForDevice「按槽推」
+        for (Object it : items) {
+            var item = (com.xy.lucky.message.message.offline.DeviceSyncStore.DeviceSyncItem) it;
+            assertThat(item.record().payload()).contains("\"targetDeviceGroup\":\"" + item.group().name() + "\"");
+        }
+    }
+
+    @Test
+    void fanOutOnlyToKnownSlotsWhenPresent() {
+        var deviceSyncStore = org.mockito.Mockito.mock(
+                com.xy.lucky.message.message.offline.DeviceSyncStore.class);
+        var props = new com.xy.lucky.message.config.MessageSyncProperties();
+        props.getPerDevice().setEnabled(true);
+        // 用户 "1" 只用过 MOBILE → 精确扇出 1 条（而非全 3 槽）
+        when(deviceSyncStore.knownSlots("1"))
+                .thenReturn(java.util.EnumSet.of(com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.MOBILE));
+        ReflectionTestUtils.setField(orchestrator, "deviceSyncStore", deviceSyncStore);
+        ReflectionTestUtils.setField(orchestrator, "syncProperties", props);
+
+        ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
+                List.of("1"), 9L, 1000, new com.fasterxml.jackson.databind.util.RawValue("{}"));
+
+        var captor = ArgumentCaptor.forClass(List.class);
+        verify(deviceSyncStore).storeBatch(captor.capture());
+        assertThat(captor.getValue()).hasSize(1);
+    }
+
+    @Test
+    void acknowledgeForDeviceRemovesFromMappedSlot() {
+        var deviceSyncStore = org.mockito.Mockito.mock(
+                com.xy.lucky.message.message.offline.DeviceSyncStore.class);
+        ReflectionTestUtils.setField(orchestrator, "deviceSyncStore", deviceSyncStore);
+
+        // deviceType "mac" → DeviceGroup.DESKTOP
+        orchestrator.acknowledgeForDevice("9001", "u1", "mac");
+
+        verify(deviceSyncStore).acknowledgeDelivered("u1",
+                com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.DESKTOP, "9001");
+        // 同时把该设备槽同步水位推进到已 ACK 的 messageId（雪花）
+        verify(deviceSyncStore).advanceCursor("u1",
+                com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.DESKTOP, 9001L);
+    }
+
+    /**
+     * <b>开关打开的端到端联调</b>（真实 Redis，{@code RUN_REDIS_IT=true} 才跑）：
+     * 用真实编排器 + 真实 {@link com.xy.lucky.message.message.offline.DeviceSyncStore} 走通
+     * 精确扇出（只 MOBILE）→ payload 烘入 targetDeviceGroup → 重连按槽推（下行 payload 带定向）
+     * → per-device ACK 队列自清 + 同步水位推进。这是灰度前「本地把开关打开跑一遍」的可复现验证。
+     */
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "RUN_REDIS_IT", matches = "true")
+    void perDeviceSwitchOnEndToEndAgainstRealRedis() {
+        org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory factory = itRedisFactory();
+        org.springframework.data.redis.core.StringRedisTemplate template =
+                new org.springframework.data.redis.core.StringRedisTemplate(factory);
+        template.afterPropertiesSet();
+
+        // —— 打开 per-device 开关，注入真实 Redis 的 DeviceSyncStore ——
+        var syncProps = new com.xy.lucky.message.config.MessageSyncProperties();
+        syncProps.getPerDevice().setEnabled(true);
+        var deviceSyncStore = new com.xy.lucky.message.message.offline.DeviceSyncStore(template, syncProps);
+        ReflectionTestUtils.setField(orchestrator, "deviceSyncStore", deviceSyncStore);
+        ReflectionTestUtils.setField(orchestrator, "syncProperties", syncProps);
+
+        String userId = "e2e-" + java.util.UUID.randomUUID();
+        var mobile = com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.MOBILE;
+        var desktop = com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.DESKTOP;
+        try {
+            // 1) 该用户只用过 MOBILE（im-connect 登录会写这个集合）
+            template.opsForSet().add("im:sync:slots:" + userId, "MOBILE");
+
+            // 2) 离线时发一条 → 精确扇出：只落 MOBILE 队列，且 payload 烘入 targetDeviceGroup
+            ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
+                    List.of(userId), 9001L, 1000, new com.fasterxml.jackson.databind.util.RawValue("{\"m\":1}"));
+
+            var mobileQueue = deviceSyncStore.pull(userId, mobile, 10);
+            assertThat(mobileQueue).hasSize(1);
+            assertThat(mobileQueue.getFirst().payload()).contains("\"targetDeviceGroup\":\"MOBILE\"");
+            assertThat(deviceSyncStore.pull(userId, desktop, 10)).isEmpty(); // 精确：未扇到 DESKTOP
+
+            // 3) 该端重连 → replayForDevice 把队列「按槽推」下去（下行 payload 带 targetDeviceGroup）
+            when(redisUtil.get(IMConstant.USER_CACHE_PREFIX + userId))
+                    .thenReturn(new IMRegisterUser().setUserId(userId).setBrokerId("broker-1"));
+            orchestrator.replayForDevice(userId, "android"); // android → MOBILE
+
+            List<MessageDispatchTask> tasks = queuedTasks();
+            assertThat(tasks).hasSize(1);
+            assertThat(tasks.getFirst().payload()).contains("\"targetDeviceGroup\":\"MOBILE\"");
+
+            // 4) 客户端 per-device ACK → 队列自清 + 同步水位推进到 messageId
+            orchestrator.acknowledgeForDevice("9001", userId, "android");
+            assertThat(deviceSyncStore.pull(userId, mobile, 10)).isEmpty();
+            assertThat(deviceSyncStore.cursor(userId, mobile)).isEqualTo(9001L);
+        } finally {
+            template.delete(List.of(
+                    "im:sync:q:" + userId + ":MOBILE",
+                    "im:sync:cur:" + userId + ":MOBILE",
+                    "im:sync:slots:" + userId));
+            factory.destroy();
+        }
+    }
+
+    private org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory itRedisFactory() {
+        String host = System.getenv().getOrDefault("REDIS_HOST", "127.0.0.1");
+        int port = Integer.parseInt(System.getenv().getOrDefault("REDIS_PORT", "6379"));
+        var config = new org.springframework.data.redis.connection.RedisStandaloneConfiguration(host, port);
+        String password = System.getenv("REDIS_PASSWORD");
+        if (password != null && !password.isBlank()) {
+            config.setPassword(org.springframework.data.redis.connection.RedisPassword.of(password));
+        }
+        var factory = new org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory(config);
+        factory.afterPropertiesSet();
+        factory.start();
+        return factory;
+    }
 }

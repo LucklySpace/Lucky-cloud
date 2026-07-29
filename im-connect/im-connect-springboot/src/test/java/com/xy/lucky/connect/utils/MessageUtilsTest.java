@@ -1,5 +1,7 @@
 package com.xy.lucky.connect.utils;
 
+import com.xy.lucky.connect.channel.UserChannelMap;
+import com.xy.lucky.core.enums.IMDeviceType;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.buffer.Unpooled;
@@ -8,6 +10,8 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 /**
  * {@link MessageUtils#pushIfWritable} 背压推送测试：
@@ -52,5 +56,36 @@ class MessageUtilsTest {
         EmbeddedChannel closed = new EmbeddedChannel();
         closed.close();
         assertThat(MessageUtils.pushIfWritable(closed, wrap())).isFalse();
+    }
+
+    // ==================== per-device 同步批「按槽推」的通道定向 ====================
+
+    @Test
+    void resolvesAllChannelsWhenNoTargetGroup() {
+        UserChannelMap userChannelMap = mock(UserChannelMap.class);
+
+        MessageUtils.resolveTargetChannels(userChannelMap, new IMessageWrap<>(), "u1");
+
+        verify(userChannelMap).getChannelsByUser("u1");
+    }
+
+    @Test
+    void resolvesOnlySlotChannelWhenTargetGroupPresent() {
+        UserChannelMap userChannelMap = mock(UserChannelMap.class);
+
+        MessageUtils.resolveTargetChannels(userChannelMap,
+                new IMessageWrap<>().setTargetDeviceGroup("MOBILE"), "u1");
+
+        verify(userChannelMap).getChannelsByUserAndGroup("u1", IMDeviceType.DeviceGroup.MOBILE);
+    }
+
+    @Test
+    void fallsBackToAllChannelsWhenTargetGroupInvalid() {
+        UserChannelMap userChannelMap = mock(UserChannelMap.class);
+
+        MessageUtils.resolveTargetChannels(userChannelMap,
+                new IMessageWrap<>().setTargetDeviceGroup("NOPE"), "u1");
+
+        verify(userChannelMap).getChannelsByUser("u1");
     }
 }

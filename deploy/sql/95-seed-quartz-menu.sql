@@ -3,7 +3,7 @@
 -- Database: im-system(管理库;调度数据表同库,见 40-scheduler.sql)
 -- ============================================================
 
-\c "im-system"
+
 
 -- 菜单:运维中心 → 任务调度 / 调度日志(权限码 im:quartz,对应 QuartzAdminController @RequirePermission)
 WITH menu_items(parent_code, code, name, permission, route_path, icon, group_code, sort_order) AS (

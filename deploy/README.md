@@ -29,13 +29,14 @@ PostgreSQL 首次创建数据卷时，会自动执行：
 | 序 | 文件 | 内容 |
 | --- | --- | --- |
 | 00 | `00-common-functions.sql` | 公共函数（update_time 自动维护），必须先于建表/触发器 |
-| 10–18 | `1x-business-*.sql` | **业务**（im-core 库）：user / friend / group / session / message / notice / sticker / file / call |
+| 10–20 | `1x` / `20-business-*.sql` | **业务**（im-core 库）：user / friend / group / session / message / notice / sticker / file / call / config / push |
 | 30 | `30-admin-rbac.sql` | **管理**：后台 RBAC —— ⚠ 建的是**独立库 `im-system`**（含 `CREATE DATABASE` + `\c` 切库） |
 | 31–39 | `3x-admin-*.sql` | **管理**（im-core 库）：dict（枚举字典）/ sensitive-word / risk（风控）/ app-release（应用发布）/ content-review（内容审核）/ i18n（国际化）/ meta |
+| 40 | `40-scheduler.sql` | **调度**（im-system 库）：im-quartz 分布式任务中心（Quartz 集群表 `qrtz_*` + 任务定义/日志），文件内 `\c "im-system"` 切库 |
 | 50 | `50-foreign-keys.sql` | 外键约束（所有表建完后统一施加，消除跨域文件的建表顺序依赖） |
-| 90–91 | `9x-seed-*.sql` | 种子数据（admin 配置 / business 演示） |
+| 90–95 | `9x-seed-*.sql` | 种子数据：admin 配置（90）/ business 演示（91）/ 后台菜单——系统推送（92）、im-config（94）、quartz（95）/ push 默认文案模板（93，参考数据） |
 
-> **双库**：im-system 服务用两个数据源 —— 业务数据在 `im-core`（docker 的 `POSTGRES_DB`），后台 RBAC 在 `im-system`。`30-admin-rbac.sql` 负责创建后者。
+> **双库**：im-system 服务用两个数据源 —— 业务数据在 `im-core`（docker 的 `POSTGRES_DB`），后台 RBAC 在 `im-system`。`30-admin-rbac.sql` 负责创建后者；`40-scheduler.sql`（im-quartz 调度表）亦建在 `im-system`。
 
 > `manual/`、`migration/` 为子目录，PostgreSQL **不自动执行**；手动运维脚本（如 `manual/clear-session-message.sql`）用 `psql -f` 单独调用。
 > 列注释统一格式：`业务含义[：码值][（单位…）]`；默认值/必填见 DDL 的 `DEFAULT` / `NOT NULL`。码值以 `31-admin-dict.sql` 的枚举字典为权威出处。

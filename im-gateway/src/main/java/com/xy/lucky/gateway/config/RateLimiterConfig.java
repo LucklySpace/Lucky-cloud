@@ -26,8 +26,14 @@ public class RateLimiterConfig {
     /**
      * 按客户端真实 IP 限流。适用于所有路由（尤其无鉴权热点）。
      * IP 取值收口在 {@link IPAddressUtil}：仅在可信代理下采信 X-Real-IP，直连不采信代理头，防伪造绕过。
+     *
+     * <p>{@code @Primary}：GatewayAutoConfiguration 构造默认 RequestRateLimiter 工厂时按类型注入
+     * <b>单个</b> KeyResolver——本类有两个候选，Spring 6.1 起不再从字节码推断参数名做按名匹配，
+     * 不标主即启动失败。路由 yml 里的 {@code #{@ipKeyResolver}}/{@code #{@userKeyResolver}} 是
+     * SpEL 按名取 bean，不受此影响；IP 维度对全部路由通用，作默认语义正确。
      */
     @Bean
+    @org.springframework.context.annotation.Primary
     public KeyResolver ipKeyResolver() {
         return exchange -> Mono.just("ip:" + IPAddressUtil.getIPAddress(exchange.getRequest()));
     }

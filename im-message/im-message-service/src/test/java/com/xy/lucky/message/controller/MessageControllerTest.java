@@ -54,16 +54,28 @@ class MessageControllerTest {
 
     @Test
     void replayShouldUseGatewayInjectedUserId() {
-        controller.replayOfflineMessages("10001");
+        controller.replayOfflineMessages("10001", null);
 
         verify(messageService).replayOfflineMessages("10001");
+        verify(messageService, org.mockito.Mockito.never())
+                .replayForDevice(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void replayWithDeviceTypeAlsoTriggersPerDeviceReplay() {
+        controller.replayOfflineMessages("10001", "mac");
+
+        // per-user 补投仍是权威主链路
+        verify(messageService).replayOfflineMessages("10001");
+        // 带 deviceType 时额外触发 per-device 「按槽推」
+        verify(messageService).replayForDevice("10001", "mac");
     }
 
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", "   "})
     void replayShouldRejectWhenUserHeaderMissing(String header) {
-        assertThatThrownBy(() -> controller.replayOfflineMessages(header))
+        assertThatThrownBy(() -> controller.replayOfflineMessages(header, null))
                 .isInstanceOf(MessageException.class)
                 .hasMessageContaining("网关鉴权");
 
@@ -78,6 +90,24 @@ class MessageControllerTest {
         controller.acknowledge(request, "10001");
 
         verify(messageService).acknowledge("9001", "10001");
+        // 不带 deviceType → 不触发 per-device ACK
+        verify(messageService, org.mockito.Mockito.never())
+                .acknowledgeForDevice(org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void ackWithDeviceTypeAlsoAcknowledgesPerDeviceSlot() {
+        MessageAckDto request = new MessageAckDto();
+        request.setMessageId(9001L);
+        request.setDeviceType("mac");
+
+        controller.acknowledge(request, "10001");
+
+        // per-user ACK 仍是权威（现状不变）
+        verify(messageService).acknowledge("9001", "10001");
+        // 带 deviceType 时额外从对应设备槽队列删除，让 per-device 队列自清
+        verify(messageService).acknowledgeForDevice("9001", "10001", "mac");
     }
 
     @ParameterizedTest

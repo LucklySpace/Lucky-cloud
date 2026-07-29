@@ -2759,6 +2759,80 @@ COMMENT ON COLUMN "public"."im_oss_file_image"."review_detail" IS '业务含义�
 COMMENT ON COLUMN "public"."im_oss_file_image"."review_time" IS '业务含义：图片审核时间；取值范围：时间戳；单位：无；必填：否；默认值：NULL';
 
 -- ----------------------------
+-- Table structure for im_call_record（通话记录 CDR，每通一条）
+-- 权威定义见 deploy/sql/18-business-call.sql；此处随分片引导脚本同步。
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."im_call_record";
+CREATE TABLE "public"."im_call_record" (
+    "id"                bigserial    NOT NULL,
+    "room_id"           varchar(128) COLLATE "pg_catalog"."default" NOT NULL,
+    "provider"          varchar(16)  COLLATE "pg_catalog"."default" NOT NULL,
+    "chat_type"         int2         NOT NULL DEFAULT 1,
+    "initiator_id"      int8,
+    "participant_ids"   json         NOT NULL,
+    "participant_count" int4         NOT NULL DEFAULT 0,
+    "start_time"        timestamp(3) NOT NULL,
+    "end_time"          timestamp(3),
+    "duration_sec"      int4         NOT NULL DEFAULT 0,
+    "status"            int2         NOT NULL DEFAULT 0,
+    "shard_key"         int8         NOT NULL DEFAULT 0,
+    "creator"           varchar(64)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "create_time"       timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "updater"           varchar(64)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "update_time"       timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "deleted"           bool         NOT NULL DEFAULT false,
+    "deleted_time"      timestamp(3),
+    "deleter"           varchar(64)  COLLATE "pg_catalog"."default",
+    "version"           int4         NOT NULL DEFAULT 0,
+    CONSTRAINT "pk_im_call_record" PRIMARY KEY ("id")
+);
+CREATE INDEX "idx_im_call_record_room" ON "public"."im_call_record" ("room_id");
+CREATE INDEX "idx_im_call_record_initiator" ON "public"."im_call_record" ("initiator_id");
+CREATE INDEX "idx_im_call_record_start" ON "public"."im_call_record" ("start_time");
+COMMENT ON COLUMN "public"."im_call_record"."id" IS '主键ID（自增）';
+COMMENT ON COLUMN "public"."im_call_record"."room_id" IS '房间号（1:1 为 p2p-<两 id 字典序>，群为 groupId）';
+COMMENT ON COLUMN "public"."im_call_record"."provider" IS '媒体后端';
+COMMENT ON COLUMN "public"."im_call_record"."chat_type" IS '通话类型：1单聊/2群聊';
+COMMENT ON COLUMN "public"."im_call_record"."initiator_id" IS '发起人（首个加入者）用户ID';
+COMMENT ON COLUMN "public"."im_call_record"."participant_ids" IS '参与者userId列表（JSON，冗余便于展示）';
+COMMENT ON COLUMN "public"."im_call_record"."participant_count" IS '峰值参与人数';
+COMMENT ON COLUMN "public"."im_call_record"."start_time" IS '通话开始（首个加入，服务端时钟）';
+COMMENT ON COLUMN "public"."im_call_record"."end_time" IS '通话结束（房间清空）';
+COMMENT ON COLUMN "public"."im_call_record"."duration_sec" IS '通话时长（秒，服务端计算）';
+COMMENT ON COLUMN "public"."im_call_record"."status" IS '状态：0已完成/1未接通/2异常结束';
+COMMENT ON TABLE "public"."im_call_record" IS '音视频通话记录（CDR，每通一条）';
+
+-- ----------------------------
+-- Table structure for im_call_participant（参与者进出明细，每人一条）
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."im_call_participant";
+CREATE TABLE "public"."im_call_participant" (
+    "id"             bigserial    NOT NULL,
+    "call_record_id" int8         NOT NULL,
+    "room_id"        varchar(128) COLLATE "pg_catalog"."default" NOT NULL,
+    "user_id"        int8         NOT NULL,
+    "join_time"      timestamp(3) NOT NULL,
+    "leave_time"     timestamp(3),
+    "duration_sec"   int4         NOT NULL DEFAULT 0,
+    "leave_reason"   varchar(32)  COLLATE "pg_catalog"."default",
+    "shard_key"      int8         NOT NULL DEFAULT 0,
+    "creator"        varchar(64)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "create_time"    timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "updater"        varchar(64)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "update_time"    timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "deleted"        bool         NOT NULL DEFAULT false,
+    "deleted_time"   timestamp(3),
+    "deleter"        varchar(64)  COLLATE "pg_catalog"."default",
+    "version"        int4         NOT NULL DEFAULT 0,
+    CONSTRAINT "pk_im_call_participant" PRIMARY KEY ("id")
+);
+CREATE INDEX "idx_im_call_participant_record" ON "public"."im_call_participant" ("call_record_id");
+CREATE INDEX "idx_im_call_participant_user" ON "public"."im_call_participant" ("user_id");
+COMMENT ON COLUMN "public"."im_call_participant"."call_record_id" IS '关联的通话记录ID（im_call_record.id）';
+COMMENT ON COLUMN "public"."im_call_participant"."leave_reason" IS '离开原因';
+COMMENT ON TABLE "public"."im_call_participant" IS '通话参与者进出明细（每人一条）';
+
+-- ----------------------------
 -- Foreign Keys structure for table im_auth_token
 -- ----------------------------
 ALTER TABLE "public"."im_auth_token" ADD CONSTRAINT "fk_im_auth_token_device" FOREIGN KEY ("device_id") REFERENCES "public"."im_user_device" ("device_id") ON DELETE NO ACTION ON UPDATE NO ACTION;

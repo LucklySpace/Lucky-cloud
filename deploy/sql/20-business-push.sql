@@ -1,3 +1,9 @@
+-- ============================================================
+-- Lucky Cloud · 业务 · 离线推送域（设备 / 任务 / 投递 / 模板 / 偏好）
+-- 列注释：业务含义[：码值][（单位…）]；默认值/必填见 DDL。
+-- 建表用 IF NOT EXISTS，随 initdb 主序列在 im-core 库执行。
+-- ============================================================
+
 CREATE TABLE IF NOT EXISTS im_push_device (
     id BIGSERIAL PRIMARY KEY,
     user_id VARCHAR(64) NOT NULL,

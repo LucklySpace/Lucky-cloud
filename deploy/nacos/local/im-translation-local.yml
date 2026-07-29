@@ -1,0 +1,33 @@
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${IM_TRANSLATION_DATASOURCE_URL:jdbc:postgresql://localhost:5432/lucky_im}
+    username: ${IM_TRANSLATION_DATASOURCE_USERNAME:postgres}
+    password: ${IM_TRANSLATION_DATASOURCE_PASSWORD:postgres}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      timeout: ${REDIS_TIMEOUT:3s}
+
+lucky:
+  im:
+    translation:
+      enabled: ${IM_TRANSLATION_ENABLED:true}
+      default-provider: ${IM_TRANSLATION_DEFAULT_PROVIDER:NOOP}
+      cache-ttl: ${IM_TRANSLATION_CACHE_TTL:30d}
+      max-text-length: ${IM_TRANSLATION_MAX_TEXT_LENGTH:5000}
+      openai-compatible:
+        enabled: ${IM_TRANSLATION_OPENAI_ENABLED:false}
+        endpoint: ${IM_TRANSLATION_OPENAI_ENDPOINT:}
+        api-key: ${IM_TRANSLATION_OPENAI_API_KEY:}
+        model-name: ${IM_TRANSLATION_OPENAI_MODEL:}
+      custom-http:
+        enabled: ${IM_TRANSLATION_CUSTOM_HTTP_ENABLED:false}
+        endpoint: ${IM_TRANSLATION_CUSTOM_HTTP_ENDPOINT:}
+        api-key: ${IM_TRANSLATION_CUSTOM_HTTP_API_KEY:}
+        model-name: ${IM_TRANSLATION_CUSTOM_HTTP_MODEL:}
+        response-path: ${IM_TRANSLATION_CUSTOM_HTTP_RESPONSE_PATH:translatedText}
+      adapters: {}

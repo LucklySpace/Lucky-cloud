@@ -128,6 +128,8 @@
                 <configuration>
                     <source>21</source>
                     <target>21</target>
+                    <!-- Spring 6.1 起不再从字节码推断参数名,构造器/方法注入的按名匹配依赖此标志(对齐仓内其他模块) -->
+                    <parameters>true</parameters>
                 </configuration>
             </plugin>
 

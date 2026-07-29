@@ -1,15 +1,20 @@
 package com.xy.lucky.message.repository;
 
 import com.xy.lucky.domain.po.*;
+import com.xy.lucky.message.config.MessageArchiveProperties;
 import com.xy.lucky.rpc.api.database.chat.ImChatDubboService;
 import com.xy.lucky.rpc.api.database.group.ImGroupExtDubboService;
 import com.xy.lucky.rpc.api.database.group.ImGroupMemberDubboService;
 import com.xy.lucky.rpc.api.database.message.ImGroupMessageDubboService;
 import com.xy.lucky.rpc.api.database.message.ImPrivateMessageDubboService;
 import com.xy.lucky.rpc.api.database.session.ImSessionDubboService;
+import jakarta.annotation.Resource;
 import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 
 @Repository
@@ -28,18 +33,33 @@ public class MessageDataRepositoryImpl implements MessageDataRepository {
     @DubboReference
     private ImGroupExtDubboService groupExtDubboService;
 
+    /** 存档开关：关档时正文不落库，发送幂等改走 {@link #sendDedupStore}。默认开=现状零变化。 */
+    @Resource
+    private MessageArchiveProperties archiveProperties;
+    @Resource
+    private SendDedupStore sendDedupStore;
+
     @Override
     public boolean createPrivateMessage(ImPrivateMessagePo po) {
+        if (!archiveProperties.isEnabled()) {
+            return true; // 关档：不写正文，视为成功让编排继续
+        }
         return Boolean.TRUE.equals(privateMessageDubboService.create(po));
     }
 
     @Override
     public boolean createPrivateMessageIgnoreDuplicateMessageId(ImPrivateMessagePo po) {
+        if (!archiveProperties.isEnabled()) {
+            return true; // 关档：不写正文（按 messageId 去重交客户端 upsert 兜底）
+        }
         return Boolean.TRUE.equals(privateMessageDubboService.createIgnoreDuplicateMessageId(po));
     }
 
     @Override
     public boolean createGroupMessage(ImGroupMessagePo po) {
+        if (!archiveProperties.isEnabled()) {
+            return true; // 关档：不写正文，视为成功让编排继续
+        }
         return Boolean.TRUE.equals(groupMessageDubboService.create(po));
     }
 
@@ -66,22 +86,72 @@ public class MessageDataRepositoryImpl implements MessageDataRepository {
 
     @Override
     public ImPrivateMessagePo findPrivateMessageBySenderRequest(Long fromId, String messageTempId) {
+        if (!archiveProperties.isEnabled()) {
+            SendDedupStore.Snapshot s = sendDedupStore.find(fromId, messageTempId);
+            return s == null ? null : toPrivatePo(s);
+        }
         return privateMessageDubboService.queryOneBySenderRequest(fromId, messageTempId);
     }
 
     @Override
     public ImGroupMessagePo findGroupMessageBySenderRequest(Long fromId, String messageTempId) {
+        if (!archiveProperties.isEnabled()) {
+            SendDedupStore.Snapshot s = sendDedupStore.find(fromId, messageTempId);
+            return s == null ? null : toGroupPo(s);
+        }
         return groupMessageDubboService.queryOneBySenderRequest(fromId, messageTempId);
     }
 
     @Override
     public boolean createPrivateMessageIgnoreDuplicateRequest(ImPrivateMessagePo po) {
+        if (!archiveProperties.isEnabled()) {
+            return sendDedupStore.reserve(po.getFromId(), po.getMessageTempId(), snapshotOf(po));
+        }
         return Boolean.TRUE.equals(privateMessageDubboService.createIgnoreDuplicateRequest(po));
     }
 
     @Override
     public boolean createGroupMessageIgnoreDuplicateRequest(ImGroupMessagePo po) {
+        if (!archiveProperties.isEnabled()) {
+            return sendDedupStore.reserve(po.getFromId(), po.getMessageTempId(), snapshotOf(po));
+        }
         return Boolean.TRUE.equals(groupMessageDubboService.createIgnoreDuplicateRequest(po));
+    }
+
+    // ---- 关档模式辅助：PO ⇄ 幂等快照（只含 fillXxxFromExisting 回填所需字段）----
+
+    private SendDedupStore.Snapshot snapshotOf(ImPrivateMessagePo po) {
+        return new SendDedupStore.Snapshot(po.getMessageId(), po.getSequence(), epochMilli(po.getMessageTime()), po.getSessionId());
+    }
+
+    private SendDedupStore.Snapshot snapshotOf(ImGroupMessagePo po) {
+        return new SendDedupStore.Snapshot(po.getMessageId(), po.getSequence(), epochMilli(po.getMessageTime()), po.getSessionId());
+    }
+
+    private ImPrivateMessagePo toPrivatePo(SendDedupStore.Snapshot s) {
+        ImPrivateMessagePo po = new ImPrivateMessagePo();
+        po.setMessageId(s.messageId());
+        po.setSequence(s.sequence());
+        po.setSessionId(s.sessionId());
+        po.setMessageTime(localDateTime(s.messageTimeEpochMs()));
+        return po;
+    }
+
+    private ImGroupMessagePo toGroupPo(SendDedupStore.Snapshot s) {
+        ImGroupMessagePo po = new ImGroupMessagePo();
+        po.setMessageId(s.messageId());
+        po.setSequence(s.sequence());
+        po.setSessionId(s.sessionId());
+        po.setMessageTime(localDateTime(s.messageTimeEpochMs()));
+        return po;
+    }
+
+    private static Long epochMilli(LocalDateTime time) {
+        return time == null ? null : time.toInstant(ZoneOffset.UTC).toEpochMilli();
+    }
+
+    private static LocalDateTime localDateTime(Long epochMs) {
+        return epochMs == null ? null : LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), ZoneOffset.UTC);
     }
 
     @Override

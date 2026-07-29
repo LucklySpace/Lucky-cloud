@@ -1,6 +1,7 @@
 package com.xy.lucky.domain.po;
 
 import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.xy.lucky.domain.BasePo;
@@ -23,7 +24,8 @@ public class ImGroupInviteRequestPo extends BasePo {
     /**
      * 主键ID
      */
-    @TableId(value = "id")
+    // int8 雪花代理主键：显式 ASSIGN_ID（否则继承全局 id-type:auto，id 会被排除出 INSERT 落库为 null）
+    @TableId(value = "id", type = IdType.ASSIGN_ID)
     private Long id;
 
     /**

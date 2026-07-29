@@ -1,0 +1,3 @@
+# Dubbo 默认配置：关闭 QoS 管理端口（默认 22222），避免单机多服务启动时端口冲突
+org.springframework.boot.env.EnvironmentPostProcessor=\
+  com.xy.lucky.framework.dubbo.autoconfigure.DubboDefaultsEnvironmentPostProcessor

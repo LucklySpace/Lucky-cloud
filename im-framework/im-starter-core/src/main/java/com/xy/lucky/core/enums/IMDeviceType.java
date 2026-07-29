@@ -123,6 +123,21 @@ public enum IMDeviceType {
     }
 
     /**
+     * 安全解析设备分组名（MOBILE/DESKTOP/WEB）；空/非法返回 {@code null}。
+     * 用于下行「按槽推」时解析 {@code IMessageWrap.targetDeviceGroup}。
+     */
+    public static DeviceGroup parseGroupOrNull(String groupName) {
+        if (groupName == null || groupName.isBlank()) {
+            return null;
+        }
+        try {
+            return DeviceGroup.valueOf(groupName.trim());
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /**
      * 设备分组，用于判定同组互斥关系
      */
     public enum DeviceGroup {

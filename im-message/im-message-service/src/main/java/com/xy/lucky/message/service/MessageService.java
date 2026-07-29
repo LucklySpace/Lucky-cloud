@@ -66,12 +66,18 @@ public interface MessageService {
      */
     void acknowledge(String messageId, String userId);
 
+    /** per-device ACK（P2）：从对应设备槽同步队列删除该 messageId。 */
+    void acknowledgeForDevice(String messageId, String userId, String deviceType);
+
     /**
      * 补发用户离线期间未收到的消息。
      *
      * @param userId 用户 ID
      */
     void replayOfflineMessages(String userId);
+
+    /** per-device 补投（P2）：im-connect 握手/重连按设备槽触发。 */
+    void replayForDevice(String userId, String deviceType);
 
     /**
      * 向单个在线用户推送实时控制/通知信令，不落聊天消息表。

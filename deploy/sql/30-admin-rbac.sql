@@ -14,7 +14,7 @@ WHERE NOT EXISTS (
     SELECT 1 FROM pg_database WHERE datname = 'im-system'
 )\gexec
 
-\c "im-system"
+
 
 CREATE OR REPLACE FUNCTION "public"."fn_im_set_update_time"()
     RETURNS "pg_catalog"."trigger" AS $BODY$

@@ -43,6 +43,10 @@ public class LoginProcess implements WebsocketProcess {
     // 用户登录时记录活跃数到redis 键前缀
     private static final String ACTIVE_USERS_PREFIX = "im:active:users:";
 
+    // 「用户用过的设备槽」持久集合（供 im-message per-device 同步精确扇出）。长期保留、每次登录刷新。
+    private static final String KNOWN_SLOTS_PREFIX = "im:sync:slots:";
+    private static final java.time.Duration KNOWN_SLOTS_TTL = java.time.Duration.ofDays(30);
+
     @Value("${brokerId}")
     private String brokerId;
 
@@ -95,6 +99,10 @@ public class LoginProcess implements WebsocketProcess {
 
         // 2. 更新 Redis 全局注册信息（支持多端在线状态同步）
         updateRedisRegistration(userId, token, imDeviceType, sendInfo.getRequestId());
+
+        // 2.1 记录「用过的设备槽」到持久集合：离线用户不在在线注册表里，per-device 同步据此只扇出到用户真有的槽，
+        //     避免每条离线消息都扇到全部 3 槽（群聊写放大）。与登录主链路解耦、吞异常。
+        recordKnownDeviceSlot(userId, imDeviceType.getGroup());
 
         // Redis 写入期间连接可能已断开；此补偿任务排在本次写入之后，避免留下僵尸路由。
         if (!ctx.channel().isActive()) {
@@ -158,6 +166,21 @@ public class LoginProcess implements WebsocketProcess {
 
             stringRedisTemplate.opsForValue().set(routeKey, JacksonUtil.toJSONString(registerUser), java.time.Duration.ofSeconds(ttlSeconds));
         });
+    }
+
+    /**
+     * 记录用户「用过的设备槽」到持久集合，供 im-message per-device 同步精确扇出。
+     * 与在线注册表不同：这里长期保留（{@link #KNOWN_SLOTS_TTL}、每次登录刷新），因为离线用户不在注册表里、
+     * 无法据其判断该用户有哪些端。吞异常：绝不因这条元数据写失败而影响登录主链路；per-device 未开启时只写不读、无副作用。
+     */
+    private void recordKnownDeviceSlot(String userId, IMDeviceType.DeviceGroup group) {
+        try {
+            String key = KNOWN_SLOTS_PREFIX + userId;
+            stringRedisTemplate.opsForSet().add(key, group.name());
+            stringRedisTemplate.expire(key, KNOWN_SLOTS_TTL);
+        } catch (Exception e) {
+            log.warn("记录已知设备槽失败: userId={}, group={}", userId, group, e);
+        }
     }
 
     /**

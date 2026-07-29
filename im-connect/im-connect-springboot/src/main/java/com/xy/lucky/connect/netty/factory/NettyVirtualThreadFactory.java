@@ -1,6 +1,7 @@
 package com.xy.lucky.connect.netty.factory;
 
 import io.netty.util.concurrent.DefaultThreadFactory;
+import lombok.extern.slf4j.Slf4j;
 
 import java.lang.Thread.UncaughtExceptionHandler;
 import java.util.concurrent.atomic.AtomicLong;
@@ -17,6 +18,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *   <li>UncaughtExceptionHandler 记录未捕获异常</li>
  * </ul>
  */
+@Slf4j
 public class NettyVirtualThreadFactory extends DefaultThreadFactory {
 
     private final String prefix;
@@ -55,8 +57,7 @@ public class NettyVirtualThreadFactory extends DefaultThreadFactory {
             try {
                 r.run();
             } catch (Throwable t) {
-                System.err.println("Uncaught exception in thread: " + Thread.currentThread().getName());
-                t.printStackTrace();
+                log.error("线程 {} 内未捕获异常", Thread.currentThread().getName(), t);
             }
         };
         String threadName = prefix + name + "-" + counter.getAndIncrement();
@@ -76,8 +77,7 @@ public class NettyVirtualThreadFactory extends DefaultThreadFactory {
     private static class LoggingUncaughtExceptionHandler implements UncaughtExceptionHandler {
         @Override
         public void uncaughtException(Thread t, Throwable e) {
-            System.err.printf("Uncaught exception in thread %s: %s%n", t.getName(), e.getMessage());
-            e.printStackTrace();
+            log.error("线程 {} 未捕获异常", t.getName(), e);
         }
     }
 }

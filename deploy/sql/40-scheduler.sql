@@ -6,7 +6,7 @@
 --   im-quartz 服务的 spring.datasource 指向本库。`\c` 只在本文件的 psql 会话内生效。
 -- ============================================================
 
-\c "im-system"
+
 
 -- ----------------------------
 -- 任务定义(权威源;Quartz JobDetail/Trigger 以此重建。枚举列存 rpc-api code)

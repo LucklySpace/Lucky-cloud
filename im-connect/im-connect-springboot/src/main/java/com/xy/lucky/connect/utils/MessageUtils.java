@@ -1,10 +1,26 @@
 package com.xy.lucky.connect.utils;
 
+import com.xy.lucky.connect.channel.UserChannelMap;
+import com.xy.lucky.core.enums.IMDeviceType;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 
+import java.util.Collection;
+
 public class MessageUtils {
+
+    /**
+     * 解析下行目标通道：{@code targetDeviceGroup} 非空且合法时只取该用户对应设备槽的通道
+     * （per-device 同步批「按槽推」），否则取该用户全部在线通道（现状，零变化）。
+     */
+    public static Collection<Channel> resolveTargetChannels(UserChannelMap userChannelMap,
+                                                            IMessageWrap<?> wrap, String userId) {
+        IMDeviceType.DeviceGroup group = IMDeviceType.parseGroupOrNull(wrap.getTargetDeviceGroup());
+        return group != null
+                ? userChannelMap.getChannelsByUserAndGroup(userId, group)
+                : userChannelMap.getChannelsByUser(userId);
+    }
 
     /**
      * 背压感知的下行推送：仅当 channel 处于活跃且可写(未超出高水位)时才 writeAndFlush。

@@ -41,24 +41,16 @@ public class ProtobufMessageHandler extends ChannelDuplexHandler {
 
     @Override
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
-        if (msg instanceof IMessageWrap) {
-            IMessageWrap imMsg = (IMessageWrap) msg;
-            try {
-                if (imMsg == null) {
-                    ctx.write(msg, promise);
-                    return;
-                }
-
-                byte[] bytes = ProtoMessageMapper.toProto(imMsg).toByteArray();
-                BinaryWebSocketFrame frame = new BinaryWebSocketFrame(Unpooled.wrappedBuffer(bytes));
-                ctx.write(frame, promise);
-            } catch (Exception e) {
-                log.error("Protobuf 编码失败", e);
-                ctx.write(msg, promise); // 或丢弃，根据业务
-            }
-        } else {
-            // 非 IMessageWrap，直接 forward
+        if (!(msg instanceof IMessageWrap<?> imMsg)) {
             ctx.write(msg, promise);
+            return;
+        }
+        try {
+            byte[] bytes = ProtoMessageMapper.toProto(imMsg).toByteArray();
+            ctx.write(new BinaryWebSocketFrame(Unpooled.wrappedBuffer(bytes)), promise);
+        } catch (Exception e) {
+            log.error("Protobuf 编码失败", e);
+            ctx.write(msg, promise); // 或丢弃，根据业务
         }
     }
 }

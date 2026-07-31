@@ -3,15 +3,18 @@ server:
     enabled: true
   port: ${SERVER_PORT:@im-logging.server.port@}
 
+logging:
+  config: classpath:logback-plus.xml
+
 spring:
   application:
     name: im-logging
   profiles:
-    active: @app.profiles.active@
+    active: ${SPRING_PROFILES_ACTIVE:${APP_PROFILES_ACTIVE:@app.profiles.active@}}
   jackson:
     default-property-inclusion: non_null
   config:
-    import: nacos:${spring.application.name}-${spring.profiles.active}.yml
+    import: optional:nacos:${spring.application.name}-${spring.profiles.active}.yml
   cloud: # nacos
     sentinel:
       eager: true
@@ -21,31 +24,31 @@ spring:
       datasource:
         flow:
           nacos:
-            server-addr: @nacos.config.server-addr@
-            username: @nacos.discovery.username@
-            password: @nacos.discovery.password@
-            namespace: @nacos.config.namespace@
-            group-id: @nacos.config.group@
+            server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+            username: ${NACOS_USERNAME:@nacos.discovery.username@}
+            password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+            namespace: ${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@nacos.config.namespace@}}
+            group-id: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
             data-id: ${spring.application.name}-flow-rules
             data-type: json
             rule-type: flow
         degrade:
           nacos:
-            server-addr: @nacos.config.server-addr@
-            username: @nacos.discovery.username@
-            password: @nacos.discovery.password@
-            namespace: @nacos.config.namespace@
-            group-id: @nacos.config.group@
+            server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+            username: ${NACOS_USERNAME:@nacos.discovery.username@}
+            password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+            namespace: ${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@nacos.config.namespace@}}
+            group-id: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
             data-id: ${spring.application.name}-degrade-rules
             data-type: json
             rule-type: degrade
     nacos:
       discovery: # 服务注册发现
-        server-addr: @nacos.config.server-addr@
-        username: @nacos.discovery.username@
-        password: @nacos.discovery.password@
-        namespace: @nacos.discovery.namespace@
-        group: @nacos.discovery.group@
+        server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+        username: ${NACOS_USERNAME:@nacos.discovery.username@}
+        password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+        namespace: ${NACOS_DISCOVERY_NAMESPACE:${NACOS_NAMESPACE:@nacos.discovery.namespace@}}
+        group: ${NACOS_DISCOVERY_GROUP:${NACOS_CONFIG_GROUP:@nacos.discovery.group@}}
         metadata:
           # 灰度/金丝雀泳道标记，供网关按实例元数据筛选；默认空=稳定版
           gray-version: ${LUCKY_GRAY_VERSION:}
@@ -53,8 +56,8 @@ spring:
         enabled: true
         import-check:
           enabled: false
-        server-addr: @nacos.config.server-addr@
-        namespace: @nacos.config.namespace@
-        group: @nacos.config.group@
-        file-extension: @nacos.config.file-extension@
-        preference: @nacos.config.preference@
+        server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+        namespace: ${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@nacos.config.namespace@}}
+        group: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
+        file-extension: ${NACOS_CONFIG_FILE_EXTENSION:@nacos.config.file-extension@}
+        preference: ${NACOS_CONFIG_PREFERENCE:@nacos.config.preference@}

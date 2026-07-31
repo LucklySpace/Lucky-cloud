@@ -1,9 +1,9 @@
 spring:
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: ${IM_PUSH_DATASOURCE_URL}
-    username: ${IM_PUSH_DATASOURCE_USERNAME}
-    password: ${IM_PUSH_DATASOURCE_PASSWORD}
+    url: ${IM_PUSH_DB_URL:jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${IM_CORE_DB_NAME:im-core}}
+    username: ${IM_PUSH_DB_USERNAME:${DB_USERNAME:lucky}}
+    password: ${IM_PUSH_DB_PASSWORD:${DB_PASSWORD:lucky}}
     hikari:
       maximum-pool-size: ${IM_PUSH_DB_POOL_MAX:30}
       minimum-idle: ${IM_PUSH_DB_POOL_MIN:6}

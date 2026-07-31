@@ -98,6 +98,23 @@
             <artifactId>netty-all</artifactId>
         </dependency>
 
+        <!--
+          Netty 原生 epoll 传输（Linux）：单机百万长连接的关键。netty-all 只含 epoll 的 Java 类，
+          缺此 native 库时 Epoll.isAvailable()=false，NettyEventLoopFactory 会回退 NIO（epoll 代码白写）；
+          补上后生产 Linux 自动启用 epoll（边缘触发、海量连接更省 CPU/内存）。macOS/Windows 开发机自然回退 NIO。
+          版本由 spring-boot BOM 统一管理，与 netty-all 一致。
+        -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport-native-epoll</artifactId>
+            <classifier>linux-x86_64</classifier>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport-native-epoll</artifactId>
+            <classifier>linux-aarch_64</classifier>
+        </dependency>
+
         <!-- Protobuf -->
         <dependency>
             <groupId>com.google.protobuf</groupId>

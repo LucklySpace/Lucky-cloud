@@ -9,8 +9,8 @@ spring:
     system:
       driver-class-name: org.postgresql.Driver
       url: jdbc:postgresql://${DB_HOST:postgres}:${DB_PORT:5432}/${IM_SYSTEM_DB_NAME:im-system}
-      username: ${DB_USER:}
-      password: ${DB_PASS:}
+      username: ${IM_SYSTEM_DB_USERNAME:${DB_USERNAME:}}
+      password: ${IM_SYSTEM_DB_PASSWORD:${DB_PASSWORD:}}
       hikari:
         maximum-pool-size: ${IM_SYSTEM_DB_POOL_MAX:40}
         minimum-idle: ${IM_SYSTEM_DB_POOL_MIN:8}
@@ -22,8 +22,8 @@ spring:
     im:
       driver-class-name: org.postgresql.Driver
       url: jdbc:postgresql://${DB_HOST:postgres}:${DB_PORT:5432}/${DB_NAME:im-core}
-      username: ${DB_USER:}
-      password: ${DB_PASS:}
+      username: ${IM_CORE_DB_USERNAME:${DB_USERNAME:}}
+      password: ${IM_CORE_DB_PASSWORD:${DB_PASSWORD:}}
       hikari:
         maximum-pool-size: ${IM_CORE_DB_POOL_MAX:40}
         minimum-idle: ${IM_CORE_DB_POOL_MIN:8}

@@ -14,11 +14,6 @@ import java.time.format.DateTimeParseException;
 @Component
 public class MappingConverters {
 
-    @Named("longToString")
-    public String longToString(Long value) {
-        return value == null ? null : String.valueOf(value);
-    }
-
     @Named("shortToInteger")
     public Integer shortToInteger(Short value) {
         return value == null ? null : value.intValue();

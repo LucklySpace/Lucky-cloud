@@ -3,17 +3,15 @@ spring:
     location: classpath:banner.txt
   threads:
     virtual:
-      enabled: true  # 开启虚拟线程
+      enabled: false  # 响应式(Reactor Netty)网关走事件循环，不需要虚拟线程；关闭避免多余线程与潜在 pinning 开销
   data:
     redis:
-      #      redisson:
-      #        address: redis://${spring.data.redis.host}:${spring.data.redis.port}
-      host: localhost
-      port: 6379
-      #      password:
-      #      username:
-      database: 0      # 数据库索引（默认为0）
-      timeout: 1800000 # 连接超时时间（毫秒）
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DATABASE:0}      # 数据库索引（默认为0）
+      # 命令超时：原为 1800000ms(30分钟)过长——热路径(限流/黑名单)一旦 Redis 变慢会把请求长期挂起、占用资源。
+      # 收敛到 3s 快速失败；BlackListFilter 对 Redis 异常已 fail-open 放行，可用性优先。
+      timeout: ${REDIS_TIMEOUT:3000}
 
   cloud:
     # gateway 配置
@@ -22,11 +20,14 @@ spring:
         webflux:
           httpclient:
             response-timeout: 10s
+            connect-timeout: 2000   # 与上游建连超时(ms)，快速失败不堆积（WS 升级同样受益）
             compression: true
-          #开启服务注册和发现
+          # 路由全部在 gateway-routes-*.yml 显式声明，故关闭自动路由：
+          # 1) 省去每请求对自动生成的 /{service-id}/** 路由的谓词匹配；
+          # 2) 安全：避免自动暴露 /im-auth/** 等后门路径绕过显式路由的限流/StripPrefix。
           discovery:
             locator:
-              enabled: true
+              enabled: false
               lower-case-service-id: true
 
 lucky:

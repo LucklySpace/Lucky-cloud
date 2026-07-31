@@ -34,8 +34,8 @@ lucky:
       endpoint: ${IM_OSS_ENDPOINT}
       extranet: ${IM_OSS_PUBLIC_ENDPOINT}
       public: ${IM_OSS_PUBLIC_ENDPOINT}
-      accesskey: ${MINIO_ROOT_USER}
-      secretkey: ${MINIO_ROOT_PASSWORD}
+      accesskey: ${IM_OSS_ACCESS_KEY}
+      secretkey: ${IM_OSS_SECRET_KEY}
       bucketName: box-im
     message:
       kafka:

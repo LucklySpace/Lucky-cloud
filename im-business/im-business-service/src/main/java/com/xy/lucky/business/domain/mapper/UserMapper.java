@@ -45,8 +45,6 @@ public interface UserMapper {
     })
     ImUserDataPo toImUserDataPo(UserUpdateDto dto);
 
-    List<UserProfileVo> toUserProfileVoList(List<UserProfileVo> list);
-
     default UserProfileListVo toListVo(List<UserProfileVo> list) {
         return new UserProfileListVo(list == null ? List.of() : list);
     }

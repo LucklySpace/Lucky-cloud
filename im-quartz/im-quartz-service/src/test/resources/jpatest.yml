@@ -1,0 +1,15 @@
+# @DataJpaTest 专用极简配置：绕开主 application.yml 的 nacos 配置导入与 Dubbo 配置中心
+# （切片测试只验仓储 SQL 语义，不需要也不能连 nacos/注册中心）。数据源由 @AutoConfigureTestDatabase 提供 H2。
+spring:
+  cloud:
+    nacos:
+      config:
+        # 类路径有 nacos-config starter 时，缺 spring.config.import 会被 import-check 拦；切片测试关掉即可
+        import-check:
+          enabled: false
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect

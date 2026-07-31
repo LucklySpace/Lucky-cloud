@@ -9,10 +9,6 @@ import java.util.List;
  */
 public interface MessageDataRepository {
 
-    boolean createPrivateMessage(ImPrivateMessagePo po);
-
-    boolean createPrivateMessageIgnoreDuplicateMessageId(ImPrivateMessagePo po);
-
     boolean createGroupMessage(ImGroupMessagePo po);
 
     List<ImPrivateMessagePo> listPrivateMessages(Long sessionId, Long fromSequenceExclusive, int limit);
@@ -46,10 +42,6 @@ public interface MessageDataRepository {
     ImSessionPo findSessionByGroupId(Long groupId);
 
     List<ImGroupMemberPo> listGroupMembers(Long groupId);
-
-    ImChatPo findChat(Long userId, Long sessionId);
-
-    boolean createOrModifyChat(ImChatPo chatPo);
 
     /** 收到新消息：对已存在会话视图原子更新未读（接收方 +1、发送方清零）；返回是否命中已存在会话。 */
     boolean incrementChatViewIfExists(ImChatPo head, boolean senderView);

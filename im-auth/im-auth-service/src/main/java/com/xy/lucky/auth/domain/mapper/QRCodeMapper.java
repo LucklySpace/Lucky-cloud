@@ -1,7 +1,6 @@
 package com.xy.lucky.auth.domain.mapper;
 
 import com.xy.lucky.auth.api.vo.QRCodeVo;
-import com.xy.lucky.auth.domain.model.QRCode;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.Mappings;
@@ -13,14 +12,6 @@ import java.util.Map;
  */
 @Mapper(componentModel = "spring")
 public interface QRCodeMapper {
-
-    @Mappings({
-            @Mapping(target = "message", ignore = true),
-            @Mapping(target = "imageBase64", ignore = true),
-            @Mapping(target = "expireAt", ignore = true),
-            @Mapping(target = "extra", ignore = true)
-    })
-    QRCodeVo toVo(QRCode qr);
 
     @Mappings({
             @Mapping(target = "code", source = "code"),

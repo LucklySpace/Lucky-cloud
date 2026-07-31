@@ -86,8 +86,11 @@ public class ClientUpstreamMessageProcessor {
             return;
         }
 
-        String destination = resolveDestination(message, userId, messageType);
-        String key = resolveMessageKey(message, userId, messageType);
+        // 会话保序分片键每消息只算一次：原来 resolveDestination 与 resolveMessageKey 各算一次，重复哈希
+        boolean video = messageType == IMessageType.VIDEO_MESSAGE;
+        int shard = video ? 0 : resolveShard(message, userId, upstreamPartitionCount);
+        String destination = resolveDestination(messageType, video, shard);
+        String key = resolveMessageKey(message, userId, messageType, shard);
         Channel channel = ctx.channel();
         messageBrokerPublisher.publishConfirmed(destination, key, payload, message.getRequestId())
                 .whenComplete((confirmed, ex) -> {
@@ -174,12 +177,12 @@ public class ClientUpstreamMessageProcessor {
         }
     }
 
-    private String resolveDestination(IMessageWrap<Object> message, String userId, IMessageType messageType) {
+    private String resolveDestination(IMessageType messageType, boolean video, int shard) {
         if ("kafka".equalsIgnoreCase(messageBrokerPublisher.transport())) {
-            return messageType == IMessageType.VIDEO_MESSAGE ? liveKafkaUpstreamTopic : messageKafkaUpstreamTopic;
+            return video ? liveKafkaUpstreamTopic : messageKafkaUpstreamTopic;
         }
         // 呼叫信令直投 im-live：与消息类分流，不分区——权威状态机按 roomId 串行裁决，无需会话保序分区。
-        if (messageType == IMessageType.VIDEO_MESSAGE) {
+        if (video) {
             return liveUpstreamRoutingKey;
         }
         String base = StringUtils.hasText(clientUpstreamRoutingKey)
@@ -188,7 +191,7 @@ public class ClientUpstreamMessageProcessor {
         if (!upstreamPartitionEnabled) {
             return base;
         }
-        return SessionPartitionResolver.partitionedName(base, resolveShard(message, userId, upstreamPartitionCount));
+        return SessionPartitionResolver.partitionedName(base, shard);
     }
 
     /**
@@ -210,15 +213,16 @@ public class ClientUpstreamMessageProcessor {
             return;
         }
         Object type = m.get("type");
-        boolean isStart = type != null && ("700".equals(String.valueOf(type)) || "701".equals(String.valueOf(type)));
+        String typeStr = type == null ? null : String.valueOf(type);
+        boolean isStart = "700".equals(typeStr) || "701".equals(typeStr);
         if (!isStart || StringUtils.hasText(asString(m.get("roomId")))) {
             return;
         }
-        String media = "700".equals(String.valueOf(type)) ? "voice" : "video";
+        String media = "700".equals(typeStr) ? "voice" : "video";
         ((Map<String, Object>) m).put("roomId", "call-p2p-" + media + "-" + java.util.UUID.randomUUID());
     }
 
-    private String resolveMessageKey(IMessageWrap<Object> message, String userId, IMessageType messageType) {
+    private String resolveMessageKey(IMessageWrap<Object> message, String userId, IMessageType messageType, int shard) {
         if (messageType == IMessageType.VIDEO_MESSAGE) {
             Object data = message == null ? null : message.getData();
             if (data instanceof Map<?, ?> m) {
@@ -227,8 +231,10 @@ public class ClientUpstreamMessageProcessor {
                     return roomId;
                 }
             }
+            // 视频帧缺 roomId 的罕见兜底：此时未预算 shard，就地补算（非热路径）
+            return String.valueOf(resolveShard(message, userId, upstreamPartitionCount));
         }
-        return String.valueOf(resolveShard(message, userId, upstreamPartitionCount));
+        return String.valueOf(shard);
     }
 
     private static String asString(Object o) {

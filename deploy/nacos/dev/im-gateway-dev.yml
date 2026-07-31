@@ -3,7 +3,7 @@ spring:
     location: classpath:banner.txt
   threads:
     virtual:
-      enabled: true  # 开启虚拟线程
+      enabled: false  # Reactor Netty 网关走事件循环，关闭虚拟线程避免多余开销
   data:
     redis:
       redisson:
@@ -13,7 +13,7 @@ spring:
       password: ${REDIS_PASSWORD}
       #      username:
       database: 0      # 数据库索引（默认为0）
-      timeout: 1800000 # 连接超时时间（毫秒）
+      timeout: ${REDIS_TIMEOUT:3000} # 连接超时时间（毫秒）
 
   cloud:
     # gateway 配置
@@ -26,7 +26,7 @@ spring:
           #开启服务注册和发现
           discovery:
             locator:
-              enabled: true
+              enabled: false
               lower-case-service-id: true
 
 
@@ -38,39 +38,76 @@ knife4j:
       enable: true
       username: lucky
       password: ${KNIFE4J_PASSWORD:lucky}
+    strategy: manual
     routes:
-      - name: Chat
-        # 真实子服务访问url地址-提供OpenAPI的文档
-        url: /chat/v3/api-docs?group=default
-        service-name: chat
-
-      - name: Database
-        url: /database/v3/api-docs?group=default
-        service-name: database
-
+      - name: Connect
+        url: /im/v3/api-docs?group=default
+        service-name: im-connect
+        context-path: /im
+      - name: Live
+        url: /live/v3/api-docs?group=default
+        service-name: im-live
+        context-path: /live
+      - name: Message
+        url: /message/v3/api-docs?group=default
+        service-name: im-message
+        context-path: /message
+      - name: Translation
+        url: /translation/v3/api-docs?group=default
+        service-name: im-translation
+        context-path: /translation
+      - name: Business
+        url: /business/v3/api-docs?group=default
+        service-name: im-business
+        context-path: /business
       - name: Auth
         url: /auth/v3/api-docs?group=default
-        service-name: auth
-
-      - name: Lbs
-        url: /lbs/v3/api-docs?group=default
-        service-name: lbs
-
-      - name: Logging
-        url: /log/v3/api-docs?group=default
-        service-name: logging
-
-      - name: Platform
-        url: /plat/v3/api-docs?group=default
-        service-name: platform
-
+        service-name: im-auth
+        context-path: /auth
+      - name: Database
+        url: /database/v3/api-docs?group=default
+        service-name: im-database
+        context-path: /database
       - name: Leaf
         url: /gen/v3/api-docs?group=default
-        service-name: leaf
-
+        service-name: im-leaf
+        context-path: /gen
+      - name: System
+        url: /system/v3/api-docs?group=default
+        service-name: im-system
+        context-path: /system
+      - name: Push
+        url: /push/v3/api-docs?group=default
+        service-name: im-push
+        context-path: /push
+      - name: Analysis
+        url: /analysis/v3/api-docs?group=default
+        service-name: im-analysis
+        context-path: /analysis
+      - name: AI
+        url: /ai/v3/api-docs?group=default
+        service-name: im-ai
+        context-path: /ai
+      - name: Lbs
+        url: /lbs/v3/api-docs?group=default
+        service-name: im-lbs
+        context-path: /lbs
+      - name: Logging
+        url: /log/v3/api-docs?group=default
+        service-name: im-logging
+        context-path: /log
+      - name: Platform
+        url: /plat/v3/api-docs?group=default
+        service-name: im-platform
+        context-path: /plat
       - name: Oss
         url: /oss/v3/api-docs?group=default
-        service-name: oss
+        service-name: im-oss
+        context-path: /oss
+      - name: Quartz
+        url: /quartz/v3/api-docs?group=default
+        service-name: im-quartz
+        context-path: /quartz
 
 lucky:
   im:
@@ -82,8 +119,17 @@ lucky:
         ignore:
           - '/auth/**'
           - '/im/**'
+          - '/live/**'
           - '/actuator/**'
+          - '/doc.html'
+          - '/favicon.ico'
+          - '/webjars/**'
+          - '/swagger-resources/**'
+          - '/swagger-ui.html'
+          - '/v3/api-docs'
           - '/v3/api-docs/**'
+          - '/*/v3/api-docs'
+          - '/*/v3/api-docs/**'
           - '/swagger-ui/**'
         auth:
           enabled: true
@@ -101,7 +147,7 @@ lucky:
           enabled: false
       route-cache:
         cache-key: routes
-        data-id: ${spring.config.location}
+        data-id: gateway-routes-web.yml
         group: ${spring.cloud.nacos.config.group}
         timeout-ms: 5000
 # TODO: log settings

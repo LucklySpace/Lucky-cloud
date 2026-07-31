@@ -4,10 +4,31 @@ spring:
       server:
         webflux:
           routes:
-            - id: im-connect
+            - id: im-connect-ws
               uri: lb:ws://im-connect
               predicates:
                 - Path=/im/**
+                - Header=Upgrade,(?i)websocket
+
+            - id: im-connect
+              uri: lb://im-connect
+              predicates:
+                - Path=/im/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-live-ws
+              uri: lb:ws://im-live
+              predicates:
+                - Path=/live/**
+                - Header=Upgrade,(?i)websocket
+
+            - id: im-live
+              uri: lb://im-live
+              predicates:
+                - Path=/live/**
+              filters:
+                - StripPrefix=1
 
             - id: im-message
               uri: lb://im-message
@@ -15,6 +36,12 @@ spring:
                 - Path=/message/**
               filters:
                 - StripPrefix=1
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@ipKeyResolver}"
+                    redis-rate-limiter.replenishRate: 30
+                    redis-rate-limiter.burstCapacity: 60
+                    redis-rate-limiter.requestedTokens: 1
 
             - id: im-translation
               uri: lb://im-translation
@@ -29,6 +56,12 @@ spring:
                 - Path=/business/**
               filters:
                 - StripPrefix=1
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@ipKeyResolver}"
+                    redis-rate-limiter.replenishRate: 20
+                    redis-rate-limiter.burstCapacity: 40
+                    redis-rate-limiter.requestedTokens: 1
 
             - id: im-auth
               uri: lb://im-auth
@@ -36,6 +69,12 @@ spring:
                 - Path=/auth/**
               filters:
                 - StripPrefix=1
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@ipKeyResolver}"
+                    redis-rate-limiter.replenishRate: 5
+                    redis-rate-limiter.burstCapacity: 10
+                    redis-rate-limiter.requestedTokens: 1
 
             - id: im-database
               uri: lb://im-database
@@ -48,6 +87,41 @@ spring:
               uri: lb://im-leaf
               predicates:
                 - Path=/gen/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-system
+              uri: lb://im-system
+              predicates:
+                - Path=/system/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-push
+              uri: lb://im-push
+              predicates:
+                - Path=/push/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-analysis
+              uri: lb://im-analysis
+              predicates:
+                - Path=/analysis/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-ai
+              uri: lb://im-ai
+              predicates:
+                - Path=/ai/**
+              filters:
+                - StripPrefix=1
+
+            - id: im-quartz
+              uri: lb://im-quartz
+              predicates:
+                - Path=/quartz/**
               filters:
                 - StripPrefix=1
 
@@ -64,6 +138,12 @@ spring:
                 - Path=/oss/**
               filters:
                 - StripPrefix=1
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@ipKeyResolver}"
+                    redis-rate-limiter.replenishRate: 20
+                    redis-rate-limiter.burstCapacity: 40
+                    redis-rate-limiter.requestedTokens: 1
 
             - id: im-lbs
               uri: lb://im-lbs

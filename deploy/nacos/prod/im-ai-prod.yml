@@ -1,0 +1,13 @@
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${IM_AI_DB_URL}
+    username: ${IM_AI_DB_USERNAME:${DB_USERNAME:}}
+    password: ${IM_AI_DB_PASSWORD:${DB_PASSWORD:}}
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      timeout: ${REDIS_TIMEOUT:3000}

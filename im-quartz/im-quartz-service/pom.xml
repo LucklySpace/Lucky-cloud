@@ -21,6 +21,12 @@
             <artifactId>im-quartz-rpc-api</artifactId>
         </dependency>
 
+        <!-- Unified logging -->
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-logging</artifactId>
+        </dependency>
+
         <!-- Web (MVC) -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -111,6 +117,13 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- 仓储层 @DataJpaTest 用内存库验证 SQL 语义（批量删只删旧行、findByStatus 走转换器） -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

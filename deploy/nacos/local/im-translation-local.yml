@@ -1,9 +1,9 @@
 spring:
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: ${IM_TRANSLATION_DATASOURCE_URL:jdbc:postgresql://localhost:5432/lucky_im}
-    username: ${IM_TRANSLATION_DATASOURCE_USERNAME:postgres}
-    password: ${IM_TRANSLATION_DATASOURCE_PASSWORD:postgres}
+    url: ${IM_TRANSLATION_DB_URL:jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${IM_CORE_DB_NAME:im-core}}
+    username: ${IM_TRANSLATION_DB_USERNAME:${DB_USERNAME:lucky}}
+    password: ${IM_TRANSLATION_DB_PASSWORD:${DB_PASSWORD:lucky}}
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -26,8 +26,8 @@ lucky:
         model-name: ${IM_TRANSLATION_OPENAI_MODEL:}
       custom-http:
         enabled: ${IM_TRANSLATION_CUSTOM_HTTP_ENABLED:false}
-        endpoint: ${IM_TRANSLATION_CUSTOM_HTTP_ENDPOINT:}
+        endpoint: ${IM_TRANSLATION_CUSTOM_HTTP_ENDPOINT:http://127.0.0.1:5100/translate}
         api-key: ${IM_TRANSLATION_CUSTOM_HTTP_API_KEY:}
-        model-name: ${IM_TRANSLATION_CUSTOM_HTTP_MODEL:}
+        model-name: ${IM_TRANSLATION_CUSTOM_HTTP_MODEL:libretranslate-local}
         response-path: ${IM_TRANSLATION_CUSTOM_HTTP_RESPONSE_PATH:translatedText}
       adapters: {}

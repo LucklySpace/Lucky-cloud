@@ -40,7 +40,7 @@ public class ChatPostgresMemory implements ChatMemory {
             ChatMessagePo ent = new ChatMessagePo()
                     .setId(messageId)
                     .setContent(text)
-                    .setType(message.getMessageContentType().getValue())
+                    .setType(message.getMessageType().getValue())
                     .setSession(session);
 
             chatMessageRepository.save(ent);
@@ -74,7 +74,7 @@ public class ChatPostgresMemory implements ChatMemory {
                         ChatMessagePo ent = new ChatMessagePo()
                                 .setId(messageId)
                                 .setContent(text)
-                                .setType(msg.getMessageContentType().getValue())
+                                .setType(msg.getMessageType().getValue())
                                 .setSession(session);
 
                         listIn.add(ent);

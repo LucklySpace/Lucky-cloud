@@ -18,6 +18,7 @@ import java.time.temporal.ChronoUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -118,5 +119,22 @@ class GatewayAuthFilterTest {
 
         verify(chain).filter(any());
         verify(redis, never()).opsForValue();
+    }
+
+    @Test
+    void allowsGatewaySwaggerDocsWithoutToken() {
+        GatewayAuthProperties properties = versionOnlyProperties();
+        ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
+        GatewayAuthFilter filter = new GatewayAuthFilter(properties, redis);
+        GatewayFilterChain chain = mock(GatewayFilterChain.class);
+        when(chain.filter(any())).thenReturn(Mono.empty());
+
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+                .get("/system/v3/api-docs?group=default")
+                .build());
+        filter.filter(exchange, chain).block();
+
+        verify(chain).filter(any());
+        verify(redis, never()).hasKey(anyString());
     }
 }

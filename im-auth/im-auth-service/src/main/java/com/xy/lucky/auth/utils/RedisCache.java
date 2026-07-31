@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit;
  * Redis 缓存操作工具类
  *
  * <p>对 {@link RedisTemplate} 常用操作进行轻量封装，统一异常处理和日志记录。
- * 用途包括：TTL、存在性、删除、缓存读写、计数，以及 OAuth2 授权码等一次性键的原子读取删除。
+ * 用途包括：存在性、缓存读写，以及 OAuth2 授权码等一次性键的原子读取删除。
  */
 @Slf4j
 @Component
@@ -25,25 +25,6 @@ import java.util.concurrent.TimeUnit;
 public final class RedisCache {
 
     private final RedisTemplate redisTemplate;
-
-    /**
-     * 设置键的过期时间（秒）
-     *
-     * @param key     Redis 键
-     * @param seconds 过期时长（秒），必须大于 0
-     * @return 设置成功返回 true，异常时返回 false
-     */
-    public boolean expire(String key, long seconds) {
-        try {
-            if (seconds > 0) {
-                redisTemplate.expire(key, seconds, TimeUnit.SECONDS);
-            }
-            return true;
-        } catch (Exception e) {
-            log.error("Redis expire 失败: key={}", key, e);
-            return false;
-        }
-    }
 
     /**
      * 判断键是否存在
@@ -57,22 +38,6 @@ public final class RedisCache {
         } catch (Exception e) {
             log.error("Redis hasKey 失败: key={}", key, e);
             return false;
-        }
-    }
-
-    /**
-     * 删除一个或多个键
-     *
-     * @param keys 待删除的键，支持多个
-     */
-    public void del(String... keys) {
-        if (keys == null || keys.length == 0) {
-            return;
-        }
-        if (keys.length == 1) {
-            redisTemplate.delete(keys[0]);
-        } else {
-            redisTemplate.delete(List.of(keys));
         }
     }
 
@@ -153,21 +118,5 @@ public final class RedisCache {
             log.error("Redis setIfAbsent 失败: key={}, time={}, unit={}", key, time, timeUnit, e);
             return false;
         }
-    }
-
-    /**
-     * 原子递增并返回递增后的值
-     *
-     * <p>首次调用会自动创建键，结合 {@link #expire} 可实现滑动窗口计数器。
-     *
-     * @param key   Redis 键
-     * @param delta 递增步长，必须大于 0
-     * @return 递增后的值
-     */
-    public long incr(String key, long delta) {
-        if (delta < 0) {
-            throw new IllegalArgumentException("递增步长必须大于 0");
-        }
-        return redisTemplate.opsForValue().increment(key, delta);
     }
 }

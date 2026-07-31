@@ -37,8 +37,8 @@ spring:
   datasource:
     driver-class-name: org.postgresql.Driver
     url: jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${DB_NAME:im-core}
-    username: ${DB_USER:postgres} # 数据库账号
-    password: ${DB_PASSWORD:123456} # 数据库密码（prod 走 env 注入真实口令）
+    username: ${IM_LOGGING_DB_USERNAME:${DB_USERNAME:}} # 数据库账号
+    password: ${IM_LOGGING_DB_PASSWORD:${DB_PASSWORD:}} # 数据库密码（prod 走 env 注入真实口令）
   jpa:
     hibernate:
       # 外围服务：deploy/sql 暂无其建表迁移，保留「只增不改」的 auto-DDL 以免启动即崩；
@@ -48,12 +48,12 @@ spring:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
   data:
     redis:
-      host: localhost
-      port: 6379
-      password:
-      username:
-      database: 0      # 数据库索引（默认为0）
-      timeout: 1800000 # 连接超时时间（毫秒）
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      username: ${REDIS_USERNAME:}
+      database: ${REDIS_DATABASE:0}      # 数据库索引（默认为0）
+      timeout: ${REDIS_TIMEOUT:1800000} # 连接超时时间（毫秒）
       lettuce:
         pool:
           max-active: 20  # 连接池最大连接数
@@ -119,4 +119,3 @@ knife4j:
   setting:
     language: zh_cn   # 默认中文
     swagger-model-name: 实体类
-

@@ -67,6 +67,23 @@
             <artifactId>spring-cloud-starter-gateway-server-webflux</artifactId>
         </dependency>
 
+        <!--
+          Netty 原生 epoll 传输（Linux）：单机百万长连接的关键。相比 JDK NIO selector，
+          epoll 边缘触发 + 原生 socket 在海量连接下 CPU/内存开销更低、伸缩性更好。
+          Reactor Netty 检测到本依赖即自动用于入站(1M WS)与出站(到上游)，缺失则回退 NIO
+          （macOS/Windows 开发机上即回退，不影响本地运行）。版本由 spring-boot BOM 统一管理。
+        -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport-native-epoll</artifactId>
+            <classifier>linux-x86_64</classifier>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport-native-epoll</artifactId>
+            <classifier>linux-aarch_64</classifier>
+        </dependency>
+
         <!--使用nacos + ribbon做负载均衡时添加的loadbalancer依赖-->
         <dependency>
             <groupId>org.springframework.cloud</groupId>

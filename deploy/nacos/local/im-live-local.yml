@@ -5,9 +5,9 @@ spring:
   data:
     redis:
       redisson:
-        address: redis://127.0.0.1:6379
-      host: 127.0.0.1
-      port: 6379
+        address: redis://${REDIS_HOST:127.0.0.1}:${REDIS_PORT:6379}
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:lucky}
       database: 0
       timeout: 1800000
@@ -18,10 +18,10 @@ spring:
           max-idle: 5
           min-idle: 0
   rabbitmq:
-    host: 127.0.0.1
-    port: 5672
-    username: ${RABBITMQ_DEFAULT_USER:lucky}
-    password: ${RABBITMQ_DEFAULT_PASS:lucky}
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:lucky}
+    password: ${RABBITMQ_PASSWORD:lucky}
     virtualHost: /
     publisher-returns: true
     publisher-confirm-type: correlated

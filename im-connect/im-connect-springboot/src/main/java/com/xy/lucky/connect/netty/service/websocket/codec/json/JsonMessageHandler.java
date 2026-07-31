@@ -42,23 +42,15 @@ public class JsonMessageHandler extends ChannelDuplexHandler {
 
     @Override
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
-        if (msg instanceof IMessageWrap) {
-            IMessageWrap imMsg = (IMessageWrap) msg;
-            try {
-                if (imMsg == null) {
-                    ctx.write(msg, promise);
-                    return;
-                }
-                String json = JacksonUtil.toPlainJSONString(imMsg);
-                TextWebSocketFrame frame = new TextWebSocketFrame(json);
-                ctx.write(frame, promise);
-            } catch (Exception e) {
-                log.error("JSON 编码失败", e);
-                ctx.write(msg, promise); // 或丢弃，根据业务
-            }
-        } else {
-            // 非 IMessageWrap，直接 forward
+        if (!(msg instanceof IMessageWrap<?> imMsg)) {
             ctx.write(msg, promise);
+            return;
+        }
+        try {
+            ctx.write(new TextWebSocketFrame(JacksonUtil.toPlainJSONString(imMsg)), promise);
+        } catch (Exception e) {
+            log.error("JSON 编码失败", e);
+            ctx.write(msg, promise); // 或丢弃，根据业务
         }
     }
 }

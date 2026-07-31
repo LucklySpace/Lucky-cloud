@@ -15,9 +15,9 @@ spring: #springboot的配置
       max-file-size: 100MB
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: ${IM_OSS_DB_URL:jdbc:postgresql://127.0.0.1:5432/im-core}
-    username: ${IM_OSS_DB_USERNAME:postgres}
-    password: ${IM_OSS_DB_PASSWORD:}
+    url: ${IM_OSS_DB_URL:jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${IM_CORE_DB_NAME:im-core}}
+    username: ${IM_OSS_DB_USERNAME:${DB_USERNAME:}}
+    password: ${IM_OSS_DB_PASSWORD:${DB_PASSWORD:}}
     hikari:
       maximum-pool-size: ${IM_OSS_DB_POOL_MAX:80}
       minimum-idle: ${IM_OSS_DB_POOL_MIN:16}

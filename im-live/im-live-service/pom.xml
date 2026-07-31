@@ -118,6 +118,21 @@
             <version>${netty.version}</version>
         </dependency>
 
+        <!-- Netty 原生 epoll 传输（Linux）：LiveChatServer 在 Linux 上改用 epoll transport；
+             netty-all 只含 Java 类、缺 native 库则 Epoll.isAvailable()=false 回退 NIO。版本与 netty-all 对齐。 -->
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport-native-epoll</artifactId>
+            <version>${netty.version}</version>
+            <classifier>linux-x86_64</classifier>
+        </dependency>
+        <dependency>
+            <groupId>io.netty</groupId>
+            <artifactId>netty-transport-native-epoll</artifactId>
+            <version>${netty.version}</version>
+            <classifier>linux-aarch_64</classifier>
+        </dependency>
+
         <dependency>
             <groupId>cn.hutool</groupId>
             <artifactId>hutool-all</artifactId>

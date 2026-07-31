@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 
 /**
  * 通知中心——业务侧通知的<b>通用编排入口</b>。
@@ -27,7 +26,7 @@ import java.util.UUID;
  * <p>职责边界（对标主流 IM）：
  * <ul>
  *   <li>本类只负责「发什么、发给谁」：事件类型({@link NotificationEventType})、收件人解析、属性/requestId 组装；
- *       提供与领域无关的通用能力 {@link #notify}/{@link #notifyAll}/{@link #notifySystem}，
+ *       提供与领域无关的通用能力 {@link #notify}/{@link #notifyAll}，
  *       以及群等领域便捷方法。</li>
  *   <li>「投递能力」内聚在<b>消息模块</b>，经 {@link NotificationDubboService} RPC 调用——一次调用、逐人下发。</li>
  * </ul>
@@ -60,27 +59,6 @@ public class NotificationCenter {
             return;
         }
         dispatch(NotificationCategory.BUSINESS, recipients, event, false);
-    }
-
-    /**
-     * 系统通知：向若干用户下发系统级消息（公告/维护/登录提醒等），走 {@code SYSTEM_NOTIFICATION(900)}。
-     * 默认<b>持久化</b>——离线用户重连后补投，避免系统级消息丢失。
-     */
-    public void notifySystem(Collection<String> recipientIds, String eventType,
-                             String title, String content, Map<String, Object> attributes) {
-        List<String> recipients = distinct(recipientIds);
-        if (recipients.isEmpty() || !StringUtils.hasText(eventType)) {
-            return;
-        }
-        emit(NotificationRequest.of(NotificationCategory.SYSTEM, eventType)
-                .recipients(recipients)
-                .requestId(UUID.randomUUID().toString())
-                .entity("system", null)
-                .title(title)
-                .content(content)
-                .persist(true)
-                .attributes(attributes)
-                .build());
     }
 
     // ==================== 群领域便捷方法 ====================

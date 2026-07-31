@@ -97,7 +97,7 @@ COMMENT ON COLUMN "public"."im_offline_message"."version" IS '版本号（乐观
 COMMENT ON TABLE "public"."im_offline_message" IS '离线消息持久化表';
 
 -- ----------------------------
--- Table structure for im_outbox
+- Table structure for im_outbox
 -- ----------------------------
 DROP TABLE IF EXISTS "public"."im_outbox";
 CREATE TABLE "public"."im_outbox" (
@@ -141,7 +141,7 @@ COMMENT ON COLUMN "public"."im_outbox"."deleted_time" IS '删除时间（单位�
 COMMENT ON COLUMN "public"."im_outbox"."deleter" IS '删除人';
 COMMENT ON COLUMN "public"."im_outbox"."version" IS '版本号（乐观锁）';
 COMMENT ON TABLE "public"."im_outbox" IS 'Outbox 表（持久化要投递到 MQ 的消息，支持重试/幂等/确认回写）';
-
+-
 -- ----------------------------
 -- Table structure for im_private_message
 -- ----------------------------

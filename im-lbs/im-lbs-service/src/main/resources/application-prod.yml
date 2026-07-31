@@ -1,0 +1,3 @@
+# im-lbs prod profile. Runtime business settings are loaded from Nacos im-lbs-prod.yml.
+logging:
+  config: classpath:logback-plus.xml

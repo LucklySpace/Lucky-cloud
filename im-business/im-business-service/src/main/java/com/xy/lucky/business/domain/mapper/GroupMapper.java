@@ -141,9 +141,4 @@ public interface GroupMapper {
             default -> 0;
         };
     }
-
-    @Named("toSingleMemberList")
-    default List<Long> toSingleMemberList(Long userId) {
-        return userId == null ? List.of() : List.of(userId);
-    }
 }

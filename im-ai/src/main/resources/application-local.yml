@@ -1,0 +1,3 @@
+# im-ai local profile. Runtime business settings are loaded from Nacos im-ai-local.yml.
+logging:
+  config: classpath:logback-plus.xml

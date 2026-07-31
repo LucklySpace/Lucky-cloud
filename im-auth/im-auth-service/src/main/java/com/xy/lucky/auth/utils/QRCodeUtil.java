@@ -25,66 +25,21 @@ import java.util.Map;
  * 二维码生成工具类
  *
  * <p>基于 ZXing 库实现二维码生成，支持嵌入 Logo、自定义纠错级别和尺寸。
- * 通过 {@link #setQRCodeConfig} 注入全局配置，未注入时使用默认参数。
+ * 参数取自 {@link QRCodeProperties} 的默认值。
  *
  * <p>对外暴露的核心方法：
  * <ul>
  *   <li>{@link #generateQRCodeBase64(String, String)} - 生成 Base64 图片（最常用）</li>
  *   <li>{@link #generateQRCodeBytes(String, int, int, String, String)} - 生成字节数组</li>
- *   <li>{@link #generateQRCode(String, int, int, String, String)} - 保存到文件</li>
  * </ul>
  */
 @Slf4j
 public class QRCodeUtil {
 
-    private static volatile QRCodeProperties config = new QRCodeProperties();
-
-    /**
-     * 注入二维码全局配置（通常在 Spring 启动时调用一次）
-     *
-     * @param qrCodeConfig 二维码配置对象
-     */
-    public static void setQRCodeConfig(QRCodeProperties qrCodeConfig) {
-        if (qrCodeConfig != null) {
-            config = qrCodeConfig;
-        }
-    }
+    private static final QRCodeProperties config = new QRCodeProperties();
 
     // Private constructor to prevent instantiation
     private QRCodeUtil() {
-    }
-
-    // ==================== 文件输出 ====================
-
-    /**
-     * 生成二维码并保存到文件（使用默认尺寸和 Logo）
-     *
-     * @param text     二维码内容
-     * @param filePath 输出文件路径（扩展名决定格式）
-     */
-    public static void generateQRCode(String text, String filePath) {
-        generateQRCode(text, config.getDefaultWidth(), config.getDefaultHeight(),
-                filePath, config.getLogo().getPath());
-    }
-
-    /**
-     * 生成二维码并保存到文件
-     *
-     * @param text     二维码内容
-     * @param width    图片宽度（像素）
-     * @param height   图片高度（像素）
-     * @param filePath 输出文件路径
-     * @param logoPath Logo 路径（null 或空则不嵌入 Logo）
-     */
-    public static void generateQRCode(String text, int width, int height, String filePath, String logoPath) {
-        try {
-            BufferedImage image = buildImage(text, width, height, logoPath);
-            String format = extractExtension(filePath);
-            ImageIO.write(image, format, new File(filePath));
-            log.info("二维码已保存: filePath={}", filePath);
-        } catch (Exception e) {
-            log.error("二维码保存失败: text={}, filePath={}", text, filePath, e);
-        }
     }
 
     // ==================== Base64 输出 ====================
@@ -242,18 +197,5 @@ public class QRCodeUtil {
             case "Q" -> ErrorCorrectionLevel.Q;
             default -> ErrorCorrectionLevel.H;
         };
-    }
-
-    /**
-     * 从文件路径提取扩展名作为图片格式，无扩展名时使用配置中的默认格式
-     */
-    private static String extractExtension(String filePath) {
-        if (filePath != null) {
-            int dot = filePath.lastIndexOf('.');
-            if (dot >= 0) {
-                return filePath.substring(dot + 1);
-            }
-        }
-        return config.getFormat();
     }
 }

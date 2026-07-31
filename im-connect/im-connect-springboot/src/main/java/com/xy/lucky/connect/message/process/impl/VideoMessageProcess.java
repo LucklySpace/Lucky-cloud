@@ -6,55 +6,33 @@ import com.xy.lucky.connect.message.process.MessageProcess;
 import com.xy.lucky.connect.utils.MessageUtils;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMessageWrap;
-import io.netty.channel.Channel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-import java.util.Collection;
 import java.util.List;
 
 /**
- * 视频消息处理
+ * 视频消息处理。扇出逻辑复用 {@link MessageUtils#fanOut}。
  */
 @Slf4j(topic = LogConstant.Message)
 @Component
 @RequiredArgsConstructor
 public class VideoMessageProcess implements MessageProcess<Object> {
 
-    protected final UserChannelMap userChannelMap;
+    private final UserChannelMap userChannelMap;
 
     @Override
     public void dispose(IMessageWrap<Object> messageWrap) {
         String typeName = getSupportedType().name();
         List<String> ids = messageWrap.getIds();
-
         if (log.isDebugEnabled()) {
             log.debug("接收 [{}] 消息, 目标用户数 {}", typeName, ids != null ? ids.size() : 0);
         }
-
-        if (ids == null || ids.isEmpty()) {
-            log.warn("[{}] 消息目标 ID 列表为空，忽略处理", typeName);
-            return;
-        }
-
         try {
-            for (String userId : ids) {
-                Collection<Channel> channels = userChannelMap.getChannelsByUser(userId);
-                if (channels.isEmpty()) {
-                    log.debug("用户 {} 在线通道为空，无法推送 [{}] 消息", userId, typeName);
-                    continue;
-                }
-
-                for (Channel channel : channels) {
-                    // 背压：channel 不可写(慢消费者逼近高水位)时跳过实时推送
-                    if (!MessageUtils.pushIfWritable(channel, messageWrap)) {
-                        log.warn("用户 {} 通道不可写或已失效，跳过 [{}] 实时推送", userId, typeName);
-                    }
-                }
-            }
+            MessageUtils.fanOut(messageWrap, typeName, userChannelMap::getChannelsByUser, log);
         } catch (Exception e) {
-            log.error("[{}] 消息处理异常: userId={}, err={}", typeName, ids, e.getMessage(), e);
+            log.error("[{}] 消息处理异常: ids={}, err={}", typeName, ids, e.getMessage(), e);
         }
     }
 

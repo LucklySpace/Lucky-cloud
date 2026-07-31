@@ -41,9 +41,7 @@ public class QuartzSchedulerConfig {
         TaskScheduleManager manager = applicationContext.getBean(TaskScheduleManager.class);
         Scheduler scheduler = applicationContext.getBean(Scheduler.class);
         try {
-            List<TaskInfoEntity> running = repository.findAll().stream()
-                    .filter(task -> task.getStatus() == TaskStatus.RUNNING)
-                    .toList();
+            List<TaskInfoEntity> running = repository.findByStatus(TaskStatus.RUNNING);
             int registered = 0;
             for (TaskInfoEntity task : running) {
                 if (!scheduler.checkExists(TaskScheduleManager.jobKeyOf(task))) {

@@ -202,10 +202,17 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
             return;
         }
         RoutingPlan plan = resolveRoutingPlan(deduplicatedUserIds);
+        // 消息体只序列化一次(RawValue 原样嵌入信封)，在线各 broker / 离线 / per-device 共用：
+        // 原在线路径每 broker 各 buildPayload 一次，群消息跨 K 个 broker 会把 data 重复序列化 K 次。
+        RawValue rawData = new RawValue(JacksonUtils.toJSONString(payload));
         for (Map.Entry<String, List<String>> entry : plan.onlineBrokerUsers.entrySet()) {
-            enqueueOnlineDispatch(messageType, payload, messageId, sessionId, entry.getKey(), entry.getValue());
+            enqueueOnlineDispatch(messageType, rawData, messageId, sessionId, entry.getKey(), entry.getValue());
         }
-        storeOfflineBatch(plan.offlineUsers, messageId, messageType, payload);
+        // 完全离线的用户：走 per-user 离线库（现状、权威）。payload 仍传原始对象供离线推送(唤起 App)使用。
+        storeOfflineBatch(plan.offlineUsers, messageId, messageType, rawData, payload);
+        // per-device：给「所有目标用户的离线设备槽」入队（在线槽已实时推达）。这修掉「一端在线→整个用户被判在线→
+        // 另一端离线却既不实时收、也不入队」的多端黑洞——同账号在线槽走 im-connect 实时、离线槽重连 replay 补齐。默认关=零变化。
+        fanOutToDeviceSyncStore(deduplicatedUserIds, plan.onlineGroupsByUser(), messageId, messageType, rawData);
     }
 
     /**
@@ -213,12 +220,12 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
      * 这里把 data 只序列化一次（RawValue 原样嵌入信封），并交由 storeBatch 做「一次发号 + 一次 createBatch」。
      * 注意 ids 仍须逐用户——补投时 broker 依 payload.ids 定位 channel，不能共用。
      */
-    private void storeOfflineBatch(List<String> offlineUsers, String messageId, Integer messageType, Object payload) {
+    private void storeOfflineBatch(List<String> offlineUsers, String messageId, Integer messageType,
+                                   RawValue rawData, Object payload) {
         if (CollectionUtils.isEmpty(offlineUsers)) {
             return;
         }
         Long numericMessageId = messageId != null ? Long.valueOf(messageId) : null;
-        RawValue rawData = new RawValue(JacksonUtils.toJSONString(payload));
         List<PendingOfflineMessage> items = new ArrayList<>(offlineUsers.size());
         for (String userId : offlineUsers) {
             items.add(new PendingOfflineMessage(userId, OfflineMessageRecord.builder()
@@ -228,31 +235,34 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                     .build()));
         }
         offlineMessageService.storeBatch(items);
-        // P2 双写观察：per-device 开启时，额外把每条记录按收件用户设备槽扇出。现状 per-user 补投仍是权威，
-        // per-device 仅供观察与后续关档切换，且默认关，故不影响上面的补投主链路。
-        fanOutToDeviceSyncStore(offlineUsers, numericMessageId, messageType, rawData);
         // 离线库已落，重连补投有保障；同时触发系统推送唤起 App（被杀/后台时的唯一触达）。
         // 异步 + 不抛异常，绝不影响上面的离线补投主链路。
+        // 注：per-device 入队不在这里（那样只覆盖「完全离线用户」）——已上移到 dispatch，对所有目标用户按离线设备槽入队。
         offlinePushTrigger.onOffline(offlineUsers, messageType, payload, messageId);
     }
 
     /**
-     * P2 双写观察：per-device 开启时把离线记录按收件用户设备槽全扇出到 {@link DeviceSyncStore}，
-     * 且<b>每个设备槽单独构建烘入 {@code targetDeviceGroup} 的 payload</b>——这样重连补投（{@link #replayForDevice}）
-     * 直接派发存量 payload 即可「按槽推」，无需重序列化。
-     * <p>离线端设备槽不可知（在线注册表只含在线端），故对 {@link DeviceGroup#values()} 全扇出、靠 TTL 兜底放大。
+     * per-device 入队：给每个目标用户的<b>离线设备槽</b>（= 已知槽 − 此刻在线槽）各入一条同步项。
+     * <p>在线槽已由实时推达（{@code onlineBrokerUsers} → im-connect 同节点直投其 channel），故不重复入队；
+     * 离线槽入队后由该端重连触发 {@link #replayForDevice}「按槽推」补齐——这修掉「一端在线→整个用户被判在线→
+     * 另一端离线成黑洞」的多端不同步根因。
+     * <p>每设备槽单独构建、把 {@code targetDeviceGroup} 烘进 payload，replay 直接派发无需重序列化；
+     * 已知槽取 {@link DeviceSyncStore#knownSlots}（登录记录），未知则回退全 {@link DeviceGroup#values()}、靠 TTL 兜底。
      * 默认关=空操作、零变化。
      */
-    private void fanOutToDeviceSyncStore(List<String> offlineUsers, Long numericMessageId, Integer messageType, RawValue rawData) {
-        if (!syncProperties.getPerDevice().isEnabled() || deviceSyncStore == null || CollectionUtils.isEmpty(offlineUsers)) {
+    private void fanOutToDeviceSyncStore(List<String> targetUsers, Map<String, Set<DeviceGroup>> onlineGroupsByUser,
+                                        String messageId, Integer messageType, RawValue rawData) {
+        if (!syncProperties.getPerDevice().isEnabled() || deviceSyncStore == null || CollectionUtils.isEmpty(targetUsers)) {
             return;
         }
+        Long numericMessageId = messageId != null ? Long.valueOf(messageId) : null;
         List<DeviceSyncStore.DeviceSyncItem> deviceItems = new ArrayList<>();
-        for (String userId : offlineUsers) {
-            // 精确扇出：只发用户「用过的设备槽」（im-connect 登录记录）；未知（尚未登录/集合过期）→ 回退全扇出、不漏端。
+        for (String userId : targetUsers) {
             Set<DeviceGroup> known = deviceSyncStore.knownSlots(userId);
-            Set<DeviceGroup> slots = (known != null && !known.isEmpty()) ? known : java.util.EnumSet.allOf(DeviceGroup.class);
-            for (DeviceGroup group : slots) {
+            Set<DeviceGroup> offlineSlots = (known != null && !known.isEmpty())
+                    ? java.util.EnumSet.copyOf(known) : java.util.EnumSet.allOf(DeviceGroup.class);
+            offlineSlots.removeAll(onlineGroupsByUser.getOrDefault(userId, Set.of())); // 在线槽不入队（已实时推达）
+            for (DeviceGroup group : offlineSlots) {
                 String slotPayload = buildPayload(messageType, rawData, List.of(userId), group.name());
                 deviceItems.add(new DeviceSyncStore.DeviceSyncItem(userId, group, OfflineMessageRecord.builder()
                         .messageId(numericMessageId)
@@ -261,7 +271,9 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                         .build()));
             }
         }
-        deviceSyncStore.storeBatch(deviceItems);
+        if (!deviceItems.isEmpty()) {
+            deviceSyncStore.storeBatch(deviceItems);
+        }
     }
 
     /**
@@ -794,14 +806,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
 
     /** 注册表里的 loginTime 是字符串；转 Long 供展示与排序，非法/缺失一律 null（当作未知，不抛）。 */
     private Long parseLoginTime(String loginTime) {
-        if (!StringUtils.hasText(loginTime)) {
-            return null;
-        }
-        try {
-            return Long.parseLong(loginTime.trim());
-        } catch (NumberFormatException e) {
-            return null;
-        }
+        return parseLongOrNull(loginTime);
     }
 
     @Override
@@ -836,14 +841,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
     }
 
     private IMRegisterUser getOnlineUser(String userId) {
-        Object data = redisUtil.get(IMConstant.USER_CACHE_PREFIX + userId);
-        if (data == null) {
-            return null;
-        }
-        if (data instanceof IMRegisterUser user) {
-            return user;
-        }
-        return JacksonUtils.parseObject(data, IMRegisterUser.class);
+        return toRegisterUser(redisUtil.get(IMConstant.USER_CACHE_PREFIX + userId));
     }
 
     private String buildCorrelationId(String messageId, String brokerId) {
@@ -881,14 +879,15 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
             String userId = userIds.getFirst();
             IMRegisterUser registerUser = getOnlineUser(userId);
             Set<String> brokers = registerUser == null ? Set.of() : registerUser.allBrokerIds();
+            Map<String, Set<DeviceGroup>> onlineGroups = Map.of(userId, onlineGroupsOf(registerUser));
             if (brokers.isEmpty()) {
-                return new RoutingPlan(Map.of(), List.of(userId));
+                return new RoutingPlan(Map.of(), List.of(userId), onlineGroups);
             }
             Map<String, List<String>> plan = new HashMap<>(brokers.size());
             for (String broker : brokers) {
                 plan.put(broker, List.of(userId));
             }
-            return new RoutingPlan(plan, List.of());
+            return new RoutingPlan(plan, List.of(), onlineGroups);
         }
         List<String> keys = new ArrayList<>(userIds.size());
         for (String userId : userIds) {
@@ -896,11 +895,13 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         }
         List<Object> onlineRecords = redisUtil.batchGet(keys);
         Map<String, List<String>> onlineBrokerUsers = new HashMap<>();
+        Map<String, Set<DeviceGroup>> onlineGroups = new HashMap<>(userIds.size());
         List<String> offlineUsers = new ArrayList<>();
         for (int i = 0; i < userIds.size(); i++) {
             String userId = userIds.get(i);
             Object record = onlineRecords != null && onlineRecords.size() > i ? onlineRecords.get(i) : null;
             IMRegisterUser registerUser = toRegisterUser(record);
+            onlineGroups.put(userId, onlineGroupsOf(registerUser));
             Set<String> brokers = registerUser == null ? Set.of() : registerUser.allBrokerIds();
             if (brokers.isEmpty()) {
                 offlineUsers.add(userId);
@@ -910,7 +911,22 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                 onlineBrokerUsers.computeIfAbsent(broker, key -> new ArrayList<>()).add(userId);
             }
         }
-        return new RoutingPlan(onlineBrokerUsers, offlineUsers);
+        return new RoutingPlan(onlineBrokerUsers, offlineUsers, onlineGroups);
+    }
+
+    /** 该用户此刻在线的设备槽（在线注册表 {@code drivers} 的 key = {@code DeviceGroup} 名）。 */
+    private static Set<DeviceGroup> onlineGroupsOf(IMRegisterUser registerUser) {
+        if (registerUser == null || registerUser.getDrivers() == null || registerUser.getDrivers().isEmpty()) {
+            return Set.of();
+        }
+        Set<DeviceGroup> groups = java.util.EnumSet.noneOf(DeviceGroup.class);
+        for (String name : registerUser.getDrivers().keySet()) {
+            DeviceGroup group = IMDeviceType.parseGroupOrNull(name);
+            if (group != null) {
+                groups.add(group);
+            }
+        }
+        return groups;
     }
 
     private IMRegisterUser toRegisterUser(Object data) {
@@ -925,7 +941,9 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
 
     private record RoutingPlan(
             Map<String, List<String>> onlineBrokerUsers,
-            List<String> offlineUsers
+            List<String> offlineUsers,
+            /** 每个目标用户此刻在线的设备槽（用于 per-device：只给「离线设备槽」入队，在线槽已实时推达）。 */
+            Map<String, Set<DeviceGroup>> onlineGroupsByUser
     ) {
     }
 }

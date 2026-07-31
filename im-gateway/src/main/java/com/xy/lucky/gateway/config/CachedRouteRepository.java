@@ -148,9 +148,9 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
         }
     }
 
-    // 解析 YAML -> RouteDefinition 列表（支持 spring.cloud.gateway.routes 两种写法）
+    // 解析 YAML -> RouteDefinition 列表（支持 Gateway shortcut 与 name/args 两种写法）
     @SuppressWarnings("unchecked")
-    private List<RouteDefinition> parseYamlToRoutes(String ymlContent) {
+    List<RouteDefinition> parseYamlToRoutes(String ymlContent) {
         if (!StringUtils.hasText(ymlContent)) return Collections.emptyList();
         try {
             Object loaded = yaml.load(ymlContent);
@@ -162,7 +162,7 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
 
             Map<String, Object> routesParent = getNestedMap(root, "spring", "cloud", "gateway", "server", "webflux");
             if (routesParent == null) {
-                log.warn("路由配置未包含 spring.cloud.gateway 节点");
+                log.warn("路由配置未包含 spring.cloud.gateway.server.webflux 节点");
                 return Collections.emptyList();
             }
 
@@ -263,11 +263,16 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
         if (obj instanceof String s) {
             String[] parts = s.split("=", 2);
             pd.setName(parts[0].trim());
-            if (parts.length > 1) pd.setArgs(singleArgMap(parts[1].trim()));
+            if (parts.length > 1) pd.setArgs(shortcutArgMap(parts[1].trim()));
             return pd;
         }
         Map<String, Object> map = safeCast(obj, Map.class);
         if (map == null || map.isEmpty()) return null;
+        if (map.containsKey("name")) {
+            pd.setName(String.valueOf(map.get("name")));
+            pd.setArgs(parseArgs(map.get("args")));
+            return pd;
+        }
         Map.Entry<?, ?> e = map.entrySet().iterator().next();
         pd.setName(String.valueOf(e.getKey()));
         Object val = e.getValue();
@@ -283,11 +288,16 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
         if (obj instanceof String s) {
             String[] parts = s.split("=", 2);
             fd.setName(parts[0].trim());
-            if (parts.length > 1) fd.setArgs(singleArgMap(parts[1].trim()));
+            if (parts.length > 1) fd.setArgs(shortcutArgMap(parts[1].trim()));
             return fd;
         }
         Map<String, Object> map = safeCast(obj, Map.class);
         if (map == null || map.isEmpty()) return null;
+        if (map.containsKey("name")) {
+            fd.setName(String.valueOf(map.get("name")));
+            fd.setArgs(parseArgs(map.get("args")));
+            return fd;
+        }
         Map.Entry<?, ?> e = map.entrySet().iterator().next();
         fd.setName(String.valueOf(e.getKey()));
         Object val = e.getValue();
@@ -295,8 +305,19 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
         return fd;
     }
 
-    private Map<String, String> singleArgMap(String v) {
-        return Collections.singletonMap("_genkey_0", v);
+    private Map<String, String> shortcutArgMap(String value) {
+        if (!StringUtils.hasText(value)) {
+            return Collections.emptyMap();
+        }
+        String[] parts = value.split(",");
+        if (parts.length == 1) {
+            return Collections.singletonMap("_genkey_0", value);
+        }
+        Map<String, String> map = new LinkedHashMap<>();
+        for (int i = 0; i < parts.length; i++) {
+            map.put("_genkey_" + i, parts[i].trim());
+        }
+        return map;
     }
 
     // 注册 Nacos 配置变更监听器（只注册一次）
@@ -338,19 +359,28 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
         }
     }
 
-    // 把单个值（String 或 List）解析成 args Map
+    // 把 shortcut 值或标准 args Map 解析成 Gateway args。
     private Map<String, String> parseArgs(Object val) {
         switch (val) {
             case null -> {
                 return Collections.emptyMap();
             }
             case String s -> {
-                return singleArgMap(s);
+                return shortcutArgMap(s);
             }
             case List<?> list -> {
                 Map<String, String> map = new LinkedHashMap<>();
                 for (int i = 0; i < list.size(); i++) {
                     map.put("_genkey_" + i, String.valueOf(list.get(i)));
+                }
+                return map;
+            }
+            case Map<?, ?> input -> {
+                Map<String, String> map = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> entry : input.entrySet()) {
+                    if (entry.getKey() != null && entry.getValue() != null) {
+                        map.put(String.valueOf(entry.getKey()), String.valueOf(entry.getValue()));
+                    }
                 }
                 return map;
             }
@@ -392,4 +422,3 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
         return Mono.empty();
     }
 }
-

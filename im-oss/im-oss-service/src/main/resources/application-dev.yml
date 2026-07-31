@@ -15,9 +15,9 @@ spring: #springboot的配置
       max-file-size: 100MB
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: jdbc:postgresql://127.0.0.1:5432/im-core
-    username: postgres # 数据库账号
-    password: ${IM_OSS_DB_PASSWORD:}
+    url: ${IM_OSS_DB_URL:jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${IM_CORE_DB_NAME:im-core}}
+    username: ${IM_OSS_DB_USERNAME:${DB_USERNAME:postgres}} # 数据库账号
+    password: ${IM_OSS_DB_PASSWORD:${DB_PASSWORD:}}
     hikari:
       maximum-pool-size: ${IM_OSS_DB_POOL_MAX:40}
       minimum-idle: ${IM_OSS_DB_POOL_MIN:8}
@@ -27,8 +27,8 @@ spring: #springboot的配置
       max-lifetime: 1800000
   data:
     redis:
-      host: localhost
-      port: 6379
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
       timeout: 2000
       lettuce:

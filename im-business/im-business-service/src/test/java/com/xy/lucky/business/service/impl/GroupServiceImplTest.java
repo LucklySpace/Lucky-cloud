@@ -10,6 +10,7 @@ import com.xy.lucky.business.api.vo.group.GroupTextResultVo;
 import com.xy.lucky.business.exception.GroupException;
 import com.xy.lucky.business.common.LockExecutor;
 import com.xy.lucky.business.config.BusinessRpcClients;
+import com.xy.lucky.business.config.SystemRuntimeConfigReader;
 import com.xy.lucky.business.domain.mapper.GroupMapper;
 import com.xy.lucky.core.enums.IMApproveStatus;
 import com.xy.lucky.core.enums.IMessageContentType;
@@ -46,6 +47,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
@@ -71,6 +73,8 @@ class GroupServiceImplTest {
     private GroupMapper groupMapper;
     @Mock
     private FriendshipRelationRepository friendshipRelationRepository;
+    @Mock
+    private SystemRuntimeConfigReader systemRuntimeConfigReader;
 
     private GroupServiceImpl groupService;
 
@@ -85,8 +89,12 @@ class GroupServiceImplTest {
                 muteService,
                 notificationCenter,
                 groupViewAssembler,
-                groupMapper
+                groupMapper,
+                systemRuntimeConfigReader
         );
+        // 无 Redis 运行时覆盖时，读取器应回落到调用方传入的默认值
+        when(systemRuntimeConfigReader.getInt(anyString(), anyInt()))
+                .thenAnswer(invocation -> invocation.getArgument(1));
         doAnswer(invocation -> {
             Supplier<?> supplier = invocation.getArgument(1);
             return supplier.get();

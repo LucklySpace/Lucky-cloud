@@ -3,17 +3,17 @@ spring:
     location: classpath:banner.txt
   threads:
     virtual:
-      enabled: true  # 开启虚拟线程
+      enabled: false  # Reactor Netty 网关走事件循环，关闭虚拟线程避免多余开销
   data:
     redis:
       #      redisson:  使用服务器地址时这里会有 bug, nacos更新配置后 解析的还是本地地址
       #        address: redis://${spring.data.redis.host}:${spring.data.redis.port}
-      host: localhost
-      port: 6379
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
       #      password:
       #      username:
-      database: 0      # 数据库索引（默认为0）
-      timeout: 1800000 # 连接超时时间（毫秒）
+      database: ${REDIS_DATABASE:0}      # 数据库索引（默认为0）
+      timeout: ${REDIS_TIMEOUT:3000} # 连接超时时间（毫秒）
 
   cloud:
     # gateway 配置
@@ -26,7 +26,7 @@ spring:
           #开启服务注册和发现
           discovery:
             locator:
-              enabled: true
+              enabled: false
               lower-case-service-id: true
 
 
@@ -34,44 +34,80 @@ knife4j:
   # 聚合swagger文档
   gateway:
     enabled: true
+    basic:
+      enable: ${KNIFE4J_BASIC_ENABLED:true}
+      username: ${KNIFE4J_USERNAME:lucky}
+      password: ${KNIFE4J_PASSWORD:lucky}
+    strategy: manual
     routes:
-      - name: Chat
-        # 真实子服务访问url地址-提供OpenAPI的文档
-        url: /chat/v3/api-docs?group=default
-        service-name: chat
-
+      - name: Connect
+        url: /im/v3/api-docs?group=default
+        service-name: im-connect
+        context-path: /im
+      - name: Live
+        url: /live/v3/api-docs?group=default
+        service-name: im-live
+        context-path: /live
       - name: Message
         url: /message/v3/api-docs?group=default
-        service-name: message
-
+        service-name: im-message
+        context-path: /message
+      - name: Translation
+        url: /translation/v3/api-docs?group=default
+        service-name: im-translation
+        context-path: /translation
+      - name: Business
+        url: /business/v3/api-docs?group=default
+        service-name: im-business
+        context-path: /business
       - name: Database
         url: /database/v3/api-docs?group=default
-        service-name: database
-
+        service-name: im-database
+        context-path: /database
       - name: Auth
         url: /auth/v3/api-docs?group=default
-        service-name: auth
-
+        service-name: im-auth
+        context-path: /auth
+      - name: System
+        url: /system/v3/api-docs?group=default
+        service-name: im-system
+        context-path: /system
+      - name: Push
+        url: /push/v3/api-docs?group=default
+        service-name: im-push
+        context-path: /push
+      - name: Analysis
+        url: /analysis/v3/api-docs?group=default
+        service-name: im-analysis
+        context-path: /analysis
+      - name: AI
+        url: /ai/v3/api-docs?group=default
+        service-name: im-ai
+        context-path: /ai
       - name: Lbs
         url: /lbs/v3/api-docs?group=default
-        service-name: lbs
-
+        service-name: im-lbs
+        context-path: /lbs
       - name: Logging
         url: /log/v3/api-docs?group=default
-        service-name: logging
-
+        service-name: im-logging
+        context-path: /log
       - name: Platform
         url: /plat/v3/api-docs?group=default
-        service-name: platform
-
+        service-name: im-platform
+        context-path: /plat
       - name: Leaf
         url: /gen/v3/api-docs?group=default
-        service-name: leaf
-
+        service-name: im-leaf
+        context-path: /gen
       - name: Oss
         url: /oss/v3/api-docs?group=default
-        service-name: oss
-
+        service-name: im-oss
+        context-path: /oss
+      - name: Quartz
+        url: /quartz/v3/api-docs?group=default
+        service-name: im-quartz
+        context-path: /quartz
 
 lucky:
   im:
@@ -86,7 +122,15 @@ lucky:
           # WebSocket 升级请求无法带 header，且中途 401 客户端难处理；/im 与 /live 的鉴权均下沉到各自 Netty 握手
           - '/live/**'
           - '/actuator/**'
+          - '/doc.html'
+          - '/favicon.ico'
+          - '/webjars/**'
+          - '/swagger-resources/**'
+          - '/swagger-ui.html'
+          - '/v3/api-docs'
           - '/v3/api-docs/**'
+          - '/*/v3/api-docs'
+          - '/*/v3/api-docs/**'
           - '/swagger-ui/**'
         auth:
           enabled: true

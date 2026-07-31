@@ -1,0 +1,17 @@
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${IM_PLATFORM_DB_URL}
+    username: ${IM_PLATFORM_DB_USERNAME:${DB_USERNAME:}}
+    password: ${IM_PLATFORM_DB_PASSWORD:${DB_PASSWORD:}}
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+lucky:
+  im:
+    platform:
+      shortlink:
+        domain: ${IM_PLATFORM_SHORTLINK_DOMAIN:}

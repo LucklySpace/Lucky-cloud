@@ -2,8 +2,6 @@ package com.xy.lucky.business.repository.user;
 
 import com.xy.lucky.domain.po.ImUserDataPo;
 
-import java.util.List;
-
 /**
  * 用户资料持久化网关（User Profile）。
  *
@@ -18,14 +16,6 @@ public interface UserProfileRepository {
      * @return 不存在时返回 null
      */
     ImUserDataPo findByUserId(Long userId);
-
-    /**
-     * 批量按用户 ID 查询资料，用于好友列表、群成员列表等聚合场景。
-     *
-     * @param userIds 用户 ID 列表，允许为空列表
-     * @return 可能为 null（与 RPC 实现一致），调用方需兜底
-     */
-    List<ImUserDataPo> findByUserIds(List<Long> userIds);
 
     /**
      * 新增用户资料行。

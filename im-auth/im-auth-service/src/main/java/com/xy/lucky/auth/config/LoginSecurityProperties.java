@@ -20,10 +20,10 @@ public class LoginSecurityProperties {
     private boolean enabled = true;
 
     /** 换设备验证：登录设备（指纹/设备ID）不在该用户已知设备集时要求短信二次验证。 */
-    private boolean verifyNewDevice = true;
+    private boolean verifyNewDevice = false;
 
     /** 异地验证：登录 IP 归属省份从未在该用户历史出现时要求短信二次验证。 */
-    private boolean verifyNewRegion = true;
+    private boolean verifyNewRegion = false;
 
     /** 验证票据有效期（秒）。过期须重新走登录。 */
     private long ticketTtlSeconds = 300;

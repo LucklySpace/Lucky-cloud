@@ -15,7 +15,7 @@ import java.util.Map;
 
 /**
  * 简练版 HttpLogAppender
- * 仅支持 Spring Boot 自动配置，不再支持 logback.xml 配置属性
+ * 仅支持 Spring Boot 自动配置，不再支持 logback-plus.xml 配置属性
  */
 public class HttpLogAppender extends UnsynchronizedAppenderBase<ILoggingEvent> {
     private LoggingProperties props;

@@ -29,8 +29,6 @@ import com.xy.lucky.message.api.vo.SingleMessageSendVo;
 import com.xy.lucky.message.config.MessageRpcClients;
 import com.xy.lucky.message.config.SystemRuntimeConfigReader;
 import com.xy.lucky.message.domain.mapper.MessageMapper;
-import com.xy.lucky.message.domain.mapper.MessageMappingConverters;
-import com.xy.lucky.message.domain.mapper.OfflineMessageMapper;
 import com.xy.lucky.message.exception.GroupException;
 import com.xy.lucky.message.exception.MessageException;
 import com.xy.lucky.message.message.ChatViewAsyncUpdater;
@@ -51,10 +49,8 @@ import org.springframework.util.StringUtils;
 import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -96,8 +92,6 @@ public class MessageServiceImpl implements MessageService {
     private final MuteService muteService;
     private final MessageRpcClients messageRpcClients;
     private final MessageDataRepository messageDataRepository;
-    private final MessageMappingConverters messageMappingConverters;
-    private final OfflineMessageMapper offlineMessageMapper;
     private final SessionSequenceAllocator sessionSequenceAllocator;
     /** 脱敏库（@Primary）：命中替换为掩码。 */
     private final SensitiveWordFilter sensitiveWordFilter;
@@ -161,8 +155,11 @@ public class MessageServiceImpl implements MessageService {
         chatViewCoalescer.enqueue(session.getSessionId(), fromUserId, singleHead, true);
         chatViewCoalescer.enqueue(session.getSessionId(), toUserId, singleHead, false);
 
-        List<String> targetUserIds = distinctUsers(List.of(singleMessageDto.getFromId(), singleMessageDto.getToId()));
-        messageLifecycleOrchestrator.dispatch(singleMessageDto.getMessageType(), singleMessageDto, targetUserIds, singleMessageDto.getMessageId(), String.valueOf(session.getSessionId()));
+        // 去重/过滤交由 orchestrator.dispatch 的 normalizeTargetUsers 统一处理（from/to 已校验非空），
+        // 避免最高频单聊路径上再多做一次 stream 去重。
+        messageLifecycleOrchestrator.dispatch(singleMessageDto.getMessageType(), singleMessageDto,
+                List.of(singleMessageDto.getFromId(), singleMessageDto.getToId()),
+                singleMessageDto.getMessageId(), String.valueOf(session.getSessionId()));
         log.debug("单聊消息发送成功: sessionId={}, messageId={}, fromId={}, toId={}",
                 session.getSessionId(), singleMessageDto.getMessageId(), singleMessageDto.getFromId(), singleMessageDto.getToId());
         return new SingleMessageSendVo(singleMessageDto);
@@ -314,7 +311,7 @@ public class MessageServiceImpl implements MessageService {
 
     @Override
     public void handleMessageAction(IMessageAction dto) {
-        if (dto != null && Integer.valueOf(CONTENT_TYPE_TYPING).equals(dto.getMessageContentType())) {
+        if (dto != null && Objects.equals(dto.getMessageContentType(), CONTENT_TYPE_TYPING)) {
             handleTypingAction(dto);
             return;
         }
@@ -569,18 +566,19 @@ public class MessageServiceImpl implements MessageService {
     }
 
     private void fillSingleMessageFromExisting(IMSingleMessage message, ImPrivateMessagePo existing) {
-        message.setMessageId(String.valueOf(existing.getMessageId()));
-        message.setSequence(existing.getSequence());
-        if (existing.getMessageTime() != null) {
-            message.setMessageTime(existing.getMessageTime().toInstant(ZoneOffset.UTC).toEpochMilli());
-        }
+        fillFromExisting(message, existing.getMessageId(), existing.getSequence(), existing.getMessageTime());
     }
 
     private void fillGroupMessageFromExisting(IMGroupMessage message, ImGroupMessagePo existing) {
-        message.setMessageId(String.valueOf(existing.getMessageId()));
-        message.setSequence(existing.getSequence());
-        if (existing.getMessageTime() != null) {
-            message.setMessageTime(existing.getMessageTime().toInstant(ZoneOffset.UTC).toEpochMilli());
+        fillFromExisting(message, existing.getMessageId(), existing.getSequence(), existing.getMessageTime());
+    }
+
+    /** 幂等命中已存在消息时，把权威 messageId/sequence/时间回填到入参 DTO。 */
+    private void fillFromExisting(IMessage message, Long messageId, Long sequence, LocalDateTime messageTime) {
+        message.setMessageId(String.valueOf(messageId));
+        message.setSequence(sequence);
+        if (messageTime != null) {
+            message.setMessageTime(messageTime.toInstant(ZoneOffset.UTC).toEpochMilli());
         }
     }
 
@@ -730,11 +728,6 @@ public class MessageServiceImpl implements MessageService {
                 .toList();
     }
 
-    private void updateSingleChatViews(Long sessionId, SessionMessageHead messageHead, Long fromUserId, Long toUserId) {
-        updateChatView(sessionId, fromUserId, messageHead, true);
-        updateChatView(sessionId, toUserId, messageHead, false);
-    }
-
     private void updateGroupChatViews(Long sessionId, SessionMessageHead messageHead, Long fromUserId, Collection<Long> memberIds) {
         for (Long memberId : memberIds) {
             updateChatView(sessionId, memberId, messageHead, Objects.equals(memberId, fromUserId));
@@ -836,9 +829,10 @@ public class MessageServiceImpl implements MessageService {
     }
 
     private List<String> distinctUsers(Collection<String> userIds) {
-        return new ArrayList<>(new LinkedHashSet<>(userIds.stream()
+        return userIds.stream()
                 .filter(StringUtils::hasText)
-                .toList()));
+                .distinct()
+                .toList();
     }
 
     private IMessage.RecallMessageBody extractRecallBody(IMessageAction action) {

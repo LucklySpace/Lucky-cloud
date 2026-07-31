@@ -5,10 +5,44 @@ import com.xy.lucky.core.enums.IMDeviceType;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
+import org.slf4j.Logger;
 
 import java.util.Collection;
+import java.util.List;
+import java.util.function.Function;
 
 public class MessageUtils {
+
+    /**
+     * 下行扇出：对 {@code wrap.getIds()} 的每个用户用 {@code resolver} 解析目标通道，并逐通道背压推送。
+     * <p>
+     * 抽取自各 {@code MessageProcess} 下行处理器的同构循环：空 ID 列表忽略、无在线通道跳过、
+     * 通道不可写(高水位)跳过由客户端按 sequence 补齐。类型标签统一取 {@code typeName}
+     * （即 {@code getSupportedType().name()}）。<b>不含 try/catch</b>——异常传播 vs 吞并的语义由调用方保留
+     * （原本包外层 try/catch 的处理器继续包，保证「异常不外抛」的 containment 语义不变）。
+     *
+     * @param resolver 用户 ID → 目标通道集合（区分 {@code resolveTargetChannels} 与 {@code getChannelsByUser}）
+     */
+    public static void fanOut(IMessageWrap<?> wrap, String typeName,
+                              Function<String, Collection<Channel>> resolver, Logger log) {
+        List<String> ids = wrap.getIds();
+        if (ids == null || ids.isEmpty()) {
+            log.warn("[{}] 消息目标 ID 列表为空，忽略处理", typeName);
+            return;
+        }
+        for (String userId : ids) {
+            Collection<Channel> channels = resolver.apply(userId);
+            if (channels.isEmpty()) {
+                log.debug("用户 {} 无在线通道，跳过 [{}] 下发", userId, typeName);
+                continue;
+            }
+            for (Channel channel : channels) {
+                if (!pushIfWritable(channel, wrap)) {
+                    log.warn("用户 {} 通道不可写或已失效，跳过 [{}] 实时推送(将由客户端补齐)", userId, typeName);
+                }
+            }
+        }
+    }
 
     /**
      * 解析下行目标通道：{@code targetDeviceGroup} 非空且合法时只取该用户对应设备槽的通道
@@ -49,10 +83,6 @@ public class MessageUtils {
         }
         ctx.channel().writeAndFlush(msg);
         return true;
-    }
-
-    public static void close(ChannelHandlerContext ctx) {
-        ctx.close();
     }
 
 }

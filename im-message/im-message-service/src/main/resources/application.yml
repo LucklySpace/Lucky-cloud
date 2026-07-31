@@ -3,11 +3,14 @@ server:
     enabled: true
   port: ${SERVER_PORT:@im-message.server.port@}
 
+logging:
+  config: classpath:logback-plus.xml
+
 spring:
   application:
     name: im-message
   profiles:
-    active: @app.profiles.active@
+    active: ${SPRING_PROFILES_ACTIVE:${APP_PROFILES_ACTIVE:@app.profiles.active@}}
   jackson:
     default-property-inclusion: non_null
   config:
@@ -23,31 +26,31 @@ spring:
       datasource:
         flow:
           nacos:
-            server-addr: @nacos.config.server-addr@
-            username: @nacos.discovery.username@
-            password: @nacos.discovery.password@
-            namespace: @nacos.config.namespace@
-            group-id: @nacos.config.group@
+            server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+            username: ${NACOS_USERNAME:@nacos.discovery.username@}
+            password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+            namespace: ${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@nacos.config.namespace@}}
+            group-id: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
             data-id: ${spring.application.name}-flow-rules
             data-type: json
             rule-type: flow
         degrade:
           nacos:
-            server-addr: @nacos.config.server-addr@
-            username: @nacos.discovery.username@
-            password: @nacos.discovery.password@
-            namespace: @nacos.config.namespace@
-            group-id: @nacos.config.group@
+            server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+            username: ${NACOS_USERNAME:@nacos.discovery.username@}
+            password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+            namespace: ${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@nacos.config.namespace@}}
+            group-id: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
             data-id: ${spring.application.name}-degrade-rules
             data-type: json
             rule-type: degrade
     nacos:
       discovery: # 服务注册发现
-        server-addr: @nacos.config.server-addr@
-        username: @nacos.discovery.username@
-        password: @nacos.discovery.password@
-        namespace: @nacos.discovery.namespace@
-        group: @nacos.discovery.group@
+        server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+        username: ${NACOS_USERNAME:@nacos.discovery.username@}
+        password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+        namespace: ${NACOS_DISCOVERY_NAMESPACE:${NACOS_NAMESPACE:@nacos.discovery.namespace@}}
+        group: ${NACOS_DISCOVERY_GROUP:${NACOS_CONFIG_GROUP:@nacos.discovery.group@}}
         metadata:
           # 灰度/金丝雀泳道标记，供网关按实例元数据筛选；默认空=稳定版
           gray-version: ${LUCKY_GRAY_VERSION:}
@@ -55,11 +58,11 @@ spring:
         enabled: true
         import-check:
           enabled: false
-        server-addr: @nacos.config.server-addr@
-        namespace: @nacos.config.namespace@
-        group: @nacos.config.group@
-        file-extension: @nacos.config.file-extension@
-        preference: @nacos.config.preference@
+        server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+        namespace: ${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@nacos.config.namespace@}}
+        group: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
+        file-extension: ${NACOS_CONFIG_FILE_EXTENSION:@nacos.config.file-extension@}
+        preference: ${NACOS_CONFIG_PREFERENCE:@nacos.config.preference@}
   rabbitmq:
     listener:
       simple:
@@ -104,19 +107,19 @@ dubbo: # dubbo
     # 写幂等：retries=0——Dubbo 同级下 consumer 优先于 provider，此为权威控制点。超时重试对非幂等写=重复副作用
     # （Dubbo 超时≠未执行）；幂等读/发号的重试由上层兜底（客户端重发 + messageId 去重）。个别幂等操作可 @DubboReference 单独放开。
     retries: 0
-    check: @dubbo.consumer.check@
+    check: ${DUBBO_CONSUMER_CHECK:@dubbo.consumer.check@}
     timeout: 5000
   provider:
     delay: -1
     timeout: 5000
   registry: # Dubbo 专用注册中心（namespace 与 Spring Cloud Discovery 隔离）
-    address: nacos://@nacos.config.server-addr@
+    address: nacos://${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
     register-mode: interface
-    group: @nacos.discovery.group@
-    username: @nacos.discovery.username@
-    password: @nacos.discovery.password@
+    group: ${NACOS_DISCOVERY_GROUP:${NACOS_CONFIG_GROUP:@nacos.discovery.group@}}
+    username: ${NACOS_USERNAME:@nacos.discovery.username@}
+    password: ${NACOS_PASSWORD:@nacos.discovery.password@}
     parameters:
-      namespace: @dubbo.registry.namespace@
+      namespace: ${DUBBO_REGISTRY_NAMESPACE:${NACOS_DISCOVERY_NAMESPACE:${NACOS_NAMESPACE:@dubbo.registry.namespace@}}}
 
 # seata 配置
 seata:
@@ -127,24 +130,24 @@ seata:
   config:
     type: nacos
     nacos:
-      server-addr: @nacos.config.server-addr@
-      namespace: @seata.config.namespace@
-      group: @seata.config.group@
-      username: @nacos.discovery.username@
-      password: @nacos.discovery.password@
-      data-id: @seata.config.data.id@
+      server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+      namespace: ${SEATA_CONFIG_NAMESPACE:${SEATA_NAMESPACE:${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@seata.config.namespace@}}}}
+      group: ${SEATA_CONFIG_GROUP:${NACOS_CONFIG_GROUP:@seata.config.group@}}
+      username: ${NACOS_USERNAME:@nacos.discovery.username@}
+      password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+      data-id: ${SEATA_CONFIG_DATA_ID:@seata.config.data.id@}
   # 事务组名称
   tx-service-group: default_tx_group
   # 注册seata
   registry:
     type: nacos
     nacos:
-      server-addr: @nacos.discovery.server-addr@
+      server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.discovery.server-addr@}}
       application: seata-server
-      group: @seata.config.group@
-      namespace: @seata.config.namespace@
-      username: @nacos.discovery.username@
-      password: @nacos.discovery.password@
+      group: ${SEATA_CONFIG_GROUP:${NACOS_CONFIG_GROUP:@seata.config.group@}}
+      namespace: ${SEATA_CONFIG_NAMESPACE:${SEATA_NAMESPACE:${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@seata.config.namespace@}}}}
+      username: ${NACOS_USERNAME:@nacos.discovery.username@}
+      password: ${NACOS_PASSWORD:@nacos.discovery.password@}
   client:
     rm:
       # 是否上报成功状态
@@ -166,13 +169,13 @@ lucky:
       archive:
         # true（默认）=永久存档消息正文、行为零变化；false=不存表，发送幂等改由 Redis 承担、正文只在客户端。
         # ⚠️ 关档前必须先上线 per-device 同步存储，否则多端补齐会断。
-        enabled: ${IM_MESSAGE_ARCHIVE_ENABLED:true}
+        enabled: ${IM_MESSAGE_ARCHIVE_ENABLED:false}
         dedup-window-seconds: ${IM_MESSAGE_ARCHIVE_DEDUP_WINDOW_SECONDS:600}
       sync:
         # per-device 多端同步存储（P2 双写观察；关档前置）。默认关=纯 per-user，零变化。
         # 开启后离线消息除按用户存储外，额外按设备槽（MOBILE/DESKTOP/WEB）扇出到 DeviceSyncStore 供观察。
         per-device:
-          enabled: ${IM_MESSAGE_SYNC_PER_DEVICE_ENABLED:false}
+          enabled: ${IM_MESSAGE_SYNC_PER_DEVICE_ENABLED:true}
         ttl-seconds: ${IM_MESSAGE_SYNC_TTL_SECONDS:604800}
       kafka:
         upstream-topic: ${IM_MESSAGE_KAFKA_UPSTREAM_TOPIC:im.message.upstream}

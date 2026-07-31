@@ -79,8 +79,6 @@ public interface GroupDomainRepository {
 
     ImGroupExtPo queryGroupExt(Long groupId);
 
-    List<ImGroupExtPo> listGroupExtByGroupIds(List<Long> groupIds);
-
     // --- 公告 ---
 
     List<ImGroupNoticePo> listGroupNotices(Long groupId);
@@ -88,8 +86,6 @@ public interface GroupDomainRepository {
     Boolean removeGroupNotice(Long id);
 
     ImGroupNoticePo queryTopGroupNotice(Long groupId);
-
-    List<ImGroupNoticePo> listTopGroupNoticesByGroupIds(List<Long> groupIds);
 
     Boolean createGroupNotice(ImGroupNoticePo po);
 

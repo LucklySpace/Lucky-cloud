@@ -29,9 +29,9 @@ spring:
 
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: ${IM_LEAF_DB_URL:jdbc:postgresql://127.0.0.1:5432/im-core}
-    username: ${IM_LEAF_DB_USERNAME:postgres}
-    password: ${IM_LEAF_DB_PASSWORD:} # 数据库密码
+    url: ${IM_LEAF_DB_URL:jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${IM_CORE_DB_NAME:im-core}}
+    username: ${IM_LEAF_DB_USERNAME:${DB_USERNAME:}}
+    password: ${IM_LEAF_DB_PASSWORD:${DB_PASSWORD:}} # 数据库密码
     hikari:
       maximum-pool-size: ${IM_LEAF_DB_POOL_MAX:60}
       minimum-idle: ${IM_LEAF_DB_POOL_MIN:12}

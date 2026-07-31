@@ -154,11 +154,6 @@ public class GroupDomainRepositoryImpl implements GroupDomainRepository {
     }
 
     @Override
-    public List<ImGroupExtPo> listGroupExtByGroupIds(List<Long> groupIds) {
-        return groupExtDubboService.queryByGroupIds(groupIds);
-    }
-
-    @Override
     public List<ImGroupNoticePo> listGroupNotices(Long groupId) {
         return groupNoticeDubboService.queryList(groupId);
     }
@@ -171,11 +166,6 @@ public class GroupDomainRepositoryImpl implements GroupDomainRepository {
     @Override
     public ImGroupNoticePo queryTopGroupNotice(Long groupId) {
         return groupNoticeDubboService.queryTopOne(groupId);
-    }
-
-    @Override
-    public List<ImGroupNoticePo> listTopGroupNoticesByGroupIds(List<Long> groupIds) {
-        return groupNoticeDubboService.queryTopByGroupIds(groupIds);
     }
 
     @Override

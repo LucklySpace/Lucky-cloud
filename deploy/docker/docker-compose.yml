@@ -1,5 +1,5 @@
 # ============================================================
-# Lucky Cloud - Infrastructure Services (Redis / Postgres / MinIO / NSFW / Nacos / RabbitMQ / Kafka / Sentinel)
+# Lucky Cloud - Infrastructure Services (Redis / Postgres / MinIO / NSFW / Translation / Nacos / RabbitMQ / Kafka / Sentinel)
 # ============================================================
 # Usage:
 #   docker compose -f docker-compose.yml --env-file .env up -d
@@ -86,6 +86,54 @@ services:
       resources:
         limits:
           memory: 768M
+
+  translation-engine:
+    image: libretranslate/libretranslate:${TRANSLATION_IMAGE_TAG:-latest}
+    container_name: lucky-cloud-translation-engine
+    restart: unless-stopped
+    user: "0:0"
+    expose:
+      - "5000"
+    environment:
+      LT_DISABLE_WEB_UI: "true"
+      LT_LOAD_ONLY: ${TRANSLATION_LOAD_ONLY:-en,zh,ja,ko}
+      LT_THREADS: ${TRANSLATION_ENGINE_WORKERS:-1}
+    volumes:
+      - translation_models:/home/libretranslate/.local/share
+    command: ["--host", "0.0.0.0", "--port", "5000", "--disable-web-ui", "--load-only", "${TRANSLATION_LOAD_ONLY:-en,zh,ja,ko}"]
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/languages', timeout=5).read()\""]
+      interval: 20s
+      timeout: 10s
+      retries: 12
+      start_period: 90s
+    mem_limit: ${TRANSLATION_ENGINE_MEMORY_LIMIT:-1536m}
+    cpus: ${TRANSLATION_ENGINE_CPUS:-1.5}
+
+  translation-adapter:
+    build:
+      context: ./translation-adapter
+    image: lucky-cloud/translation-adapter:1.0.0
+    container_name: lucky-cloud-translation-adapter
+    restart: unless-stopped
+    ports:
+      - "${TRANSLATION_ADAPTER_BIND:-127.0.0.1}:${TRANSLATION_ADAPTER_PORT:-5100}:8080"
+    environment:
+      LIBRETRANSLATE_URL: http://translation-engine:5000
+      TRANSLATION_ADAPTER_API_KEY: ${TRANSLATION_ADAPTER_API_KEY:-}
+      TRANSLATION_ADAPTER_TIMEOUT_SECONDS: ${TRANSLATION_ADAPTER_TIMEOUT_SECONDS:-20}
+      TRANSLATION_ADAPTER_MAX_TEXT_LENGTH: ${TRANSLATION_ADAPTER_MAX_TEXT_LENGTH:-5000}
+    depends_on:
+      translation-engine:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/health | grep -q UP"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    mem_limit: ${TRANSLATION_ADAPTER_MEMORY_LIMIT:-128m}
+    cpus: ${TRANSLATION_ADAPTER_CPUS:-0.25}
 
   nacos:
     image: nacos/nacos-server:v3.1.0
@@ -291,6 +339,7 @@ volumes:
   minio_data:
   redis_data:
   kafka_data:
+  translation_models:
 
 networks:
   default:

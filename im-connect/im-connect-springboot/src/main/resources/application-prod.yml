@@ -9,23 +9,23 @@ spring:
 
   data:
     redis:
-      host: localhost
-      port: 6379
-      password:
-      database: 0      # 数据库索引（默认为0）
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}      # 数据库索引（默认为0）
       connect-timeout: ${IM_CONNECT_REDIS_CONNECT_TIMEOUT:3000ms}
       timeout: ${IM_CONNECT_REDIS_COMMAND_TIMEOUT:3000ms}
       lettuce:
         pool:
           max-active: ${IM_CONNECT_REDIS_MAX_ACTIVE:128}
-          max-wait: 3000ms
+          max-wait: ${IM_CONNECT_REDIS_MAX_WAIT:3000ms}
           max-idle: ${IM_CONNECT_REDIS_MAX_IDLE:64}
           min-idle: ${IM_CONNECT_REDIS_MIN_IDLE:16}
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
-    username: ${RABBITMQ_USER:guest}
-    password: ${RABBITMQ_PASSWORD:guest}
+    username: ${RABBITMQ_USERNAME:}
+    password: ${RABBITMQ_PASSWORD:}
     virtualHost: /
     publisher-returns: true #设置publisher-returns消息成功则会向发布者发送成功，失败时不会将消息丢弃，而是返回给发布者，发布者根据需求处理
     publisher-confirm-type: correlated #开启发布确认模式，具体有三个值，具体的可以去百度

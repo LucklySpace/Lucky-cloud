@@ -12,9 +12,9 @@ spring:
 
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: jdbc:postgresql://127.0.0.1:5432/${POSTGRES_DB:im-core}
-    username: ${POSTGRES_USER:lucky}
-    password: ${POSTGRES_PASSWORD:lucky}
+    url: ${IM_CORE_DB_URL:jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${IM_CORE_DB_NAME:im-core}}
+    username: ${IM_LEAF_DB_USERNAME:${DB_USERNAME:lucky}}
+    password: ${IM_LEAF_DB_PASSWORD:${DB_PASSWORD:lucky}}
     hikari:
       maximum-pool-size: ${IM_LEAF_DB_POOL_MAX:30}
       minimum-idle: ${IM_LEAF_DB_POOL_MIN:6}
@@ -30,8 +30,8 @@ spring:
 
   data:
     redis:
-      host: 127.0.0.1
-      port: 6379
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:lucky}
       timeout: 2000
       lettuce:

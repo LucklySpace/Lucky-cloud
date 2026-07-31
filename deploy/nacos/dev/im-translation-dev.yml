@@ -1,9 +1,9 @@
 spring:
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: ${IM_TRANSLATION_DATASOURCE_URL}
-    username: ${IM_TRANSLATION_DATASOURCE_USERNAME}
-    password: ${IM_TRANSLATION_DATASOURCE_PASSWORD}
+    url: ${IM_TRANSLATION_DB_URL:jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${IM_CORE_DB_NAME:im-core}}
+    username: ${IM_TRANSLATION_DB_USERNAME:${DB_USERNAME:lucky}}
+    password: ${IM_TRANSLATION_DB_PASSWORD:${DB_PASSWORD:lucky}}
     hikari:
       maximum-pool-size: ${IM_TRANSLATION_DB_POOL_MAX:20}
       minimum-idle: ${IM_TRANSLATION_DB_POOL_MIN:4}
@@ -29,7 +29,7 @@ lucky:
   im:
     translation:
       enabled: ${IM_TRANSLATION_ENABLED:true}
-      default-provider: ${IM_TRANSLATION_DEFAULT_PROVIDER:NOOP}
+      default-provider: ${IM_TRANSLATION_DEFAULT_PROVIDER:CUSTOM_HTTP}
       cache-ttl: ${IM_TRANSLATION_CACHE_TTL:30d}
       max-text-length: ${IM_TRANSLATION_MAX_TEXT_LENGTH:5000}
       openai-compatible:
@@ -38,10 +38,10 @@ lucky:
         api-key: ${IM_TRANSLATION_OPENAI_API_KEY:}
         model-name: ${IM_TRANSLATION_OPENAI_MODEL:}
       custom-http:
-        enabled: ${IM_TRANSLATION_CUSTOM_HTTP_ENABLED:false}
-        endpoint: ${IM_TRANSLATION_CUSTOM_HTTP_ENDPOINT:}
+        enabled: ${IM_TRANSLATION_CUSTOM_HTTP_ENABLED:true}
+        endpoint: ${IM_TRANSLATION_CUSTOM_HTTP_ENDPOINT:http://${DEV_SERVER_HOST:139.180.139.212}:5100/translate}
         api-key: ${IM_TRANSLATION_CUSTOM_HTTP_API_KEY:}
-        model-name: ${IM_TRANSLATION_CUSTOM_HTTP_MODEL:}
+        model-name: ${IM_TRANSLATION_CUSTOM_HTTP_MODEL:libretranslate-local}
         response-path: ${IM_TRANSLATION_CUSTOM_HTTP_RESPONSE_PATH:translatedText}
       # 多套自定义翻译中间件示例：
       # adapters:

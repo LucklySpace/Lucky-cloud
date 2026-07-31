@@ -223,8 +223,9 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
         if (Objects.nonNull(existing)) {
             return buildFileVo(existing);
         }
-        FileTypeDetector.DetectedFileType detectedFileType = fileTypeDetector.detect(file);
-        fileTypeDetector.validateByScene(detectedFileType, FileTypeDetector.UploadScene.AUDIO);
+        // 语音走 MP4/ISO-BMFF 容器（AAC），魔数探测易判成 video/mp4；按音频场景归一化为 audio/mp4 再校验落库
+        FileTypeDetector.DetectedFileType detectedFileType =
+                fileTypeDetector.detectForScene(file, FileTypeDetector.UploadScene.AUDIO);
         // TODO 音频上传  后续需实现语音文件格式转换
         try {
             String bucket = ossUtils.getOrCreateBucketByAudio();

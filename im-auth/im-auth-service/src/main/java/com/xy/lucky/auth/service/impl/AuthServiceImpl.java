@@ -115,7 +115,7 @@ public class AuthServiceImpl implements AuthService {
     /**
      * 异步刷新连接端点时的互斥标志，防止并发重复刷新
      */
-    private AtomicBoolean endpointRefreshing = new AtomicBoolean(false);
+    private final AtomicBoolean endpointRefreshing = new AtomicBoolean(false);
     private final RateLimitService rateLimitService;
     private final TokenVersionService tokenVersionService;
     private final DiscoveryClient discoveryClient;

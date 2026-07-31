@@ -3,7 +3,7 @@ spring:
     location: classpath:banner.txt
   threads:
     virtual:
-      enabled: true
+      enabled: false
   data:
     redis:
       redisson:
@@ -23,7 +23,7 @@ spring:
             compression: true
           discovery:
             locator:
-              enabled: true
+              enabled: false
               lower-case-service-id: true
 
 lucky:
@@ -54,7 +54,7 @@ lucky:
           enabled: true
       route-cache:
         cache-key: routes
-        data-id: ${spring.config.location}
+        data-id: gateway-routes-web.yml
         group: ${spring.cloud.nacos.config.group}
         timeout-ms: 5000
 logging:

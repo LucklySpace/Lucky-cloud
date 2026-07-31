@@ -21,16 +21,16 @@ spring:
   application:
     name: im-translation
   profiles:
-    active: @app.profiles.active@
+    active: ${SPRING_PROFILES_ACTIVE:${APP_PROFILES_ACTIVE:@app.profiles.active@}}
   jackson:
     default-property-inclusion: non_null
   config:
     import: optional:nacos:${spring.application.name}-${spring.profiles.active}.yml
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: ${IM_TRANSLATION_DATASOURCE_URL:jdbc:postgresql://localhost:5432/lucky_im}
-    username: ${IM_TRANSLATION_DATASOURCE_USERNAME:postgres}
-    password: ${IM_TRANSLATION_DATASOURCE_PASSWORD:postgres}
+    url: ${IM_TRANSLATION_DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${IM_CORE_DB_NAME:im-core}}
+    username: ${IM_TRANSLATION_DB_USERNAME:${DB_USERNAME:lucky}}
+    password: ${IM_TRANSLATION_DB_PASSWORD:${DB_PASSWORD:lucky}}
   cloud:
     sentinel:
       eager: true
@@ -40,40 +40,40 @@ spring:
       datasource:
         flow:
           nacos:
-            server-addr: @nacos.config.server-addr@
-            username: @nacos.discovery.username@
-            password: @nacos.discovery.password@
-            namespace: @nacos.config.namespace@
-            group-id: @nacos.config.group@
+            server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+            username: ${NACOS_USERNAME:@nacos.discovery.username@}
+            password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+            namespace: ${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@nacos.config.namespace@}}
+            group-id: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
             data-id: ${spring.application.name}-flow-rules
             data-type: json
             rule-type: flow
         degrade:
           nacos:
-            server-addr: @nacos.config.server-addr@
-            username: @nacos.discovery.username@
-            password: @nacos.discovery.password@
-            namespace: @nacos.config.namespace@
-            group-id: @nacos.config.group@
+            server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+            username: ${NACOS_USERNAME:@nacos.discovery.username@}
+            password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+            namespace: ${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@nacos.config.namespace@}}
+            group-id: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
             data-id: ${spring.application.name}-degrade-rules
             data-type: json
             rule-type: degrade
     nacos:
       discovery:
-        server-addr: @nacos.config.server-addr@
-        username: @nacos.discovery.username@
-        password: @nacos.discovery.password@
-        namespace: @nacos.discovery.namespace@
-        group: @nacos.discovery.group@
+        server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+        username: ${NACOS_USERNAME:@nacos.discovery.username@}
+        password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+        namespace: ${NACOS_DISCOVERY_NAMESPACE:${NACOS_NAMESPACE:@nacos.discovery.namespace@}}
+        group: ${NACOS_DISCOVERY_GROUP:${NACOS_CONFIG_GROUP:@nacos.discovery.group@}}
       config:
         enabled: true
         import-check:
           enabled: false
-        server-addr: @nacos.config.server-addr@
-        namespace: @nacos.config.namespace@
-        group: @nacos.config.group@
-        file-extension: @nacos.config.file-extension@
-        preference: @nacos.config.preference@
+        server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+        namespace: ${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@nacos.config.namespace@}}
+        group: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
+        file-extension: ${NACOS_CONFIG_FILE_EXTENSION:@nacos.config.file-extension@}
+        preference: ${NACOS_CONFIG_PREFERENCE:@nacos.config.preference@}
 
 mybatis-plus:
   configuration:
@@ -95,19 +95,19 @@ dubbo:
     port: -1
   consumer:
     retries: 0
-    check: @dubbo.consumer.check@
+    check: ${DUBBO_CONSUMER_CHECK:@dubbo.consumer.check@}
     timeout: 5000
   provider:
     delay: -1
     timeout: 10000
   registry:
-    address: nacos://@nacos.config.server-addr@
+    address: nacos://${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
     register-mode: interface
-    group: @nacos.discovery.group@
-    username: @nacos.discovery.username@
-    password: @nacos.discovery.password@
+    group: ${NACOS_DISCOVERY_GROUP:${NACOS_CONFIG_GROUP:@nacos.discovery.group@}}
+    username: ${NACOS_USERNAME:@nacos.discovery.username@}
+    password: ${NACOS_PASSWORD:@nacos.discovery.password@}
     parameters:
-      namespace: @dubbo.registry.namespace@
+      namespace: ${DUBBO_REGISTRY_NAMESPACE:${NACOS_DISCOVERY_NAMESPACE:${NACOS_NAMESPACE:@dubbo.registry.namespace@}}}
 
 lucky:
   im:

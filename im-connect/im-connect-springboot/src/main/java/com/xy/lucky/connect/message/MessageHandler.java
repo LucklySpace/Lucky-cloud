@@ -37,7 +37,7 @@ public class MessageHandler {
 
     /** 下行消息处理入口，由 {@code RabbitMQService} 的监听器直接调用。 */
     public void handleMessage(String body) {
-        if (StringUtils.isBlank(body) || body.trim().isEmpty()) {
+        if (StringUtils.isBlank(body)) {
             log.warn("收到空消息体，忽略处理");
             return;
         }

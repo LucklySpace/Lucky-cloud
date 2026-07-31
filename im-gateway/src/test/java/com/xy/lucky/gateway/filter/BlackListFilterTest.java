@@ -139,4 +139,21 @@ class BlackListFilterTest {
         verify(fixture.values(), never()).increment(VIOLATION_KEY);
         verify(fixture.values(), never()).set(eq(BAN_KEY), anyString(), any(Duration.class));
     }
+
+    @Test
+    void allowsGatewaySwaggerDocsWithoutIpRateLimit() {
+        RedisFixture fixture = redisFixture();
+        GatewayFilterChain chain = mock(GatewayFilterChain.class);
+        when(chain.filter(any())).thenReturn(Mono.empty());
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+                .get("/system/v3/api-docs?group=default")
+                .remoteAddress(new InetSocketAddress(IP, 12345))
+                .build());
+
+        new BlackListFilter(properties(20, 5), fixture.redis()).filter(exchange, chain).block();
+
+        verify(chain).filter(any());
+        verify(fixture.redis(), never()).hasKey(anyString());
+        verify(fixture.values(), never()).increment(anyString());
+    }
 }

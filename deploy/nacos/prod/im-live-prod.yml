@@ -20,7 +20,7 @@ spring:
   rabbitmq:
     host: rabbitmq-cluster
     port: 5672
-    username: ${RABBITMQ_USER:}
+    username: ${RABBITMQ_USERNAME:}
     password: ${RABBITMQ_PASS:}
     virtualHost: /
     publisher-returns: true

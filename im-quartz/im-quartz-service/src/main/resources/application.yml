@@ -12,39 +12,42 @@ management:
       probes:
         enabled: true
 
+logging:
+  config: classpath:logback-plus.xml
+
 spring:
   application:
     name: im-quartz
   profiles:
-    active: @app.profiles.active@
+    active: ${SPRING_PROFILES_ACTIVE:${APP_PROFILES_ACTIVE:@app.profiles.active@}}
   config:
     import:
       - optional:nacos:${spring.application.name}-${spring.profiles.active}.yml
   cloud:
     nacos:
       discovery:
-        server-addr: @nacos.config.server-addr@
-        username: @nacos.discovery.username@
-        password: @nacos.discovery.password@
-        namespace: @nacos.discovery.namespace@
-        group: @nacos.discovery.group@
+        server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+        username: ${NACOS_USERNAME:@nacos.discovery.username@}
+        password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+        namespace: ${NACOS_DISCOVERY_NAMESPACE:${NACOS_NAMESPACE:@nacos.discovery.namespace@}}
+        group: ${NACOS_DISCOVERY_GROUP:${NACOS_CONFIG_GROUP:@nacos.discovery.group@}}
         metadata:
           gray-version: ${LUCKY_GRAY_VERSION:}
       config:
         enabled: true
         import-check:
           enabled: false
-        server-addr: @nacos.config.server-addr@
-        namespace: @nacos.config.namespace@
-        group: @nacos.config.group@
-        file-extension: @nacos.config.file-extension@
-        preference: @nacos.config.preference@
+        server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+        namespace: ${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@nacos.config.namespace@}}
+        group: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
+        file-extension: ${NACOS_CONFIG_FILE_EXTENSION:@nacos.config.file-extension@}
+        preference: ${NACOS_CONFIG_PREFERENCE:@nacos.config.preference@}
   # 调度元数据(管理库 im-system:Quartz QRTZ_ 集群表 + 任务/日志表;DDL 见 deploy/sql/40-scheduler.sql)
   datasource:
     driver-class-name: org.postgresql.Driver
     url: ${IM_SYSTEM_DB_URL:jdbc:postgresql://127.0.0.1:5432/im-system}
-    username: ${DB_USERNAME:lucky}
-    password: ${DB_PASSWORD:lucky}
+    username: ${IM_QUARTZ_DB_USERNAME:${DB_USERNAME:lucky}}
+    password: ${IM_QUARTZ_DB_PASSWORD:${DB_PASSWORD:lucky}}
   jpa:
     open-in-view: false
     hibernate:
@@ -85,10 +88,10 @@ dubbo:
     delay: -1
     timeout: 10000
   registry:
-    address: nacos://@nacos.config.server-addr@
+    address: nacos://${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
     register-mode: interface
-    group: @nacos.discovery.group@
-    username: @nacos.discovery.username@
-    password: @nacos.discovery.password@
+    group: ${NACOS_DISCOVERY_GROUP:${NACOS_CONFIG_GROUP:@nacos.discovery.group@}}
+    username: ${NACOS_USERNAME:@nacos.discovery.username@}
+    password: ${NACOS_PASSWORD:@nacos.discovery.password@}
     parameters:
-      namespace: @dubbo.registry.namespace@
+      namespace: ${DUBBO_REGISTRY_NAMESPACE:${NACOS_DISCOVERY_NAMESPACE:${NACOS_NAMESPACE:@dubbo.registry.namespace@}}}

@@ -3,16 +3,16 @@ spring:
     location: classpath:banner.txt
   threads:
     virtual:
-      enabled: true
+      enabled: false
   data:
     redis:
       redisson:
-        address: redis://127.0.0.1:6379
-      host: 127.0.0.1
-      port: 6379
+        address: redis://${REDIS_HOST:127.0.0.1}:${REDIS_PORT:6379}
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:lucky}
       database: 0
-      timeout: 1800000
+      timeout: ${REDIS_TIMEOUT:3000}
 
   cloud:
     gateway:
@@ -23,7 +23,7 @@ spring:
             compression: true
           discovery:
             locator:
-              enabled: true
+              enabled: false
               lower-case-service-id: true
 
 
@@ -34,31 +34,76 @@ knife4j:
       enable: true
       username: lucky
       password: lucky
+    strategy: manual
     routes:
-      - name: Chat
-        url: /chat/v3/api-docs?group=default
-        service-name: chat
+      - name: Connect
+        url: /im/v3/api-docs?group=default
+        service-name: im-connect
+        context-path: /im
+      - name: Live
+        url: /live/v3/api-docs?group=default
+        service-name: im-live
+        context-path: /live
+      - name: Message
+        url: /message/v3/api-docs?group=default
+        service-name: im-message
+        context-path: /message
+      - name: Translation
+        url: /translation/v3/api-docs?group=default
+        service-name: im-translation
+        context-path: /translation
+      - name: Business
+        url: /business/v3/api-docs?group=default
+        service-name: im-business
+        context-path: /business
       - name: Database
         url: /database/v3/api-docs?group=default
-        service-name: database
+        service-name: im-database
+        context-path: /database
       - name: Auth
         url: /auth/v3/api-docs?group=default
-        service-name: auth
+        service-name: im-auth
+        context-path: /auth
+      - name: System
+        url: /system/v3/api-docs?group=default
+        service-name: im-system
+        context-path: /system
+      - name: Push
+        url: /push/v3/api-docs?group=default
+        service-name: im-push
+        context-path: /push
+      - name: Analysis
+        url: /analysis/v3/api-docs?group=default
+        service-name: im-analysis
+        context-path: /analysis
+      - name: AI
+        url: /ai/v3/api-docs?group=default
+        service-name: im-ai
+        context-path: /ai
       - name: Lbs
         url: /lbs/v3/api-docs?group=default
-        service-name: lbs
+        service-name: im-lbs
+        context-path: /lbs
       - name: Logging
         url: /log/v3/api-docs?group=default
-        service-name: logging
+        service-name: im-logging
+        context-path: /log
       - name: Platform
         url: /plat/v3/api-docs?group=default
-        service-name: platform
+        service-name: im-platform
+        context-path: /plat
       - name: Leaf
         url: /gen/v3/api-docs?group=default
-        service-name: leaf
+        service-name: im-leaf
+        context-path: /gen
       - name: Oss
         url: /oss/v3/api-docs?group=default
-        service-name: oss
+        service-name: im-oss
+        context-path: /oss
+      - name: Quartz
+        url: /quartz/v3/api-docs?group=default
+        service-name: im-quartz
+        context-path: /quartz
 
 lucky:
   im:
@@ -71,8 +116,17 @@ lucky:
         ignore:
           - '/auth/**'
           - '/im/**'
+          - '/live/**'
           - '/actuator/**'
+          - '/doc.html'
+          - '/favicon.ico'
+          - '/webjars/**'
+          - '/swagger-resources/**'
+          - '/swagger-ui.html'
+          - '/v3/api-docs'
           - '/v3/api-docs/**'
+          - '/*/v3/api-docs'
+          - '/*/v3/api-docs/**'
           - '/swagger-ui/**'
         auth:
           enabled: true
@@ -90,7 +144,7 @@ lucky:
           enabled: false
       route-cache:
         cache-key: routes
-        data-id: ${spring.config.location}
+        data-id: gateway-routes-web.yml
         group: ${spring.cloud.nacos.config.group}
         timeout-ms: 5000
 logging:

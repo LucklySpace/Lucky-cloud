@@ -556,7 +556,7 @@ class DefaultMessageLifecycleOrchestratorTest {
         // syncProperties 默认关
 
         ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
-                List.of("1"), 9L, 1000, new com.fasterxml.jackson.databind.util.RawValue("{}"));
+                List.of("1"), java.util.Map.of(), "9001", 1000, new com.fasterxml.jackson.databind.util.RawValue("{\"m\":1}"));
 
         verify(deviceSyncStore, never()).storeBatch(any());
     }
@@ -571,7 +571,7 @@ class DefaultMessageLifecycleOrchestratorTest {
         ReflectionTestUtils.setField(orchestrator, "syncProperties", props);
 
         ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
-                List.of("1", "2"), 9L, 1000, new com.fasterxml.jackson.databind.util.RawValue("{}"));
+                List.of("1", "2"), java.util.Map.of(), "9001", 1000, new com.fasterxml.jackson.databind.util.RawValue("{\"m\":1}"));
 
         var captor = ArgumentCaptor.forClass(List.class);
         verify(deviceSyncStore).storeBatch(captor.capture());
@@ -598,11 +598,36 @@ class DefaultMessageLifecycleOrchestratorTest {
         ReflectionTestUtils.setField(orchestrator, "syncProperties", props);
 
         ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
-                List.of("1"), 9L, 1000, new com.fasterxml.jackson.databind.util.RawValue("{}"));
+                List.of("1"), java.util.Map.of(), "9001", 1000, new com.fasterxml.jackson.databind.util.RawValue("{\"m\":1}"));
 
         var captor = ArgumentCaptor.forClass(List.class);
         verify(deviceSyncStore).storeBatch(captor.capture());
         assertThat(captor.getValue()).hasSize(1);
+    }
+
+    @Test
+    void fanOutSkipsOnlineSlotsAndQueuesOnlyOfflineOnes() {
+        var deviceSyncStore = org.mockito.Mockito.mock(
+                com.xy.lucky.message.message.offline.DeviceSyncStore.class);
+        var props = new com.xy.lucky.message.config.MessageSyncProperties();
+        props.getPerDevice().setEnabled(true);
+        // 用户 "1" 有 MOBILE+DESKTOP，其中 MOBILE 此刻在线 → 只给离线的 DESKTOP 入队（在线槽已实时推达，不重复入队）
+        when(deviceSyncStore.knownSlots("1")).thenReturn(java.util.EnumSet.of(
+                com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.MOBILE,
+                com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.DESKTOP));
+        ReflectionTestUtils.setField(orchestrator, "deviceSyncStore", deviceSyncStore);
+        ReflectionTestUtils.setField(orchestrator, "syncProperties", props);
+
+        ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
+                List.of("1"),
+                java.util.Map.of("1", java.util.Set.of(com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.MOBILE)),
+                "9001", 1000, new com.fasterxml.jackson.databind.util.RawValue("{\"m\":1}"));
+
+        var captor = ArgumentCaptor.forClass(List.class);
+        verify(deviceSyncStore).storeBatch(captor.capture());
+        assertThat(captor.getValue()).hasSize(1);
+        var item = (com.xy.lucky.message.message.offline.DeviceSyncStore.DeviceSyncItem) captor.getValue().getFirst();
+        assertThat(item.group()).isEqualTo(com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.DESKTOP);
     }
 
     @Test
@@ -651,7 +676,7 @@ class DefaultMessageLifecycleOrchestratorTest {
 
             // 2) 离线时发一条 → 精确扇出：只落 MOBILE 队列，且 payload 烘入 targetDeviceGroup
             ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
-                    List.of(userId), 9001L, 1000, new com.fasterxml.jackson.databind.util.RawValue("{\"m\":1}"));
+                    List.of(userId), java.util.Map.of(), "9001", 1000, new com.fasterxml.jackson.databind.util.RawValue("{\"m\":1}"));
 
             var mobileQueue = deviceSyncStore.pull(userId, mobile, 10);
             assertThat(mobileQueue).hasSize(1);

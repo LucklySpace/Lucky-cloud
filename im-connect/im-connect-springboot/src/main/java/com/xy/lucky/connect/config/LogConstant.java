@@ -3,7 +3,7 @@ package com.xy.lucky.connect.config;
 /**
  * 日志主题常量定义
  * 用于分类记录不同模块的日志
- * 对应日志文件配置：logback.xml
+ * 对应日志文件配置：logback-plus.xml
  *
  * @author Lucky
  */

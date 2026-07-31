@@ -2,6 +2,10 @@ server:
   http2:
     enabled: true
   port: ${SERVER_PORT:@im-gateway-ws.server.port@}
+  netty:
+    # 建连+首请求(WS 升级)超时，回收半开连接、抵御 slowloris；
+    # ⚠️ 刻意不设 idle-timeout：WS 长连接大部分时间空闲(仅心跳)，设了会误杀活跃连接。
+    connection-timeout: 30s
 
 spring:
   application:
@@ -14,6 +18,16 @@ spring:
       - optional:nacos:${spring.application.name}-${spring.profiles.active}.yml
       - optional:nacos:im-lazy-init-config.yml
   cloud: # nacos
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            pool:
+              # ⚠️ WS 网关严禁用 fixed 池：每个客户端 WS 需一条独立的上游连接，
+              #    定长上限会把并发 WS 卡死在池容量→直接击穿百万连接。弹性池按需增长。
+              type: elastic
+            websocket:
+              max-frame-payload-length: 65536   # WS 单帧上限 64KB，防超大帧打爆直接内存
     sentinel:
       eager: true
       transport:
@@ -22,40 +36,40 @@ spring:
       datasource:
         gw-flow:
           nacos:
-            server-addr: @nacos.config.server-addr@
-            username: @nacos.discovery.username@
-            password: @nacos.discovery.password@
-            namespace: @nacos.config.namespace@
-            group-id: @nacos.config.group@
+            server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+            username: ${NACOS_USERNAME:@nacos.discovery.username@}
+            password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+            namespace: ${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@nacos.config.namespace@}}
+            group-id: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
             data-id: ${spring.application.name}-gw-flow-rules
             data-type: json
             rule-type: gw-flow
         degrade:
           nacos:
-            server-addr: @nacos.config.server-addr@
-            username: @nacos.discovery.username@
-            password: @nacos.discovery.password@
-            namespace: @nacos.config.namespace@
-            group-id: @nacos.config.group@
+            server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+            username: ${NACOS_USERNAME:@nacos.discovery.username@}
+            password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+            namespace: ${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@nacos.config.namespace@}}
+            group-id: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
             data-id: ${spring.application.name}-degrade-rules
             data-type: json
             rule-type: degrade
     nacos:
       discovery: # 服务注册发现
-        server-addr: @nacos.config.server-addr@
-        username: @nacos.discovery.username@
-        password: @nacos.discovery.password@
-        namespace: @nacos.discovery.namespace@
-        group: @nacos.discovery.group@
+        server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+        username: ${NACOS_USERNAME:@nacos.discovery.username@}
+        password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+        namespace: ${NACOS_DISCOVERY_NAMESPACE:${NACOS_NAMESPACE:@nacos.discovery.namespace@}}
+        group: ${NACOS_DISCOVERY_GROUP:${NACOS_CONFIG_GROUP:@nacos.discovery.group@}}
       config: # 配置中心
         enabled: true
         import-check:
           enabled: false
-        server-addr: @nacos.config.server-addr@
-        namespace: @nacos.config.namespace@
-        group: @nacos.config.group@
-        file-extension: @nacos.config.file-extension@
-        preference: @nacos.config.preference@
+        server-addr: ${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+        namespace: ${NACOS_CONFIG_NAMESPACE:${NACOS_NAMESPACE:@nacos.config.namespace@}}
+        group: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
+        file-extension: ${NACOS_CONFIG_FILE_EXTENSION:@nacos.config.file-extension@}
+        preference: ${NACOS_CONFIG_PREFERENCE:@nacos.config.preference@}
 
 lucky:
   im:

@@ -5,8 +5,6 @@ import com.xy.lucky.rpc.api.database.user.ImUserDataDubboService;
 import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.stereotype.Repository;
 
-import java.util.List;
-
 /**
  * {@link UserProfileRepository} 的默认实现，委托 {@link ImUserDataDubboService}。
  */
@@ -19,11 +17,6 @@ public class UserProfileRepositoryImpl implements UserProfileRepository {
     @Override
     public ImUserDataPo findByUserId(Long userId) {
         return userDataDubboService.queryOne(userId);
-    }
-
-    @Override
-    public List<ImUserDataPo> findByUserIds(List<Long> userIds) {
-        return userDataDubboService.queryListByIds(userIds);
     }
 
     @Override

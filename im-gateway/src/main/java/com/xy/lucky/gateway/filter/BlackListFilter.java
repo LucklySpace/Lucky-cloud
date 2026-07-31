@@ -50,7 +50,7 @@ public class BlackListFilter implements GlobalFilter, Ordered {
         }
 
         String path = exchange.getRequest().getPath().value();
-        if (isIgnored(path)) {
+        if (isIgnored(path) || isSwaggerRequest(path)) {
             return chain.filter(exchange);
         }
 
@@ -147,5 +147,17 @@ public class BlackListFilter implements GlobalFilter, Ordered {
 
     private boolean isIgnored(String path) {
         return properties.getIgnore().stream().anyMatch(pattern -> PATH_MATCHER.match(pattern, path));
+    }
+
+    private boolean isSwaggerRequest(String path) {
+        return "/doc.html".equals(path)
+                || "/swagger-ui.html".equals(path)
+                || PATH_MATCHER.match("/swagger-ui/**", path)
+                || PATH_MATCHER.match("/webjars/**", path)
+                || PATH_MATCHER.match("/swagger-resources/**", path)
+                || "/v3/api-docs".equals(path)
+                || PATH_MATCHER.match("/v3/api-docs/**", path)
+                || PATH_MATCHER.match("/*/v3/api-docs", path)
+                || PATH_MATCHER.match("/*/v3/api-docs/**", path);
     }
 }

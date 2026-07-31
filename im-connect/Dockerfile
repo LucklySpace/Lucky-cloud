@@ -32,7 +32,7 @@ LABEL description="IM Connect"
 WORKDIR /app
 
 # 设置时区
-ENV TZ=Asia/Shanghai
+ENV TZ=Asia/Kuala_Lumpur
 RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
 # JVM 配置（可通过环境变量覆盖）
@@ -46,4 +46,4 @@ COPY im-connect-springboot/target/*.jar app.jar
 EXPOSE 19000 19001 19002
 
 # 运行应用程序
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar /app/app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]

@@ -1,18 +1,13 @@
 package com.xy.lucky.auth.security.config;
 
 import lombok.Data;
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.stereotype.Component;
 
 /**
- * 二维码生成配置
+ * 二维码生成默认参数（尺寸、纠错级别、格式、嵌入 Logo 等）。
  *
- * <p>通过配置文件前缀 {@code security.qrcode} 绑定，控制二维码的尺寸、纠错级别、
- * 格式及嵌入 Logo 等参数。
+ * <p>由 {@link com.xy.lucky.auth.utils.QRCodeUtil} 直接实例化使用，各字段即为默认值。
  */
 @Data
-@Component
-@ConfigurationProperties(prefix = "lucky.im.security.qrcode")
 public class QRCodeProperties {
 
     /**

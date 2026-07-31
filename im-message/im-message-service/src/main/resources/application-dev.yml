@@ -35,15 +35,15 @@ spring:
   data:
     redis:
       redisson:
-        address: redis://127.0.0.1:6379
+        address: redis://${REDIS_HOST:127.0.0.1}:${REDIS_PORT:6379}
       #      redisson:
 #        address: redisson-single.yml
-      host: localhost
-      port: 6379
-      password:
-      username:
-      database: 0      # 数据库索引（默认为0）
-      timeout: 1800000 # 连接超时时间（毫秒）
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      username: ${REDIS_USERNAME:}
+      database: ${REDIS_DATABASE:0}      # 数据库索引（默认为0）
+      timeout: ${REDIS_TIMEOUT:1800000} # 连接超时时间（毫秒）
       lettuce:
         pool:
           max-active: 20  # 连接池最大连接数
@@ -51,10 +51,10 @@ spring:
           max-idle: 5     # 最大空闲连接数
           min-idle: 0     # 最小空闲连接数
   rabbitmq:
-    host: localhost
-    port: 5672
-    username: guest
-    password: guest
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
     virtualHost: /
     publisher-returns: true #设置publisher-returns消息成功则会向发布者发送成功，失败时不会将消息丢弃，而是返回给发布者，发布者根据需求处理
     publisher-confirm-type: correlated #开启发布确认模式，具体有三个值，具体的可以去百度

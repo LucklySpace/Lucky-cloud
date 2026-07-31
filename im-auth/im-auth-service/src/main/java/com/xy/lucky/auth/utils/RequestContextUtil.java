@@ -15,8 +15,6 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  */
 public final class RequestContextUtil {
 
-    private static final String HEADER_X_FORWARDED_FOR = "X-Forwarded-For";
-    private static final String HEADER_X_REAL_IP = "X-Real-IP";
     private static final String HEADER_DEVICE_ID = "X-Device-Id";
     private static final String HEADER_USER_AGENT = "User-Agent";
 

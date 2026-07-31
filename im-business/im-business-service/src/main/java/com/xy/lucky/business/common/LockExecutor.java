@@ -94,36 +94,6 @@ public class LockExecutor {
     }
 
     /**
-     * 在分布式锁保护下执行可能抛出异常的操作
-     *
-     * @param lockKey 锁的 key
-     * @param action  要执行的操作
-     * @param <T>     返回值类型
-     * @return 操作的返回值
-     */
-    public <T> T executeWithException(String lockKey, ThrowingSupplier<T> action) {
-        RLock lock = redissonClient.getLock(lockKey);
-        boolean acquired = false;
-        try {
-            acquired = lock.tryLock(DEFAULT_WAIT_TIME, DEFAULT_LEASE_TIME, TimeUnit.SECONDS);
-            if (!acquired) {
-                throw new MessageException(ResultCode.RELATION_BUSY, "操作繁忙，请稍后重试");
-            }
-            return action.get();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "操作被中断");
-        } catch (RuntimeException e) {
-            throw e;
-        } catch (Exception e) {
-            log.error("锁内业务执行失败: lockKey={}", lockKey, e);
-            throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "操作失败");
-        } finally {
-            safeUnlock(lock, acquired);
-        }
-    }
-
-    /**
      * 安全释放锁
      */
     private void safeUnlock(RLock lock, boolean acquired) {
@@ -134,13 +104,5 @@ public class LockExecutor {
                 log.warn("释放锁异常", e);
             }
         }
-    }
-
-    /**
-     * 可抛出异常的 Supplier
-     */
-    @FunctionalInterface
-    public interface ThrowingSupplier<T> {
-        T get() throws Exception;
     }
 }

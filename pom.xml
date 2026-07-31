@@ -21,6 +21,7 @@
         <module>im-lbs</module>
         <module>im-quartz</module>
         <module>im-push</module>
+        <module>im-translation</module>
         <module>im-message</module>
         <module>im-business</module>
         <module>im-system</module>
@@ -105,7 +106,14 @@
         <oshi.version>6.9.2</oshi.version>
 
         <!-- 分布式 / 缓存 -->
-        <redisson.version>3.43.0</redisson.version>
+        <!--
+          3.52.0：其 redisson-spring-boot-starter 依赖 redisson-spring-data-35，匹配 Spring Boot 3.5.x 的
+          spring-data-redis 3.5.x。3.43.0 带的是 redisson-spring-data-34(面向 SDR 3.4)，在 SDR 3.5 上会因
+          RedissonConnection 缺少新版 pExpire/expire 重写，令 DefaultedRedisConnection.pExpire 无限自递归→
+          StackOverflowError→Kafka 监听容器停摆→im-message 停止消费上行、消息发不出去。切勿升到带 -36 的版本
+          (面向 SDR 3.6)，会反向不匹配本项目的 SDR 3.5。
+        -->
+        <redisson.version>3.52.0</redisson.version>
 
         <!-- 代码生成 / 注解 -->
         <lombok.version>1.18.42</lombok.version>
@@ -859,6 +867,25 @@
             <dependency>
                 <groupId>com.xy.lucky</groupId>
                 <artifactId>im-push-service</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <!-- 消息翻译模块 -->
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-translation</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-translation-rpc-api</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-translation-service</artifactId>
                 <version>${revision}</version>
             </dependency>
 

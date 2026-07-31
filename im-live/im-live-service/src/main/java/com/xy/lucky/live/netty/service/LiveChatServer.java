@@ -13,6 +13,11 @@ import io.netty.channel.ChannelInitializer;
 import io.netty.channel.ChannelOption;
 import io.netty.channel.ChannelPipeline;
 import io.netty.channel.EventLoopGroup;
+import io.netty.channel.ServerChannel;
+import io.netty.channel.WriteBufferWaterMark;
+import io.netty.channel.epoll.Epoll;
+import io.netty.channel.epoll.EpollEventLoopGroup;
+import io.netty.channel.epoll.EpollServerSocketChannel;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.util.concurrent.DefaultThreadFactory;
 import io.netty.channel.socket.SocketChannel;
@@ -61,6 +66,10 @@ public class LiveChatServer implements ApplicationRunner {
     @Value("${lucky.im.live.netty.config.workThreadSize:0}")
     private Integer workThreadSize;
 
+    /** accept 队列长度：突发握手时过小会导致连接失败。最终生效值 = min(此值, 内核 somaxconn)。 */
+    @Value("${lucky.im.live.netty.config.so-backlog:8192}")
+    private Integer soBacklog;
+
     @Autowired
     private NacosRegistrationService nacosRegistrationService;
 
@@ -79,16 +88,27 @@ public class LiveChatServer implements ApplicationRunner {
     }
 
     public void start() {
-        bossGroup = new NioEventLoopGroup(bossThreadSize, new DefaultThreadFactory("im-live-boss"));
-        workerGroup = new NioEventLoopGroup(workThreadSize, new DefaultThreadFactory("im-live-worker"));
+        // Linux 且 native 库就绪时用 epoll transport（海量连接更省 CPU/内存），否则回退 NIO；-Dnetty.epoll.enable=false 可强制 NIO
+        boolean epoll = useEpoll();
+        bossGroup = epoll
+                ? new EpollEventLoopGroup(bossThreadSize, new DefaultThreadFactory("im-live-boss"))
+                : new NioEventLoopGroup(bossThreadSize, new DefaultThreadFactory("im-live-boss"));
+        workerGroup = epoll
+                ? new EpollEventLoopGroup(workThreadSize, new DefaultThreadFactory("im-live-worker"))
+                : new NioEventLoopGroup(workThreadSize, new DefaultThreadFactory("im-live-worker"));
+        Class<? extends ServerChannel> channelClass =
+                epoll ? EpollServerSocketChannel.class : NioServerSocketChannel.class;
 
         ServerBootstrap bootstrap = new ServerBootstrap();
         bootstrap.group(bossGroup, workerGroup)
-                .channel(NioServerSocketChannel.class)
+                .channel(channelClass)
                 // 信令帧小而频：关 Nagle 降延迟；保活兜底探测半开连接；backlog 抗突发握手
-                .option(ChannelOption.SO_BACKLOG, 1024)
+                .option(ChannelOption.SO_BACKLOG, soBacklog)
+                .option(ChannelOption.SO_REUSEADDR, true)  // 快速重启不被 TIME_WAIT 占端口
                 .childOption(ChannelOption.TCP_NODELAY, true)
                 .childOption(ChannelOption.SO_KEEPALIVE, true)
+                // 出站背压水位：慢消费者出站缓冲超高水位即 isWritable=false，避免无上限堆积 OOM
+                .childOption(ChannelOption.WRITE_BUFFER_WATER_MARK, new WriteBufferWaterMark(32 * 1024, 64 * 1024))
                 .childHandler(new ChannelInitializer<SocketChannel>() {
                     @Override
                     protected void initChannel(SocketChannel ch) {
@@ -113,7 +133,7 @@ public class LiveChatServer implements ApplicationRunner {
                 ChannelFuture future = bootstrap.bind(port).sync();
                 if (future.isSuccess()) {
                     boundPorts.add(port);
-                    log.info("im-live WebSocket 信令服务器已启动: port={}", port);
+                    log.info("im-live WebSocket 信令服务器已启动: port={}, transport={}", port, epoll ? "epoll" : "nio");
                 }
             } catch (Exception e) {
                 log.error("im-live WebSocket 端口绑定失败: port={}", port, e);
@@ -122,6 +142,13 @@ public class LiveChatServer implements ApplicationRunner {
 
         // 绑定成功后统一把 WS 端口注册到 Nacos，供网关 lb:ws://im-live 路由
         nacosRegistrationService.registerWebsocketPorts(boundPorts);
+    }
+
+    /** Linux 且 epoll native 库可用、且未被 -Dnetty.epoll.enable=false 显式关闭时启用 epoll。 */
+    private static boolean useEpoll() {
+        String os = System.getProperty("os.name", "").toLowerCase();
+        boolean disabled = "false".equalsIgnoreCase(System.getProperty("netty.epoll.enable"));
+        return os.contains("linux") && Epoll.isAvailable() && !disabled;
     }
 
     @PreDestroy

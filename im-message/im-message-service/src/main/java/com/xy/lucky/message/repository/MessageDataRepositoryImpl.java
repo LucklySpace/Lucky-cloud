@@ -40,22 +40,6 @@ public class MessageDataRepositoryImpl implements MessageDataRepository {
     private SendDedupStore sendDedupStore;
 
     @Override
-    public boolean createPrivateMessage(ImPrivateMessagePo po) {
-        if (!archiveProperties.isEnabled()) {
-            return true; // 关档：不写正文，视为成功让编排继续
-        }
-        return Boolean.TRUE.equals(privateMessageDubboService.create(po));
-    }
-
-    @Override
-    public boolean createPrivateMessageIgnoreDuplicateMessageId(ImPrivateMessagePo po) {
-        if (!archiveProperties.isEnabled()) {
-            return true; // 关档：不写正文（按 messageId 去重交客户端 upsert 兜底）
-        }
-        return Boolean.TRUE.equals(privateMessageDubboService.createIgnoreDuplicateMessageId(po));
-    }
-
-    @Override
     public boolean createGroupMessage(ImGroupMessagePo po) {
         if (!archiveProperties.isEnabled()) {
             return true; // 关档：不写正文，视为成功让编排继续
@@ -192,16 +176,6 @@ public class MessageDataRepositoryImpl implements MessageDataRepository {
     @Override
     public List<ImGroupMemberPo> listGroupMembers(Long groupId) {
         return groupMemberDubboService.queryList(groupId);
-    }
-
-    @Override
-    public ImChatPo findChat(Long userId, Long sessionId) {
-        return chatDubboService.queryOne(userId, sessionId);
-    }
-
-    @Override
-    public boolean createOrModifyChat(ImChatPo chatPo) {
-        return Boolean.TRUE.equals(chatDubboService.createOrModify(chatPo));
     }
 
     @Override

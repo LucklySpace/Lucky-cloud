@@ -899,7 +899,7 @@ public class CustomRateLimiter {
 
 ### 日志配置
 
-**日志位置**：`src/main/resources/logback.xml`
+**日志位置**：`src/main/resources/logback-plus.xml`
 
 **日志级别**：
 

@@ -1,0 +1,17 @@
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${IM_PLATFORM_DB_URL:jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${IM_CORE_DB_NAME:im-core}}
+    username: ${IM_PLATFORM_DB_USERNAME:${DB_USERNAME:lucky}}
+    password: ${IM_PLATFORM_DB_PASSWORD:${DB_PASSWORD:lucky}}
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:lucky}
+      database: ${REDIS_DATABASE:0}
+lucky:
+  im:
+    platform:
+      shortlink:
+        domain: ${IM_PLATFORM_SHORTLINK_DOMAIN:http://127.0.0.1:8090}

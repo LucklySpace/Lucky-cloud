@@ -1,0 +1,9 @@
+spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${IM_QUARTZ_DB_URL:${IM_SYSTEM_DB_URL:jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${IM_SYSTEM_DB_NAME:im-system}}}
+    username: ${IM_QUARTZ_DB_USERNAME:${DB_USERNAME:lucky}}
+    password: ${IM_QUARTZ_DB_PASSWORD:${DB_PASSWORD:lucky}}
+  quartz:
+    properties:
+      org.quartz.threadPool.threadCount: ${IM_QUARTZ_THREAD_COUNT:10}

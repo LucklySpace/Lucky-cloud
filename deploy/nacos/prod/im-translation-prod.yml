@@ -1,9 +1,9 @@
 spring:
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: ${IM_TRANSLATION_DATASOURCE_URL}
-    username: ${IM_TRANSLATION_DATASOURCE_USERNAME}
-    password: ${IM_TRANSLATION_DATASOURCE_PASSWORD}
+    url: ${IM_TRANSLATION_DB_URL:jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${IM_CORE_DB_NAME:im-core}}
+    username: ${IM_TRANSLATION_DB_USERNAME:${DB_USERNAME:}}
+    password: ${IM_TRANSLATION_DB_PASSWORD:${DB_PASSWORD:}}
     hikari:
       maximum-pool-size: ${IM_TRANSLATION_DB_POOL_MAX:30}
       minimum-idle: ${IM_TRANSLATION_DB_POOL_MIN:6}
@@ -39,8 +39,8 @@ lucky:
         model-name: ${IM_TRANSLATION_OPENAI_MODEL:}
       custom-http:
         enabled: ${IM_TRANSLATION_CUSTOM_HTTP_ENABLED:false}
-        endpoint: ${IM_TRANSLATION_CUSTOM_HTTP_ENDPOINT:}
+        endpoint: ${IM_TRANSLATION_CUSTOM_HTTP_ENDPOINT:http://${TRANSLATION_ADAPTER_HOST:127.0.0.1}:${TRANSLATION_ADAPTER_PORT:5100}/translate}
         api-key: ${IM_TRANSLATION_CUSTOM_HTTP_API_KEY:}
-        model-name: ${IM_TRANSLATION_CUSTOM_HTTP_MODEL:}
+        model-name: ${IM_TRANSLATION_CUSTOM_HTTP_MODEL:libretranslate-local}
         response-path: ${IM_TRANSLATION_CUSTOM_HTTP_RESPONSE_PATH:translatedText}
       adapters: {}

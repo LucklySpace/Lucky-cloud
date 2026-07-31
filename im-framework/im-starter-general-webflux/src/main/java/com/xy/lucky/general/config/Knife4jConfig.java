@@ -3,15 +3,24 @@ package com.xy.lucky.general.config;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.info.License;
+import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.media.StringSchema;
+import io.swagger.v3.oas.models.parameters.Parameter;
+import org.springdoc.core.customizers.OperationCustomizer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
+import java.util.List;
 
 @Configuration
 public class Knife4jConfig {
 
     @Value("${spring.application.name}")
     private String applicationName;
+
+    @Value("${lucky.im.openapi.default-version:v1}")
+    private String defaultApiVersion;
 
     @Bean
     public OpenAPI springShopOpenAPI() {
@@ -20,5 +29,34 @@ public class Knife4jConfig {
                         .description(applicationName + "接口文档")
                         .version("v1.0")
                         .license(new License().name("Apache 2.0").url("http://springdoc.org")));
+    }
+
+    @Bean
+    public OperationCustomizer apiVersionOperationCustomizer() {
+        return (operation, handlerMethod) -> {
+            List<Parameter> parameters = operation.getParameters();
+            if (parameters == null) {
+                return operation;
+            }
+            parameters.stream()
+                    .filter(parameter -> "version".equals(parameter.getName()) && "path".equals(parameter.getIn()))
+                    .forEach(this::fillDefaultApiVersion);
+            return operation;
+        };
+    }
+
+    private void fillDefaultApiVersion(Parameter parameter) {
+        parameter.setRequired(true);
+        parameter.setExample(defaultApiVersion);
+        if (parameter.getDescription() == null || parameter.getDescription().isBlank()) {
+            parameter.setDescription("接口版本");
+        }
+        Schema<?> schema = parameter.getSchema();
+        if (schema == null) {
+            schema = new StringSchema();
+            parameter.setSchema(schema);
+        }
+        schema.setDefault(defaultApiVersion);
+        schema.setExample(defaultApiVersion);
     }
 }

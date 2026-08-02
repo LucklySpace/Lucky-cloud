@@ -96,3 +96,19 @@ log.info("登录请求: event=auth.login action=login status=received account={}
 2. 异常处理器改成空壳继承共享基类，删掉重复的通用处理方法，只留模块专属。
 3. 业务关键节点/异常按第 2、3 节写 `event=` 结构化消息与正确级别。
 4. 不手写链路字段、不在 controller 手写进出日志。
+
+## 8. 分布式追踪（可选，默认关）
+
+现状：链路只有**自定义 traceId**（MDC + 日志 + `X-Trace-Id` 头 + Dubbo 透传），能 `grep` 串日志，但**没有 span 可视化**（跨服务调用图、各段耗时）。仅有 Prometheus 指标，无 tracing 后端。
+
+要补上分布式追踪，标准做法是引入 **Micrometer Tracing（OTel bridge）+ OTLP 导出**，接 Jaeger / Tempo / Zipkin。但**必须与既有 traceId 调和**，否则两套系统抢 `traceId`/`spanId` 这两个 MDC 键、日志与 trace 对不上：
+
+- **谁拥有 traceId（关键决策）**：Micrometer/OTel 默认就用 `traceId`/`spanId` 这两个 MDC 键（与本项目一致）。启用追踪时，应让 **Micrometer 接管** traceId/spanId 生成（标准 W3C：128 位 trace / 64 位 span），现有 `TraceIdFilter`/`TraceWebFilter` **退化为只补 `requestId`/`userId`/`grayTag`、不再自己生成 traceId**。这样日志里的 traceId 就是 OTel 的 traceId——grep 与可视化用同一个 ID。
+- **透传**：从自定义 `X-Trace-Id` 迁到 W3C `traceparent`；Dubbo 侧 `im-starter-dubbo` 的 `TraceContextFilter` 需换成 OTel 的 Dubbo instrumentation，或改为透传 `traceparent`。
+
+采用步骤（建议先在 2 个服务做 PoC + 联调验证 span 导出/跨服务串联/Dubbo 透传，再全量）：
+1. 依赖：`io.micrometer:micrometer-tracing-bridge-otel` + `io.opentelemetry:opentelemetry-exporter-otlp`。
+2. 配置：`management.tracing.sampling.probability`（生产建议 0.05~0.1）+ `management.otlp.tracing.endpoint`（指向 collector）。
+3. 代码：按上文让 `TraceIdFilter`/`TraceWebFilter` 让出 traceId 生成、只补业务字段。
+
+**默认关**：不加上述依赖即零变化，现有自定义 traceId 链路照常。这是一次**跨全部服务**的改动，必须在可运行环境实测（span 是否导出、跨服务是否串成一条 trace、Dubbo 是否透传），不宜一次盲铺——故本仓当前只落地"就绪方案"，启用作为独立事项推进。

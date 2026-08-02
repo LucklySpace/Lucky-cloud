@@ -1,5 +1,7 @@
 package com.xy.lucky.utils.image;
 
+import lombok.extern.slf4j.Slf4j;
+
 import javax.imageio.ImageIO;
 import java.awt.*;
 import java.awt.geom.AffineTransform;
@@ -19,6 +21,7 @@ import java.util.List;
  * 参考文章 url: https://blog.csdn.net/weixin_41712724/article/details/103706259
  * 群头像生成工具类
  */
+@Slf4j
 public class GroupHeadImageUtils {
     private static final int MAX_REMOTE_IMAGE_BYTES = 10 * 1024 * 1024;
     private static final int CONNECT_TIMEOUT_MS = 3000;
@@ -147,7 +150,7 @@ public class GroupHeadImageUtils {
                 ImageIO.write(outImage, "png", tempFile);
             }
         } catch (IOException e) {
-            e.printStackTrace();
+            log.warn("群头像临时文件写入失败: {}", e.getMessage(), e);
         }
         return tempFile;
     }
@@ -237,12 +240,12 @@ public class GroupHeadImageUtils {
                 if (file.exists()) {
                     file.delete();
                     if (!file.createNewFile()) {
-                        System.out.println("创建失败！");
+                        log.warn("群头像目标文件创建失败: path={}", file.getPath());
                     }
                 }
             }
         } catch (IOException e) {
-            e.printStackTrace();
+            log.warn("群头像目录/文件准备失败: {}", e.getMessage(), e);
         }
 
         //将图片写到文件

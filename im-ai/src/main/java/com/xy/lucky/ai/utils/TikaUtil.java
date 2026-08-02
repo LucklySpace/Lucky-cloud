@@ -2,6 +2,7 @@ package com.xy.lucky.ai.utils;
 
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.parser.AutoDetectParser;
 import org.apache.tika.parser.ParseContext;
@@ -13,6 +14,7 @@ import org.springframework.web.multipart.MultipartFile;
 /**
  * 文件内容提取工具
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class TikaUtil {
@@ -31,7 +33,7 @@ public class TikaUtil {
             // 获取文本
             return bodyContentHandler.toString();
         } catch (Exception e) {
-            e.printStackTrace();
+            log.warn("文件文本提取失败: {}", e.getMessage(), e);
             return null;
         }
     }

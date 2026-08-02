@@ -4,6 +4,7 @@ import com.esotericsoftware.kryo.Kryo;
 import com.esotericsoftware.kryo.io.Input;
 import com.esotericsoftware.kryo.io.Output;
 import org.objenesis.strategy.StdInstantiatorStrategy;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.Message;
 
@@ -14,6 +15,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
+@Slf4j
 public class InFileChatMemory implements ChatMemory {
 
     private static final Kryo kryo = new Kryo();
@@ -87,7 +89,7 @@ public class InFileChatMemory implements ChatMemory {
             try (Input input = new Input(new FileInputStream(file))) {
                 messages = kryo.readObject(input, ArrayList.class);  // 反序列化，从文件中读取对象
             } catch (IOException e) {
-                e.printStackTrace();
+                log.warn("会话记忆读取失败 conversationId={}: {}", conversationId, e.getMessage(), e);
             }
         }
         return messages;
@@ -101,7 +103,7 @@ public class InFileChatMemory implements ChatMemory {
         try (Output output = new Output(new FileOutputStream(file))) {
             kryo.writeObject(output, messages);  // 把 messages 对象序列化成二进制数据，并写入到 output 中，以便后续可以保存或传输
         } catch (IOException e) {
-            e.printStackTrace();
+            log.warn("会话记忆保存失败 conversationId={}: {}", conversationId, e.getMessage(), e);
         }
     }
 }

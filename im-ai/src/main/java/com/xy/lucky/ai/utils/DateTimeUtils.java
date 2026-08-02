@@ -1,6 +1,7 @@
 package com.xy.lucky.ai.utils;
 
 
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.time.DateUtils;
 
@@ -22,6 +23,7 @@ import java.util.GregorianCalendar;
  *
  * @version 1.0
  */
+@Slf4j
 public class DateTimeUtils extends DateUtils {
 
     public static final String FULL_DATE_FORMAT = "yyyy-MM-dd HH:mm:ss";
@@ -93,7 +95,7 @@ public class DateTimeUtils extends DateUtils {
             try {
                 date = sdf.parse(xDate);
             } catch (ParseException e) {
-                e.printStackTrace();
+                log.warn("日期时间处理失败: {}", e.getMessage());
                 return null;
             }
             return date;
@@ -121,7 +123,8 @@ public class DateTimeUtils extends DateUtils {
             sdf.parse(xDate);
             return false;
         } catch (ParseException e) {
-            e.printStackTrace();
+            // 校验用途:解析失败即"非日期",属正常控制流,debug 记录即可
+            log.debug("日期格式校验未通过,视为非日期: date={} format={}", xDate, format);
             return true;
         }
     }
@@ -264,7 +267,7 @@ public class DateTimeUtils extends DateUtils {
             date = sdf.parse(time);
             return (date.getTime() / 1000);
         } catch (ParseException e) {
-            e.printStackTrace();
+            log.warn("日期时间处理失败: {}", e.getMessage());
         }
         return null;
     }
@@ -325,7 +328,7 @@ public class DateTimeUtils extends DateUtils {
             date = sdf.parse(time);
             return date.getTime();
         } catch (ParseException e) {
-            e.printStackTrace();
+            log.warn("日期时间处理失败: {}", e.getMessage());
         }
         return null;
     }
@@ -411,7 +414,7 @@ public class DateTimeUtils extends DateUtils {
             // 方法一
             tsStr = dateFormat.format(ts);
         } catch (Exception e) {
-            e.printStackTrace();
+            log.warn("日期时间处理失败: {}", e.getMessage());
         }
         return tsStr;
     }
@@ -734,7 +737,7 @@ public class DateTimeUtils extends DateUtils {
                 flag = false;
             }
         } catch (ParseException e) {
-            e.printStackTrace();
+            log.warn("日期时间处理失败: {}", e.getMessage());
         }
         return flag;
     }

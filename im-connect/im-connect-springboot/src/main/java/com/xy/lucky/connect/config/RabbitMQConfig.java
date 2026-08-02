@@ -96,16 +96,19 @@ public class RabbitMQConfig {
 
         template.setConfirmCallback((correlationData, ack, cause) -> {
             if (!ack) {
-                log.warn("RabbitMQ 消息发送失败: correlationData={}, cause={}", correlationData, cause);
+                log.warn("RabbitMQ 发布未确认: event=mq.publish action=confirm transport=rabbitmq status=failed corrId={} reason={}",
+                        correlationData != null ? correlationData.getId() : null, cause);
             }
         });
 
         template.setReturnsCallback(returned -> log.warn(
-                "RabbitMQ 消息返回: message={}, replyCode={}, replyText={}, exchange={}, routingKey={}",
-                returned.getMessage(), returned.getReplyCode(), returned.getReplyText(),
-                returned.getExchange(), returned.getRoutingKey()));
+                "RabbitMQ 消息不可路由: event=mq.publish action=return transport=rabbitmq status=failed replyCode={} replyText={} exchange={} routingKey={} payloadSize={}",
+                returned.getReplyCode(), returned.getReplyText(),
+                returned.getExchange(), returned.getRoutingKey(),
+                returned.getMessage() != null && returned.getMessage().getBody() != null
+                        ? returned.getMessage().getBody().length : 0));
 
-        log.info("RabbitTemplate 配置完成");
+        log.info("RabbitTemplate 配置完成: event=mq.template action=init transport=rabbitmq status=ready mandatory=true");
         return template;
     }
 
@@ -128,7 +131,7 @@ public class RabbitMQConfig {
         factory.setAcknowledgeMode(AcknowledgeMode.MANUAL);
         factory.setAutoStartup(listenerAutoStartup);
 
-        log.info("RabbitListener 容器工厂配置完成: autoStartup={}, concurrent={}, max={}, prefetch={}",
+        log.info("RabbitListener 容器工厂配置完成: event=mq.listener action=init transport=rabbitmq status=ready autoStartup={} concurrent={} max={} prefetch={}",
                 listenerAutoStartup, concurrent, max, prefetch);
         return factory;
     }
@@ -142,7 +145,8 @@ public class RabbitMQConfig {
                 .directExchange(exchangeName)
                 .durable(true)
                 .build();
-        log.info("声明交换机: {}", exchangeName);
+        log.info("声明交换机: event=mq.topology action=declare-exchange transport=rabbitmq status=ready exchange={}",
+                exchangeName);
         return exchange;
     }
 
@@ -152,7 +156,7 @@ public class RabbitMQConfig {
     @Bean
     public Queue imConnectQueue() {
         if (!StringUtils.hasText(brokerId)) {
-            log.warn("brokerId 为空，无法创建队列");
+            log.warn("声明队列跳过: event=mq.topology action=declare-queue transport=rabbitmq status=skipped reason=empty_broker_id");
             return null;
         }
 
@@ -165,7 +169,8 @@ public class RabbitMQConfig {
                 .durable(brokerId)
                 .withArgument("x-expires", queueExpiresMs)
                 .build();
-        log.info("声明队列: {}, x-expires={}ms", brokerId, queueExpiresMs);
+        log.info("声明队列: event=mq.topology action=declare-queue transport=rabbitmq status=ready queue={} expiresMs={}",
+                brokerId, queueExpiresMs);
         return queue;
     }
 
@@ -182,7 +187,7 @@ public class RabbitMQConfig {
                 .bind(imConnectQueue)
                 .to(imServerExchange)
                 .with(brokerId);
-        log.info("绑定队列到交换机: queue={}, exchange={}, routingKey={}",
+        log.info("绑定队列到交换机: event=mq.topology action=bind transport=rabbitmq status=ready queue={} exchange={} routingKey={}",
                 brokerId, imServerExchange.getName(), brokerId);
         return binding;
     }
@@ -198,7 +203,8 @@ public class RabbitMQConfig {
     @Bean
     public Queue errorQueue() {
         Queue queue = QueueBuilder.durable(errorQueueName).build();
-        log.info("声明错误队列: {}", errorQueueName);
+        log.info("声明错误队列: event=mq.topology action=declare-error-queue transport=rabbitmq status=ready queue={}",
+                errorQueueName);
         return queue;
     }
 
@@ -212,7 +218,7 @@ public class RabbitMQConfig {
                 .bind(errorQueue)
                 .to(imServerExchange)
                 .with(errorQueueName);
-        log.info("绑定错误队列到交换机: queue={}, exchange={}, routingKey={}",
+        log.info("绑定错误队列到交换机: event=mq.topology action=bind-error transport=rabbitmq status=ready queue={} exchange={} routingKey={}",
                 errorQueueName, imServerExchange.getName(), errorQueueName);
         return binding;
     }

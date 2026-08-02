@@ -124,7 +124,7 @@ public class TraceIdFilter implements Filter {
             long costMs = (System.nanoTime() - start) / 1_000_000L;
             int status = resp.getStatus();
             if (shouldLog(status, costMs)) {
-                log.info("接口请求完成: method={}, uri={}, status={}, costMs={}, clientIp={}, userAgent={}, traceId={}, spanId={}, requestId={}, userId={}",
+                log.info("接口请求完成: event=http.request action=complete method={} path={} status={} costMs={} clientIp={} userAgent={} traceId={} spanId={} requestId={} userId={}",
                         req.getMethod(),
                         req.getRequestURI(),
                         status,
@@ -171,7 +171,7 @@ public class TraceIdFilter implements Filter {
     }
 
     private String newId() {
-        return Long.toHexString(ThreadLocalRandom.current().nextLong()) + Long.toHexString(System.nanoTime());
+        return TraceContext.newId();
     }
 
     private String resolveClientIp(HttpServletRequest request) {

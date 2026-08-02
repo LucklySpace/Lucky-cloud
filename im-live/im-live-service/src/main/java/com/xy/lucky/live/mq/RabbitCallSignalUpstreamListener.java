@@ -23,7 +23,8 @@ public class RabbitCallSignalUpstreamListener {
         try {
             delegate.handle(body);
         } catch (Exception e) {
-            log.error("处理上行呼叫信令失败(丢弃): body={}, err={}", body, e.getMessage(), e);
+            log.error("处理 RabbitMQ 上行呼叫信令失败: event=call.signal action=consume transport=rabbitmq status=failed messageId={} payloadSize={} reason={}",
+                    amqpMessage.getMessageProperties().getMessageId(), payloadSize(body), e.getMessage(), e);
         } finally {
             ack(amqpMessage, channel);
         }
@@ -36,7 +37,12 @@ public class RabbitCallSignalUpstreamListener {
                 channel.basicAck(tag, false);
             }
         } catch (Exception e) {
-            log.warn("上行呼叫信令 ack 失败: err={}", e.getMessage());
+            log.warn("上行呼叫信令 ack 失败: event=call.signal action=ack transport=rabbitmq status=failed messageId={} reason={}",
+                    amqpMessage.getMessageProperties().getMessageId(), e.getMessage(), e);
         }
+    }
+
+    private int payloadSize(String payload) {
+        return payload == null ? 0 : payload.length();
     }
 }

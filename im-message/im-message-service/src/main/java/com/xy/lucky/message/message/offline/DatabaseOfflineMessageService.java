@@ -201,10 +201,12 @@ public class DatabaseOfflineMessageService implements OfflineMessageService {
         try {
             Boolean acknowledged = offlineMessageDubboService.ackByIds(targetUserId, ids, lockToken);
             if (!Boolean.TRUE.equals(acknowledged)) {
-                log.warn("离线消息 claim 释放失败: userId={}, ids={}", userId, ids);
+                log.warn("离线消息 claim 释放失败: event=offline.claim action=ack status=failed userId={} count={}",
+                        userId, ids.size());
             }
         } catch (Exception e) {
-            log.error("离线消息 claim 释放异常: userId={}, ids={}", userId, ids, e);
+            log.error("离线消息 claim 释放异常: event=offline.claim action=ack status=failed userId={} count={} reason={}",
+                    userId, ids.size(), e.getMessage(), e);
         }
     }
 

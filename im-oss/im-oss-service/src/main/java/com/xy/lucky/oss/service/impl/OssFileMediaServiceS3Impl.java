@@ -1,5 +1,6 @@
 package com.xy.lucky.oss.service.impl;
 
+import com.xy.lucky.oss.client.ObjectUrlResolver;
 import com.xy.lucky.oss.client.OssProperties;
 import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.oss.domain.OssFileMediaInfo;
@@ -56,6 +57,8 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
     private OssUtils ossUtils;
     @Resource
     private OssProperties ossProperties;
+    @Resource
+    private ObjectUrlResolver objectUrlResolver;
     @Resource
     private OssFileImageRepository ossFileImageRepository;
     @Resource
@@ -378,7 +381,8 @@ public class OssFileMediaServiceS3Impl implements OssFileMediaService {
     }
 
     private String getFilePath(String bucket, String objectKey) {
-        return ossUtils.getPresignedUrl(bucket, objectKey, ossProperties.getPresignedUrlExpiry());
+        // 经 URL 解析器出地址:默认预签名;CDN 开启且桶命中 public 策略(如头像桶)→ 稳定 CDN URL
+        return objectUrlResolver.resolve(bucket, objectKey, ossProperties.getPresignedUrlExpiry());
     }
 
     /**

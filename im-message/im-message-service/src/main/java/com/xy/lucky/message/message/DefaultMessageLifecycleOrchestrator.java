@@ -170,7 +170,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
             scheduledExecutor.scheduleWithFixedDelay(this::recoverPendingOutbox,
                     2000L, recoveryInterval, TimeUnit.MILLISECONDS);
         }
-        log.info("消息生命周期编排器启动完成: workerSize={}, queueCapacity={}, maxRetry={}, retryDelayMs={}, retryWheelTickMs={}, retryWheelSlots={}",
+        log.info("消息生命周期编排器启动完成: event=message.dispatcher action=start status=success workerSize={} queueCapacity={} maxRetry={} retryDelayMs={} retryWheelTickMs={} retryWheelSlots={}",
                 size, capacity, maxRetry, retryDelayMs, retryWheelTickMs, retryWheelSlots);
     }
 
@@ -287,7 +287,8 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         }
         RoutingPlan plan = resolveRoutingPlan(List.of(userId));
         if (plan.onlineBrokerUsers.isEmpty()) {
-            log.debug("用户 {} 不在线，跳过实时控制消息推送: code={}", userId, code);
+            log.debug("实时控制消息推送跳过: event=message.realtime action=push status=skipped userId={} code={} reason=offline",
+                    userId, code);
             return;
         }
         for (Map.Entry<String, List<String>> entry : plan.onlineBrokerUsers.entrySet()) {
@@ -296,8 +297,8 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                 messageBrokerPublisher.publish(messageBrokerPublisher.connectDownlinkDestination(entry.getKey()),
                         userId, payload);
             } catch (Exception e) {
-                log.warn("实时控制消息推送失败: code={}, userId={}, broker={}, err={}",
-                        code, userId, entry.getKey(), e.getMessage());
+                log.warn("实时控制消息推送失败: event=message.realtime action=push status=failed code={} userId={} broker={} reason={}",
+                        code, userId, entry.getKey(), e.getMessage(), e);
             }
         }
     }
@@ -316,8 +317,8 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                     messageBrokerPublisher.publish(messageBrokerPublisher.connectDownlinkDestination(entry.getKey()),
                             recipientId, payload);
                 } catch (Exception e) {
-                    log.warn("通知实时推送失败: code={}, userId={}, broker={}, err={}",
-                            code, recipientId, entry.getKey(), e.getMessage());
+                    log.warn("通知实时推送失败: event=notification.delivery action=push status=failed code={} userId={} broker={} reason={}",
+                            code, recipientId, entry.getKey(), e.getMessage(), e);
                 }
             }
         } else if (persist) {
@@ -352,7 +353,8 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                 messageMetricsRecorder.onDelivered();
             }
         } catch (Exception e) {
-            log.warn("标记送达(DELIVERED)失败(忽略): messageId={}, userId={}, err={}", messageId, userId, e.getMessage());
+            log.warn("标记送达失败: event=message.ack action=mark-delivered status=failed messageId={} userId={} reason={}",
+                    messageId, userId, e.getMessage(), e);
         }
     }
 
@@ -458,7 +460,8 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                 Thread.currentThread().interrupt();
                 return;
             } catch (Exception e) {
-                log.error("消息分发循环异常", e);
+                log.error("消息分发循环异常: event=message.dispatch action=loop status=failed workerIndex={}",
+                        workerIndex, e);
             }
         }
     }
@@ -508,7 +511,7 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
 
     private void scheduleRetry(MessageDispatchTask task, String reason) {
         if (task.attempt() + 1 > maxRetry) {
-            log.warn("消息投递重试耗尽，转离线补投: messageId={}, users={}, reason={}",
+            log.warn("消息投递重试耗尽: event=message.dispatch action=retry status=exhausted messageId={} userCount={} reason={}",
                     task.messageId(), task.userIds() == null ? 0 : task.userIds().size(), reason);
             outboxRecordService.markDlx(task.outboxId(), shardKeyOf(task), task.attempt() + 1, reason);
             messageMetricsRecorder.onDispatchFailed(java.time.Duration.ofMillis(System.currentTimeMillis() - task.firstEnqueueAt()));
@@ -535,7 +538,8 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         try {
             retryTimeWheel.schedule(() -> offerDispatch(task), delay);
         } catch (Exception e) {
-            log.warn("时间轮调度失败，回退线程池调度: messageId={}, delayMs={}", task.messageId(), delay, e);
+            log.warn("时间轮调度失败: event=message.dispatch action=schedule-retry status=degraded messageId={} delayMs={} reason={}",
+                    task.messageId(), delay, e.getMessage(), e);
             scheduledExecutor.schedule(() -> offerDispatch(task), delay, TimeUnit.MILLISECONDS);
         }
     }
@@ -715,9 +719,10 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                 offerDispatch(task);
                 recovered++;
             }
-            log.info("恢复待投递 outbox 完成: scanned={}, recovered={}", records.size(), recovered);
+            log.info("恢复待投递 outbox 完成: event=message.outbox action=recover status=success scanned={} recovered={}",
+                    records.size(), recovered);
         } catch (Exception e) {
-            log.error("恢复待投递 outbox 失败", e);
+            log.error("恢复待投递 outbox 失败: event=message.outbox action=recover status=failed", e);
         }
     }
 
@@ -740,7 +745,8 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                     .distinct()
                     .toList();
         } catch (Exception e) {
-            log.warn("恢复 outbox 时解析目标用户失败: {}", e.getMessage());
+            log.warn("恢复 outbox 目标解析失败: event=message.outbox action=parse-target status=failed payloadSize={} reason={}",
+                    payload == null ? 0 : payload.length(), e.getMessage(), e);
             return List.of();
         }
     }
@@ -817,7 +823,8 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
         IMRegisterUser registerUser = getOnlineUser(userId);
         Set<String> brokers = registerUser == null ? Set.of() : registerUser.allBrokerIds();
         if (brokers.isEmpty()) {
-            log.debug("用户 {} 无在线端，忽略踢出: deviceType={}", userId, deviceType);
+            log.debug("踢出指令跳过: event=user.session action=force-logout status=skipped userId={} deviceType={} reason=offline",
+                    userId, deviceType);
             return;
         }
         // 广播到该用户所有 broker：目标 channel 只在其中一个节点上，其余节点 removeChannel 找不到即空操作。
@@ -833,11 +840,12 @@ public class DefaultMessageLifecycleOrchestrator implements MessageLifecycleOrch
                 messageBrokerPublisher.publish(messageBrokerPublisher.connectDownlinkDestination(broker),
                         userId, payload);
             } catch (Exception e) {
-                log.warn("踢出指令投递失败: userId={}, deviceType={}, broker={}, err={}",
-                        userId, deviceType, broker, e.getMessage());
+                log.warn("踢出指令投递失败: event=user.session action=force-logout status=failed userId={} deviceType={} broker={} reason={}",
+                        userId, deviceType, broker, e.getMessage(), e);
             }
         }
-        log.info("踢出指令已投递: userId={}, deviceType={}, brokers={}", userId, deviceType, brokers);
+        log.info("踢出指令已投递: event=user.session action=force-logout status=sent userId={} deviceType={} brokerCount={}",
+                userId, deviceType, brokers.size());
     }
 
     private IMRegisterUser getOnlineUser(String userId) {

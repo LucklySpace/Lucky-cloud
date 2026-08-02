@@ -48,6 +48,11 @@ public class LogQueryDto {
     private String env;
 
     /**
+     * traceId（链路追踪:按此拉出一条链路的跨服务全部日志）
+     */
+    private String traceId;
+
+    /**
      * 页码（从1开始）
      */
     private Integer page;

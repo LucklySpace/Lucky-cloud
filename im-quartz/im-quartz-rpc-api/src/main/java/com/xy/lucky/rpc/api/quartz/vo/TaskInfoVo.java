@@ -1,6 +1,7 @@
 package com.xy.lucky.rpc.api.quartz.vo;
 
 import com.xy.lucky.rpc.api.quartz.enums.ConcurrencyStrategy;
+import com.xy.lucky.rpc.api.quartz.enums.RouteStrategy;
 import com.xy.lucky.rpc.api.quartz.enums.ScheduleType;
 import com.xy.lucky.rpc.api.quartz.enums.TaskStatus;
 import com.xy.lucky.rpc.api.quartz.enums.TriggerType;
@@ -48,6 +49,9 @@ public class TaskInfoVo implements Serializable {
 
     @Schema(description = "并发策略")
     private ConcurrencyStrategy concurrencyStrategy;
+
+    @Schema(description = "路由策略:0=轮询 1=随机 2=最少活跃 3=一致性哈希")
+    private RouteStrategy routeStrategy;
 
     @Schema(description = "触发类型")
     private TriggerType triggerType;

@@ -40,6 +40,7 @@ public class ImSessionReadCursorController {
                             schema = @Schema(implementation = ImSessionReadCursorPo.class)))
     })
     public Mono<ImSessionReadCursorPo> getOne(@RequestParam("id") @NotNull @Positive Long id) {
+        log.debug("查询已读游标: event=database.session.cursor action=get status=received id={}", id);
         return Mono.fromCallable(() -> imSessionReadCursorService.queryOne(id)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -47,30 +48,35 @@ public class ImSessionReadCursorController {
     @Operation(summary = "按用户与会话获取已读游标", description = "按 userId + sessionId 查询已读游标")
     public Mono<ImSessionReadCursorPo> getOneByUserAndSession(@RequestParam("userId") @NotNull @Positive Long userId,
                                                               @RequestParam("sessionId") @NotNull @Positive Long sessionId) {
+        log.debug("按用户与会话查询已读游标: event=database.session.cursor action=getByUserSession status=received userId={} sessionId={}", userId, sessionId);
         return Mono.fromCallable(() -> imSessionReadCursorService.queryOneByUserAndSession(userId, sessionId)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @GetMapping("/selectListByUserId")
     @Operation(summary = "按用户查询已读游标列表", description = "按 userId 查询用户全部会话已读游标")
     public Mono<List<ImSessionReadCursorPo>> listByUserId(@RequestParam("userId") @NotNull @Positive Long userId) {
+        log.debug("查询用户已读游标列表: event=database.session.cursor action=listByUser status=received userId={}", userId);
         return Mono.fromCallable(() -> imSessionReadCursorService.queryListByUserId(userId)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PostMapping("/insert")
     @Operation(summary = "创建已读游标", description = "新增已读游标记录")
     public Mono<Boolean> create(@RequestBody @Valid ImSessionReadCursorPo cursorPo) {
+        log.info("创建已读游标: event=database.session.cursor action=create status=received sessionId={}", cursorPo.getSessionId());
         return Mono.fromCallable(() -> imSessionReadCursorService.create(cursorPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PostMapping("/saveOrUpdate")
     @Operation(summary = "创建或更新已读游标", description = "按 userId + sessionId 进行幂等 upsert")
     public Mono<Boolean> createOrModify(@RequestBody @Valid ImSessionReadCursorPo cursorPo) {
+        log.info("创建或更新已读游标: event=database.session.cursor action=upsert status=received sessionId={}", cursorPo.getSessionId());
         return Mono.fromCallable(() -> imSessionReadCursorService.createOrModify(cursorPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @DeleteMapping("/deleteById")
     @Operation(summary = "删除已读游标", description = "按 id 删除已读游标记录")
     public Mono<Boolean> delete(@RequestParam("id") @NotNull @Positive Long id) {
+        log.info("删除已读游标: event=database.session.cursor action=delete status=received id={}", id);
         return Mono.fromCallable(() -> imSessionReadCursorService.removeOne(id)).subscribeOn(Schedulers.boundedElastic());
     }
 }

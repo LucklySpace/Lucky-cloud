@@ -1,235 +1,73 @@
 package com.xy.lucky.platform.exception.handler;
 
-
-import com.xy.lucky.general.exception.BusinessException;
-import com.xy.lucky.general.exception.ForbiddenException;
+import com.xy.lucky.general.exception.handler.AbstractGlobalExceptionHandler;
 import com.xy.lucky.general.response.domain.Result;
-import com.xy.lucky.general.response.domain.ResultCode;
-import com.xy.lucky.platform.exception.*;
-import jakarta.validation.ConstraintViolationException;
-import lombok.extern.slf4j.Slf4j;
+import com.xy.lucky.platform.exception.AddressException;
+import com.xy.lucky.platform.exception.LanguagePackException;
+import com.xy.lucky.platform.exception.NotifyException;
+import com.xy.lucky.platform.exception.ShortLinkException;
+import com.xy.lucky.platform.exception.StickerException;
+import com.xy.lucky.platform.exception.UpdateException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
-import org.springframework.core.io.buffer.DataBufferLimitException;
-import org.springframework.validation.BindException;
-import org.springframework.validation.ObjectError;
-import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.bind.support.WebExchangeBindException;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
-import org.springframework.web.multipart.MaxUploadSizeExceededException;
-import org.springframework.web.server.ServerWebInputException;
-
-import javax.naming.SizeLimitExceededException;
-import java.nio.file.AccessDeniedException;
-import java.rmi.ServerException;
-import java.util.stream.Collectors;
+import org.springframework.web.server.ServerWebExchange;
 
 /**
- * 全局异常处理
+ * im-platform 全局异常处理:通用异常(业务/校验/权限/兜底)复用
+ * {@link AbstractGlobalExceptionHandler}(reactive 共享基类,基于 {@link ServerWebExchange}),
+ * 本类只保留平台专属业务异常的<b>细化 scope</b>,便于按域 grep 定位。
+ *
+ * <p>专属异常均为 {@code GlobalException} 子类(承载业务码、属预期结果),按约定记 WARN 不打栈。
+ * 不再细化的专属异常(如 {@code FileException}/{@code ReleaseException})会由基类的
+ * {@code GlobalException} 处理器兜底为 {@code scope=global}。
  *
  * @author dense
  */
-@Slf4j
 @RestControllerAdvice(basePackages = "com.xy.lucky")
-@Order(Ordered.HIGHEST_PRECEDENCE)// 设置最高优先级
-public class GlobalExceptionHandler {
+@Order(Ordered.HIGHEST_PRECEDENCE)
+public class GlobalExceptionHandler extends AbstractGlobalExceptionHandler {
 
-    /**
-     * 处理自定义业务异常
-     */
-    @ExceptionHandler(BusinessException.class)
-    public Result<?> handle(BusinessException ex) {
-        log.error("BusinessException: {}", ex.getMessage(), ex);
-        return Result.failed(ex.getCode(), ex.getMessage());
-    }
-
-    /**
-     * 处理ip或地址异常
-     */
+    /** 地址/IP 查询异常:预期内,细化 scope=address。 */
     @ExceptionHandler(AddressException.class)
-    public Result<?> handle(AddressException ex) {
-        log.error("AddressException: {}", ex.getMessage(), ex);
+    public Result<?> handle(AddressException ex, ServerWebExchange exchange) {
+        warnExpected("address", ex.getCode(), ex.getMessage(), exchange);
         return Result.failed(ex.getCode(), ex.getMessage());
     }
 
-    /**
-     * 处理文件异常
-     */
+    /** 应用更新异常:预期内,细化 scope=update。 */
     @ExceptionHandler(UpdateException.class)
-    public Result<?> handle(UpdateException ex) {
-        log.error("FileException: {}", ex.getMessage(), ex);
+    public Result<?> handle(UpdateException ex, ServerWebExchange exchange) {
+        warnExpected("update", ex.getCode(), ex.getMessage(), exchange);
         return Result.failed(ex.getCode(), ex.getMessage());
     }
 
+    /** 通知发送异常:预期内,细化 scope=notify。 */
     @ExceptionHandler(NotifyException.class)
-    public Result<?> handle(NotifyException ex) {
-        log.error("NotifyException: {}", ex.getMessage(), ex);
+    public Result<?> handle(NotifyException ex, ServerWebExchange exchange) {
+        warnExpected("notify", ex.getCode(), ex.getMessage(), exchange);
         return Result.failed(ex.getCode(), ex.getMessage());
     }
 
-    /**
-     * 处理短链异常
-     */
+    /** 短链异常:预期内,细化 scope=short-link。 */
     @ExceptionHandler(ShortLinkException.class)
-    public Result<?> handle(ShortLinkException ex) {
-        log.error("ShortLinkException: {}", ex.getMessage(), ex);
+    public Result<?> handle(ShortLinkException ex, ServerWebExchange exchange) {
+        warnExpected("short-link", ex.getCode(), ex.getMessage(), exchange);
         return Result.failed(ex.getCode(), ex.getMessage());
     }
 
-    /**
-     * 处理表情包异常
-     */
+    /** 表情包异常:预期内,细化 scope=sticker。 */
     @ExceptionHandler(StickerException.class)
-    public Result<?> handle(StickerException ex) {
-        log.error("StickerException: {}", ex.getMessage(), ex);
+    public Result<?> handle(StickerException ex, ServerWebExchange exchange) {
+        warnExpected("sticker", ex.getCode(), ex.getMessage(), exchange);
         return Result.failed(ex.getCode(), ex.getMessage());
     }
 
-    /**
-     * 处理语言包异常
-     */
+    /** 语言包异常:预期内,细化 scope=language-pack。 */
     @ExceptionHandler(LanguagePackException.class)
-    public Result<?> handle(LanguagePackException ex) {
-        log.error("LanguagePackException: {}", ex.getMessage(), ex);
+    public Result<?> handle(LanguagePackException ex, ServerWebExchange exchange) {
+        warnExpected("language-pack", ex.getCode(), ex.getMessage(), exchange);
         return Result.failed(ex.getCode(), ex.getMessage());
-    }
-
-    /**
-     * 处理 PathVariable / RequestParam 校验失败
-     */
-    @ExceptionHandler(ConstraintViolationException.class)
-    public Result<?> handle(ConstraintViolationException ex) {
-        log.error("Constraint Violation: {}", ex.getMessage(), ex);
-
-        String msg = ex.getConstraintViolations().stream()
-                .map(violation -> {
-                    // 获取属性路径的最后一个节点作为参数名
-                    String propertyPath = violation.getPropertyPath().toString();
-                    String paramName = propertyPath.substring(propertyPath.lastIndexOf('.') + 1);
-                    return paramName + ": " + violation.getMessage();
-                })
-                .collect(Collectors.joining(", "));
-
-        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
-    }
-
-    /**
-     * 处理参数类型不符异常
-     */
-    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    public Result<?> handle(MethodArgumentTypeMismatchException ex) {
-        log.error("Type Mismatch: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, "参数: " + ex.getName() + " 类型错误");
-    }
-
-    @ExceptionHandler(ServerWebInputException.class)
-    public Result<?> handle(ServerWebInputException ex) {
-        log.error("ServerWebInputException: {}", ex.getMessage(), ex);
-        String msg = ex.getReason() == null ? ex.getMessage() : ex.getReason();
-        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
-    }
-
-    /**
-     * 处理输入体校验异常 (@RequestBody)
-     */
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    public Result<?> handle(MethodArgumentNotValidException ex) {
-        log.error("MethodArgumentNotValid: {}", ex.getMessage(), ex);
-        String msg = ex.getBindingResult().getFieldErrors().stream()
-                .map(error -> error.getField() + ": " + error.getDefaultMessage())
-                .collect(Collectors.joining(", "));
-        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
-    }
-
-    @ExceptionHandler(WebExchangeBindException.class)
-    public Result<?> handle(WebExchangeBindException ex) {
-        log.error("WebExchangeBindException: {}", ex.getMessage(), ex);
-        String msg = ex.getBindingResult().getFieldErrors().stream()
-                .map(error -> error.getField() + ": " + error.getDefaultMessage())
-                .collect(Collectors.joining(", "));
-        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
-    }
-
-    /**
-     * 处理 form-data 校验异常 (@ModelAttribute)
-     */
-    @ExceptionHandler(BindException.class)
-    public Result<?> handle(BindException ex) {
-        log.error("BindException: {}", ex.getMessage(), ex);
-        String msg = ex.getAllErrors().stream()
-                .map(ObjectError::getDefaultMessage)
-                .collect(Collectors.joining("; "));
-        return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, msg);
-    }
-
-    /**
-     * 处理禁止访问异常
-     */
-    @ExceptionHandler(ForbiddenException.class)
-    public Result<?> handle(ForbiddenException ex) {
-        log.error("ForbiddenException: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.FORBIDDEN);
-    }
-
-    /**
-     * 处理访问权限异常
-     */
-    @ExceptionHandler(AccessDeniedException.class)
-    public Result<?> handle(AccessDeniedException ex) {
-        log.warn("AccessDeniedException: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.NO_PERMISSION);
-    }
-
-    /**
-     * 处理大文件上传异常
-     */
-    @ExceptionHandler(SizeLimitExceededException.class)
-    public Result<?> handle(SizeLimitExceededException ex) {
-        log.error("SizeLimitExceededException: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.REQUEST_DATA_TOO_LARGE);
-    }
-
-    @ExceptionHandler(DataBufferLimitException.class)
-    public Result<?> handle(DataBufferLimitException ex) {
-        log.error("DataBufferLimitException: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.REQUEST_DATA_TOO_LARGE);
-    }
-
-    /**
-     * 处理上传大小超限异常（Spring Multipart）
-     */
-    @ExceptionHandler(MaxUploadSizeExceededException.class)
-    public Result<?> handle(MaxUploadSizeExceededException ex) {
-        log.error("MaxUploadSizeExceededException: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.REQUEST_DATA_TOO_LARGE);
-    }
-
-    /**
-     * 处理空指针异常
-     */
-    @ExceptionHandler(NullPointerException.class)
-    public Result<?> handle(NullPointerException ex) {
-        log.error("NullPointerException: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.NOT_FOUND);
-    }
-
-    /**
-     * 处理服务异常
-     */
-    @ExceptionHandler(ServerException.class)
-    public Result<?> handle(ServerException ex) {
-        log.error("ServerException: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.SERVICE_EXCEPTION);
-    }
-
-    /**
-     * 统一异常处理
-     */
-    @ExceptionHandler(Exception.class)
-    public Result<?> handle(Exception ex) {
-        log.error("Unhandled Exception: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.INTERNAL_SERVER_ERROR);
     }
 }

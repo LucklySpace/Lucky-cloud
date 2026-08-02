@@ -86,7 +86,8 @@ public class LoginProcess implements WebsocketProcess {
         String token = sendInfo.getToken();
         IMDeviceType imDeviceType = resolveDeviceType(ctx, sendInfo);
 
-        log.debug("开始处理用户登录 userId={}, deviceType={}, group={}", userId, imDeviceType.getType(), imDeviceType.getGroup());
+        log.debug("开始处理用户登录: event=connect.login action=bind status=start userId={} deviceType={} deviceGroup={} channelId={}",
+                userId, imDeviceType.getType(), imDeviceType.getGroup(), ctx.channel().id().asShortText());
 
         // 1. 处理同组冲突并绑定 Channel
         // UserChannelMap.addChannel 内部已处理本地同组互斥逻辑
@@ -122,7 +123,8 @@ public class LoginProcess implements WebsocketProcess {
         deviceChangeNotifier.notifyDeviceChanged(userId, "login");
 
         if (log.isDebugEnabled()) {
-            log.debug("用户登录处理完成: userId={}, group={}, type={}", userId, imDeviceType.getGroup(), imDeviceType.getType());
+            log.debug("用户登录处理完成: event=connect.login action=bind status=success userId={} deviceGroup={} deviceType={} channelId={}",
+                    userId, imDeviceType.getGroup(), imDeviceType.getType(), ctx.channel().id().asShortText());
         }
     }
 
@@ -179,7 +181,8 @@ public class LoginProcess implements WebsocketProcess {
             stringRedisTemplate.opsForSet().add(key, group.name());
             stringRedisTemplate.expire(key, KNOWN_SLOTS_TTL);
         } catch (Exception e) {
-            log.warn("记录已知设备槽失败: userId={}, group={}", userId, group, e);
+            log.warn("记录已知设备槽失败: event=connect.login action=record-device-slot status=degraded userId={} deviceGroup={} reason={}",
+                    userId, group, e.getMessage(), e);
         }
     }
 

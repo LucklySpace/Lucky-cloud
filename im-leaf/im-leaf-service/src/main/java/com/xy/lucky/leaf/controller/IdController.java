@@ -12,6 +12,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,6 +26,7 @@ import java.util.List;
  * ID生成接口控制器
  * 提供多种ID生成策略的REST API接口
  */
+@Slf4j
 @Tag(name = "ID Generator", description = "ID生成服务接口")
 @RestController
 @Validated
@@ -51,6 +53,8 @@ public class IdController {
     public Mono<IMetaId> generateId(
             @Parameter(description = "策略类型") @RequestParam("type") String type,
             @Parameter(description = "业务标识") @RequestParam("key") String key) {
+        // 热路径:入口用 DEBUG 避免高频刷屏
+        log.debug("生成单个ID: event=leaf.id action=generate status=received type={} key={}", type, key);
         return idService.generateIdAsync(type, key);
     }
 
@@ -73,6 +77,8 @@ public class IdController {
             @Parameter(description = "策略类型") @RequestParam("type") String type,
             @Parameter(description = "业务标识") @RequestParam("key") String key,
             @Parameter(description = "生成数量") @RequestParam("count") @Min(1) @Max(1000) Integer count) {
+        // 热路径:入口用 DEBUG 避免高频刷屏
+        log.debug("批量生成ID: event=leaf.id action=generate-batch status=received type={} key={} count={}", type, key, count);
         return idService.generateIdsAsync(type, key, count);
     }
 }

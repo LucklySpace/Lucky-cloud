@@ -60,6 +60,9 @@ public class LocationController {
     })
     @Operation(summary = "上报用户位置")
     public void reportLocation(@RequestBody LocationUpdateDto dto) {
+        // 热路径:周期上报,入口用 DEBUG;坐标为敏感定位数据,只记是否携带、不落明文经纬度
+        log.debug("上报用户位置: event=lbs.location action=report status=received hasCoord={}",
+                dto != null && dto.getLatitude() != null && dto.getLongitude() != null);
         String userId = getCurrentUserId();
         locationService.updateLocation(userId, dto);
     }
@@ -78,6 +81,9 @@ public class LocationController {
     })
     @Operation(summary = "搜索附近用户")
     public List<LocationVo> searchNearby(@RequestBody NearbySearchDto dto) {
+        // 只记非敏感检索参数(半径/条数/页码),不落发起方经纬度
+        log.info("搜索附近用户: event=lbs.location action=nearby-search status=received radius={} limit={} page={}",
+                dto == null ? null : dto.getRadius(), dto == null ? null : dto.getLimit(), dto == null ? null : dto.getPage());
         String userId = getCurrentUserId();
         return locationService.searchNearby(userId, dto);
     }

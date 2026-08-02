@@ -41,6 +41,7 @@ public class ImGroupController {
                             schema = @Schema(implementation = ImGroupPo.class)))
     })
     public Mono<List<ImGroupPo>> listGroupsByUser(@RequestParam("userId") @NotNull @Positive Long userId) {
+        log.debug("查询用户所在群列表: event=database.group action=list status=received userId={}", userId);
         return Mono.fromCallable(() -> imGroupService.queryList(userId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -58,6 +59,7 @@ public class ImGroupController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<ImGroupPo> getGroupById(@RequestParam("groupId") @NotNull @Positive Long groupId) {
+        log.debug("查询群信息: event=database.group action=get status=received groupId={}", groupId);
         return Mono.fromCallable(() -> imGroupService.queryOne(groupId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -72,6 +74,7 @@ public class ImGroupController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createGroup(@RequestBody @Valid ImGroupPo groupPo) {
+        log.info("创建群: event=database.group action=create status=received groupId={}", groupPo.getGroupId());
         return Mono.fromCallable(() -> imGroupService.create(groupPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -86,6 +89,7 @@ public class ImGroupController {
             @ApiResponse(responseCode = "200", description = "更新成功")
     })
     public Mono<Boolean> updateGroup(@RequestBody @Valid ImGroupPo groupPo) {
+        log.info("更新群信息: event=database.group action=update status=received groupId={}", groupPo.getGroupId());
         return Mono.fromCallable(() -> imGroupService.modify(groupPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -101,6 +105,7 @@ public class ImGroupController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<Boolean> deleteGroupById(@RequestParam("groupId") @NotNull @Positive Long groupId) {
+        log.info("删除群: event=database.group action=delete status=received groupId={}", groupId);
         return Mono.fromCallable(() -> imGroupService.removeOne(groupId)).subscribeOn(Schedulers.boundedElastic());
     }
 

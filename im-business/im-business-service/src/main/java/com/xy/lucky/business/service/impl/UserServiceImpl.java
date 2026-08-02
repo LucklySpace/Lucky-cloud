@@ -76,7 +76,7 @@ public class UserServiceImpl implements UserService {
         if (!userProfileRepository.create(po)) {
             throw new MessageException(ResultCode.USER_OPERATION_FAILED, "创建用户失败");
         }
-        log.info("创建用户成功: userId={}", request.getUserId());
+        log.info("用户资料创建成功: event=business.user action=create status=success userId={}", request.getUserId());
         return userMapper.toUserProfileVo(po);
     }
 
@@ -88,7 +88,7 @@ public class UserServiceImpl implements UserService {
             if (!userProfileRepository.modify(po)) {
                 throw new MessageException(ResultCode.USER_OPERATION_FAILED, "更新用户失败");
             }
-            log.info("更新用户成功: userId={}", request.getUserId());
+            log.info("用户资料更新成功: event=business.user action=update status=success userId={}", request.getUserId());
             return true;
         });
         // 落库成功后，广播给本人多端做同步（只推自己、不向好友扇出）。放锁外：通知失败不该回滚资料，
@@ -113,7 +113,8 @@ public class UserServiceImpl implements UserService {
                             .target(userId)
                             .build());
         } catch (Exception e) {
-            log.warn("个人资料变更广播失败（不影响资料本身）: userId={}, err={}", userId, e.getMessage());
+            log.warn("用户资料同步通知失败: event=business.user action=notify-profile-updated status=degraded userId={} reason={}",
+                    userId, e.getMessage());
         }
     }
 
@@ -145,7 +146,7 @@ public class UserServiceImpl implements UserService {
             if (!userProfileRepository.removeByUserId(userId)) {
                 throw new MessageException(ResultCode.USER_OPERATION_FAILED, "删除用户失败");
             }
-            log.info("删除用户成功: userId={}", userId);
+            log.info("用户资料删除成功: event=business.user action=delete status=success userId={}", userId);
             return true;
         });
     }

@@ -47,6 +47,7 @@ public class ImGroupMemberController {
                             schema = @Schema(implementation = ImGroupMemberPo.class)))
     })
     public Mono<List<ImGroupMemberPo>> listGroupMembers(@RequestParam("groupId") @NotNull @Positive Long groupId) {
+        log.debug("查询群成员列表: event=database.group.member action=list status=received groupId={}", groupId);
         return Mono.fromCallable(() -> imGroupMemberService.queryList(groupId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -67,6 +68,7 @@ public class ImGroupMemberController {
     })
     public Mono<ImGroupMemberPo> getGroupMember(@RequestParam("groupId") @NotNull @Positive Long groupId,
                                                 @RequestParam("userId") @NotNull @Positive Long userId) {
+        log.debug("查询群成员: event=database.group.member action=get status=received groupId={} userId={}", groupId, userId);
         return Mono.fromCallable(() -> imGroupMemberService.queryOne(groupId, userId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -82,6 +84,7 @@ public class ImGroupMemberController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createGroupMember(@RequestBody @Valid ImGroupMemberPo groupMember) {
+        log.info("添加群成员: event=database.group.member action=create status=received id={}", groupMember.getId());
         return Mono.fromCallable(() -> imGroupMemberService.create(groupMember)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -96,6 +99,7 @@ public class ImGroupMemberController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createGroupMembersBatch(@RequestBody @NotEmpty List<@Valid ImGroupMemberPo> groupMemberList) {
+        log.info("批量添加群成员: event=database.group.member action=createBatch status=received count={}", groupMemberList.size());
         return Mono.fromCallable(() -> imGroupMemberService.createBatch(groupMemberList)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -111,6 +115,7 @@ public class ImGroupMemberController {
             @ApiResponse(responseCode = "200", description = "更新成功")
     })
     public Mono<Boolean> updateGroupMember(@RequestBody @Valid ImGroupMemberPo groupMember) {
+        log.info("更新群成员: event=database.group.member action=update status=received id={}", groupMember.getId());
         return Mono.fromCallable(() -> imGroupMemberService.modify(groupMember)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -127,6 +132,7 @@ public class ImGroupMemberController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<Boolean> deleteGroupMemberById(@RequestParam("id") @NotNull @Positive Long id) {
+        log.info("删除群成员: event=database.group.member action=delete status=received id={}", id);
         return Mono.fromCallable(() -> imGroupMemberService.removeOne(id)).subscribeOn(Schedulers.boundedElastic());
     }
 

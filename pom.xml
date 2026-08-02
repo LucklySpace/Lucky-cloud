@@ -71,7 +71,8 @@
         <!-- 数据库驱动 -->
         <mysql.version>8.2.0</mysql.version>
         <postgresql.version>42.7.5</postgresql.version>
-        <clickhouse.version>0.5.0</clickhouse.version>
+        <clickhouse.version>0.7.1-patch1</clickhouse.version>
+        <disruptor.version>3.4.4</disruptor.version>
         <r2dbc-postgresql.version>0.8.13.RELEASE</r2dbc-postgresql.version>
         <easy-es.version>2.0.0</easy-es.version>
 

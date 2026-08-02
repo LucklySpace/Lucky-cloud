@@ -24,7 +24,8 @@ public class KafkaLiveBrokerPublisher implements LiveBrokerPublisher {
         kafkaTemplate.send(topic, brokerId, payload)
                 .whenComplete((result, ex) -> {
                     if (ex != null) {
-                        log.warn("call 下行 Kafka 发布失败: topic={}, brokerId={}, err={}", topic, brokerId, ex.getMessage());
+                        log.warn("通话下行 Kafka 发布失败: event=call.downlink action=publish transport=kafka status=failed topic={} brokerId={} payloadSize={} reason={}",
+                                topic, brokerId, payloadSize(payload), ex.getMessage());
                     }
                 });
     }
@@ -32,5 +33,9 @@ public class KafkaLiveBrokerPublisher implements LiveBrokerPublisher {
     @Override
     public String transport() {
         return "kafka";
+    }
+
+    private int payloadSize(String payload) {
+        return payload == null ? 0 : payload.length();
     }
 }

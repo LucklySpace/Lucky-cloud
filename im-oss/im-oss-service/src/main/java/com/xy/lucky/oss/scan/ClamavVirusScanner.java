@@ -2,6 +2,7 @@ package com.xy.lucky.oss.scan;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedOutputStream;
@@ -24,6 +25,7 @@ import java.nio.charset.StandardCharsets;
  */
 @Slf4j
 @Service
+@ConditionalOnProperty(prefix = "lucky.im.oss.virus-scan", name = "type", havingValue = "clamav", matchIfMissing = true)
 @RequiredArgsConstructor
 public class ClamavVirusScanner implements VirusScanner {
 
@@ -55,7 +57,8 @@ public class ClamavVirusScanner implements VirusScanner {
                 return interpret(readResponse(in));
             }
         } catch (Exception e) {
-            log.warn("clamav 扫描失败 host={} port={} msg={}", properties.getHost(), properties.getPort(), e.getMessage());
+            log.warn("ClamAV 扫描失败: event=oss.virus_scan action=scan status=failed engine={} host={} port={} size={} reason={}",
+                    ENGINE, properties.getHost(), properties.getPort(), size, e.getMessage());
             return VirusScanResult.error(ENGINE, e.getMessage());
         }
     }

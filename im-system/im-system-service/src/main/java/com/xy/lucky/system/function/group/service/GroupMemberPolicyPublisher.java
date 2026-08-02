@@ -61,9 +61,11 @@ public class GroupMemberPolicyPublisher {
             if (!groups.isEmpty()) {
                 stringRedisTemplate.opsForSet().add(INDEX_KEY, groups.toArray(new String[0]));
             }
-            log.info("发布群成员策略到 Redis: {} 条 / {} 群", all.size(), groups.size());
+            log.info("群成员策略全量发布完成: event=system.group-policy action=publish-all status=success policyCount={} groupCount={}",
+                    all.size(), groups.size());
         } catch (Exception e) {
-            log.warn("发布群成员策略失败: {}", e.getMessage());
+            log.warn("群成员策略全量发布失败: event=system.group-policy action=publish-all status=failed reason={}",
+                    e.getMessage(), e);
         }
     }
 
@@ -90,7 +92,8 @@ public class GroupMemberPolicyPublisher {
                     stringRedisTemplate.opsForSet().remove(INDEX_KEY, String.valueOf(groupId));
                 }
             } catch (Exception e) {
-                log.warn("发布群成员策略失败: groupId={}, userId={}, err={}", groupId, userId, e.getMessage());
+                log.warn("群成员策略增量发布失败: event=system.group-policy action=publish-one status=failed groupId={} userId={} reason={}",
+                        groupId, userId, e.getMessage(), e);
             }
         });
     }

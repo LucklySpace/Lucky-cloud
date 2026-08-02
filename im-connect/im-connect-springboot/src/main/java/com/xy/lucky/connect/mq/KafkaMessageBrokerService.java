@@ -39,7 +39,8 @@ public class KafkaMessageBrokerService implements MessageBrokerPublisher {
     @Override
     public CompletableFuture<Boolean> publishConfirmed(String destination, String key, String payload, String correlationId) {
         if (!StringUtils.hasText(destination) || !StringUtils.hasText(payload)) {
-            log.warn("Kafka topic 或消息内容为空，跳过发送: topic={}", destination);
+            log.warn("Kafka 发布跳过: event=mq.publish action=skip transport=kafka topic={} reason=empty_destination_or_payload",
+                    destination);
             return CompletableFuture.completedFuture(false);
         }
         String resolvedKey = StringUtils.hasText(key) ? key : correlationId;
@@ -49,13 +50,17 @@ public class KafkaMessageBrokerService implements MessageBrokerPublisher {
                     .orTimeout(Math.max(1000L, confirmTimeoutMs), TimeUnit.MILLISECONDS)
                     .handle((result, ex) -> {
                         if (ex != null) {
-                            log.warn("Kafka 发布失败: topic={}, key={}, err={}", destination, messageKey, ex.toString());
+                            log.warn("Kafka 发布失败: event=mq.publish action=confirm transport=kafka topic={} key={} payloadSize={} reason={}",
+                                    destination, messageKey, payload.length(), ex.toString());
                             return false;
                         }
+                        log.debug("Kafka 发布成功: event=mq.publish action=confirm transport=kafka topic={} key={} payloadSize={}",
+                                destination, messageKey, payload.length());
                         return true;
                     });
         } catch (Exception e) {
-            log.error("Kafka 发布同步异常: topic={}, key={}", destination, messageKey, e);
+            log.error("Kafka 发布同步异常: event=mq.publish action=send transport=kafka topic={} key={} payloadSize={}",
+                    destination, messageKey, payload.length(), e);
             return CompletableFuture.completedFuture(false);
         }
     }
@@ -75,7 +80,12 @@ public class KafkaMessageBrokerService implements MessageBrokerPublisher {
             groupId = "${lucky.im.connect.kafka.downlink-group:${brokerId}}",
             concurrency = "${lucky.im.connect.kafka.downlink-concurrency:4}")
     public void handleMessage(String message) {
-        log.debug("收到 Kafka 下行消息: brokerId={}, message={}", brokerId, message);
+        log.debug("收到 Kafka 下行消息: event=mq.consume action=receive transport=kafka brokerId={} payloadSize={}",
+                brokerId, payloadSize(message));
         messageHandler.handleMessage(message);
+    }
+
+    private int payloadSize(String payload) {
+        return payload == null ? 0 : payload.length();
     }
 }

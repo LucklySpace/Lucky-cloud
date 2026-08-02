@@ -9,8 +9,16 @@ function page<T extends AdminRecord = AdminRecord>(url: string, data: AdminQuery
   return secureRequest<PageResult<T>>({ url, method: 'post', data })
 }
 
+function silentPage<T extends AdminRecord = AdminRecord>(url: string, data: AdminQuery) {
+  return secureRequest<PageResult<T>>({ url, method: 'post', data, silentError: true })
+}
+
 function get<T = AdminRecord>(url: string) {
   return request<T>({ url, method: 'get' })
+}
+
+function silentGet<T = AdminRecord>(url: string) {
+  return request<T>({ url, method: 'get', silentError: true })
 }
 
 function save<T = AdminRecord>(url: string, data: AdminRecord) {
@@ -19,6 +27,10 @@ function save<T = AdminRecord>(url: string, data: AdminRecord) {
 
 function post<T = AdminRecord>(url: string, data: AdminRecord) {
   return secureRequest<T>({ url, method: 'post', data })
+}
+
+function silentPost<T = AdminRecord>(url: string, data: AdminRecord) {
+  return secureRequest<T>({ url, method: 'post', data, silentError: true })
 }
 
 function remove(url: string) {
@@ -325,6 +337,18 @@ export const imAdminApi = {
     resumeTask: (id: string | number) => post(`/api/v1/im-admin/quartz/tasks/${id}/resume`, {}),
     triggerTask: (id: string | number) => post(`/api/v1/im-admin/quartz/tasks/${id}/trigger`, {}),
     logs: (data: AdminQuery) => page('/api/v1/im-admin/quartz/logs/page', data)
+  },
+  logging: {
+    logs: (data: AdminQuery) => silentPage('/api/v1/im-admin/logging/logs/page', data),
+    detail: (id: string | number) => get<AdminRecord>(`/api/v1/im-admin/logging/logs/${id}`),
+    trace: (data: AdminQuery) => silentPost<AdminRecord>('/api/v1/im-admin/logging/traces', data),
+    overview: (data: AdminQuery) => silentPost<AdminRecord>('/api/v1/im-admin/logging/overview', data),
+    histogram: (data: AdminQuery, interval = 'hour') =>
+      silentPost<AdminRecord[]>(`/api/v1/im-admin/logging/logs/histogram?interval=${encodeURIComponent(interval)}`, data),
+    services: (env?: string) =>
+      silentGet<string[]>(`/api/v1/im-admin/logging/logs/services${env ? `?env=${encodeURIComponent(env)}` : ''}`),
+    batchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/logging/logs/batch-delete', ids),
+    cleanup: (data: AdminRecord) => post<AdminRecord>('/api/v1/im-admin/logging/logs/cleanup', data)
   },
   leaf: {
     segments: (data: AdminQuery) => page('/api/v1/im-admin/leaf/segments/page', data),

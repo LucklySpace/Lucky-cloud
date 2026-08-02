@@ -68,11 +68,13 @@ public class GatewayLogFilter implements GlobalFilter, Ordered {
         String path = request.getPath().value();
         int status = response.getStatusCode() != null ? response.getStatusCode().value() : 0;
 
-        log.info("[Gateway] {} {} {} {} - {}ms", status, method, path, ip, duration);
+        log.info("网关访问完成: event=gateway.access action=route method={} path={} status={} costMs={} clientIp={}",
+                method, path, status, duration, ip);
 
         if (log.isDebugEnabled()) {
             URI originalUri = getOriginalUri(exchange);
-            log.debug("[Gateway Detail] Target: {}, Params: {}", originalUri, request.getQueryParams());
+            log.debug("网关路由明细: event=gateway.route action=forward method={} path={} target={} queryParamCount={}",
+                    method, path, originalUri, request.getQueryParams().size());
         }
     }
 

@@ -120,6 +120,12 @@
             style="width: 100%"
             :placeholder="field.placeholder || field.label"
           />
+          <CronPicker
+            v-else-if="field.type === 'cron'"
+            v-model="dialog.model[field.prop]"
+            :placeholder="field.placeholder || field.label"
+            :disabled="field.disabledOnEdit && dialog.mode === 'edit'"
+          />
           <el-select
             v-else-if="field.type === 'remote-select'"
             v-model="dialog.model[field.prop]"
@@ -183,7 +189,7 @@ export type CrudColumn = {
 export type CrudFormField = {
   prop: string
   label: string
-  type?: 'input' | 'number' | 'textarea' | 'select' | 'remote-select' | 'datetime' | 'switch' | 'image'
+  type?: 'input' | 'number' | 'textarea' | 'select' | 'remote-select' | 'datetime' | 'switch' | 'image' | 'cron'
   required?: boolean
   options?: Array<{ label: string; value: string | number | boolean }>
   optionLoader?: (keyword?: string) => Promise<LookupOption[]>
@@ -383,7 +389,7 @@ function defaultValue(field: CrudFormField) {
 }
 
 function isChangeField(field: CrudFormField) {
-  return field.type === 'select' || field.type === 'remote-select' || field.type === 'switch'
+  return field.type === 'select' || field.type === 'remote-select' || field.type === 'switch' || field.type === 'cron'
 }
 
 function isRadioSelectField(field: CrudFormField) {

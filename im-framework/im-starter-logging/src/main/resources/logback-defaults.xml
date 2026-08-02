@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  全模块共享的 logback 基线配置(由 im-starter-logging 提供)。
+  各模块的 logback-plus.xml 只需 <include resource="logback-defaults.xml"/> 即可,改格式/appender 在此一处收口。
+  所有可变项均由 springProperty 从 Spring Environment 注入,故单份配置适配全部服务。
+-->
+<included>
+    <springProperty scope="context" name="serviceName" source="spring.application.name" defaultValue="unknown-service"/>
+    <springProperty scope="context" name="serviceEnv" source="spring.profiles.active" defaultValue="default"/>
+    <springProperty scope="context" name="remoteLogEnabled" source="lucky.im.logging.enabled" defaultValue="true"/>
+    <springProperty scope="context" name="remoteLogUrl" source="lucky.im.logging.server-base-url" defaultValue="http://localhost:8200"/>
+    <springProperty scope="context" name="remoteLogApiKey" source="lucky.im.logging.api-key" defaultValue=""/>
+    <!-- 送往 im-logging 的最低级别:默认 WARN(降噪);需把关键业务 INFO 也集中检索时改为 INFO 即可 -->
+    <springProperty scope="context" name="remoteLogLevel" source="lucky.im.logging.http-level" defaultValue="WARN"/>
+
+    <property name="APP_NAME" value="${serviceName}"/>
+    <property name="APP_ENV" value="${serviceEnv}"/>
+    <property name="LOG_CONFIG_VERSION" value="2026.08.02.shared"/>
+    <property name="LOG_ROOT" value="${log.dir:-${LOG_DIR:-${user.home}/logs/lucky-cloud}}"/>
+    <property name="LOG_PATH" value="${LOG_ROOT}/${APP_NAME}"/>
+    <property name="MAX_FILE_SIZE" value="${log.maxFileSize:-100MB}"/>
+    <property name="MAX_HISTORY" value="${log.maxHistory:-14}"/>
+    <property name="TOTAL_SIZE_CAP" value="${log.totalSizeCap:-5GB}"/>
+    <property name="ASYNC_QUEUE_SIZE" value="${log.asyncQueueSize:-65536}"/>
+
+    <contextName>${APP_NAME}</contextName>
+
+    <!-- 统一链路字段:每行都带 service/env/traceId/spanId/requestId/userId,无需在业务日志里重复 -->
+    <property name="TRACE_PATTERN"
+              value="service=${APP_NAME} env=${APP_ENV} logConfigVersion=${LOG_CONFIG_VERSION} traceId=%X{traceId:-} spanId=%X{spanId:-} requestId=%X{requestId:-} userId=%X{userId:-}"/>
+    <property name="FILE_LOG_PATTERN"
+              value="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} level=%-5level ${TRACE_PATTERN} thread=&quot;%thread&quot; logger=%logger{50} - %msg%n%ex{full}"/>
+    <property name="CONSOLE_LOG_PATTERN"
+              value="%d{yy-MM-dd HH:mm:ss.SSS} %highlight(%-5level) ${TRACE_PATTERN} %cyan(%logger{36}) [%thread] - %msg%n%ex{full}"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${CONSOLE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <appender name="INFO_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_PATH}/info.log</file>
+        <encoder>
+            <pattern>${FILE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_PATH}/archive/info.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
+        <filter class="ch.qos.logback.classic.filter.LevelFilter">
+            <level>INFO</level>
+            <onMatch>ACCEPT</onMatch>
+            <onMismatch>DENY</onMismatch>
+        </filter>
+    </appender>
+
+    <appender name="WARN_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_PATH}/warn.log</file>
+        <encoder>
+            <pattern>${FILE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_PATH}/archive/warn.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
+        <filter class="ch.qos.logback.classic.filter.LevelFilter">
+            <level>WARN</level>
+            <onMatch>ACCEPT</onMatch>
+            <onMismatch>DENY</onMismatch>
+        </filter>
+    </appender>
+
+    <appender name="ERROR_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_PATH}/error.log</file>
+        <encoder>
+            <pattern>${FILE_LOG_PATTERN}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_PATH}/archive/error.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>${MAX_FILE_SIZE}</maxFileSize>
+            <maxHistory>${MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
+        <filter class="ch.qos.logback.classic.filter.LevelFilter">
+            <level>ERROR</level>
+            <onMatch>ACCEPT</onMatch>
+            <onMismatch>DENY</onMismatch>
+        </filter>
+    </appender>
+
+    <appender name="HttpLogAppender" class="com.xy.lucky.logging.appender.HttpLogAppender">
+        <enabled>${remoteLogEnabled}</enabled>
+        <serverBaseUrl>${remoteLogUrl}</serverBaseUrl>
+        <apiKey>${remoteLogApiKey}</apiKey>
+        <ingestPath>/api/logs</ingestPath>
+        <ingestBatchPath>/api/logs/batch</ingestBatchPath>
+        <module>${APP_NAME}</module>
+        <service>${APP_NAME}</service>
+        <env>${APP_ENV}</env>
+        <includeThread>true</includeThread>
+        <gzipEnabled>true</gzipEnabled>
+        <mdcTraceIdKey>traceId</mdcTraceIdKey>
+        <mdcSpanIdKey>spanId</mdcSpanIdKey>
+        <mdcRequestIdKey>requestId</mdcRequestIdKey>
+        <mdcUserIdKey>userId</mdcUserIdKey>
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>${remoteLogLevel}</level>
+        </filter>
+    </appender>
+
+    <appender name="ASYNC_INFO" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>${ASYNC_QUEUE_SIZE}</queueSize>
+        <discardingThreshold>20</discardingThreshold>
+        <neverBlock>true</neverBlock>
+        <includeCallerData>false</includeCallerData>
+        <appender-ref ref="INFO_FILE"/>
+    </appender>
+
+    <appender name="ASYNC_WARN" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>${ASYNC_QUEUE_SIZE}</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <neverBlock>false</neverBlock>
+        <includeCallerData>false</includeCallerData>
+        <appender-ref ref="WARN_FILE"/>
+    </appender>
+
+    <appender name="ASYNC_ERROR" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>${ASYNC_QUEUE_SIZE}</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <neverBlock>false</neverBlock>
+        <includeCallerData>false</includeCallerData>
+        <appender-ref ref="ERROR_FILE"/>
+    </appender>
+
+    <appender name="ASYNC_HTTP" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>${ASYNC_QUEUE_SIZE}</queueSize>
+        <discardingThreshold>20</discardingThreshold>
+        <neverBlock>true</neverBlock>
+        <includeCallerData>false</includeCallerData>
+        <appender-ref ref="HttpLogAppender"/>
+    </appender>
+
+    <logger name="com.alibaba.nacos" level="WARN"/>
+    <logger name="org.apache.dubbo" level="WARN"/>
+    <logger name="org.springframework" level="WARN"/>
+
+    <springProfile name="local | dev | test | default">
+        <logger name="com.xy.lucky" level="INFO"/>
+        <logger name="request" level="INFO" additivity="false">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="ASYNC_INFO"/>
+            <appender-ref ref="ASYNC_WARN"/>
+            <appender-ref ref="ASYNC_ERROR"/>
+            <appender-ref ref="ASYNC_HTTP"/>
+        </logger>
+        <root level="INFO">
+            <appender-ref ref="CONSOLE"/>
+            <appender-ref ref="ASYNC_INFO"/>
+            <appender-ref ref="ASYNC_WARN"/>
+            <appender-ref ref="ASYNC_ERROR"/>
+            <appender-ref ref="ASYNC_HTTP"/>
+        </root>
+    </springProfile>
+
+    <springProfile name="prod | prd">
+        <logger name="com.xy.lucky" level="INFO"/>
+        <logger name="request" level="INFO" additivity="false">
+            <appender-ref ref="ASYNC_INFO"/>
+            <appender-ref ref="ASYNC_WARN"/>
+            <appender-ref ref="ASYNC_ERROR"/>
+            <appender-ref ref="ASYNC_HTTP"/>
+        </logger>
+        <root level="INFO">
+            <appender-ref ref="ASYNC_INFO"/>
+            <appender-ref ref="ASYNC_WARN"/>
+            <appender-ref ref="ASYNC_ERROR"/>
+            <appender-ref ref="ASYNC_HTTP"/>
+        </root>
+    </springProfile>
+</included>

@@ -73,6 +73,13 @@ public class GatewayAuthProperties {
         private String timestampHeader = "X-Timestamp";
         private long nonceTtlSeconds = 300;
         private long timestampWindowSeconds = 300;
+
+        /**
+         * Swagger 调试放行，仅用于开发/测试环境。开启后，来自 doc.html / swagger-ui 的 Try it out 请求
+         * 不校验 JWT，并可注入一个固定调试用户给下游服务。生产环境必须保持关闭。
+         */
+        private boolean swaggerTryoutBypassEnabled = false;
+        private String swaggerTryoutUserId = "";
     }
 
     @Data

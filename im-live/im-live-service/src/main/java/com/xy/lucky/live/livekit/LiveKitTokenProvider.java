@@ -104,7 +104,8 @@ public class LiveKitTokenProvider {
             mac.init(new SecretKeySpec(requireConfigured(apiSecret, "LiveKit api-secret").getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
             return content + "." + base64Url(mac.doFinal(content.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) {
-            log.error("LiveKit token sign failed", e);
+            log.error("LiveKit token 签发失败: event=live.livekit action=sign-token status=failed reason={}",
+                    e.getMessage(), e);
             throw new IllegalStateException("livekit token sign failed", e);
         }
     }

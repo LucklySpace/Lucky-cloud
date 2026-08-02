@@ -31,7 +31,8 @@ public class ImConnectApplication {
         // 启动 Spring Boot
         SpringApplication.run(ImConnectApplication.class, args);
 
-        log.info("IM连接服务启动成功，监听地址：{}", IPAddressUtil.getLocalIp4Address());
+        log.info("IM Connect 启动完成: event=connect.app action=start status=success ip={}",
+                IPAddressUtil.getLocalIp4Address());
     }
 
     /**
@@ -48,9 +49,8 @@ public class ImConnectApplication {
      * 初始化日志系统
      */
     private static void initializeLogger() {
-        log.info("================================================================");
-        log.info("=         IM Connect Service (Spring Boot) Starting          =");
-        log.info("================================================================");
+        log.info("IM Connect 启动中: event=connect.app action=start status=starting javaVersion={}",
+                System.getProperty("java.version"));
     }
 
     /**
@@ -59,7 +59,7 @@ public class ImConnectApplication {
     private static void loadMachineCode() {
         // 获取机器码
         String brokerId = MachineCodeUtils.getMachineCode();
-        log.info("获取机器码：{}", brokerId);
+        log.info("Connect BrokerId 已生成: event=connect.app action=load-broker status=success brokerId={}", brokerId);
         // brokerId 通过系统属性设置
         System.setProperty("brokerId", brokerId);
     }

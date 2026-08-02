@@ -46,6 +46,7 @@ public class ImPrivateMessageController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<ImPrivateMessagePo> getPrivateMessageById(@RequestParam("messageId") @NotNull @Positive Long messageId) {
+        log.debug("查询私聊消息: event=database.private.message action=get status=received messageId={}", messageId);
         return Mono.fromCallable(() -> imPrivateMessageService.queryOne(messageId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -67,6 +68,7 @@ public class ImPrivateMessageController {
     public Mono<List<ImPrivateMessagePo>> listPrivateMessages(@RequestParam("sessionId") @NotNull @Positive Long sessionId,
                                                              @RequestParam(value = "minSequence", required = false) @PositiveOrZero Long minSequence,
                                                              @RequestParam(value = "limit", required = false) @Positive @Max(1000) Integer limit) {
+        log.debug("查询私聊消息列表: event=database.private.message action=list status=received sessionId={} minSequence={} limit={}", sessionId, minSequence, limit);
         return Mono.fromCallable(() -> imPrivateMessageService.queryList(sessionId, minSequence, limit)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -81,6 +83,7 @@ public class ImPrivateMessageController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createPrivateMessage(@RequestBody @Valid ImPrivateMessagePo messagePo) {
+        log.info("创建私聊消息: event=database.private.message action=create status=received messageId={}", messagePo.getMessageId());
         return Mono.fromCallable(() -> imPrivateMessageService.create(messagePo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -96,6 +99,7 @@ public class ImPrivateMessageController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<Boolean> deletePrivateMessageById(@RequestParam("messageId") @NotNull @Positive Long messageId) {
+        log.info("删除私聊消息: event=database.private.message action=delete status=received messageId={}", messageId);
         return Mono.fromCallable(() -> imPrivateMessageService.removeOne(messageId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -110,6 +114,7 @@ public class ImPrivateMessageController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createPrivateMessagesBatch(@RequestBody @NotEmpty List<@Valid ImPrivateMessagePo> messagePoList) {
+        log.info("批量创建私聊消息: event=database.private.message action=createBatch status=received count={}", messagePoList.size());
         return Mono.fromCallable(() -> imPrivateMessageService.createBatch(messagePoList)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -124,6 +129,7 @@ public class ImPrivateMessageController {
             @ApiResponse(responseCode = "200", description = "操作成功")
     })
     public Mono<Boolean> upsertPrivateMessage(@RequestBody @Valid ImPrivateMessagePo messagePo) {
+        log.info("新增或更新私聊消息: event=database.private.message action=upsert status=received messageId={}", messagePo.getMessageId());
         return Mono.fromCallable(() -> imPrivateMessageService.saveOrUpdate(messagePo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -138,6 +144,7 @@ public class ImPrivateMessageController {
             @ApiResponse(responseCode = "200", description = "更新成功")
     })
     public Mono<Boolean> updatePrivateMessage(@RequestBody @Valid ImPrivateMessagePo messagePo) {
+        log.info("更新私聊消息: event=database.private.message action=update status=received messageId={}", messagePo.getMessageId());
         return Mono.fromCallable(() -> imPrivateMessageService.modify(messagePo)).subscribeOn(Schedulers.boundedElastic());
     }
 }

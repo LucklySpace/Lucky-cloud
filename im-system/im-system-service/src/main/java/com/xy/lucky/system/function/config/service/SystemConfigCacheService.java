@@ -60,12 +60,13 @@ public class SystemConfigCacheService {
                     .toList());
             stringRedisTemplate.opsForValue().set(SystemConfigKeys.VERSION_KEY, version);
             stringRedisTemplate.convertAndSend(SystemConfigKeys.REFRESH_CHANNEL, version);
-            log.info("系统参数快照已发布到 Redis: all={} client={} version={}",
+            log.info("系统参数快照发布完成: event=system.config action=publish status=success all={} client={} version={}",
                     configs.size(),
                     configs.stream().filter(item -> Integer.valueOf(1).equals(item.getClientVisible())).count(),
                     version);
         } catch (Exception e) {
-            log.warn("发布系统参数快照到 Redis 失败", e);
+            log.warn("系统参数快照发布失败: event=system.config action=publish status=failed reason={}",
+                    e.getMessage(), e);
         }
     }
 
@@ -92,7 +93,8 @@ public class SystemConfigCacheService {
         try {
             return Integer.parseInt(value.trim());
         } catch (NumberFormatException e) {
-            log.warn("系统参数不是合法整数: key={}, value={}", key, value);
+            log.warn("系统参数不是合法整数: event=system.config action=parse-int status=failed key={} valueLength={}",
+                    key, value.length());
             return defaultValue;
         }
     }
@@ -108,7 +110,8 @@ public class SystemConfigCacheService {
                 return cached.value();
             }
         } catch (Exception e) {
-            log.warn("读取系统参数缓存失败，降级查询数据库: key={}", key, e);
+            log.warn("读取系统参数缓存失败，降级查询数据库: event=system.config action=read-cache status=degraded key={} reason={}",
+                    key, e.getMessage(), e);
         }
         SysConfigPo po = configMapper.selectOne(new LambdaQueryWrapper<SysConfigPo>()
                 .eq(SysConfigPo::getDeleted, 0)
@@ -134,13 +137,15 @@ public class SystemConfigCacheService {
                     try {
                         result.put(String.valueOf(key), objectMapper.readValue(String.valueOf(value), CachedConfig.class));
                     } catch (Exception e) {
-                        log.warn("解析客户端系统参数缓存失败: key={}", key, e);
+                        log.warn("解析客户端系统参数缓存失败: event=system.config action=parse-client-cache status=failed key={} reason={}",
+                                key, e.getMessage(), e);
                     }
                 }
             });
             return result;
         } catch (Exception e) {
-            log.warn("读取客户端系统参数缓存失败，降级查询数据库", e);
+            log.warn("读取客户端系统参数缓存失败，降级查询数据库: event=system.config action=read-client-cache status=degraded reason={}",
+                    e.getMessage(), e);
             return Map.of();
         }
     }
@@ -191,7 +196,8 @@ public class SystemConfigCacheService {
                 default -> value;
             };
         } catch (Exception e) {
-            log.warn("系统参数值类型转换失败: type={}, value={}", valueType, value, e);
+            log.warn("系统参数值类型转换失败: event=system.config action=convert-value status=failed type={} valueLength={} reason={}",
+                    valueType, value.length(), e.getMessage(), e);
             return value;
         }
     }

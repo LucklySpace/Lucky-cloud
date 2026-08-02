@@ -186,6 +186,8 @@ public class RelationshipServiceImpl implements RelationshipService {
                 throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "添加好友请求失败");
             }
             notifyFriendRequestCreated(po);
+            log.info("好友申请创建成功: event=business.relationship action=create-request status=success applyId={} fromId={} toId={}",
+                    applyId, request.getFromId(), request.getToId());
             return String.valueOf(applyId);
         });
     }
@@ -233,8 +235,11 @@ public class RelationshipServiceImpl implements RelationshipService {
         try {
             notifyFriendRequestHandled(outcome.request(), outcome.status());
         } catch (Exception e) {
-            log.warn("好友请求处理通知失败: applyId={}, err={}", request.getId(), e.getMessage());
+            log.warn("好友申请处理通知失败: event=business.relationship action=notify-request-handled status=degraded applyId={} reason={}",
+                    request.getId(), e.getMessage());
         }
+        log.info("好友申请审批完成: event=business.relationship action=approve-request status=success applyId={} approverId={} approveStatus={}",
+                request.getId(), approverId, outcome.status());
     }
 
     /** approveFriend 临界区产出：好友请求与审批结果，供锁外发通知用。 */
@@ -250,6 +255,8 @@ public class RelationshipServiceImpl implements RelationshipService {
             friendshipRelationRepository.removeFriendship(request.getToId(), request.getFromId());
             notifyFriendRemoved(request.getFromId(), request.getToId());
             notifyFriendRemoved(request.getToId(), request.getFromId());
+            log.info("好友关系删除成功: event=business.relationship action=delete-friend status=success fromId={} toId={}",
+                    request.getFromId(), request.getToId());
         });
     }
 
@@ -304,7 +311,8 @@ public class RelationshipServiceImpl implements RelationshipService {
                             .build());
         } catch (Exception e) {
             // 广播失败不影响备注本身，最终一致由下次增量拉取兜底
-            log.warn("好友备注变更广播失败: ownerId={}, friendId={}, err={}", ownerId, friendId, e.getMessage());
+            log.warn("好友备注同步通知失败: event=business.relationship action=notify-remark-updated status=degraded ownerId={} friendId={} reason={}",
+                    ownerId, friendId, e.getMessage());
         }
     }
 
@@ -358,6 +366,8 @@ public class RelationshipServiceImpl implements RelationshipService {
         Boolean ok = lockExecutor.execute(lockKey, () -> {
             // 幂等：已拉黑再拉黑视为成功，不重复插入
             if (friendshipRelationRepository.findBlacklist(request.getFromId(), request.getToId()) != null) {
+                log.debug("好友拉黑命中幂等: event=business.relationship action=block-friend status=idempotent fromId={} toId={}",
+                        request.getFromId(), request.getToId());
                 return true;
             }
             ImFriendBlacklistPo po = new ImFriendBlacklistPo()
@@ -374,6 +384,8 @@ public class RelationshipServiceImpl implements RelationshipService {
         });
         // 只通知自己（多端同步刷新联系人/黑名单）——拉黑单向，对方不应感知
         notifyBlacklistChanged(request.getFromId(), request.getToId());
+        log.info("好友拉黑成功: event=business.relationship action=block-friend status=success fromId={} toId={}",
+                request.getFromId(), request.getToId());
         return new BooleanResultVo(Boolean.TRUE.equals(ok));
     }
 
@@ -385,6 +397,8 @@ public class RelationshipServiceImpl implements RelationshipService {
             return true;
         });
         notifyBlacklistChanged(request.getFromId(), request.getToId());
+        log.info("好友解除拉黑成功: event=business.relationship action=unblock-friend status=success fromId={} toId={}",
+                request.getFromId(), request.getToId());
         return new BooleanResultVo(Boolean.TRUE.equals(ok));
     }
 
@@ -404,7 +418,8 @@ public class RelationshipServiceImpl implements RelationshipService {
                             .build());
         } catch (Exception e) {
             // 广播失败不影响拉黑本身，最终一致由下次拉取兜底
-            log.warn("黑名单变更广播失败: ownerId={}, targetId={}, err={}", ownerId, targetId, e.getMessage());
+            log.warn("黑名单同步通知失败: event=business.relationship action=notify-blacklist-changed status=degraded ownerId={} targetId={} reason={}",
+                    ownerId, targetId, e.getMessage());
         }
     }
 

@@ -43,6 +43,7 @@ public class StickerController {
     @Operation(summary = "查询表情包详情", description = "按 packId 查询表情包")
     @GetMapping("/pack/{packId}")
     public Mono<StickerRespVo> getPackId(@Parameter(description = "包编码", required = true) @PathVariable("packId") String packId) {
+        log.debug("表情包详情查询: event=platform.sticker action=get-pack status=received packId={}", packId);
         return Mono.fromCallable(() -> stickerService.getPackId(packId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -54,7 +55,7 @@ public class StickerController {
     })
     @GetMapping("/pack/code")
     public Mono<String> getPackCode() {
-        log.info("收到获取表情包编码请求");
+        log.info("获取表情包编码: event=platform.sticker action=gen-pack-code status=received");
         return Mono.fromCallable(() -> stickerService.getPackCode(0)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -66,7 +67,7 @@ public class StickerController {
     })
     @PostMapping("/pack")
     public Mono<StickerPackVo> upsertPack(@Valid @RequestBody StickerPackVo request) {
-        log.info("收到表情包创建/更新请求，code={}", request.getCode());
+        log.info("表情包创建/更新: event=platform.sticker action=upsert-pack status=received code={}", request.getCode());
         return Mono.fromCallable(() -> stickerService.upsertPack(request)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -78,6 +79,7 @@ public class StickerController {
     })
     @GetMapping("/pack/list")
     public Mono<List<StickerPackVo>> listPacks() {
+        log.debug("表情包列表查询: event=platform.sticker action=list-packs status=received");
         return Mono.fromCallable(stickerService::listPacks).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -91,7 +93,7 @@ public class StickerController {
     public Mono<StickerVo> upload(
             @Parameter(description = "表情元数据", required = true) @Valid StickerVo stickerVo
     ) {
-        log.info("收到表情上传请求，packId={} name={}", stickerVo.getPackId(), stickerVo.getName());
+        log.info("表情上传: event=platform.sticker action=upload status=received packId={} name={}", stickerVo.getPackId(), stickerVo.getName());
         return Mono.fromCallable(() -> stickerService.uploadSticker(stickerVo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -107,19 +109,21 @@ public class StickerController {
             @Parameter(description = "图片文件列表", required = true) @RequestPart("files") List<FilePart> files,
             @Parameter(description = "统一标签（可选）") @RequestParam(value = "tags", required = false) String tags
     ) {
-        log.info("收到批量上传请求，packId={} 文件数={}", packId, files == null ? 0 : files.size());
+        log.info("表情批量上传: event=platform.sticker action=upload-batch status=received packId={} fileCount={}", packId, files == null ? 0 : files.size());
         return Mono.fromCallable(() -> stickerService.uploadStickerBatch(packId, files, tags)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @Operation(summary = "列出表情包内的所有表情", description = "按 packId 返回表情列表")
     @GetMapping("/pack/{packId}/items")
     public Mono<List<StickerVo>> listByPack(@NotBlank(message = "packId 不能为空") @PathVariable("packId") String packId) {
+        log.debug("表情条目列表查询: event=platform.sticker action=list-items status=received packId={}", packId);
         return Mono.fromCallable(() -> stickerService.listStickers(packId)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @Operation(summary = "下载表情文件", description = "流式传输图片文件")
     @GetMapping("/item/{emojiId}/download")
     public Mono<ResponseEntity<Resource>> download(@NotBlank(message = "emojiId 不能为空") @PathVariable("emojiId") String emojiId) {
+        log.debug("表情文件下载: event=platform.sticker action=download status=received emojiId={}", emojiId);
         return Mono.fromCallable(() -> stickerService.downloadSticker(emojiId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -134,6 +138,7 @@ public class StickerController {
             @Parameter(description = "表情包ID", required = true) @PathVariable("packId") String packId,
             @Parameter(description = "封面图片", required = true) @RequestPart("file") FilePart file
     ) {
+        log.info("表情包封面上传: event=platform.sticker action=upload-cover status=received packId={} file={}", packId, file.filename());
         return Mono.fromCallable(() -> stickerService.uploadCover(packId, file)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -143,6 +148,7 @@ public class StickerController {
             @Parameter(description = "包编码", required = true) @PathVariable("packId") String packId,
             @Parameter(description = "是否启用", required = true) @PathVariable("enabled") boolean enabled
     ) {
+        log.info("表情包启停切换: event=platform.sticker action=toggle status=received packId={} enabled={}", packId, enabled);
         return Mono.fromCallable(() -> stickerService.togglePack(packId, enabled)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -152,6 +158,7 @@ public class StickerController {
             @Parameter(description = "表情ID", required = true) @PathVariable("emojiId") String emojiId,
             @Parameter(description = "是否删除对象", required = false) @RequestParam(value = "removeObject", defaultValue = "true") boolean removeObject
     ) {
+        log.info("表情删除: event=platform.sticker action=delete status=received emojiId={} removeObject={}", emojiId, removeObject);
         return Mono.fromRunnable(() -> stickerService.deleteSticker(emojiId, removeObject))
                 .subscribeOn(Schedulers.boundedElastic())
                 .thenReturn("OK");

@@ -26,11 +26,14 @@ public class MessageActionProcess implements MessageProcess<Object> {
     public void dispose(IMessageWrap<Object> messageWrap) {
         String typeName = getSupportedType().name();
         List<String> ids = messageWrap.getIds();
-        log.info("接收 [{}] 消息, 目标用户数 {}, 内容: {}", typeName, ids != null ? ids.size() : 0, messageWrap.getData());
+        int targetCount = ids != null ? ids.size() : 0;
+        log.info("消息操作下行准备分发: event=connect.downlink action=process type={} targetCount={}",
+                typeName, targetCount);
         try {
             MessageUtils.fanOut(messageWrap, typeName, userChannelMap::getChannelsByUser, log);
         } catch (Exception e) {
-            log.error("[{}] 消息处理异常: ids={}, err={}", typeName, ids, e.getMessage(), e);
+            log.error("消息操作下行分发失败: event=connect.downlink action=process type={} targetCount={} status=failed reason={}",
+                    typeName, targetCount, e.getMessage(), e);
         }
     }
 

@@ -71,7 +71,7 @@ public class LiveMqConfig {
         template.setMessageConverter(messageConverter);
         template.setMandatory(true);
         template.setReturnsCallback(returned -> log.warn(
-                "call.state 下行无法路由到任何队列(已丢弃): exchange={}, routingKey={}, replyText={}",
+                "通话下行无法路由: event=call.downlink action=return transport=rabbitmq status=dropped exchange={} routingKey={} replyText={}",
                 returned.getExchange(), returned.getRoutingKey(), returned.getReplyText()));
         return template;
     }
@@ -91,7 +91,8 @@ public class LiveMqConfig {
         factory.setMaxConcurrentConsumers(max);
         factory.setPrefetchCount(Math.max(1, prefetchCount));
         factory.setAcknowledgeMode(AcknowledgeMode.MANUAL);
-        log.info("im-live RabbitListener 容器工厂就绪: concurrent={}, max={}, prefetch={}", concurrent, max, prefetchCount);
+        log.info("im-live RabbitListener 容器工厂就绪: event=mq.listener action=init transport=rabbitmq status=ready concurrent={} max={} prefetch={}",
+                concurrent, max, prefetchCount);
         return factory;
     }
 
@@ -111,7 +112,7 @@ public class LiveMqConfig {
     public Binding liveUpstreamBinding(@Qualifier("liveUpstreamQueue") Queue liveUpstreamQueue,
                                        @Qualifier("imServerExchange") DirectExchange imServerExchange) {
         Binding binding = BindingBuilder.bind(liveUpstreamQueue).to(imServerExchange).with(upstreamRoutingKey);
-        log.info("绑定 im-live 上行队列: queue={}, exchange={}, routingKey={}",
+        log.info("绑定 im-live 上行队列: event=mq.topology action=bind transport=rabbitmq status=ready queue={} exchange={} routingKey={}",
                 upstreamQueueName, exchangeName, upstreamRoutingKey);
         return binding;
     }

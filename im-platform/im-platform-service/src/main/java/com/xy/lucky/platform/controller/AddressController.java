@@ -53,7 +53,7 @@ public class AddressController {
     })
     @GetMapping("/ip/{ip}")
     public Mono<AreaVo> queryByIp(@NotBlank(message = "IP 不能为空") @PathVariable("ip") String ip) {
-        log.info("收到 IP 区域查询请求 ip={}", ip);
+        log.info("IP 区域查询: event=platform.address action=query-by-ip status=received ip={}", ip);
         return Mono.fromCallable(() -> addressService.getAreaByIp(ip).setIp(ip))
                 .subscribeOn(Schedulers.boundedElastic());
     }
@@ -72,7 +72,7 @@ public class AddressController {
     })
     @GetMapping("/area/{id}")
     public Mono<AreaVo> queryById(@Min(value = 0, message = "id 必须为非负数") @PathVariable("id") Integer id) {
-        log.info("收到编号区域查询请求 id={}", id);
+        log.info("编号区域查询: event=platform.address action=query-by-id status=received id={}", id);
         return Mono.fromCallable(() -> addressService.getAreaById(id))
                 .subscribeOn(Schedulers.boundedElastic());
     }
@@ -91,7 +91,7 @@ public class AddressController {
     })
     @GetMapping("/area/parse")
     public Mono<AreaVo> parse(@NotBlank(message = "path 不能为空") @RequestParam("path") String path) {
-        log.info("收到路径区域解析请求 path={}", path);
+        log.info("路径区域解析: event=platform.address action=parse-path status=received path={}", path);
         return Mono.fromCallable(() -> addressService.parseArea(path))
                 .subscribeOn(Schedulers.boundedElastic());
     }
@@ -112,7 +112,7 @@ public class AddressController {
     @ResponseNotIntercept
     @GetMapping("/area/format/{id}")
     public Mono<String> format(@Min(value = 0, message = "id 必须为非负数") @PathVariable("id") Integer id) {
-        log.info("收到地区路径格式化请求 id={}", id);
+        log.info("地区路径格式化: event=platform.address action=format-path status=received id={}", id);
         return Mono.fromCallable(() -> addressService.formatArea(id))
                 .subscribeOn(Schedulers.boundedElastic());
     }

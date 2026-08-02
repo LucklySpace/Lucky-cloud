@@ -72,9 +72,7 @@ public class ClientUpstreamMessageListener {
         if (now - last < DEGRADED_WARN_INTERVAL_MS || !lastDegradedWarnAt.compareAndSet(last, now)) {
             return;
         }
-        log.warn("上行保序已降级：本实例开启了分区亲和(lucky.im.message.partition.affinity-enabled=true)，"
-                        + "却从非分区队列 {} 收到上行消息，说明 connect 侧未开启 lucky.im.message.upstream.partition-enabled。"
-                        + "此时会话内顺序不再保证，请对齐两侧配置（含 Nacos 远程配置）",
+        log.warn("上行保序已降级: event=message.ordering action=detect status=degraded queue={} reason=partition_affinity_mismatch",
                 upstreamQueueName);
     }
 
@@ -85,13 +83,15 @@ public class ClientUpstreamMessageListener {
     public void handle(String body) {
         IMessageWrap<Object> wrap = JacksonUtils.parseObject(body, IMessageWrap.class);
         if (wrap == null || wrap.getCode() == null) {
-            log.warn("上行消息反序列化失败或 code 为空，queue={}, body={}", upstreamQueueName, body);
+            log.warn("上行消息解析失败: event=message.upstream action=parse status=failed queue={} payloadSize={} reason=empty_wrap_or_code",
+                    upstreamQueueName, payloadSize(body));
             return;
         }
 
         IMessageType messageType = IMessageType.getByCode(wrap.getCode());
         if (messageType == null) {
-            log.warn("上行消息类型未知: code={}, body={}", wrap.getCode(), body);
+            log.warn("上行消息类型未知: event=message.upstream action=route status=skipped queue={} code={} requestId={} payloadSize={}",
+                    upstreamQueueName, wrap.getCode(), wrap.getRequestId(), payloadSize(body));
             return;
         }
 
@@ -101,7 +101,8 @@ public class ClientUpstreamMessageListener {
         }
         BiConsumer<IMessageWrap<Object>, String> handler = handlerMap.get(messageType);
         if (handler == null) {
-            log.debug("忽略不支持的上行消息类型: type={}, requestId={}", messageType, wrap.getRequestId());
+            log.debug("忽略不支持的上行消息类型: event=message.upstream action=ignore status=skipped type={} requestId={}",
+                    messageType, wrap.getRequestId());
             return;
         }
         invokeSafely(messageType, wrap, fromId, handler);
@@ -147,7 +148,8 @@ public class ClientUpstreamMessageListener {
         try {
             handler.accept(wrap, fromId);
         } catch (Exception e) {
-            log.error("处理上行消息失败: type={}, requestId={}", messageType, wrap.getRequestId(), e);
+            log.error("处理上行消息失败: event=message.upstream action=handle status=failed type={} requestId={} fromId={} reason={}",
+                    messageType, wrap.getRequestId(), fromId, e.getMessage(), e);
             notifySenderOnFailure(messageType, wrap, fromId, e);
             throw e;
         }
@@ -177,7 +179,8 @@ public class ClientUpstreamMessageListener {
         try {
             messageLifecycleOrchestrator.pushRealtimeToUser(IMessageType.SEND_FAILED.getCode(), notice, fromId);
         } catch (Exception ex) {
-            log.warn("回推发送失败信令异常: requestId={}, err={}", requestId, ex.getMessage());
+            log.warn("回推发送失败信令异常: event=message.upstream action=push-failed status=failed requestId={} fromId={} reason={}",
+                    requestId, fromId, ex.getMessage(), ex);
         }
     }
 
@@ -190,7 +193,7 @@ public class ClientUpstreamMessageListener {
                                                        java.util.function.Consumer<T> consumer) {
         T message = JacksonUtils.parseObject(wrap.getData(), targetClass);
         if (message == null) {
-            log.warn("上行消息体解析失败: type={}, requestId={}, targetClass={}",
+            log.warn("上行消息体解析失败: event=message.upstream action=parse-data status=failed type={} requestId={} targetClass={}",
                     wrap.getCode(), wrap.getRequestId(), targetClass.getSimpleName());
             return;
         }
@@ -201,5 +204,9 @@ public class ClientUpstreamMessageListener {
             message.setMessageTempId(wrap.getRequestId());
         }
         consumer.accept(message);
+    }
+
+    private int payloadSize(String payload) {
+        return payload == null ? 0 : payload.length();
     }
 }

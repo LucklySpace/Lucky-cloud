@@ -46,6 +46,7 @@ public class UserController {
             @Parameter(name = "body", description = "查询条件", required = true, in = ParameterIn.DEFAULT)
     })
     public Mono<UserProfileListVo> list(@RequestBody @Validated(ValidationGroups.Query.class) UserListDto request) {
+        log.debug("查询用户列表: event=business.user action=list status=received");
         return Mono.fromCallable(() -> userService.list(request)).subscribeOn(getScheduler());
     }
 
@@ -55,6 +56,7 @@ public class UserController {
             @Parameter(name = "userId", description = "用户ID", required = true, in = ParameterIn.QUERY)
     })
     public Mono<UserProfileVo> one(@Valid @ModelAttribute UserOneDto request) {
+        log.debug("查询用户信息: event=business.user action=query status=received userId={}", request.getUserId());
         return Mono.fromCallable(() -> userService.one(request.getUserId())).subscribeOn(getScheduler());
     }
 
@@ -62,6 +64,7 @@ public class UserController {
     @Operation(summary = "创建用户", description = "创建新用户资料")
     public Mono<UserProfileVo> create(@com.xy.lucky.business.web.CurrentUserId Long currentUserId,
                                       @RequestBody @Validated(ValidationGroups.Create.class) UserCreateDto request) {
+        log.info("创建用户: event=business.user action=create status=received");
         request.setUserId(currentUserId);
         return Mono.fromCallable(() -> userService.create(request)).subscribeOn(getScheduler());
     }
@@ -70,6 +73,7 @@ public class UserController {
     @Operation(summary = "更新用户", description = "更新用户资料")
     public Mono<BooleanResultVo> update(@com.xy.lucky.business.web.CurrentUserId Long currentUserId,
                                         @RequestBody @Validated(ValidationGroups.Update.class) UserUpdateDto request) {
+        log.info("更新用户: event=business.user action=update status=received");
         request.setUserId(currentUserId); // 只能改自己的资料，杜绝越权改他人
         return Mono.fromCallable(() -> new BooleanResultVo(Boolean.TRUE.equals(userService.update(request))))
                 .subscribeOn(getScheduler());
@@ -78,6 +82,7 @@ public class UserController {
     @DeleteMapping("/delete")
     @Operation(summary = "删除用户", description = "删除当前登录用户资料")
     public Mono<BooleanResultVo> delete(@com.xy.lucky.business.web.CurrentUserId Long currentUserId) {
+        log.info("删除用户: event=business.user action=delete status=received");
         // 只能删自己：userId 恒取可信身份（原 request.getUserId() 可传他人 → 可删他人账号）
         return Mono.fromCallable(() -> new BooleanResultVo(Boolean.TRUE.equals(userService.delete(currentUserId))))
                 .subscribeOn(getScheduler());

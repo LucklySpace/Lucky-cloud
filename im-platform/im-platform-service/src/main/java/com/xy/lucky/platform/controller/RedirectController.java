@@ -48,7 +48,7 @@ public class RedirectController {
     })
     @GetMapping("/{code}")
     public Mono<ResponseEntity<Void>> redirect(@NotBlank(message = "短码不能为空") @PathVariable("code") String code) {
-        log.info("收到短码解析请求，code={}", code);
+        log.debug("短码重定向: event=platform.shortlink action=redirect status=received code={}", code);
         return Mono.fromCallable(() -> shortLinkService.redirect(code))
                 .subscribeOn(Schedulers.boundedElastic());
     }

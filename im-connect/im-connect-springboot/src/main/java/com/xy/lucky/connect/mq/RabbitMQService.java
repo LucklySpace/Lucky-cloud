@@ -65,14 +65,17 @@ public class RabbitMQService implements MessageBrokerPublisher {
     @Override
     public void publish(String destination, String key, String message) {
         if (!StringUtils.hasText(destination) || !StringUtils.hasText(message)) {
-            log.warn("路由键或消息内容为空，跳过发送: routingKey={}", destination);
+            log.warn("RabbitMQ 发布跳过: event=mq.publish action=skip transport=rabbitmq routingKey={} reason=empty_destination_or_payload",
+                    destination);
             return;
         }
         try {
             rabbitTemplate.convertAndSend(exchangeName, destination, message);
-            log.debug("消息发送成功: routingKey={}, message={}", destination, message);
+            log.debug("RabbitMQ 发布成功: event=mq.publish action=send transport=rabbitmq exchange={} routingKey={} payloadSize={}",
+                    exchangeName, destination, payloadSize(message));
         } catch (Exception e) {
-            log.error("消息发送失败: routingKey={}, message={}", destination, message, e);
+            log.error("RabbitMQ 发布失败: event=mq.publish action=send transport=rabbitmq exchange={} routingKey={} payloadSize={}",
+                    exchangeName, destination, payloadSize(message), e);
         }
     }
 
@@ -89,7 +92,8 @@ public class RabbitMQService implements MessageBrokerPublisher {
     public CompletableFuture<Boolean> publishConfirmed(String destination, String key, String message, String correlationId) {
         String routingKey = destination;
         if (!StringUtils.hasText(routingKey) || !StringUtils.hasText(message)) {
-            log.warn("路由键或消息内容为空，跳过发送: routingKey={}", routingKey);
+            log.warn("RabbitMQ 发布跳过: event=mq.publish action=skip transport=rabbitmq routingKey={} reason=empty_destination_or_payload",
+                    routingKey);
             return CompletableFuture.completedFuture(false);
         }
 
@@ -99,7 +103,8 @@ public class RabbitMQService implements MessageBrokerPublisher {
             rabbitTemplate.convertAndSend(exchangeName, routingKey, message, correlationData);
         } catch (Exception e) {
             // 连接不可用等同步异常：立即判定失败，不进入确认等待
-            log.error("消息发送失败(同步异常): routingKey={}, corrId={}", routingKey, corrId, e);
+            log.error("RabbitMQ 发布同步异常: event=mq.publish action=send transport=rabbitmq exchange={} routingKey={} corrId={} payloadSize={}",
+                    exchangeName, routingKey, corrId, payloadSize(message), e);
             return CompletableFuture.completedFuture(false);
         }
 
@@ -107,21 +112,26 @@ public class RabbitMQService implements MessageBrokerPublisher {
                 .orTimeout(confirmTimeoutMs, TimeUnit.MILLISECONDS)
                 .handle((confirm, ex) -> {
                     if (ex != null) {
-                        log.warn("发布确认超时/异常: routingKey={}, corrId={}, err={}", routingKey, corrId, ex.toString());
+                        log.warn("RabbitMQ 发布确认异常: event=mq.publish action=confirm transport=rabbitmq routingKey={} corrId={} payloadSize={} reason={}",
+                                routingKey, corrId, payloadSize(message), ex.toString());
                         return false;
                     }
                     // mandatory=true 时无匹配队列：Broker 先 return 再 ack，只看 ack 会把丢弃的消息误判为投递成功。
                     // Spring AMQP 保证 returned 在 future 完成前写入 CorrelationData，故此处可安全读取。
                     ReturnedMessage returned = correlationData.getReturned();
                     if (returned != null) {
-                        log.error("消息无法路由到任何队列(已被丢弃): exchange={}, routingKey={}, corrId={}, replyText={}",
-                                returned.getExchange(), returned.getRoutingKey(), corrId, returned.getReplyText());
+                        log.error("RabbitMQ 消息不可路由: event=mq.publish action=return transport=rabbitmq exchange={} routingKey={} corrId={} payloadSize={} replyText={}",
+                                returned.getExchange(), returned.getRoutingKey(), corrId, payloadSize(message), returned.getReplyText());
                         return false;
                     }
                     boolean ack = confirm != null && confirm.isAck();
                     if (!ack) {
-                        log.warn("Broker 未确认(nack)消息: routingKey={}, corrId={}, reason={}",
-                                routingKey, corrId, confirm != null ? confirm.getReason() : "null");
+                        log.warn("RabbitMQ Broker 未确认: event=mq.publish action=nack transport=rabbitmq routingKey={} corrId={} payloadSize={} reason={}",
+                                routingKey, corrId, payloadSize(message), confirm != null ? confirm.getReason() : "null");
+                    }
+                    if (ack) {
+                        log.debug("RabbitMQ 发布确认成功: event=mq.publish action=ack transport=rabbitmq routingKey={} corrId={} payloadSize={}",
+                                routingKey, corrId, payloadSize(message));
                     }
                     return ack;
                 });
@@ -139,7 +149,7 @@ public class RabbitMQService implements MessageBrokerPublisher {
      */
     public void sendErrorMessage(String message) {
         if (!StringUtils.hasText(message)) {
-            log.warn("错误消息内容为空，跳过发送");
+            log.warn("错误队列发送跳过: event=mq.error action=skip transport=rabbitmq reason=empty_payload");
             return;
         }
         publish(errorRoutingKey, null, message);
@@ -154,7 +164,8 @@ public class RabbitMQService implements MessageBrokerPublisher {
      */
     @RabbitListener(queues = "${brokerId}", containerFactory = "rabbitListenerContainerFactory")
     public void handleMessage(String message, Message amqpMessage, Channel channel) {
-        log.debug("收到 RabbitMQ 消息: queue={}, message={}", queueName, message);
+        log.debug("收到 RabbitMQ 下行消息: event=mq.consume action=receive transport=rabbitmq queue={} messageId={} payloadSize={}",
+                queueName, amqpMessage.getMessageProperties().getMessageId(), payloadSize(message));
         try {
             messageHandler.handleMessage(message);
             Long tag = amqpMessage.getMessageProperties().getDeliveryTag();
@@ -162,11 +173,12 @@ public class RabbitMQService implements MessageBrokerPublisher {
                 channel.basicAck(tag, false);
             }
         } catch (Exception e) {
-            log.error("处理消息失败: queue={}, message={}", queueName, message, e);
-            String errorMsg = String.format("msgId=%s, error=%s, payload=%s",
+            log.error("RabbitMQ 下行消息处理失败: event=mq.consume action=handle transport=rabbitmq queue={} messageId={} payloadSize={}",
+                    queueName, amqpMessage.getMessageProperties().getMessageId(), payloadSize(message), e);
+            String errorMsg = String.format("msgId=%s, error=%s, payloadSize=%s",
                     amqpMessage.getMessageProperties().getMessageId(),
                     e.getMessage(),
-                    message);
+                    payloadSize(message));
             sendErrorMessage(errorMsg);
             try {
                 Long tag = amqpMessage.getMessageProperties().getDeliveryTag();
@@ -174,8 +186,13 @@ public class RabbitMQService implements MessageBrokerPublisher {
                     channel.basicNack(tag, false, false);
                 }
             } catch (Exception ex) {
-                log.error("消息 nack 失败", ex);
+                log.error("RabbitMQ 下行消息 nack 失败: event=mq.consume action=nack transport=rabbitmq queue={} messageId={}",
+                        queueName, amqpMessage.getMessageProperties().getMessageId(), ex);
             }
         }
+    }
+
+    private int payloadSize(String payload) {
+        return payload == null ? 0 : payload.length();
     }
 }

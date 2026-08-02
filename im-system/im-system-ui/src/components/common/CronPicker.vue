@@ -1,10 +1,14 @@
 <template>
   <el-popover
     v-model:visible="popoverVisible"
-    placement="bottom-start"
-    :width="640"
+    placement="top-start"
+    :width="560"
     trigger="click"
     persistent
+    teleported
+    :offset="8"
+    :show-arrow="false"
+    :popper-options="popperOptions"
     popper-class="cron-picker-popover"
     :disabled="disabled"
     @show="onShow"
@@ -25,7 +29,9 @@
     </template>
 
     <div class="cron-picker__panel">
-      <div class="cron-picker__title">{{ t('page.schedulerManage.cronPickerTitle') }}</div>
+      <div>
+        <div class="cron-picker__title">{{ t('page.schedulerManage.cronPickerTitle') }}</div>
+      </div>
       <CronEditor :key="editorKey" v-model="draft" />
       <div class="cron-picker__footer">
         <el-button size="small" @click="cancel">{{ t('common.cancel') }}</el-button>
@@ -65,6 +71,24 @@ const { t } = useI18n()
 const popoverVisible = ref(false)
 const draft = ref('')
 const editorKey = ref(0)
+const popperOptions = {
+  strategy: 'fixed',
+  modifiers: [
+    {
+      name: 'preventOverflow',
+      options: {
+        boundary: 'viewport',
+        padding: 12
+      }
+    },
+    {
+      name: 'flip',
+      options: {
+        fallbackPlacements: ['top-start']
+      }
+    }
+  ]
+}
 
 const draftError = computed(() => {
   if (!draft.value.trim()) return t('page.schedulerManage.cronInvalid')
@@ -111,20 +135,24 @@ function cancel() {
 .cron-picker__panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
+  max-height: min(560px, calc(100vh - 96px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .cron-picker__title {
+  color: var(--app-text);
   font-size: 14px;
   font-weight: 600;
-  color: var(--app-text);
+  line-height: 1.4;
 }
 
 .cron-picker__footer {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding-top: 4px;
+  padding-top: 10px;
   border-top: 1px solid var(--app-border-light);
 }
 
@@ -139,12 +167,27 @@ function cancel() {
 
 <style lang="scss">
 .cron-picker-popover.el-popover.el-popper {
-  padding: 14px 16px 12px;
-  overflow: visible;
+  width: min(560px, calc(100vw - 32px)) !important;
+  padding: 12px 14px;
+  overflow: hidden;
+}
+
+.cron-picker-popover .cron-editor {
+  gap: 10px;
+}
+
+.cron-picker-popover .cron-editor__modes .el-radio-button__inner {
+  padding: 0 12px;
 }
 
 .cron-picker-popover .el-select__popper,
 .cron-picker-popover .el-picker__popper {
   z-index: calc(var(--el-index-popper) + 1);
+}
+
+@media (max-width: 768px) {
+  .cron-picker-popover.el-popover.el-popper {
+    width: calc(100vw - 24px) !important;
+  }
 }
 </style>

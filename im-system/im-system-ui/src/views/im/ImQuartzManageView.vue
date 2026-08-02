@@ -14,11 +14,13 @@ import { imAdminApi } from '@/api'
 const SCHEDULE_TYPE = { 0: 'CRON', 1: '固定频率', 2: '固定延迟' }
 const TRIGGER_TYPE = { 0: '本地', 1: '远程' }
 const CONCURRENCY = { 0: '串行', 1: '并行' }
+const ROUTE_STRATEGY = { 0: '轮询', 1: '随机', 2: '最少活跃', 3: '一致性哈希' }
 const TASK_STATUS = { 0: '停止', 1: '运行中', 2: '暂停' }
 
 const scheduleOptions = Object.entries(SCHEDULE_TYPE).map(([value, label]) => ({ value: Number(value), label }))
 const triggerOptions = Object.entries(TRIGGER_TYPE).map(([value, label]) => ({ value: Number(value), label }))
 const concurrencyOptions = Object.entries(CONCURRENCY).map(([value, label]) => ({ value: Number(value), label }))
+const routeOptions = Object.entries(ROUTE_STRATEGY).map(([value, label]) => ({ value: Number(value), label }))
 const statusOptions = Object.entries(TASK_STATUS).map(([value, label]) => ({ value: Number(value), label }))
 const successOptions = [
   { value: true, label: '成功' },
@@ -45,6 +47,7 @@ const config: ImAdminPageConfig = {
         { prop: 'cronExpression', label: 'Cron / 间隔(ms)', width: 150,
           formatter: (row) => (row.cronExpression as string) || (row.repeatInterval != null ? `${row.repeatInterval} ms` : '-') },
         { prop: 'triggerType', label: '触发', type: 'enum', map: TRIGGER_TYPE, width: 80 },
+        { prop: 'routeStrategy', label: '路由', type: 'enum', map: ROUTE_STRATEGY, width: 100 },
         { prop: 'appName', label: '执行器应用', width: 130 },
         { prop: 'jobHandler', label: '处理器', width: 150,
           formatter: (row) => (row.jobHandler as string) || (row.jobClass as string) || '-' },
@@ -63,13 +66,14 @@ const config: ImAdminPageConfig = {
           { prop: 'jobGroup', label: '任务分组', required: true, default: 'DEFAULT', disabledOnEdit: true },
           { prop: 'description', label: '描述', type: 'textarea' },
           { prop: 'scheduleType', label: '调度类型', type: 'select', options: scheduleOptions, required: true, default: 0 },
-          { prop: 'cronExpression', label: 'Cron 表达式', placeholder: '调度类型为 CRON 时必填,如 0 0/5 * * * ?' },
+          { prop: 'cronExpression', label: 'Cron 表达式', type: 'cron', span: 24, placeholder: '调度类型为 CRON 时必填,如 0 0/5 * * * ?' },
           { prop: 'repeatInterval', label: '间隔(毫秒)', type: 'number', min: 1, placeholder: '固定频率/固定延迟时必填' },
           { prop: 'triggerType', label: '触发类型', type: 'select', options: triggerOptions, required: true, default: 1 },
           { prop: 'appName', label: '执行器应用', placeholder: '远程任务:执行器应用名,如 im-message' },
           { prop: 'jobHandler', label: '处理器名', placeholder: '远程任务:执行器内注册的处理器名' },
           { prop: 'jobClass', label: '本地执行类', placeholder: '本地任务:LocalJob 实现的 Bean 名或类全名' },
           { prop: 'concurrencyStrategy', label: '并发策略', type: 'select', options: concurrencyOptions, required: true, default: 0 },
+          { prop: 'routeStrategy', label: '路由策略', type: 'select', options: routeOptions, default: 0, placeholder: '远程任务在多执行器间的选点策略' },
           { prop: 'retryCount', label: '失败重试次数', type: 'number', default: 0, min: 0 },
           { prop: 'retryInterval', label: '重试间隔(秒)', type: 'number', default: 10, min: 1 },
           { prop: 'timeout', label: '超时(秒,0=不限)', type: 'number', default: 0, min: 0 },

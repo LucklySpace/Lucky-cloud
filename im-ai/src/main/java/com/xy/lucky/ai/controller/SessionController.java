@@ -35,9 +35,8 @@ public class SessionController {
     @GetMapping("/list")
     @Operation(summary = "列出所有会话")
     public List<ChatSessionVo> listSessions(@RequestParam("userId") String userId) {
-        List<ChatSessionVo> sessions = chatSessionService.listByUser(userId);
-        log.info("[session] 用户 {} 返回 {} 个会话", userId, sessions.size());
-        return sessions;
+        log.info("列出用户会话请求: event=ai.session action=list status=received");
+        return chatSessionService.listByUser(userId);
     }
 
     /**
@@ -49,7 +48,7 @@ public class SessionController {
     @GetMapping("/{sessionId}")
     @Operation(summary = "获取会话详情")
     public ChatSessionVo getSession(@PathVariable("sessionId") String sessionId) {
-        log.info("[session] 获取会话 {} 的详情", sessionId);
+        log.info("获取会话详情请求: event=ai.session action=get status=received sessionId={}", sessionId);
         return chatSessionService.getWithMessages(sessionId);
     }
 
@@ -62,10 +61,9 @@ public class SessionController {
     @Operation(summary = "创建会话")
     @GetMapping("/create")
     public ChatSessionVo createSession(@RequestParam("userId") String userId) {
+        log.info("创建会话请求: event=ai.session action=create status=received");
         Assert.notNull(userId, "userId不能为空");
-        ChatSessionVo vo = chatSessionService.create(userId);
-        log.info("[session] 用户: {} 创建会话: {}", userId, vo.getId());
-        return vo;
+        return chatSessionService.create(userId);
     }
 
     /**
@@ -78,7 +76,7 @@ public class SessionController {
     @Operation(summary = "删除会话")
     public void deleteSession(
             @RequestParam String sessionId) {
-        log.info("[session] 删除会话 {}", sessionId);
+        log.info("删除会话请求: event=ai.session action=delete status=received sessionId={}", sessionId);
         chatSessionService.delete(sessionId);
     }
 }

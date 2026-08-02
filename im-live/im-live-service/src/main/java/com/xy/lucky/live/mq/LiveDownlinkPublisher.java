@@ -57,7 +57,8 @@ public class LiveDownlinkPublisher {
         }
         Set<String> brokers = onlineBrokersOf(userId);
         if (brokers.isEmpty()) {
-            log.debug("用户 {} 不在线，跳过 call 下行: code={}", userId, code);
+            log.debug("通话下行跳过离线用户: event=call.downlink action=route status=skipped code={} userId={}",
+                    code, userId);
             return false;
         }
         String payload = JacksonUtils.toJSONString(new IMessageWrap<>()
@@ -72,7 +73,7 @@ public class LiveDownlinkPublisher {
                 delivered = true;
             } catch (RuntimeException e) {
                 lastError = e;
-                log.warn("call 下行发布失败: transport={}, code={}, userId={}, broker={}, err={}",
+                log.warn("通话下行发布失败: event=call.downlink action=publish status=failed transport={} code={} userId={} broker={} reason={}",
                         liveBrokerPublisher.transport(), code, userId, broker, e.getMessage());
             }
         }
@@ -92,7 +93,8 @@ public class LiveDownlinkPublisher {
             IMRegisterUser registerUser = JacksonUtils.parseObject(json, IMRegisterUser.class);
             return registerUser == null ? Set.of() : registerUser.allBrokerIds();
         } catch (Exception e) {
-            log.warn("读取在线注册表失败: userId={}, err={}", userId, e.getMessage());
+            log.warn("读取在线注册表失败: event=call.downlink action=route-read status=degraded userId={} reason={}",
+                    userId, e.getMessage(), e);
             return Set.of();
         }
     }

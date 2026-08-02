@@ -69,7 +69,8 @@ public class CallAdmissionGuard {
         try {
             return Boolean.TRUE.equals(stringRedisTemplate.opsForSet().isMember(DISABLED_KEY, userId));
         } catch (Exception e) {
-            log.warn("读取用户禁用集合失败，放行: userId={}, err={}", userId, e.getMessage());
+            log.warn("读取用户禁用集合失败，放行: event=live.admission action=read-disabled status=degraded userId={} reason={}",
+                    userId, e.getMessage());
             return false;
         }
     }
@@ -91,7 +92,8 @@ public class CallAdmissionGuard {
             }
         } catch (Exception e) {
             // 关系服务抖动：可用性优先放行（黑名单已单独判定）
-            log.warn("查询好友关系失败，放行: from={}, to={}, err={}", from, to, e.getMessage());
+            log.warn("查询好友关系失败，放行: event=live.admission action=check-friendship status=degraded fromId={} toId={} reason={}",
+                    from, to, e.getMessage());
         }
         return null;
     }
@@ -102,7 +104,8 @@ public class CallAdmissionGuard {
             ImFriendBlacklistPo po = blacklistDubboService.queryOne(owner, target);
             return po != null;
         } catch (Exception e) {
-            log.warn("查询黑名单失败，放行: owner={}, target={}, err={}", owner, target, e.getMessage());
+            log.warn("查询黑名单失败，放行: event=live.admission action=check-blacklist status=degraded ownerId={} targetId={} reason={}",
+                    owner, target, e.getMessage());
             return false;
         }
     }
@@ -112,7 +115,8 @@ public class CallAdmissionGuard {
         try {
             return keyExists(userGlobalKey(fromId)) || keyExists(privateKey(fromId, toId));
         } catch (Exception e) {
-            log.warn("读取禁言状态失败，放行: from={}, to={}, err={}", fromId, toId, e.getMessage());
+            log.warn("读取禁言状态失败，放行: event=live.admission action=check-mute status=degraded fromId={} toId={} reason={}",
+                    fromId, toId, e.getMessage());
             return false;
         }
     }

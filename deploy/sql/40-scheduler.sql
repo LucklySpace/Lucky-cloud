@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS scheduler_task_info (
     repeat_interval      BIGINT,
     schedule_type        INT NOT NULL,
     concurrency_strategy INT NOT NULL,
+    route_strategy       INT NOT NULL DEFAULT 0,
     trigger_type         INT NOT NULL,
     app_name             VARCHAR(64),
     job_handler          VARCHAR(128),
@@ -34,7 +35,7 @@ CREATE TABLE IF NOT EXISTS scheduler_task_info (
     updated_time         TIMESTAMP(6),
     CONSTRAINT uk_task_job_key UNIQUE (job_name, job_group)
 );
-COMMENT ON TABLE scheduler_task_info IS '任务定义:调度类型0=CRON/1=FIXED_RATE/2=FIXED_DELAY;并发0=串行/1=并行;触发0=LOCAL/1=REMOTE;状态0=停止/1=运行/2=暂停';
+COMMENT ON TABLE scheduler_task_info IS '任务定义:调度类型0=CRON/1=FIXED_RATE/2=FIXED_DELAY;并发0=串行/1=并行;路由0=轮询/1=随机/2=最少活跃/3=一致性哈希;触发0=LOCAL/1=REMOTE;状态0=停止/1=运行/2=暂停';
 
 -- ----------------------------
 -- 执行日志(每次触发一行,含重试轮次与执行节点)

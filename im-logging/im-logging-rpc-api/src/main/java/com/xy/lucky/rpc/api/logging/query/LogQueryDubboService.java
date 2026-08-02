@@ -103,10 +103,35 @@ public interface LogQueryDubboService {
     void deleteBefore(LocalDateTime cutoff);
 
     /**
+     * 删除指定时间之前的日志，并返回删除条数。
+     *
+     * @param cutoff 截止时间
+     * @return 删除条数；ClickHouse mutation 为异步执行时返回 0
+     */
+    long cleanupBefore(LocalDateTime cutoff);
+
+    /**
      * 删除指定模块在指定时间之前的日志
      *
      * @param module 模块名
      * @param cutoff 截止时间
      */
     void deleteModuleBefore(String module, LocalDateTime cutoff);
+
+    /**
+     * 删除指定模块在指定时间之前的日志，并返回删除条数。
+     *
+     * @param module 模块名
+     * @param cutoff 截止时间
+     * @return 删除条数；ClickHouse mutation 为异步执行时返回 0
+     */
+    long cleanupModuleBefore(String module, LocalDateTime cutoff);
+
+    /**
+     * 按日志 ID 批量删除。
+     *
+     * @param ids 日志 ID 列表
+     * @return 删除条数；ClickHouse mutation 为异步执行时返回 0
+     */
+    long deleteByIds(List<String> ids);
 }

@@ -16,6 +16,7 @@ import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+@Slf4j
 @Validated
 @RestController
 @RequiredArgsConstructor
@@ -40,6 +42,7 @@ public class I18nAdminController {
     @Operation(summary = "分页查询语言")
     @RequirePermission("im:i18n")
     public Page<I18nAdminVo.Language> pageLanguages(@Valid @RequestBody I18nQuery.Language query) {
+        log.debug("分页查询语言: event=system.i18n action=list-language status=received pageNum={} pageSize={}", query.pageNum(), query.pageSize());
         return i18nAdminConvert.toLanguagePage(i18nAdminService.pageLanguages(query));
     }
 
@@ -47,6 +50,7 @@ public class I18nAdminController {
     @Operation(summary = "语言下拉选项")
     @RequirePermission("im:i18n")
     public List<LookupOption> languageOptions(@RequestParam(required = false) String keyword) {
+        log.debug("查询语言下拉选项: event=system.i18n action=language-options status=received keywordLen={}", keyword == null ? 0 : keyword.length());
         return i18nAdminService.languageOptions(keyword);
     }
 
@@ -54,6 +58,7 @@ public class I18nAdminController {
     @Operation(summary = "保存语言")
     @RequirePermission("im:i18n")
     public Boolean saveLanguage(@Valid @RequestBody I18nAdminRequest.SaveLanguage request) {
+        log.info("保存语言: event=system.i18n action=save-language status=received id={} localeCode={}", request.id(), request.localeCode());
         return i18nAdminService.saveLanguage(i18nAdminConvert.toPo(request));
     }
 
@@ -61,6 +66,7 @@ public class I18nAdminController {
     @Operation(summary = "更新语言状态")
     @RequirePermission("im:i18n")
     public Boolean updateLanguageStatus(@Valid @RequestBody I18nAdminRequest.Status request) {
+        log.info("更新语言状态: event=system.i18n action=update-language-status status=received id={} languageStatus={}", request.id(), request.status());
         return i18nAdminService.updateLanguageStatus(request);
     }
 
@@ -68,6 +74,7 @@ public class I18nAdminController {
     @Operation(summary = "分页查询命名空间")
     @RequirePermission("im:i18n")
     public Page<I18nAdminVo.Namespace> pageNamespaces(@Valid @RequestBody I18nQuery.Namespace query) {
+        log.debug("分页查询命名空间: event=system.i18n action=list-namespace status=received pageNum={} pageSize={}", query.pageNum(), query.pageSize());
         return i18nAdminConvert.toNamespacePage(i18nAdminService.pageNamespaces(query));
     }
 
@@ -75,6 +82,7 @@ public class I18nAdminController {
     @Operation(summary = "命名空间下拉选项")
     @RequirePermission("im:i18n")
     public List<LookupOption> namespaceOptions(@RequestParam(required = false) String keyword) {
+        log.debug("查询命名空间下拉选项: event=system.i18n action=namespace-options status=received keywordLen={}", keyword == null ? 0 : keyword.length());
         return i18nAdminService.namespaceOptions(keyword);
     }
 
@@ -82,6 +90,7 @@ public class I18nAdminController {
     @Operation(summary = "保存命名空间")
     @RequirePermission("im:i18n")
     public Boolean saveNamespace(@Valid @RequestBody I18nAdminRequest.SaveNamespace request) {
+        log.info("保存命名空间: event=system.i18n action=save-namespace status=received id={} namespaceCode={}", request.id(), request.namespaceCode());
         return i18nAdminService.saveNamespace(i18nAdminConvert.toPo(request));
     }
 
@@ -89,6 +98,7 @@ public class I18nAdminController {
     @Operation(summary = "更新命名空间状态")
     @RequirePermission("im:i18n")
     public Boolean updateNamespaceStatus(@Valid @RequestBody I18nAdminRequest.Status request) {
+        log.info("更新命名空间状态: event=system.i18n action=update-namespace-status status=received id={} namespaceStatus={}", request.id(), request.status());
         return i18nAdminService.updateNamespaceStatus(request);
     }
 
@@ -96,6 +106,7 @@ public class I18nAdminController {
     @Operation(summary = "分页查询翻译项")
     @RequirePermission("im:i18n")
     public Page<I18nAdminVo.Message> pageMessages(@Valid @RequestBody I18nQuery.Message query) {
+        log.debug("分页查询翻译项: event=system.i18n action=list-message status=received pageNum={} pageSize={}", query.pageNum(), query.pageSize());
         return i18nAdminConvert.toMessagePage(i18nAdminService.pageMessages(query));
     }
 
@@ -103,6 +114,7 @@ public class I18nAdminController {
     @Operation(summary = "保存翻译项")
     @RequirePermission("im:i18n")
     public Boolean saveMessage(@Valid @RequestBody I18nAdminRequest.SaveMessage request) {
+        log.info("保存翻译项: event=system.i18n action=save-message status=received id={} namespaceId={} localeCode={}", request.id(), request.namespaceId(), request.localeCode());
         return i18nAdminService.saveMessage(i18nAdminConvert.toPo(request));
     }
 
@@ -110,6 +122,7 @@ public class I18nAdminController {
     @Operation(summary = "审核翻译项")
     @RequirePermission("im:i18n")
     public Boolean reviewMessage(@Valid @RequestBody I18nAdminRequest.Review request) {
+        log.info("审核翻译项: event=system.i18n action=review-message status=received id={} reviewStatus={}", request.id(), request.reviewStatus());
         return i18nAdminService.reviewMessage(request);
     }
 
@@ -117,6 +130,7 @@ public class I18nAdminController {
     @Operation(summary = "删除翻译项")
     @RequirePermission("im:i18n")
     public Boolean deleteMessage(@PathVariable @NotNull Long id) {
+        log.info("删除翻译项: event=system.i18n action=delete-message status=received id={}", id);
         return i18nAdminService.deleteMessage(id);
     }
 
@@ -124,6 +138,7 @@ public class I18nAdminController {
     @Operation(summary = "批量删除翻译项")
     @RequirePermission("im:i18n")
     public Boolean batchDeleteMessages(@Valid @RequestBody I18nAdminRequest.BatchDeleteMessages request) {
+        log.info("批量删除翻译项: event=system.i18n action=delete-message status=received count={}", request.ids() == null ? 0 : request.ids().size());
         return i18nAdminService.deleteMessages(request.ids());
     }
 
@@ -131,6 +146,7 @@ public class I18nAdminController {
     @Operation(summary = "批量导入翻译项")
     @RequirePermission("im:i18n")
     public Integer bulkUpsertMessages(@Valid @RequestBody I18nAdminRequest.BulkUpsertMessages request) {
+        log.info("批量导入翻译项: event=system.i18n action=import-message status=received namespaceId={} localeCode={} count={}", request.namespaceId(), request.localeCode(), request.messages() == null ? 0 : request.messages().size());
         return i18nAdminService.bulkUpsertMessages(request);
     }
 
@@ -141,6 +157,7 @@ public class I18nAdminController {
             @RequestParam @NotNull Long namespaceId,
             @RequestParam @NotBlank String localeCode
     ) {
+        log.debug("导出翻译 Map: event=system.i18n action=export-message status=received namespaceId={} localeCode={}", namespaceId, localeCode);
         return i18nAdminService.exportMessages(namespaceId, localeCode);
     }
 
@@ -148,6 +165,7 @@ public class I18nAdminController {
     @Operation(summary = "分页查询发布语言包")
     @RequirePermission("im:i18n")
     public Page<I18nAdminVo.Bundle> pageBundles(@Valid @RequestBody I18nQuery.Bundle query) {
+        log.debug("分页查询发布语言包: event=system.i18n action=list-bundle status=received pageNum={} pageSize={}", query.pageNum(), query.pageSize());
         return i18nAdminConvert.toBundlePage(i18nAdminService.pageBundles(query));
     }
 
@@ -155,6 +173,7 @@ public class I18nAdminController {
     @Operation(summary = "发布语言包")
     @RequirePermission("im:i18n")
     public I18nAdminVo.Bundle publishBundle(@Valid @RequestBody I18nAdminRequest.PublishBundle request) {
+        log.info("发布语言包: event=system.i18n action=publish-bundle status=received namespaceId={} localeCode={}", request.namespaceId(), request.localeCode());
         return i18nAdminConvert.toVo(i18nAdminService.publishBundle(request));
     }
 
@@ -164,6 +183,7 @@ public class I18nAdminController {
             @PathVariable @NotBlank String namespaceCode,
             @PathVariable @NotBlank String localeCode
     ) {
+        log.debug("获取客户端发布语言包: event=system.i18n action=public-bundle status=received namespaceCode={} localeCode={}", namespaceCode, localeCode);
         return i18nAdminService.publicBundle(namespaceCode, localeCode);
     }
 }

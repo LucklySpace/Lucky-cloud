@@ -79,6 +79,8 @@ export const useAuthStore = defineStore('auth', {
             'im:analytics',
             'im:release',
             'im:i18n',
+            'im:logging',
+            'im:quartz',
             'system:user',
             'system:role',
             'system:menu',

@@ -61,3 +61,32 @@ spring:
         group: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
         file-extension: ${NACOS_CONFIG_FILE_EXTENSION:@nacos.config.file-extension@}
         preference: ${NACOS_CONFIG_PREFERENCE:@nacos.config.preference@}
+
+dubbo: # dubbo
+  scan:
+    base-packages: com.xy.lucky.rpc.api
+  application:
+    serialize-check-status: WARN
+    register-mode: interface
+    service-discovery:
+      migration: FORCE_INTERFACE
+  protocol: # dubbo协议
+    name: dubbo
+    port: -1
+  consumer:
+    # 写幂等：retries=0——Dubbo 同级下 consumer 优先于 provider，此为权威控制点。超时重试对非幂等写=重复副作用
+    # （Dubbo 超时≠未执行）；幂等读/发号的重试由上层兜底（客户端重发 + messageId 去重）。个别幂等操作可 @DubboReference 单独放开。
+    retries: 0
+    check: ${DUBBO_CONSUMER_CHECK:@dubbo.consumer.check@}
+    timeout: 5000
+  provider:
+    delay: -1
+    timeout: 5000
+  registry: # Dubbo 专用注册中心（namespace 与 Spring Cloud Discovery 隔离）
+    address: nacos://${NACOS_SERVER_ADDR:${NACOS_ADDR:@nacos.config.server-addr@}}
+    register-mode: interface
+    group: ${NACOS_DISCOVERY_GROUP:${NACOS_CONFIG_GROUP:@nacos.discovery.group@}}
+    username: ${NACOS_USERNAME:@nacos.discovery.username@}
+    password: ${NACOS_PASSWORD:@nacos.discovery.password@}
+    parameters:
+      namespace: ${DUBBO_REGISTRY_NAMESPACE:${NACOS_DISCOVERY_NAMESPACE:${NACOS_NAMESPACE:@dubbo.registry.namespace@}}}

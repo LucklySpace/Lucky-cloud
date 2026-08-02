@@ -26,15 +26,18 @@ public class SingleMessageProcess implements MessageProcess<Object> {
     public void dispose(IMessageWrap<Object> messageWrap) {
         String typeName = getSupportedType().name();
         List<String> ids = messageWrap.getIds();
+        int targetCount = ids != null ? ids.size() : 0;
         if (log.isDebugEnabled()) {
-            log.debug("接收 [{}] 消息, 目标用户数 {}", typeName, ids != null ? ids.size() : 0);
+            log.debug("下行消息准备分发: event=connect.downlink action=process type={} targetCount={}",
+                    typeName, targetCount);
         }
         try {
             // per-device 同步批带 targetDeviceGroup 时只投该设备槽；否则投全部通道（现状）
             MessageUtils.fanOut(messageWrap, typeName,
                     userId -> MessageUtils.resolveTargetChannels(userChannelMap, messageWrap, userId), log);
         } catch (Exception e) {
-            log.error("[{}] 消息处理异常: ids={}, err={}", typeName, ids, e.getMessage(), e);
+            log.error("下行消息分发失败: event=connect.downlink action=process type={} targetCount={} status=failed reason={}",
+                    typeName, targetCount, e.getMessage(), e);
         }
     }
 

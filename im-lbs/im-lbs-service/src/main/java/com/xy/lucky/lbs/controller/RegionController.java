@@ -35,6 +35,8 @@ public class RegionController {
     })
     @Operation(summary = "根据经纬度获取最近的区县")
     public RegionVo findNearestCounty(@RequestParam("lat") Double lat, @RequestParam("lng") Double lng) {
+        // 坐标敏感不落明文
+        log.info("查询最近区县: event=lbs.region action=nearest-county status=received");
         return regionService.findNearestCounty(lat, lng);
     }
 
@@ -46,6 +48,8 @@ public class RegionController {
     })
     @Operation(summary = "行政区划模糊搜索(支持省市区乡镇)")
     public List<RegionVo> searchRegions(@RequestParam("keyword") String keyword) {
+        log.info("行政区划模糊搜索: event=lbs.region action=search status=received keywordLen={}",
+                keyword == null ? 0 : keyword.length());
         return regionService.searchRegions(keyword);
     }
 
@@ -57,6 +61,8 @@ public class RegionController {
     })
     @Operation(summary = "逆地理编码(坐标转完整地址)")
     public AddressVo reverseGeocoding(@RequestParam("lat") Double lat, @RequestParam("lng") Double lng) {
+        // 坐标敏感不落明文
+        log.info("逆地理编码: event=lbs.region action=reverse-geo status=received");
         return regionService.reverseGeocoding(lat, lng);
     }
 
@@ -68,6 +74,7 @@ public class RegionController {
     })
     @Operation(summary = "获取所有省份")
     public List<RegionVo> getProvinces() {
+        log.info("获取所有省份: event=lbs.region action=provinces status=received");
         return regionService.getProvinces();
     }
 
@@ -79,6 +86,7 @@ public class RegionController {
     })
     @Operation(summary = "获取省份下的城市")
     public List<RegionVo> getCities(@RequestParam("code") Long provinceCode) {
+        log.info("获取省份下的城市: event=lbs.region action=cities status=received provinceCode={}", provinceCode);
         return regionService.getCities(provinceCode);
     }
 
@@ -90,6 +98,7 @@ public class RegionController {
     })
     @Operation(summary = "获取城市下的区县")
     public List<RegionVo> getCounties(@RequestParam("code") Long cityCode) {
+        log.info("获取城市下的区县: event=lbs.region action=counties status=received cityCode={}", cityCode);
         return regionService.getCounties(cityCode);
     }
 
@@ -101,6 +110,7 @@ public class RegionController {
     })
     @Operation(summary = "获取区县下的乡镇")
     public List<RegionVo> getTowns(@RequestParam("code") Long countyCode) {
+        log.info("获取区县下的乡镇: event=lbs.region action=towns status=received countyCode={}", countyCode);
         return regionService.getTowns(countyCode);
     }
 
@@ -112,6 +122,7 @@ public class RegionController {
     })
     @Operation(summary = "获取乡镇下的村/社区")
     public List<RegionVo> getVillages(@RequestParam("code") Long townCode) {
+        log.info("获取乡镇下的村/社区: event=lbs.region action=villages status=received townCode={}", townCode);
         return regionService.getVillages(townCode);
     }
 }

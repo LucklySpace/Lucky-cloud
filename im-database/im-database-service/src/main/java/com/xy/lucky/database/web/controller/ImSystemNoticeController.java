@@ -41,36 +41,42 @@ public class ImSystemNoticeController {
                             schema = @Schema(implementation = ImSystemNoticePo.class)))
     })
     public Mono<ImSystemNoticePo> getOne(@RequestParam("noticeId") @NotNull @Positive Long noticeId) {
+        log.debug("查询系统通知: event=database.system.notice action=get status=received noticeId={}", noticeId);
         return Mono.fromCallable(() -> imSystemNoticeService.queryOne(noticeId)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PostMapping("/selectListByIds")
     @Operation(summary = "批量获取系统通知", description = "按 noticeId 列表批量查询系统通知")
     public Mono<List<ImSystemNoticePo>> listByIds(@RequestBody @NotEmpty List<@NotNull @Positive Long> noticeIds) {
+        log.debug("批量查询系统通知: event=database.system.notice action=listByIds status=received count={}", noticeIds.size());
         return Mono.fromCallable(() -> imSystemNoticeService.queryListByIds(noticeIds)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PostMapping("/insert")
     @Operation(summary = "创建系统通知", description = "新增系统通知")
     public Mono<Boolean> create(@RequestBody @Valid ImSystemNoticePo noticePo) {
+        log.info("创建系统通知: event=database.system.notice action=create status=received noticeId={}", noticePo.getNoticeId());
         return Mono.fromCallable(() -> imSystemNoticeService.create(noticePo)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PostMapping("/batchInsert")
     @Operation(summary = "批量创建系统通知", description = "批量新增系统通知")
     public Mono<Boolean> createBatch(@RequestBody @NotEmpty List<@Valid ImSystemNoticePo> noticePoList) {
+        log.info("批量创建系统通知: event=database.system.notice action=createBatch status=received count={}", noticePoList.size());
         return Mono.fromCallable(() -> imSystemNoticeService.createBatch(noticePoList)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PutMapping("/update")
     @Operation(summary = "更新系统通知", description = "按 noticeId 更新系统通知")
     public Mono<Boolean> update(@RequestBody @Valid ImSystemNoticePo noticePo) {
+        log.info("更新系统通知: event=database.system.notice action=update status=received noticeId={}", noticePo.getNoticeId());
         return Mono.fromCallable(() -> imSystemNoticeService.modify(noticePo)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @DeleteMapping("/deleteById")
     @Operation(summary = "删除系统通知", description = "按 noticeId 删除系统通知")
     public Mono<Boolean> delete(@RequestParam("noticeId") @NotNull @Positive Long noticeId) {
+        log.info("删除系统通知: event=database.system.notice action=delete status=received noticeId={}", noticeId);
         return Mono.fromCallable(() -> imSystemNoticeService.removeOne(noticeId)).subscribeOn(Schedulers.boundedElastic());
     }
 }

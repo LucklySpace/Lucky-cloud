@@ -26,13 +26,15 @@ public class JsonMessageHandler extends ChannelDuplexHandler {
             // 纯 JSON 收发（与 im-message MQ 载荷、proto 路径约定一致，避免类型化 WRAPPER_ARRAY 不匹配）
             IMessageWrap<?> pojo = JacksonUtil.parsePlainObject(frame.text(), IMessageWrap.class);
             if (pojo == null) {
-                log.warn("WebSocket JSON 解码结果为空，关闭连接");
+                log.warn("WebSocket JSON 解码结果为空: event=websocket.codec action=decode protocol=json status=failed channelId={} payloadSize={}",
+                        ctx.channel().id().asShortText(), payloadSize(frame.text()));
                 ctx.close();
                 return;
             }
             ctx.fireChannelRead(pojo);
         } catch (Exception e) {
-            log.warn("WebSocket JSON 解码失败，关闭连接: {}", e.getMessage());
+            log.warn("WebSocket JSON 解码失败: event=websocket.codec action=decode protocol=json status=failed channelId={} payloadSize={} reason={}",
+                    ctx.channel().id().asShortText(), payloadSize(frame.text()), e.getMessage(), e);
             ctx.writeAndFlush(new TextWebSocketFrame("{\"code\":-1,\"message\":\"invalid json frame\"}"))
                     .addListener(ChannelFutureListener.CLOSE);
         } finally {
@@ -49,8 +51,13 @@ public class JsonMessageHandler extends ChannelDuplexHandler {
         try {
             ctx.write(new TextWebSocketFrame(JacksonUtil.toPlainJSONString(imMsg)), promise);
         } catch (Exception e) {
-            log.error("JSON 编码失败", e);
+            log.error("WebSocket JSON 编码失败: event=websocket.codec action=encode protocol=json status=failed channelId={} reason={}",
+                    ctx.channel().id().asShortText(), e.getMessage(), e);
             ctx.write(msg, promise); // 或丢弃，根据业务
         }
+    }
+
+    private int payloadSize(String payload) {
+        return payload == null ? 0 : payload.length();
     }
 }

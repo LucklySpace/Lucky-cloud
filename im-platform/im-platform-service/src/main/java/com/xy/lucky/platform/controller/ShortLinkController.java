@@ -48,7 +48,7 @@ public class ShortLinkController {
     })
     @PostMapping("/create")
     public Mono<ShortLinkVo> createShortLink(@Valid @RequestBody ShortLinkVo request) {
-        log.info("收到短链创建请求，url={}", request.getOriginalUrl());
+        log.info("短链创建: event=platform.shortlink action=create status=received url={}", request.getOriginalUrl());
         return Mono.fromCallable(() -> shortLinkService.createShortLink(request))
                 .subscribeOn(Schedulers.boundedElastic());
     }
@@ -69,7 +69,7 @@ public class ShortLinkController {
     })
     @GetMapping("/info/{code}")
     public Mono<ShortLinkVo> info(@NotBlank(message = "短码不能为空") @PathVariable("code") String code) {
-        log.info("收到短链信息查询请求，code={}", code);
+        log.info("短链信息查询: event=platform.shortlink action=query status=received code={}", code);
         return Mono.fromCallable(() -> shortLinkService.info(code))
                 .subscribeOn(Schedulers.boundedElastic());
     }
@@ -87,7 +87,7 @@ public class ShortLinkController {
     })
     @PostMapping("/disable/{code}")
     public Mono<String> disable(@NotBlank(message = "短码不能为空") @PathVariable("code") String code) {
-        log.info("收到短链禁用请求，code={}", code);
+        log.info("短链禁用: event=platform.shortlink action=disable status=received code={}", code);
         return Mono.fromRunnable(() -> shortLinkService.disable(code))
                 .subscribeOn(Schedulers.boundedElastic())
                 .thenReturn("OK");

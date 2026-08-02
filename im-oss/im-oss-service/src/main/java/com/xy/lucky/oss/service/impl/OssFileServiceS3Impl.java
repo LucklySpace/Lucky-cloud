@@ -1,5 +1,6 @@
 package com.xy.lucky.oss.service.impl;
 
+import com.xy.lucky.oss.client.ObjectUrlResolver;
 import com.xy.lucky.oss.client.OssProperties;
 import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.oss.domain.OssFileUploadProgress;
@@ -75,6 +76,9 @@ public class OssFileServiceS3Impl implements OssFileService {
 
     @Resource
     private OssProperties ossProperties;
+
+    @Resource
+    private ObjectUrlResolver objectUrlResolver;
 
     @Resource
     private FileTypeDetector fileTypeDetector;
@@ -309,7 +313,7 @@ public class OssFileServiceS3Impl implements OssFileService {
         FileVo vo = fileVoMapper.toVo(entity);
         // 仅在扫描通过（可服务）时下发下载地址，扫描态一并透出供客户端轮询
         if (isServable(entity)) {
-            vo.setPath(ossUtils.getPresignedUrl(entity.getBucketName(), entity.getObjectKey(), ossProperties.getPresignedUrlExpiry()));
+            vo.setPath(objectUrlResolver.resolve(entity.getBucketName(), entity.getObjectKey(), ossProperties.getPresignedUrlExpiry()));
         }
         return vo;
     }

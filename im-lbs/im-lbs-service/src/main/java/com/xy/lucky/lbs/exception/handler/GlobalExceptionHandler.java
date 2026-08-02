@@ -1,13 +1,11 @@
 package com.xy.lucky.lbs.exception.handler;
 
-
-import com.xy.lucky.general.exception.BusinessException;
-import com.xy.lucky.general.exception.GlobalException;
+import com.xy.lucky.general.exception.handler.AbstractGlobalExceptionHandler;
 import com.xy.lucky.general.response.domain.Result;
-import com.xy.lucky.general.response.domain.ResultCode;
+import com.xy.lucky.lbs.exception.LbsException;
 import com.xy.lucky.lbs.exception.ResponseNotIntercept;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.SneakyThrows;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -15,110 +13,25 @@ import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
-import org.springframework.validation.BindException;
-import org.springframework.validation.ObjectError;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 
-import javax.naming.SizeLimitExceededException;
-import java.rmi.ServerException;
-
 /**
- * 全局异常处理
+ * im-lbs 全局处理:通用异常逻辑复用 {@link AbstractGlobalExceptionHandler}(servlet 共享基类),
+ * 本类只补 LBS 专属的 {@link LbsException} 细化(scope=lbs),并承担返回体统一装裱({@link ResponseBodyAdvice})。
  *
  * @author dense
  */
-@Slf4j
-@RestControllerAdvice(basePackages = "com.xy.lucky.lbs")
-@Order(Ordered.HIGHEST_PRECEDENCE)// 设置最高优先级
-public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
+@RestControllerAdvice(basePackages = "com.xy.lucky")
+@Order(Ordered.HIGHEST_PRECEDENCE)
+public class GlobalExceptionHandler extends AbstractGlobalExceptionHandler implements ResponseBodyAdvice<Object> {
 
-
-    /**
-     * 处理Validated验证异常
-     *
-     * @param e
-     * @return
-     */
-    /** 业务异常（携带分类码，如 LbsException → LBS_CONTEXT_INVALID / LBS_ERROR） */
-    @ExceptionHandler(GlobalException.class)
-    public Result<?> handleGlobalException(GlobalException ex) {
-        log.error("GlobalException[{}]: {}", ex.getCode(), ex.getMessage(), ex);
+    /** LBS 业务异常:预期内,细化 scope=lbs 便于定位(LbsException 亦为 GlobalException,不细化则归 scope=global)。 */
+    @ExceptionHandler(LbsException.class)
+    public Result<?> handle(LbsException ex, HttpServletRequest request) {
+        warnExpected("lbs", ex.getCode(), ex.getMessage(), request);
         return Result.failed(ex.getCode(), ex.getMessage());
-    }
-
-    @ExceptionHandler(BusinessException.class)
-    public Result<?> handleBusinessException(BusinessException ex) {
-        log.error("BusinessException[{}]: {}", ex.getCode(), ex.getMessage(), ex);
-        return Result.failed(ex.getCode(), ex.getMessage());
-    }
-
-    /**
-     * 处理Validated验证异常
-     *
-     * @param e
-     * @return
-     */
-    @ExceptionHandler({BindException.class})
-    public Result<?> bindExceptionHandler(BindException e) {
-        ObjectError objectError = e.getBindingResult().getAllErrors().get(0);
-        log.error("BindException：", e);
-        return Result.failed(objectError.getDefaultMessage());
-    }
-
-
-    /**
-     * 处理请求数据超大异常
-     *
-     * @param e
-     * @return
-     * @ExceptionHandler
-     */
-    @ExceptionHandler(SizeLimitExceededException.class)
-    public Result<?> sizeLimitExceededExceptionHandler(SizeLimitExceededException e) {
-        log.error("SizeLimitExceededException异常：", e);
-        // "请求数据大小不允许超过10MB"
-        return Result.failed(ResultCode.REQUEST_DATA_TOO_LARGE);
-    }
-
-
-    /**
-     * 空值异常
-     *
-     * @param ex
-     * @return
-     */
-    @ExceptionHandler(value = NullPointerException.class)
-    public Result<?> handleNullPointerException(NullPointerException ex) {
-        // 对空指针异常的处理逻辑
-        log.error("Authentication error: {}", ex.getMessage(), ex);
-        // 资源未找到
-        return Result.failed(ResultCode.NOT_FOUND);
-    }
-
-
-    /**
-     * 服务异常
-     *
-     * @param ex
-     * @return
-     */
-    @ExceptionHandler(ServerException.class)
-    public Result<?> handleServerException(ServerException ex) {
-        log.error("Server error: {}", ex.getMessage(), ex);
-        // 服务异常
-        return Result.failed(ResultCode.SERVICE_EXCEPTION);
-    }
-
-    /**
-     * 通用异常处理
-     */
-    @ExceptionHandler(Exception.class)
-    public Result<?> handleGeneralException(Exception ex) {
-        log.error("Unhandled exception: {}", ex.getMessage(), ex);
-        // 服务器内部异常，请稍后重试
-        return Result.failed(ResultCode.INTERNAL_SERVER_ERROR);
     }
 
     @Override
@@ -132,10 +45,7 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
     }
 
     /**
-     * https://www.cnblogs.com/oldboyooxx/p/10824531.html
-     * string 返回值 序列化异常
-     *
-     * @return
+     * string 返回值序列化异常规避:非 Result 结果统一装裱为 Result.success。
      */
     @SneakyThrows
     @Override

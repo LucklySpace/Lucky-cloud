@@ -68,6 +68,15 @@ spring:
       org.quartz.jobStore.misfireThreshold: 60000
       org.quartz.threadPool.threadCount: 10
 
+# 任务告警(重试耗尽失败 / 执行超时时外呼);webhook-url 为空即 no-op(默认零副作用),生产按需在 Nacos 开启
+lucky:
+  im:
+    quartz:
+      alarm:
+        enabled: ${QUARTZ_ALARM_ENABLED:true}
+        webhook-url: ${QUARTZ_ALARM_WEBHOOK_URL:}
+        timeout-ms: ${QUARTZ_ALARM_TIMEOUT_MS:3000}
+
 dubbo:
   scan:
     base-packages: com.xy.lucky.quartz.service

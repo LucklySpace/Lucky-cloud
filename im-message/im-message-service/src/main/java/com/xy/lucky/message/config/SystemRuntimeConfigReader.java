@@ -34,7 +34,7 @@ public class SystemRuntimeConfigReader {
         try {
             return Integer.parseInt(raw.trim());
         } catch (NumberFormatException e) {
-            log.warn("系统参数不是合法整数: key={}, value={}", key, raw);
+            log.warn("event=message.config action=parse-int status=fallback key={} valueLength={}", key, raw.length());
             return defaultValue;
         }
     }

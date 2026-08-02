@@ -10,6 +10,7 @@ public interface LogMapper {
 
     @Mapping(target = "tags", ignore = true)
     @Mapping(target = "context", ignore = true)
+    @Mapping(source = "timestamp", target = "ts")
     LogPo toPo(LogRecordVo record);
 
     @Mapping(target = "tags", ignore = true)

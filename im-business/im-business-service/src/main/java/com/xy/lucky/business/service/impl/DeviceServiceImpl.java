@@ -39,6 +39,8 @@ public class DeviceServiceImpl implements DeviceService {
         List<IMOnlineDevice> devices = Optional
                 .ofNullable(messageDubboService.queryOnlineDevices(String.valueOf(userId), currentDevice))
                 .orElseGet(List::of);
+        log.debug("在线设备查询完成: event=business.device action=list-online status=success userId={} currentDevice={} deviceCount={}",
+                userId, currentDevice, devices.size());
         return new OnlineDeviceListVo(devices.stream()
                 .filter(java.util.Objects::nonNull)
                 .map(d -> new OnlineDeviceVo()
@@ -57,7 +59,8 @@ public class DeviceServiceImpl implements DeviceService {
         }
         // 只踢自己的设备：userId 由网关注入的当前登录者决定，客户端传什么都越不过这一层
         messageDubboService.forceLogoutDevice(String.valueOf(request.getUserId()), request.getDeviceType());
-        log.info("设备退出登录: userId={}, deviceType={}", request.getUserId(), request.getDeviceType());
+        log.info("设备强制退出成功: event=business.device action=force-logout status=success userId={} deviceType={}",
+                request.getUserId(), request.getDeviceType());
         return new BooleanResultVo(true);
     }
 }

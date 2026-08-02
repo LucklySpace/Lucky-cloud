@@ -22,19 +22,22 @@ public class MediaDubboServiceImpl implements MediaDubboService {
 
     @Override
     public FileVo uploadImage(String fileName, String contentType, byte[] fileBytes) {
-        log.info("Dubbo调用 - 上传图片: fileName={}, size={}", fileName, fileBytes != null ? fileBytes.length : 0);
+        log.info("OSS RPC 上传图片: event=oss.rpc action=upload-image status=start fileName={} contentType={} payloadSize={}",
+                fileName, contentType, fileBytes != null ? fileBytes.length : 0);
         return upload(fileName, contentType, fileBytes, ossFileMediaService::uploadImage);
     }
 
     @Override
     public FileVo uploadAvatar(String fileName, String contentType, byte[] fileBytes) {
-        log.info("Dubbo调用 - 上传头像: fileName={}, size={}", fileName, fileBytes != null ? fileBytes.length : 0);
+        log.info("OSS RPC 上传头像: event=oss.rpc action=upload-avatar status=start fileName={} contentType={} payloadSize={}",
+                fileName, contentType, fileBytes != null ? fileBytes.length : 0);
         return upload(fileName, contentType, fileBytes, ossFileMediaService::uploadAvatar);
     }
 
     @Override
     public FileVo uploadAudio(String fileName, String contentType, byte[] fileBytes) {
-        log.info("Dubbo调用 - 上传音频: fileName={}, size={}", fileName, fileBytes != null ? fileBytes.length : 0);
+        log.info("OSS RPC 上传音频: event=oss.rpc action=upload-audio status=start fileName={} contentType={} payloadSize={}",
+                fileName, contentType, fileBytes != null ? fileBytes.length : 0);
         return upload(fileName, contentType, fileBytes, ossFileMediaService::uploadAudio);
     }
 

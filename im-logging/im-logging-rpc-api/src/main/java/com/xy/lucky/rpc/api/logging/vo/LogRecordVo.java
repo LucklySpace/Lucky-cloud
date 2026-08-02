@@ -57,6 +57,18 @@ public class LogRecordVo {
     @Schema(description = "spanId（分布式链路追踪）", example = "b7ad6b7169203331")
     private String spanId;
 
+    @Size(max = 64, message = "requestId长度不能超过64")
+    @Schema(description = "requestId（一次请求/一条消息的标识）", example = "b3f1c2...")
+    private String requestId;
+
+    @Size(max = 64, message = "userId长度不能超过64")
+    @Schema(description = "用户ID（链路归属人）", example = "1000000001")
+    private String userId;
+
+    @Size(max = 256, message = "logger长度不能超过256")
+    @Schema(description = "日志器名（类全名）", example = "com.xy.lucky.message.XxxService")
+    private String logger;
+
     @Size(max = 100, message = "线程名长度不能超过100")
     @Schema(description = "线程名", example = "http-nio-8080-exec-12")
     private String thread;

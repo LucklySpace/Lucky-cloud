@@ -5,6 +5,7 @@ import ch.qos.logback.classic.LoggerContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xy.lucky.logging.appender.HttpLogAppender;
 import com.xy.lucky.logging.sender.AsyncLogSender;
+import com.xy.lucky.logging.trace.MdcExecutorBeanPostProcessor;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -15,6 +16,15 @@ import org.springframework.core.env.Environment;
 
 @AutoConfiguration
 public class ImLoggingAutoConfiguration {
+
+    /**
+     * 给全部执行器/调度器 Bean 自动接上 MDC 链路传播(@Async、@Scheduled、自定义线程池)。
+     * static:BeanPostProcessor 需早于普通 Bean 实例化,声明为 static 避免过早触发配置类初始化。
+     */
+    @Bean
+    public static MdcExecutorBeanPostProcessor mdcExecutorBeanPostProcessor() {
+        return new MdcExecutorBeanPostProcessor();
+    }
 
     @Bean
     public LoggingProperties loggingProperties(Environment env) {

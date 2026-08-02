@@ -40,10 +40,12 @@ public class TcpJsonMessageHandler extends ChannelDuplexHandler {
                 if (pojo != null) {
                     ctx.fireChannelRead(pojo);
                 } else {
-                    log.warn("TCP JSON 解码结果为 null, text={}", truncate(text, 256));
+                    log.warn("TCP JSON 解码结果为空: event=tcp.codec action=decode protocol=json status=failed channelId={} payloadSize={}",
+                            ctx.channel().id().asShortText(), payloadSize(text));
                 }
             } catch (Exception e) {
-                log.error("TCP JSON 解码失败: {}", e.getMessage());
+                log.error("TCP JSON 解码失败: event=tcp.codec action=decode protocol=json status=failed channelId={} reason={}",
+                        ctx.channel().id().asShortText(), e.getMessage(), e);
                 // 解析失败，可选择关闭连接或丢弃
             } finally {
                 // 释放 ByteBuf
@@ -68,11 +70,13 @@ public class TcpJsonMessageHandler extends ChannelDuplexHandler {
                     ByteBuf buf = Unpooled.wrappedBuffer(bytes);
                     ctx.write(buf, promise);
                 } else {
-                    log.warn("TCP JSON 编码结果为 null");
+                    log.warn("TCP JSON 编码结果为空: event=tcp.codec action=encode protocol=json status=failed channelId={}",
+                            ctx.channel().id().asShortText());
                     ctx.write(msg, promise);
                 }
             } catch (Exception e) {
-                log.error("TCP JSON 编码失败: {}", e.getMessage());
+                log.error("TCP JSON 编码失败: event=tcp.codec action=encode protocol=json status=failed channelId={} reason={}",
+                        ctx.channel().id().asShortText(), e.getMessage(), e);
                 ctx.write(msg, promise);
             }
         } else {
@@ -81,12 +85,7 @@ public class TcpJsonMessageHandler extends ChannelDuplexHandler {
         }
     }
 
-    /**
-     * 截断字符串（避免日志过长）
-     */
-    private String truncate(String s, int maxLen) {
-        if (s == null) return "<null>";
-        return s.length() <= maxLen ? s : s.substring(0, maxLen) + "...(truncated)";
+    private int payloadSize(String payload) {
+        return payload == null ? 0 : payload.length();
     }
 }
-

@@ -12,6 +12,7 @@ import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Mono;
@@ -20,6 +21,7 @@ import reactor.core.scheduler.Schedulers;
 /**
  * 群扩展配置控制器。
  */
+@Slf4j
 @RestController
 @Validated
 @RequestMapping("/api/{version}/database/group/ext")
@@ -42,6 +44,7 @@ public class ImGroupExtController {
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ImGroupExtPo.class)))
     })
     public Mono<ImGroupExtPo> selectOne(@RequestParam("groupId") @NotNull @Positive Long groupId) {
+        log.debug("查询群扩展配置: event=database.group.ext action=get status=received groupId={}", groupId);
         return Mono.fromCallable(() -> imGroupExtService.queryOne(groupId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -54,6 +57,7 @@ public class ImGroupExtController {
     @PostMapping("/insert")
     @Operation(summary = "创建群扩展配置", description = "为群新增扩展配置")
     public Mono<Boolean> insert(@RequestBody @Valid ImGroupExtPo groupExtPo) {
+        log.info("创建群扩展配置: event=database.group.ext action=create status=received groupId={}", groupExtPo.getGroupId());
         return Mono.fromCallable(() -> imGroupExtService.create(groupExtPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -66,6 +70,7 @@ public class ImGroupExtController {
     @PutMapping("/update")
     @Operation(summary = "更新群扩展配置", description = "根据群 ID 更新扩展配置")
     public Mono<Boolean> update(@RequestBody @Valid ImGroupExtPo groupExtPo) {
+        log.info("更新群扩展配置: event=database.group.ext action=update status=received groupId={}", groupExtPo.getGroupId());
         return Mono.fromCallable(() -> imGroupExtService.modify(groupExtPo)).subscribeOn(Schedulers.boundedElastic());
     }
 }

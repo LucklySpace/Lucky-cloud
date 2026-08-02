@@ -10,10 +10,12 @@ import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.util.StringUtils;
+import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
@@ -45,6 +47,10 @@ public class GatewayAuthFilter implements GlobalFilter, Ordered {
         String path = exchange.getRequest().getPath().value();
         if (isIgnored(path) || isSwaggerRequest(path)) {
             return chain.filter(exchange);
+        }
+
+        if (isSwaggerTryoutRequest(exchange.getRequest(), config)) {
+            return chain.filter(mutatedSwaggerTryoutExchange(exchange, config));
         }
 
         String token = resolveToken(exchange.getRequest());
@@ -85,7 +91,8 @@ public class GatewayAuthFilter implements GlobalFilter, Ordered {
                         }) : Mono.empty());
             });
         }).onErrorResume(ex -> {
-            log.error("网关认证异常: {}", ex.getMessage(), ex);
+            log.error("网关认证异常: event=gateway.auth action=authenticate status=failed path={} reason={}",
+                    path, ex.getMessage(), ex);
             return ResponseUtil.writeJson(exchange, HttpStatus.INTERNAL_SERVER_ERROR, "AUTH_SYSTEM_ERROR");
         });
     }
@@ -199,5 +206,38 @@ public class GatewayAuthFilter implements GlobalFilter, Ordered {
                 || PATH_MATCHER.match("/v3/api-docs/**", path)
                 || PATH_MATCHER.match("/*/v3/api-docs", path)
                 || PATH_MATCHER.match("/*/v3/api-docs/**", path);
+    }
+
+    private boolean isSwaggerTryoutRequest(ServerHttpRequest request, GatewayAuthProperties.Auth config) {
+        if (!config.isSwaggerTryoutBypassEnabled()) {
+            return false;
+        }
+        String path = request.getPath().value();
+        if (isSwaggerRequest(path)) {
+            return false;
+        }
+        String referer = request.getHeaders().getFirst(HttpHeaders.REFERER);
+        if (!StringUtils.hasText(referer)) {
+            return false;
+        }
+        String refererPath;
+        try {
+            refererPath = UriComponentsBuilder.fromUriString(referer).build().getPath();
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+        return "/doc.html".equals(refererPath)
+                || "/swagger-ui.html".equals(refererPath)
+                || PATH_MATCHER.match("/swagger-ui/**", refererPath);
+    }
+
+    private ServerWebExchange mutatedSwaggerTryoutExchange(ServerWebExchange exchange, GatewayAuthProperties.Auth config) {
+        if (!StringUtils.hasText(config.getSwaggerTryoutUserId())) {
+            return exchange;
+        }
+        ServerHttpRequest mutated = exchange.getRequest().mutate()
+                .headers(headers -> headers.set(config.getUserHeader(), config.getSwaggerTryoutUserId()))
+                .build();
+        return exchange.mutate().request(mutated).build();
     }
 }

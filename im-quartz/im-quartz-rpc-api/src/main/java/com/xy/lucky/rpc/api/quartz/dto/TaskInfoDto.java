@@ -1,6 +1,7 @@
 package com.xy.lucky.rpc.api.quartz.dto;
 
 import com.xy.lucky.rpc.api.quartz.enums.ConcurrencyStrategy;
+import com.xy.lucky.rpc.api.quartz.enums.RouteStrategy;
 import com.xy.lucky.rpc.api.quartz.enums.ScheduleType;
 import com.xy.lucky.rpc.api.quartz.enums.TriggerType;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -34,8 +35,9 @@ public class TaskInfoDto implements Serializable {
     @Schema(description = "任务描述")
     private String description;
 
-    @Schema(description = "任务执行类全限定名或Bean名称")
-    @NotBlank(message = "执行类不能为空")
+    // 不做 @NotBlank:REMOTE 任务本就不需要 jobClass(留空)。是否必填按 triggerType 分场景校验,
+    // 由 TaskDubboServiceImpl.validate 统一裁决(LOCAL 必填 jobClass、REMOTE 必填 appName+jobHandler)。
+    @Schema(description = "任务执行类全限定名或Bean名称(LOCAL 必填,REMOTE 留空)")
     private String jobClass;
 
     @Schema(description = "Cron表达式")
@@ -51,6 +53,9 @@ public class TaskInfoDto implements Serializable {
     @Schema(description = "并发策略")
     @NotNull(message = "并发策略不能为空")
     private ConcurrencyStrategy concurrencyStrategy;
+
+    @Schema(description = "路由策略(REMOTE 生效):0=轮询 1=随机 2=最少活跃 3=一致性哈希")
+    private RouteStrategy routeStrategy = RouteStrategy.ROUND_ROBIN;
 
     @Schema(description = "触发类型")
     @NotNull(message = "触发类型不能为空")

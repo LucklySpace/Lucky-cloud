@@ -56,7 +56,7 @@ public class ChatController {
     @GetMapping("/ask")
     @Operation(summary = "单轮问答")
     public String ask(@RequestParam("text") String text) {
-        log.info("[chat] 用户提问：{}", text);
+        log.info("单轮问答请求: event=ai.chat action=ask status=received promptLen={}", text == null ? 0 : text.length());
         PromptTemplate template = new PromptTemplate(chatTemplate);
         Prompt prompt = template.create(Map.of("text", text));
         return chatClient.prompt(prompt).call().content().trim();
@@ -72,7 +72,7 @@ public class ChatController {
     @PostMapping(value = "/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     @Operation(summary = "多轮对话SSE流")
     public Flux<ServerSentEvent<String>> chat(@RequestParam("sessionId") String sessionId, @RequestParam(value = "text", defaultValue = "Hello!") String text) {
-        log.info("[chat] 会话 {} 用户输入：{}", sessionId, text);
+        log.debug("多轮对话流式请求: event=ai.chat action=stream status=received sessionId={} promptLen={}", sessionId, text == null ? 0 : text.length());
         PromptTemplate template = new PromptTemplate(chatTemplate);
         Prompt prompt = template.create(Map.of("text", text));
         return chatClient.prompt(prompt)
@@ -85,7 +85,7 @@ public class ChatController {
                                 .build()
                 )
                 .onErrorResume(e -> {
-                    log.error("SSE 发生错误: {}", e.getMessage(), e);
+                    log.error("多轮对话流式异常: event=ai.chat action=stream status=failed sessionId={}", sessionId, e);
                     return Flux.just(ServerSentEvent.builder("Error: " + e.getMessage())
                             .event("error")
                             .build());

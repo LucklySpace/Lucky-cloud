@@ -127,7 +127,7 @@ public class MessageServiceImpl implements MessageService {
                 fromUserId, singleMessageDto.getMessageTempId());
         if (existingByRequest != null) {
             fillSingleMessageFromExisting(singleMessageDto, existingByRequest);
-            log.info("命中单聊发送幂等: fromId={}, requestId={}, messageId={}, sessionId={}",
+            log.info("命中单聊发送幂等: event=message.send action=idempotent scene=single status=hit fromId={} requestId={} messageId={} sessionId={}",
                     fromUserId, singleMessageDto.getMessageTempId(), existingByRequest.getMessageId(), existingByRequest.getSessionId());
             return new SingleMessageSendVo(singleMessageDto);
         }
@@ -142,7 +142,7 @@ public class MessageServiceImpl implements MessageService {
                     fromUserId, singleMessageDto.getMessageTempId());
             if (existingMessage != null) {
                 fillSingleMessageFromExisting(singleMessageDto, existingMessage);
-                log.info("并发命中单聊发送幂等: fromId={}, requestId={}, messageId={}, sessionId={}",
+                log.info("并发命中单聊发送幂等: event=message.send action=idempotent scene=single status=raced-hit fromId={} requestId={} messageId={} sessionId={}",
                         fromUserId, singleMessageDto.getMessageTempId(), existingMessage.getMessageId(), existingMessage.getSessionId());
                 return new SingleMessageSendVo(singleMessageDto);
             }
@@ -160,7 +160,7 @@ public class MessageServiceImpl implements MessageService {
         messageLifecycleOrchestrator.dispatch(singleMessageDto.getMessageType(), singleMessageDto,
                 List.of(singleMessageDto.getFromId(), singleMessageDto.getToId()),
                 singleMessageDto.getMessageId(), String.valueOf(session.getSessionId()));
-        log.debug("单聊消息发送成功: sessionId={}, messageId={}, fromId={}, toId={}",
+        log.debug("单聊消息发送成功: event=message.send action=dispatch scene=single status=success sessionId={} messageId={} fromId={} toId={}",
                 session.getSessionId(), singleMessageDto.getMessageId(), singleMessageDto.getFromId(), singleMessageDto.getToId());
         return new SingleMessageSendVo(singleMessageDto);
     }
@@ -188,7 +188,7 @@ public class MessageServiceImpl implements MessageService {
                 fromUserId, groupMessageDto.getMessageTempId());
         if (existingMessage != null) {
             fillGroupMessageFromExisting(groupMessageDto, existingMessage);
-            log.info("命中群聊发送幂等: fromId={}, requestId={}, messageId={}, sessionId={}",
+            log.info("命中群聊发送幂等: event=message.send action=idempotent scene=group status=hit fromId={} requestId={} messageId={} sessionId={}",
                     fromUserId, groupMessageDto.getMessageTempId(), existingMessage.getMessageId(), existingMessage.getSessionId());
             return new GroupMessageSendVo(groupMessageDto);
         }
@@ -202,7 +202,7 @@ public class MessageServiceImpl implements MessageService {
                     fromUserId, groupMessageDto.getMessageTempId());
             if (racedMessage != null) {
                 fillGroupMessageFromExisting(groupMessageDto, racedMessage);
-                log.info("并发命中群聊发送幂等: fromId={}, requestId={}, messageId={}, sessionId={}",
+                log.info("并发命中群聊发送幂等: event=message.send action=idempotent scene=group status=raced-hit fromId={} requestId={} messageId={} sessionId={}",
                         fromUserId, groupMessageDto.getMessageTempId(), racedMessage.getMessageId(), racedMessage.getSessionId());
                 return new GroupMessageSendVo(groupMessageDto);
             }
@@ -218,7 +218,7 @@ public class MessageServiceImpl implements MessageService {
                 () -> updateGroupChatViews(groupViewSessionId, groupHead, fromUserId, memberIds));
 
         messageLifecycleOrchestrator.dispatch(groupMessageDto.getMessageType(), groupMessageDto, targetUserIds, groupMessageDto.getMessageId(), String.valueOf(session.getSessionId()));
-        log.debug("群聊消息发送成功: sessionId={}, groupId={}, messageId={}, memberCount={}",
+        log.debug("群聊消息发送成功: event=message.send action=dispatch scene=group status=success sessionId={} groupId={} messageId={} memberCount={}",
                 session.getSessionId(), groupId, groupMessageDto.getMessageId(), targetUserIds.size());
         return new GroupMessageSendVo(groupMessageDto);
     }
@@ -260,7 +260,7 @@ public class MessageServiceImpl implements MessageService {
                 parseRequiredLong(groupActionDto.getMessageId(), "messageId"));
         if (existingMessage != null) {
             groupActionDto.setSequence(existingMessage.getSequence());
-            log.info("忽略重复群操作消息发送: messageId={}, sessionId={}",
+            log.info("忽略重复群操作消息发送: event=message.action action=idempotent scene=group status=hit messageId={} sessionId={}",
                     groupActionDto.getMessageId(), existingMessage.getSessionId());
             return;
         }
@@ -291,7 +291,7 @@ public class MessageServiceImpl implements MessageService {
                 () -> updateGroupChatViews(actionViewSessionId, actionHead, fromUserId, actionViewTargets));
 
         messageLifecycleOrchestrator.dispatch(IMessageType.GROUP_OPERATION.getCode(), groupActionDto, targetUserIds, groupActionDto.getMessageId(), String.valueOf(session.getSessionId()));
-        log.debug("群操作消息发送成功: sessionId={}, groupId={}, messageId={}, targetCount={}",
+        log.debug("群操作消息发送成功: event=message.action action=dispatch scene=group status=success sessionId={} groupId={} messageId={} targetCount={}",
                 session.getSessionId(), groupId, groupActionDto.getMessageId(), targetUserIds.size());
     }
 
@@ -328,13 +328,15 @@ public class MessageServiceImpl implements MessageService {
         try {
             String toId = dto.getToId();
             if (!StringUtils.hasText(toId)) {
-                log.debug("typing 缺少 toId，忽略: fromId={}", dto.getFromId());
+                log.debug("typing 转发跳过: event=message.typing action=forward status=skipped fromId={} reason=empty_to_id",
+                        dto.getFromId());
                 return;
             }
             messageLifecycleOrchestrator.pushRealtimeToUser(
                     IMessageType.MESSAGE_OPERATION.getCode(), dto, toId);
         } catch (Exception e) {
-            log.debug("typing 转发异常(忽略): err={}", e.getMessage());
+            log.debug("typing 转发异常: event=message.typing action=forward status=failed reason={}",
+                    e.getMessage());
         }
     }
 
@@ -345,7 +347,8 @@ public class MessageServiceImpl implements MessageService {
         IMessage.RecallMessageBody recallBody = extractRecallBody(dto);
         SessionMessageHead originalMessage = loadTargetMessage(dto, recallBody.getMessageId());
         if (isRecalled(originalMessage)) {
-            log.info("消息已处于撤回状态，忽略重复撤回: targetMessageId={}", originalMessage.messageId());
+            log.info("忽略重复撤回: event=message.action action=recall status=idempotent targetMessageId={} operatorId={}",
+                    originalMessage.messageId(), dto.getFromId());
             return;
         }
         ensureRecallPermission(dto, originalMessage);
@@ -372,7 +375,7 @@ public class MessageServiceImpl implements MessageService {
         }
         // 消息操作(撤回/编辑)自带独立 messageId，outbox 按其 messageId 兜底分片即可（无需与原会话共置）
         messageLifecycleOrchestrator.dispatch(IMessageType.MESSAGE_OPERATION.getCode(), dto, targetUserIds, dto.getMessageId(), null);
-        log.debug("消息{}成功: actionMessageId={}, targetMessageId={}, targetCount={}",
+        log.debug("消息操作成功: event=message.action action={} status=success actionMessageId={} targetMessageId={} targetCount={}",
                 actionName, dto.getMessageId(), targetMessageId, targetUserIds.size());
     }
 
@@ -603,7 +606,8 @@ public class MessageServiceImpl implements MessageService {
         try {
             blockedWords = blockSensitiveWordFilter.matchedWords(text);
         } catch (Exception e) {
-            log.warn("敏感词拦截判定异常，跳过拦截: {}", e.getMessage());
+            log.warn("敏感词拦截判定异常: event=sensitive.filter action=match-block status=degraded textLength={} reason={}",
+                    text.length(), e.getMessage(), e);
             blockedWords = Set.of();
         }
         if (!blockedWords.isEmpty()) {
@@ -619,7 +623,8 @@ public class MessageServiceImpl implements MessageService {
                 body.setText(sensitiveWordFilter.filter(text));
             }
         } catch (Exception e) {
-            log.warn("敏感词脱敏异常，放行原文: {}", e.getMessage());
+            log.warn("敏感词脱敏异常: event=sensitive.filter action=mask status=degraded textLength={} reason={}",
+                    text.length(), e.getMessage(), e);
         }
     }
 
@@ -628,7 +633,8 @@ public class MessageServiceImpl implements MessageService {
             sensitiveWordHitRecorder.record(words);
         } catch (RuntimeException failure) {
             // 统计永远不能改变拦截/替换结果。
-            log.warn("记录敏感词命中统计失败: {}", failure.getMessage());
+            log.warn("记录敏感词命中统计失败: event=sensitive.audit action=record-stats status=failed wordCount={} reason={}",
+                    words == null ? 0 : words.size(), failure.getMessage(), failure);
         }
     }
 
@@ -648,7 +654,8 @@ public class MessageServiceImpl implements MessageService {
                     List.copyOf(words), sensitiveSnippet(originalText), System.currentTimeMillis());
             sensitiveWordHitRecorder.recordAudit(JacksonUtils.toJSONString(audit));
         } catch (Exception failure) {
-            log.warn("记录敏感词命中审计失败: {}", failure.getMessage());
+            log.warn("记录敏感词命中审计失败: event=sensitive.audit action=record-hit status=failed action={} wordCount={} reason={}",
+                    action, words == null ? 0 : words.size(), failure.getMessage(), failure);
         }
     }
 
@@ -930,7 +937,8 @@ public class MessageServiceImpl implements MessageService {
                     timeoutSec = groupExt.getRecallTimeoutSec();
                 }
             } catch (Exception e) {
-                log.warn("查询群扩展配置失败，使用默认撤回超时: groupId={}", groupId, e);
+                log.warn("查询群扩展配置失败: event=message.action action=load-group-ext status=degraded groupId={} fallbackTimeoutSec={} reason={}",
+                        groupId, timeoutSec, e.getMessage(), e);
             }
         }
         long elapsedSec = Duration.between(

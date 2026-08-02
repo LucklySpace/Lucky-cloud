@@ -57,7 +57,8 @@ public class CallMessageNotifier {
         try {
             String initiatorId = s.initiatorId();
             if (initiatorId == null || initiatorId.isBlank()) {
-                log.warn("通话缺少发起人，跳过通话记录消息: roomId={}", s.roomId());
+                log.warn("通话记录消息跳过: event=live.call-message action=notify-ended status=skipped roomId={} reason=initiator_missing",
+                        s.roomId());
                 return;
             }
 
@@ -75,7 +76,8 @@ public class CallMessageNotifier {
             }
         } catch (Exception e) {
             // 消息模块不可用不能影响通话本身，只告警
-            log.warn("下发通话记录消息失败（不影响通话）: roomId={}, err={}", s.roomId(), e.getMessage());
+            log.warn("通话记录消息下发失败: event=live.call-message action=notify-ended status=degraded roomId={} reason={}",
+                    s.roomId(), e.getMessage(), e);
         }
     }
 
@@ -85,7 +87,8 @@ public class CallMessageNotifier {
                 .filter(id -> id != null && !id.equals(initiatorId))
                 .findFirst().orElse(null);
         if (peerId == null) {
-            log.warn("通话参与者不足，跳过通话记录消息: roomId={}, initiator={}", s.roomId(), initiatorId);
+            log.warn("通话记录消息跳过: event=live.call-message action=write-single status=skipped roomId={} initiatorId={} reason=peer_missing",
+                    s.roomId(), initiatorId);
             return;
         }
         IMSingleMessage message = IMSingleMessage.builder()

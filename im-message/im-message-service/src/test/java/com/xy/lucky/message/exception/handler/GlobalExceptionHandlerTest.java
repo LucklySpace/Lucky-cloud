@@ -12,7 +12,7 @@ class GlobalExceptionHandlerTest {
 
     @Test
     void nullPointerShouldReturnInternalServerError() {
-        Result<?> result = handler.handle(new NullPointerException("boom"));
+        Result<?> result = handler.handle(new NullPointerException("boom"), null);
 
         assertEquals(ResultCode.INTERNAL_SERVER_ERROR.getCode(), result.getCode());
     }

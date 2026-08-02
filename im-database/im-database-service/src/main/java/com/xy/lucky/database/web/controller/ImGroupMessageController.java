@@ -46,6 +46,7 @@ public class ImGroupMessageController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<ImGroupMessagePo> getGroupMessageById(@RequestParam("messageId") @NotNull @Positive Long messageId) {
+        log.debug("查询群聊消息: event=database.group.message action=get status=received messageId={}", messageId);
         return Mono.fromCallable(() -> imGroupMessageService.queryOne(messageId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -67,6 +68,7 @@ public class ImGroupMessageController {
     public Mono<List<ImGroupMessagePo>> listGroupMessages(@RequestParam("sessionId") @NotNull @Positive Long sessionId,
                                                      @RequestParam(value = "minSequence", required = false) @PositiveOrZero Long minSequence,
                                                      @RequestParam(value = "limit", required = false) @Positive @Max(1000) Integer limit) {
+        log.debug("查询群聊消息列表: event=database.group.message action=list status=received sessionId={} minSequence={} limit={}", sessionId, minSequence, limit);
         return Mono.fromCallable(() -> imGroupMessageService.queryList(sessionId, minSequence, limit)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -81,6 +83,7 @@ public class ImGroupMessageController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createGroupMessage(@RequestBody @Valid ImGroupMessagePo messagePo) {
+        log.info("创建群聊消息: event=database.group.message action=create status=received messageId={}", messagePo.getMessageId());
         return Mono.fromCallable(() -> imGroupMessageService.create(messagePo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -95,6 +98,7 @@ public class ImGroupMessageController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createGroupMessageBatch(@RequestBody @NotEmpty List<@Valid ImGroupMessagePo> messagePoList) {
+        log.info("批量创建群聊消息: event=database.group.message action=createBatch status=received count={}", messagePoList.size());
         return Mono.fromCallable(() -> imGroupMessageService.createBatch(messagePoList)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -109,6 +113,7 @@ public class ImGroupMessageController {
             @ApiResponse(responseCode = "200", description = "更新成功")
     })
     public Mono<Boolean> updateGroupMessage(@RequestBody @Valid ImGroupMessagePo messagePo) {
+        log.info("更新群聊消息: event=database.group.message action=update status=received messageId={}", messagePo.getMessageId());
         return Mono.fromCallable(() -> imGroupMessageService.modify(messagePo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -124,6 +129,7 @@ public class ImGroupMessageController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<Boolean> deleteGroupMessageById(@RequestParam("messageId") @NotNull @Positive Long messageId) {
+        log.info("删除群聊消息: event=database.group.message action=delete status=received messageId={}", messageId);
         return Mono.fromCallable(() -> imGroupMessageService.removeOne(messageId)).subscribeOn(Schedulers.boundedElastic());
     }
 }

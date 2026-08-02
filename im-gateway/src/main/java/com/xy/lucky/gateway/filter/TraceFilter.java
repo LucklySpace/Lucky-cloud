@@ -57,7 +57,7 @@ public class TraceFilter implements GlobalFilter, Ordered {
                     Integer status = resolveStatus(mutatedExchange);
                     putMdc(traceId, spanId, requestId, userId);
                     if (shouldLog(status, costMs)) {
-                        log.info("接口请求完成: method={}, uri={}, status={}, costMs={}, clientIp={}, userAgent={}, traceId={}, spanId={}, requestId={}, userId={}",
+                        log.info("接口请求完成: event=http.request action=complete method={} path={} status={} costMs={} clientIp={} userAgent={} traceId={} spanId={} requestId={} userId={}",
                                 request.getMethod(),
                                 request.getURI().getRawPath(),
                                 status,

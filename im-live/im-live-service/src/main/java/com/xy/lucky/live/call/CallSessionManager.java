@@ -137,7 +137,7 @@ public class CallSessionManager {
                 busy.setParticipantState(calleeId, ParticipantState.REJECTED);
                 finish(busy, IMCallResult.BUSY);
                 ack.set(CallControlAck.rejected(CallControlAck.CODE_BUSY, "对方正在通话中"));
-                log.info("被叫忙线，通话即拒: roomId={}, caller={}, callee={}, requestId={}",
+                log.info("被叫忙线，通话即拒: event=live.call action=start status=rejected reason=callee_busy roomId={} callerId={} calleeId={} requestId={}",
                         room, callerId, calleeId, requestId);
                 return busy; // ENDED 墓碑，占位防重复即拒风暴，定时清理
             }
@@ -160,8 +160,8 @@ public class CallSessionManager {
                 // 双方都已在房（重拨/眩光等边界）：发起即接通，不再等 accept
                 promoteIfAllConnected(session);
                 ack.set(CallControlAck.ok());
-                log.info("通话发起: roomId={}, caller={}, callee={}, mediaType={}, requestId={}, 在房回填={}",
-                        room, callerId, calleeId, session.getMediaType(), requestId, present);
+                log.info("通话发起: event=live.call action=start status=success roomId={} callerId={} calleeId={} mediaType={} requestId={} presentCount={}",
+                        room, callerId, calleeId, session.getMediaType(), requestId, present.size());
                 return session;
             } catch (RuntimeException failure) {
                 session.cancelTimeouts();
@@ -320,7 +320,8 @@ public class CallSessionManager {
             if (!"voice".equals(session.getMediaType())) {
                 session.setMediaType("voice");
                 broadcastState(session); // 双方按帧关摄像头、切语音 UI；CDR/气泡随 mediaType 落语音口径
-                log.info("通话切到语音: roomId={}, actor={}", roomId, actorId);
+                log.info("通话切到语音: event=live.call action=switch-media status=success roomId={} actorId={} mediaType=voice",
+                        roomId, actorId);
             }
             return CallControlAck.ok();
         });
@@ -414,7 +415,8 @@ public class CallSessionManager {
         session.setState(State.ACTIVE);
         session.setAnswerTime(LocalDateTime.now());
         broadcastState(session);
-        log.info("通话接通: roomId={}, seq={}", session.getRoomId(), session.getSeq());
+        log.info("通话接通: event=live.call action=connect status=success roomId={} seq={}",
+                session.getRoomId(), session.getSeq());
         return true;
     }
 
@@ -430,7 +432,7 @@ public class CallSessionManager {
         // 释放忙线占位（条件清除：仅当仍指向本会话；忙线瞬时会话未登记过，天然 no-op）
         releaseParticipants(session);
         broadcastState(session);
-        log.info("通话结束: roomId={}, result={}, everActive={}, durationSec={}",
+        log.info("通话结束: event=live.call action=end status=success roomId={} result={} everActive={} durationSec={}",
                 session.getRoomId(), result, session.everActive(), durationSecOf(session));
 
         CallSnapshot snapshot = snapshotOf(session);
@@ -469,7 +471,7 @@ public class CallSessionManager {
         });
         CallControlAck result = ack.get();
         if (!result.isAccepted()) {
-            log.info("通话意图被拒(正常竞态或越权): op={}, roomId={}, actor={}, code={}, requestId={}",
+            log.info("通话意图被拒: event=live.call action={} status=rejected roomId={} actorId={} code={} requestId={}",
                     op, roomId, actorId, result.getCode(), requestId);
         }
         return result;

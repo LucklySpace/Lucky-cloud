@@ -115,7 +115,8 @@ public class CallRoomManager {
             }
             return room;
         });
-        log.info("用户 {} 加入房间 {}（当前 {} 人）", userId, roomId, joined.getUsers().size());
+        log.info("用户加入媒体房间: event=live.room action=join status=success roomId={} userId={} memberCount={}",
+                roomId, userId, joined.getUsers().size());
         // 临界区外通知权威会话。多实例:事件经总线按 roomId 回环到分区 owner 实例的状态机
         // (本实例未必持有该会话;Rabbit 单实例模式退化为直调,见 CallMediaEventBus)
         callMediaEventBus.mediaJoined(roomId, userId);
@@ -138,7 +139,8 @@ public class CallRoomManager {
         }
         LeaveOutcome outcome = leaveInternal(roomId, userId, REASON_DISCONNECT, channel);
         if (outcome != null) {
-            log.info("用户 {} 断开/超时，离开房间 {}", userId, roomId);
+            log.info("用户断开媒体房间: event=live.room action=disconnect status=success roomId={} userId={} roomClosed={}",
+                    roomId, userId, outcome.roomClosed());
         }
         return outcome;
     }
@@ -182,7 +184,8 @@ public class CallRoomManager {
     private void archiveQuietly(Room room) {
         if (callSessionManager.ownsRoom(room.getRoomId())) {
             // 权威会话接管的通话：CDR 与气泡由状态机在 ENDED 时统一落，媒体房间只管媒体
-            log.debug("房间 {} 由权威会话接管，跳过媒体面归档", room.getRoomId());
+            log.debug("媒体房间跳过归档: event=live.room action=archive status=skipped roomId={} reason=owned_by_call_session",
+                    room.getRoomId());
             return;
         }
         try {
@@ -190,7 +193,8 @@ public class CallRoomManager {
             callRecordArchiver.archive(snapshot);   // CDR：运营/审计
             callMessageNotifier.notifyCallEnded(snapshot); // 会话气泡：用户可见
         } catch (Exception e) {
-            log.warn("组装通话记录失败（不影响通话）: roomId={}, err={}", room.getRoomId(), e.getMessage());
+            log.warn("组装通话记录失败: event=live.room action=archive status=degraded roomId={} reason={}",
+                    room.getRoomId(), e.getMessage());
         }
     }
 

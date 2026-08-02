@@ -3,6 +3,7 @@ package com.xy.lucky.logging.repository;
 import com.xy.lucky.logging.domain.po.LogPo;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.data.repository.query.QueryByExampleExecutor;
@@ -59,9 +60,19 @@ public interface LogRepository extends JpaRepository<LogPo, String>, JpaSpecific
             @Param("format") String format
     );
 
-    Boolean deleteByTsBefore(LocalDateTime cutoff);
+    // 真批量 DELETE(非派生 deleteBy——后者会先 SELECT 全部匹配行载入持久化上下文再逐条删,
+    // 日志表体量大时 OOM/变慢;与 im-quartz 日志清理同一纪律)。
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from LogPo l where l.ts < :cutoff")
+    int deleteByTsBefore(@Param("cutoff") LocalDateTime cutoff);
 
-    Boolean deleteByModuleAndTsBefore(String module, LocalDateTime cutoff);
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from LogPo l where l.module = :module and l.ts < :cutoff")
+    int deleteByModuleAndTsBefore(@Param("module") String module, @Param("cutoff") LocalDateTime cutoff);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from LogPo l where l.id in :ids")
+    int deleteByIdIn(@Param("ids") List<String> ids);
 
     @Query(value = """
             SELECT service, COUNT(*) AS cnt

@@ -221,6 +221,12 @@
                 style="width: 100%"
                 :placeholder="field.placeholder || tr(field.label)"
               />
+              <CronPicker
+                v-else-if="field.type === 'cron'"
+                v-model="formDialog.model[field.prop]"
+                :placeholder="field.placeholder || tr(field.label)"
+                :disabled="field.disabledOnEdit && formDialog.mode === 'edit'"
+              />
               <el-input
                 v-else-if="field.type === 'textarea'"
                 v-model="formDialog.model[field.prop]"
@@ -287,7 +293,7 @@ type ColumnDef = {
   tag?: boolean
 }
 
-type FormFieldType = 'input' | 'number' | 'textarea' | 'select' | 'remote-select' | 'datetime' | 'switch'
+type FormFieldType = 'input' | 'number' | 'textarea' | 'select' | 'remote-select' | 'datetime' | 'switch' | 'cron'
 
 /** 表单字段定义：驱动新增/编辑弹窗的一行输入。 */
 type FormField = {
@@ -778,7 +784,7 @@ function defaultFieldValue(field: FormField) {
 }
 
 function isChangeField(field: FormField) {
-  return field.type === 'select' || field.type === 'remote-select' || field.type === 'switch'
+  return field.type === 'select' || field.type === 'remote-select' || field.type === 'switch' || field.type === 'cron'
 }
 
 function isRadioSelectField(field: FormField) {
@@ -787,7 +793,7 @@ function isRadioSelectField(field: FormField) {
 
 function fieldSpan(field: FormField) {
   if (field.span) return field.span
-  return field.type === 'textarea' ? 24 : 12
+  return field.type === 'textarea' || field.type === 'cron' ? 24 : 12
 }
 
 async function loadRemoteOptions(field: FormField, keyword = '') {

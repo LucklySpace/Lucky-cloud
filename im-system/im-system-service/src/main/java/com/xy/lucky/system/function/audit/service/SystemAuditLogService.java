@@ -75,6 +75,8 @@ public class SystemAuditLogService {
         Long matched = auditLogMapper.selectCount(countWrapper);
         boolean dryRun = Boolean.TRUE.equals(request.dryRun());
         if (dryRun || matched == 0) {
+            log.info("后台审计日志清理预检完成: event=system.audit-log action=cleanup status=preview beforeAt={} matched={} dryRun={}",
+                    beforeAt, matched, dryRun);
             return new SystemAuditLogVo.CleanupResult(beforeAt, dryRun, matched, 0L);
         }
         UpdateWrapper<SysAuditLogPo> wrapper = new UpdateWrapper<SysAuditLogPo>()
@@ -82,6 +84,8 @@ public class SystemAuditLogService {
                 .eq("deleted", 0)
                 .lt("created_at", beforeAt);
         long deleted = auditLogMapper.update(null, wrapper);
+        log.info("后台审计日志清理完成: event=system.audit-log action=cleanup status=success beforeAt={} matched={} deleted={}",
+                beforeAt, matched, deleted);
         return new SystemAuditLogVo.CleanupResult(beforeAt, false, matched, deleted);
     }
 
@@ -91,7 +95,10 @@ public class SystemAuditLogService {
                 .set("deleted", 1)
                 .eq("deleted", 0)
                 .in("id", ids);
-        return auditLogMapper.update(null, wrapper) > 0;
+        int deleted = auditLogMapper.update(null, wrapper);
+        log.info("后台审计日志批量删除完成: event=system.audit-log action=batch-delete status={} requested={} deleted={}",
+                deleted > 0 ? "success" : "noop", ids == null ? 0 : ids.size(), deleted);
+        return deleted > 0;
     }
 
     @Async("systemAuditExecutor")
@@ -117,7 +124,10 @@ public class SystemAuditLogService {
             po.setDeleted(0);
             auditLogMapper.insert(po);
         } catch (Exception e) {
-            log.warn("记录后台审计日志失败 uri={}, userId={}", record.requestUri(), record.adminUserId(), e);
+            log.warn("记录后台审计日志失败: event=system.audit-log action=record status=degraded userId={} method={} uriLength={} httpStatus={} reason={}",
+                    record.adminUserId(), record.requestMethod(),
+                    record.requestUri() == null ? 0 : record.requestUri().length(),
+                    record.httpStatus(), e.getMessage(), e);
         }
     }
 

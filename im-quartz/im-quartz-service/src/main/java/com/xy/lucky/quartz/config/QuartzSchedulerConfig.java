@@ -15,6 +15,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.EventListener;
 
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Quartz 装配:
@@ -33,6 +36,23 @@ public class QuartzSchedulerConfig {
     @Bean
     public SchedulerFactoryBeanCustomizer schedulerContextCustomizer() {
         return factory -> factory.setApplicationContextSchedulerContextKey("applicationContext");
+    }
+
+    /**
+     * 任务执行线程池:仅供「有超时(timeout>0)」的任务把执行体放到独立线程上跑,
+     * 由 Quartz 工作线程 {@code future.get(timeout)} 兜住时限、超时即中断。
+     *
+     * <p>并发上限被 Quartz 线程数(threadCount=10)天然约束——最多同时有那么多任务在执行,
+     * 故用可回收的 cached 池即可,空闲线程自动回收;守护线程,进程退出不被它阻塞。
+     */
+    @Bean(name = "jobExecutionExecutor", destroyMethod = "shutdownNow")
+    public ExecutorService jobExecutionExecutor() {
+        AtomicInteger seq = new AtomicInteger();
+        return Executors.newCachedThreadPool(r -> {
+            Thread t = new Thread(r, "quartz-job-exec-" + seq.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        });
     }
 
     @EventListener(ApplicationReadyEvent.class)

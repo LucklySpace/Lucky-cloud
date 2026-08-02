@@ -26,9 +26,12 @@ public class ImAuthTokenService extends ServiceImpl<ImAuthTokenMapper, ImAuthTok
             return Boolean.FALSE;
         }
         try {
-            return super.save(token);
+            boolean saved = super.save(token);
+            log.debug("认证令牌写入完成: event=database.auth-token action=create status={} userId={} tokenId={}",
+                    saved ? "success" : "failed", token.getUserId(), token.getTokenId());
+            return saved;
         } catch (DuplicateKeyException ex) {
-            log.info("认证令牌记录已存在，忽略重复写入：userId={}, refreshHash={}",
+            log.info("认证令牌重复写入已忽略: event=database.auth-token action=create status=idempotent userId={} refreshHash={}",
                     token.getUserId(), maskHash(token.getRefreshTokenHash()));
             return Boolean.FALSE;
         }
@@ -44,7 +47,10 @@ public class ImAuthTokenService extends ServiceImpl<ImAuthTokenMapper, ImAuthTok
                 .eq(ImAuthTokenPo::getRefreshTokenHash, refreshTokenHash)
                 .set(ImAuthTokenPo::getIsUsed, 1)
                 .set(BasePo::getUpdateTime, System.currentTimeMillis());
-        return super.update(updateWrapper);
+        boolean updated = super.update(updateWrapper);
+        log.debug("刷新令牌标记已使用: event=database.auth-token action=mark-used status={} refreshHash={}",
+                updated ? "success" : "failed", maskHash(refreshTokenHash));
+        return updated;
     }
 
     @Override
@@ -57,7 +63,10 @@ public class ImAuthTokenService extends ServiceImpl<ImAuthTokenMapper, ImAuthTok
                 .set("revoked_at", System.currentTimeMillis())
                 .set("revoke_reason", reason)
                 .set("update_time", System.currentTimeMillis());
-        return super.update(uw);
+        boolean updated = super.update(uw);
+        log.info("访问令牌撤销完成: event=database.auth-token action=revoke-access status={} accessHash={} reason={}",
+                updated ? "success" : "failed", maskHash(accessTokenHash), reason);
+        return updated;
     }
 
     @Override
@@ -70,7 +79,10 @@ public class ImAuthTokenService extends ServiceImpl<ImAuthTokenMapper, ImAuthTok
                 .set("revoked_at", System.currentTimeMillis())
                 .set("revoke_reason", reason)
                 .set("update_time", System.currentTimeMillis());
-        return super.update(uw);
+        boolean updated = super.update(uw);
+        log.info("刷新令牌撤销完成: event=database.auth-token action=revoke-refresh status={} refreshHash={} reason={}",
+                updated ? "success" : "failed", maskHash(refreshTokenHash), reason);
+        return updated;
     }
 
     private String maskHash(String hash) {

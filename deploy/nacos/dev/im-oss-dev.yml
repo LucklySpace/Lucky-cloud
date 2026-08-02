@@ -72,6 +72,19 @@ lucky:
           - Porn
           - Hentai
           - Sexy
+      virus-scan:
+        enabled: ${IM_OSS_VIRUS_SCAN_ENABLED}
+        type: ${IM_OSS_VIRUS_SCAN_TYPE}
+        host: ${IM_OSS_VIRUS_SCAN_HOST}
+        port: ${IM_OSS_VIRUS_SCAN_PORT}
+        endpoint: ${IM_OSS_VIRUS_SCAN_ENDPOINT}
+        api-key: ${IM_OSS_VIRUS_SCAN_API_KEY}
+        connect-timeout: ${IM_OSS_VIRUS_SCAN_CONNECT_TIMEOUT}
+        read-timeout: ${IM_OSS_VIRUS_SCAN_READ_TIMEOUT}
+        chunk-size: ${IM_OSS_VIRUS_SCAN_CHUNK_SIZE}
+        max-scan-size-bytes: ${IM_OSS_VIRUS_SCAN_MAX_BYTES}
+        fail-closed: ${IM_OSS_VIRUS_SCAN_FAIL_CLOSED}
+        recovery-stuck-seconds: ${IM_OSS_VIRUS_SCAN_RECOVERY_STUCK_SECONDS}
 
     upload:
       whitelist:

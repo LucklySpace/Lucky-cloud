@@ -46,6 +46,7 @@ public class ImUserController {
                             schema = @Schema(implementation = ImUserPo.class)))
     })
     public Mono<ImUserPo> getUserById(@RequestParam("userId") @NotNull @Positive Long userId) {
+        log.debug("查询用户信息: event=database.user action=get status=received userId={}", userId);
         return Mono.fromCallable(() -> imUserService.queryOne(userId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -64,6 +65,7 @@ public class ImUserController {
                             schema = @Schema(implementation = ImUserPo.class)))
     })
     public Mono<ImUserPo> getUserByMobile(@RequestParam("mobile") @NotBlank @Size(min = 5, max = 32) String mobile) {
+        log.debug("按手机号查询用户信息: event=database.user action=getByMobile status=received");
         return Mono.fromCallable(() -> imUserService.queryOneByMobile(mobile)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -82,6 +84,7 @@ public class ImUserController {
                             schema = @Schema(implementation = ImUserPo.class)))
     })
     public Mono<List<ImUserPo>> listUsersByIds(@RequestBody @NotEmpty List<@NotNull @Positive Long> userIdList) {
+        log.debug("批量查询用户信息: event=database.user action=listByIds status=received count={}", userIdList.size());
         return Mono.fromCallable(() -> imUserService.listByIds(userIdList)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -98,6 +101,7 @@ public class ImUserController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createUser(@RequestBody @Valid ImUserPo userPo) {
+        log.info("创建用户: event=database.user action=create status=received userId={}", userPo.getUserId());
         return Mono.fromCallable(() -> imUserService.create(userPo)).subscribeOn(Schedulers.boundedElastic());
     }
     
@@ -113,6 +117,7 @@ public class ImUserController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createUsersBatch(@RequestBody @NotEmpty List<@Valid ImUserPo> userPoList) {
+        log.info("批量创建用户: event=database.user action=createBatch status=received count={}", userPoList.size());
         return Mono.fromCallable(() -> imUserService.createBatch(userPoList)).subscribeOn(Schedulers.boundedElastic());
     }
     
@@ -128,6 +133,7 @@ public class ImUserController {
             @ApiResponse(responseCode = "200", description = "更新成功")
     })
     public Mono<Boolean> updateUser(@RequestBody @Valid ImUserPo userPo) {
+        log.info("更新用户: event=database.user action=update status=received userId={}", userPo.getUserId());
         return Mono.fromCallable(() -> imUserService.modify(userPo)).subscribeOn(Schedulers.boundedElastic());
     }
     
@@ -144,6 +150,7 @@ public class ImUserController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<Boolean> deleteUserById(@RequestParam("userId") @NotNull @Positive Long userId) {
+        log.info("删除用户: event=database.user action=delete status=received userId={}", userId);
         return Mono.fromCallable(() -> imUserService.removeOne(userId)).subscribeOn(Schedulers.boundedElastic());
     }
 }

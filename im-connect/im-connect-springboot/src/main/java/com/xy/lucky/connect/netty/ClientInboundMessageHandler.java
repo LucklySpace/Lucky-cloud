@@ -9,6 +9,7 @@ import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMessageWrap;
 import com.xy.lucky.core.utils.StringUtils;
+import com.xy.lucky.logging.trace.TraceContext;
 import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.SimpleChannelInboundHandler;
@@ -83,16 +84,24 @@ public class ClientInboundMessageHandler extends SimpleChannelInboundHandler<IMe
 
         enrichMessage(ctx, message, userId);
 
-        // 每连接消息级频控：超频丢弃并回执 SEND_FAILED，但不断连（偶发突发不该断连）。
-        // 置于 dispatch 前，避免超频帧挤占会话亲和分片的有界队列而误伤同分片其他用户。
-        if (!upstreamRateLimiter.tryAcquire(ctx.channel())) {
-            upstreamProcessor.reject(ctx, message, messageType, "发送过于频繁，请稍后重试");
-            return;
-        }
+        // 起链:每个上行帧现起一个 traceId(带 userId/requestId)。dispatch 卸载到分片线程时会
+        // 捕获该上下文传播过去(见 InboundMessageDispatcher);EventLoop 线程处理完即清理,
+        // 避免链路上下文污染同一 EventLoop 上的下一帧/其他连接。
+        TraceContext.beginInbound(userId, message.getRequestId());
+        try {
+            // 每连接消息级频控：超频丢弃并回执 SEND_FAILED，但不断连（偶发突发不该断连）。
+            // 置于 dispatch 前，避免超频帧挤占会话亲和分片的有界队列而误伤同分片其他用户。
+            if (!upstreamRateLimiter.tryAcquire(ctx.channel())) {
+                upstreamProcessor.reject(ctx, message, messageType, "发送过于频繁，请稍后重试");
+                return;
+            }
 
-        boolean accepted = inboundMessageDispatcher.dispatch(ctx, message, userId, messageType);
-        if (!accepted) {
-            upstreamProcessor.reject(ctx, message, messageType, "服务器繁忙，请稍后重试");
+            boolean accepted = inboundMessageDispatcher.dispatch(ctx, message, userId, messageType);
+            if (!accepted) {
+                upstreamProcessor.reject(ctx, message, messageType, "服务器繁忙，请稍后重试");
+            }
+        } finally {
+            TraceContext.clear();
         }
     }
 

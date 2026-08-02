@@ -30,8 +30,9 @@ import java.util.Map;
  *     qos-enable: true
  *     qos-port: 22223   # 每个服务用不同端口，避免再次冲突
  * </pre>
- * 该默认只新增 {@code dubbo.application.qos-enable} 这一个键，与各服务 yml 里 {@code dubbo.application}
- * 下的其它键（serialize-check-status、register-mode 等）按键级合并，不会互相覆盖。
+ * 同时关闭 Dubbo 与 Spring Cloud Nacos Discovery 启动期强校验。Nacos 短暂不可用时，服务应先完成
+ * Spring 容器启动并等待客户端自身重连，而不是直接退出；这对本地开发、灰度发布和中间件滚动重启都更稳。
+ * 这些值都是默认值，可在生产 Nacos 或模块 yml 中按需覆盖。
  */
 public class DubboDefaultsEnvironmentPostProcessor implements EnvironmentPostProcessor, Ordered {
 
@@ -45,6 +46,13 @@ public class DubboDefaultsEnvironmentPostProcessor implements EnvironmentPostPro
         Map<String, Object> defaults = new LinkedHashMap<>();
         // 关闭 QoS 管理服务，避免单机多服务抢占 22222 端口导致启动失败
         defaults.put("dubbo.application.qos-enable", false);
+        // 中间件不可用不应阻断 Spring Boot 启动，Dubbo 后续会按自身重连策略恢复。
+        defaults.put("dubbo.registry.check", false);
+        defaults.put("dubbo.config-center.check", false);
+        defaults.put("dubbo.metadata-report.check", false);
+        // Spring Cloud Nacos Discovery 注册失败时默认容错，避免本地或中间件滚动重启期间直接终止进程。
+        defaults.put("spring.cloud.nacos.discovery.fail-fast", false);
+        defaults.put("spring.cloud.nacos.discovery.failure-tolerance-enabled", true);
         environment.getPropertySources().addLast(new MapPropertySource(SOURCE_NAME, defaults));
     }
 

@@ -19,6 +19,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -33,6 +34,7 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+@Slf4j
 @Validated
 @RestController
 @RequiredArgsConstructor
@@ -46,6 +48,7 @@ public class AppReleaseAdminController {
     @Operation(summary = "分页查询应用")
     @RequirePermission("im:release")
     public Page<AppReleaseVo.App> pageApps(@Valid @RequestBody AppQuery query) {
+        log.debug("分页查询应用: event=system.release action=list-app status=received pageNum={} pageSize={}", query.pageNum(), query.pageSize());
         return appReleaseConvert.toAppPage(appReleaseService.pageApps(query));
     }
 
@@ -53,6 +56,7 @@ public class AppReleaseAdminController {
     @Operation(summary = "查询应用下拉选项")
     @RequirePermission("im:release")
     public List<LookupOption> appOptions(@RequestParam(required = false) String keyword) {
+        log.debug("查询应用下拉选项: event=system.release action=app-options status=received keywordLen={}", keyword == null ? 0 : keyword.length());
         return appReleaseService.appOptions(keyword);
     }
 
@@ -60,6 +64,7 @@ public class AppReleaseAdminController {
     @Operation(summary = "查询应用详情")
     @RequirePermission("im:release")
     public AppReleaseVo.App getApp(@PathVariable @NotNull Long id) {
+        log.debug("查询应用详情: event=system.release action=query-app status=received id={}", id);
         return appReleaseConvert.toVo(appReleaseService.getApp(id));
     }
 
@@ -67,6 +72,7 @@ public class AppReleaseAdminController {
     @Operation(summary = "保存应用")
     @RequirePermission("im:release")
     public Boolean saveApp(@Valid @RequestBody AppReleaseRequest.SaveApp request) {
+        log.info("保存应用: event=system.release action=save-app status=received id={} appCode={}", request.id(), request.appCode());
         return appReleaseService.saveApp(appReleaseConvert.toPo(request));
     }
 
@@ -74,6 +80,7 @@ public class AppReleaseAdminController {
     @Operation(summary = "分页查询发布版本")
     @RequirePermission("im:release")
     public Page<AppReleaseVo.Release> pageReleases(@Valid @RequestBody AppReleaseQuery query) {
+        log.debug("分页查询发布版本: event=system.release action=list-release status=received pageNum={} pageSize={}", query.pageNum(), query.pageSize());
         return appReleaseConvert.toReleasePage(appReleaseService.pageReleases(query));
     }
 
@@ -81,6 +88,7 @@ public class AppReleaseAdminController {
     @Operation(summary = "查询发布版本详情")
     @RequirePermission("im:release")
     public AppReleaseVo.Release getRelease(@PathVariable @NotNull Long id) {
+        log.debug("查询发布版本详情: event=system.release action=query-release status=received id={}", id);
         return appReleaseConvert.toVo(appReleaseService.getRelease(id));
     }
 
@@ -88,6 +96,7 @@ public class AppReleaseAdminController {
     @Operation(summary = "保存发布版本")
     @RequirePermission("im:release")
     public Boolean saveRelease(@Valid @RequestBody AppReleaseRequest.SaveRelease request) {
+        log.info("保存发布版本: event=system.release action=save-release status=received id={} appId={} channel={}", request.id(), request.appId(), request.channel());
         return appReleaseService.saveRelease(appReleaseConvert.toPo(request));
     }
 
@@ -95,6 +104,7 @@ public class AppReleaseAdminController {
     @Operation(summary = "更新发布状态")
     @RequirePermission("im:release")
     public Boolean updateReleaseStatus(@Valid @RequestBody AppReleaseRequest.ReleaseStatus request) {
+        log.info("更新发布状态: event=system.release action=update-release-status status=received id={} releaseStatus={}", request.id(), request.status());
         return appReleaseService.updateReleaseStatus(request);
     }
 
@@ -102,6 +112,7 @@ public class AppReleaseAdminController {
     @Operation(summary = "分页查询安装包资产")
     @RequirePermission("im:release")
     public Page<AppReleaseVo.Asset> pageAssets(@Valid @RequestBody AppReleaseAssetQuery query) {
+        log.debug("分页查询安装包资产: event=system.release action=list-asset status=received pageNum={} pageSize={}", query.pageNum(), query.pageSize());
         return appReleaseConvert.toAssetPage(appReleaseService.pageAssets(query));
     }
 
@@ -109,6 +120,7 @@ public class AppReleaseAdminController {
     @Operation(summary = "查询安装包资产详情")
     @RequirePermission("im:release")
     public AppReleaseVo.Asset getAsset(@PathVariable @NotNull Long id) {
+        log.debug("查询安装包资产详情: event=system.release action=query-asset status=received id={}", id);
         return appReleaseConvert.toVo(appReleaseService.getAsset(id));
     }
 
@@ -116,6 +128,7 @@ public class AppReleaseAdminController {
     @Operation(summary = "保存安装包资产元数据")
     @RequirePermission("im:release")
     public Boolean saveAsset(@Valid @RequestBody AppReleaseRequest.SaveAsset request) {
+        log.info("保存安装包资产元数据: event=system.release action=save-asset status=received id={} appId={} releaseId={}", request.id(), request.appId(), request.releaseId());
         return appReleaseService.saveAsset(appReleaseConvert.toPo(request));
     }
 
@@ -138,6 +151,7 @@ public class AppReleaseAdminController {
             @RequestParam(required = false) String metadata,
             @RequestPart("file") MultipartFile file
     ) {
+        log.info("上传发布资产: event=system.release action=upload-asset status=received appId={} releaseId={} platform={} fileSize={}", appId, releaseId, platform, file == null ? 0 : file.getSize());
         return appReleaseConvert.toVo(appReleaseService.uploadAsset(
                 appId, releaseId, platform, arch, target, assetKind, distributionType, variant,
                 packageType, checksumType, checksum, signature, metadata, file));
@@ -147,6 +161,7 @@ public class AppReleaseAdminController {
     @Operation(summary = "更新安装包资产状态")
     @RequirePermission("im:release")
     public Boolean updateAssetStatus(@Valid @RequestBody AppReleaseRequest.AssetStatus request) {
+        log.info("更新安装包资产状态: event=system.release action=update-asset-status status=received id={} assetStatus={}", request.id(), request.status());
         return appReleaseService.updateAssetStatus(request);
     }
 
@@ -154,6 +169,7 @@ public class AppReleaseAdminController {
     @Operation(summary = "删除安装包资产元数据")
     @RequirePermission("im:release")
     public Boolean deleteAsset(@PathVariable @NotNull Long id) {
+        log.info("删除安装包资产元数据: event=system.release action=delete-asset status=received id={}", id);
         return appReleaseService.deleteAsset(id);
     }
 
@@ -163,6 +179,7 @@ public class AppReleaseAdminController {
             @PathVariable @NotBlank String appCode,
             @RequestParam(defaultValue = "stable") String channel
     ) {
+        log.debug("Tauri 静态 latest.json: event=system.release action=tauri-latest status=received appCode={} channel={}", appCode, channel);
         return appReleaseService.latestJson(appCode, channel);
     }
 
@@ -175,6 +192,7 @@ public class AppReleaseAdminController {
             @RequestParam(required = false) String arch,
             @RequestParam(required = false) String packageType
     ) {
+        log.debug("通用最新发布版本: event=system.release action=latest status=received appCode={} channel={} platform={}", appCode, channel, platform);
         return appReleaseService.latest(appCode, channel, platform, arch, packageType);
     }
 
@@ -188,6 +206,7 @@ public class AppReleaseAdminController {
             @RequestParam(defaultValue = "stable") String channel,
             HttpServletRequest request
     ) {
+        log.debug("Tauri 动态更新检查: event=system.release action=tauri-update status=received appCode={} target={} arch={} currentVersion={}", appCode, target, arch, currentVersion);
         return appReleaseService.tauriUpdate(
                         appCode,
                         channel,

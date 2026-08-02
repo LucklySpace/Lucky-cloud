@@ -42,6 +42,7 @@ public class ImChatController {
     })
     public Mono<List<ImChatPo>> listChats(@RequestParam("userId") @NotNull @Positive Long userId,
                                           @RequestParam(value = "minLastSequence", required = false) @PositiveOrZero Long minLastSequence) {
+        log.debug("查询用户会话列表: event=database.chat action=list status=received userId={} minLastSequence={}", userId, minLastSequence);
         return Mono.fromCallable(() -> imChatService.queryList(userId, minLastSequence)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -55,6 +56,7 @@ public class ImChatController {
     })
     public Mono<ImChatPo> getChat(@RequestParam("userId") @NotNull @Positive Long userId,
                                   @RequestParam("sessionId") @NotNull @Positive Long sessionId) {
+        log.debug("查询单个会话: event=database.chat action=get status=received userId={} sessionId={}", userId, sessionId);
         return Mono.fromCallable(() -> imChatService.queryOne(userId, sessionId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -64,6 +66,7 @@ public class ImChatController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createChat(@RequestBody @Valid ImChatPo chatPo) {
+        log.info("创建会话: event=database.chat action=create status=received chatId={}", chatPo.getChatId());
         return Mono.fromCallable(() -> imChatService.create(chatPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -74,6 +77,7 @@ public class ImChatController {
             @ApiResponse(responseCode = "200", description = "更新成功")
     })
     public Mono<Boolean> updateChat(@RequestBody @Valid ImChatPo chatPo) {
+        log.info("更新会话: event=database.chat action=update status=received chatId={}", chatPo.getChatId());
         return Mono.fromCallable(() -> imChatService.modify(chatPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -84,6 +88,7 @@ public class ImChatController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<Boolean> deleteChatById(@RequestParam("chatId") @NotNull @Positive Long chatId) {
+        log.info("删除会话: event=database.chat action=delete status=received chatId={}", chatId);
         return Mono.fromCallable(() -> imChatService.removeOne(chatId)).subscribeOn(Schedulers.boundedElastic());
     }
 

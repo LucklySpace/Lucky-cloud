@@ -146,8 +146,12 @@ public class MonitorAdminService {
         try {
             namingService().deregisterInstance(request.service(), groupName(), instance);
             invalidateCache();
+            log.info("服务实例注销完成: event=system.monitor action=deregister status=success service={} host={} port={}",
+                    request.service(), request.host(), request.port());
             return true;
         } catch (NacosException e) {
+            log.warn("服务实例注销失败: event=system.monitor action=deregister status=failed service={} host={} port={} reason={}",
+                    request.service(), request.host(), request.port(), e.getErrMsg(), e);
             throw new IllegalStateException("注销服务实例失败: " + e.getErrMsg(), e);
         }
     }
@@ -206,7 +210,8 @@ public class MonitorAdminService {
             }
             return names.stream().distinct().sorted(Comparator.naturalOrder()).toList();
         } catch (Exception e) {
-            log.warn("读取注册中心服务列表失败", e);
+            log.warn("读取注册中心服务列表失败: event=system.monitor action=list-services status=degraded group={} reason={}",
+                    groupName(), e.getMessage(), e);
             return List.of();
         }
     }
@@ -216,7 +221,8 @@ public class MonitorAdminService {
             List<Instance> instances = namingService().getAllInstances(name, groupName(), false);
             return instances == null ? List.of() : instances;
         } catch (Exception e) {
-            log.warn("读取服务实例失败: {}", name, e);
+            log.warn("读取服务实例失败: event=system.monitor action=list-instances status=degraded service={} group={} reason={}",
+                    name, groupName(), e.getMessage(), e);
             return List.of();
         }
     }
@@ -246,7 +252,8 @@ public class MonitorAdminService {
             connectHealthCache.put(key, new CachedConnections(connections, now));
             return connections;
         } catch (Exception e) {
-            log.debug("读取 im-connect 节点连接数失败: {}:{}", instance.getIp(), instance.getPort(), e);
+            log.debug("读取 im-connect 节点连接数失败: event=system.monitor action=read-connect-health status=degraded host={} port={} reason={}",
+                    instance.getIp(), instance.getPort(), e.getMessage(), e);
             return cached == null ? fallback : cached.connections;
         }
     }
@@ -265,7 +272,11 @@ public class MonitorAdminService {
     private void registerInstance(String service, Instance instance) {
         try {
             namingService().registerInstance(service, groupName(), instance);
+            log.info("服务实例状态更新完成: event=system.monitor action=register-instance status=success service={} host={} port={} enabled={} weight={}",
+                    service, instance.getIp(), instance.getPort(), instance.isEnabled(), instance.getWeight());
         } catch (NacosException e) {
+            log.warn("服务实例状态更新失败: event=system.monitor action=register-instance status=failed service={} host={} port={} reason={}",
+                    service, instance.getIp(), instance.getPort(), e.getErrMsg(), e);
             throw new IllegalStateException("更新服务实例失败: " + e.getErrMsg(), e);
         }
     }

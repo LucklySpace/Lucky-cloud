@@ -67,14 +67,7 @@ public class LoggingConfig {
         // 设置实例ID
         MDC.put(MDC_INSTANCE_ID, instanceId);
 
-        log.info("日志配置初始化完成，实例ID: {}", instanceId);
-
-        // 输出日志使用指南
-        log.info("日志使用指南");
-        log.info("1. 请使用 LogConstant 中定义的日志主题");
-        log.info("2. 请在处理用户请求前设置 MDC.put(LoggingConfig.MDC_USER_ID, userId)");
-        log.info("3. 请在处理消息前设置 MDC.put(LoggingConfig.MDC_REQUEST_ID, requestId)");
-        log.info("4. 请在处理完成后清理 MDC.remove(LoggingConfig.MDC_USER_ID)");
+        log.info("日志上下文初始化完成: event=logging.context action=init status=success instanceId={}", instanceId);
     }
 
     /**

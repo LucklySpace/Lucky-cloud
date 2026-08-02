@@ -49,7 +49,7 @@ public class PlatformController {
     })
     @PostMapping("/release")
     public Mono<ReleaseVo> publishRelease(@Valid @RequestBody ReleaseVo createReleaseVo) {
-        log.info("收到发布版本请求，版本号: {}", createReleaseVo.getVersion());
+        log.info("发布新版本: event=platform.release action=publish status=received version={}", createReleaseVo.getVersion());
         return Mono.fromCallable(() -> platformService.publishRelease(createReleaseVo))
                 .subscribeOn(Schedulers.boundedElastic());
     }
@@ -74,7 +74,7 @@ public class PlatformController {
             @Parameter(description = "资产信息", required = true) @Valid @RequestPart("createAssetVo") AssetVo createAssetVo,
             @Parameter(description = "上传文件", required = true) @RequestPart("file") FilePart file
     ) {
-        log.info("收到发布资产请求，版本id: {} 版本号: {}，平台: {}", createAssetVo.getReleaseId(), createAssetVo.getVersion(), createAssetVo.getPlatform());
+        log.info("发布版本资产: event=platform.release action=publish-asset status=received releaseId={} version={} platform={}", createAssetVo.getReleaseId(), createAssetVo.getVersion(), createAssetVo.getPlatform());
         return Mono.fromCallable(() -> platformService.publishAssets(createAssetVo, file))
                 .subscribeOn(Schedulers.boundedElastic());
     }

@@ -11,6 +11,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class LoggingProperties {
     private boolean enabled = true;
     private String serverBaseUrl = "http://localhost:8200";
+    /** im-logging 采集接口鉴权密钥；为空时不发送。 */
+    private String apiKey;
     private String ingestPath = "/api/logs";
     private String ingestBatchPath = "/api/logs/batch";
     private String module;
@@ -22,6 +24,8 @@ public class LoggingProperties {
     private long flushIntervalMs = 500;
     private long connectTimeoutMs = 2000;
     private long readTimeoutMs = 3000;
+    /** 并发在途请求上限:im-logging 慢时对发送线程回压(不阻塞业务),超出即由队列丢弃兜底。 */
+    private int maxInFlight = 4;
     private boolean gzipEnabled = true;
     private boolean includeThread = true;
     private String address;

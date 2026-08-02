@@ -73,7 +73,8 @@ public class QRCodeUtil {
                 return "data:image/" + format + ";base64," + Base64.getEncoder().encodeToString(bytes);
             }
         } catch (Exception e) {
-            log.error("二维码 Base64 生成失败: text={}, format={}", text, format, e);
+            log.error("二维码 Base64 生成失败: event=auth.qrcode action=generate-base64 status=failed textLength={} format={} reason={}",
+                    textLength(text), format, e.getMessage(), e);
         }
         return null;
     }
@@ -97,9 +98,14 @@ public class QRCodeUtil {
             ImageIO.write(image, format, out);
             return out.toByteArray();
         } catch (Exception e) {
-            log.error("二维码字节生成失败: text={}, width={}, height={}, format={}", text, width, height, format, e);
+            log.error("二维码字节生成失败: event=auth.qrcode action=generate-bytes status=failed textLength={} width={} height={} format={} reason={}",
+                    textLength(text), width, height, format, e.getMessage(), e);
             return null;
         }
+    }
+
+    private static int textLength(String text) {
+        return text == null ? 0 : text.length();
     }
 
     // ==================== 内部实现 ====================

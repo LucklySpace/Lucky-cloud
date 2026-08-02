@@ -33,7 +33,8 @@ public class TranslationCacheService {
             result.setCached(true);
             return Optional.of(result);
         } catch (Exception ex) {
-            log.warn("translation cache read failed, key={}", key, ex);
+            log.warn("翻译缓存读取失败: event=translation.cache action=get status=failed key={} reason={}",
+                    key, ex.getMessage(), ex);
             return Optional.empty();
         }
     }
@@ -43,7 +44,8 @@ public class TranslationCacheService {
             Duration ttl = properties.getCacheTtl();
             stringRedisTemplate.opsForValue().set(PREFIX + key, objectMapper.writeValueAsString(result), ttl);
         } catch (Exception ex) {
-            log.warn("translation cache write failed, key={}", key, ex);
+            log.warn("翻译缓存写入失败: event=translation.cache action=put status=failed key={} reason={}",
+                    key, ex.getMessage(), ex);
         }
     }
 
@@ -51,7 +53,8 @@ public class TranslationCacheService {
         try {
             stringRedisTemplate.delete(PREFIX + key);
         } catch (Exception ex) {
-            log.warn("translation cache evict failed, key={}", key, ex);
+            log.warn("翻译缓存删除失败: event=translation.cache action=evict status=failed key={} reason={}",
+                    key, ex.getMessage(), ex);
         }
     }
 }

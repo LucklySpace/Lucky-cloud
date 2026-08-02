@@ -27,18 +27,22 @@ public class MessageUtils {
                               Function<String, Collection<Channel>> resolver, Logger log) {
         List<String> ids = wrap.getIds();
         if (ids == null || ids.isEmpty()) {
-            log.warn("[{}] 消息目标 ID 列表为空，忽略处理", typeName);
+            log.warn("下行扇出跳过: event=connect.downlink action=fanout status=skipped type={} requestId={} reason=empty_targets",
+                    typeName, wrap.getRequestId());
             return;
         }
         for (String userId : ids) {
             Collection<Channel> channels = resolver.apply(userId);
             if (channels.isEmpty()) {
-                log.debug("用户 {} 无在线通道，跳过 [{}] 下发", userId, typeName);
+                log.debug("下行扇出跳过: event=connect.downlink action=fanout status=skipped type={} requestId={} userId={} reason=offline",
+                        typeName, wrap.getRequestId(), userId);
                 continue;
             }
             for (Channel channel : channels) {
                 if (!pushIfWritable(channel, wrap)) {
-                    log.warn("用户 {} 通道不可写或已失效，跳过 [{}] 实时推送(将由客户端补齐)", userId, typeName);
+                    log.warn("下行扇出跳过: event=connect.downlink action=fanout status=skipped type={} requestId={} userId={} channelId={} reason=channel_not_writable",
+                            typeName, wrap.getRequestId(), userId,
+                            channel != null ? channel.id().asShortText() : null);
                 }
             }
         }

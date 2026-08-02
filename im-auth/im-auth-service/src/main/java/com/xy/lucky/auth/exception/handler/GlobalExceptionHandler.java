@@ -1,13 +1,13 @@
 package com.xy.lucky.auth.exception.handler;
 
 import com.xy.lucky.auth.exception.ResponseNotIntercept;
+import com.xy.lucky.general.exception.handler.AbstractGlobalExceptionHandler;
 import com.xy.lucky.general.response.domain.Result;
 import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.security.exception.AuthenticationFailException;
 import com.xy.lucky.utils.json.JacksonUtils;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.SneakyThrows;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.MessageSource;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -17,123 +17,61 @@ import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
-import org.springframework.validation.BindException;
-import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyAdvice;
 
-import javax.naming.SizeLimitExceededException;
-import java.rmi.ServerException;
-
 /**
- * 全局异常处理器
- *
- * <p>同时承担两个职责：
- * <ol>
- *   <li>异常拦截：将各类异常统一转换为 {@link Result} JSON 响应</li>
- *   <li>响应增强：通过 {@link ResponseBodyAdvice} 将正常返回值包装为 {@link Result} 结构</li>
- * </ol>
+ * im-auth 全局处理:通用异常逻辑复用 {@link AbstractGlobalExceptionHandler}(servlet 共享基类),
+ * 本类只补认证域专属异常,并承担返回体统一装裱({@link ResponseBodyAdvice})。
  *
  * <p>可通过 {@link ResponseNotIntercept} 注解在类或方法级别跳过响应包装。
+ *
+ * <p><b>安全红线</b>:认证域异常仅记录业务码与框架级通用文案(如"验证码错误""Bad credentials"),
+ * 绝不打印密码、验证码、短信码、token、密钥或手机号明文。
  */
-@Slf4j
-@RestControllerAdvice(basePackages = "com.xy.lucky.auth")
+@RestControllerAdvice(basePackages = "com.xy.lucky")
 @Order(Ordered.HIGHEST_PRECEDENCE)
-public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
-
-    private final MessageSource messageSource;
-
-    public GlobalExceptionHandler(MessageSource messageSource) {
-        this.messageSource = messageSource;
-    }
+public class GlobalExceptionHandler extends AbstractGlobalExceptionHandler implements ResponseBodyAdvice<Object> {
 
     /**
-     * 处理业务认证异常（预期内的认证失败，如密码错误、Token 过期等）
+     * 认证失败(密码错误、验证码错误、令牌无效、限流、异地校验票据无效等)。
+     *
+     * <p>预期内的安全事件,WARN 不打栈;仅记录结果码与其通用文案,不含任何凭证/手机号。
      */
     @ExceptionHandler(AuthenticationFailException.class)
-    public Result<?> handleAuthenticationFailException(AuthenticationFailException ex) {
-        log.warn("认证失败: code={}, message={}", ex.getResultCode().getCode(), ex.getResultCode().getMessage());
-        return Result.failed(ex.getResultCode());
+    public Result<?> handle(AuthenticationFailException ex, HttpServletRequest request) {
+        ResultCode code = ex.getResultCode() != null ? ex.getResultCode() : ResultCode.AUTH_AUTHENTICATION_FAILED;
+        warnExpected("auth", code.getCode(), code.getMessage(), request);
+        return Result.failed(code);
     }
 
     /**
-     * 处理 Spring Security 原生认证异常
+     * Spring Security 原生认证异常。
+     *
+     * <p>预期内,WARN 不打栈;消息为框架级通用文案(不含凭证明文)。
      */
     @ExceptionHandler(AuthenticationException.class)
-    public Result<?> handleAuthenticationException(AuthenticationException ex) {
-        log.warn("认证异常: {}", ex.getMessage());
+    public Result<?> handle(AuthenticationException ex, HttpServletRequest request) {
+        warnExpected("auth", ResultCode.AUTH_AUTHENTICATION_FAILED.getCode(), ex.getMessage(), request);
         return Result.failed(ResultCode.AUTH_AUTHENTICATION_FAILED);
     }
 
     /**
-     * 处理 Bean Validation 参数校验失败异常
-     */
-    @ExceptionHandler(BindException.class)
-    public Result<?> handleBindException(BindException ex) {
-        String message = ex.getBindingResult().getAllErrors().get(0).getDefaultMessage();
-        message = resolveMessage(message);
-        log.warn("参数校验失败: {}", message);
-        return Result.failed(ResultCode.BAD_REQUEST.getCode(), message);
-    }
-
-    private String resolveMessage(String message) {
-        if (message == null || !message.startsWith("{") || !message.endsWith("}")) {
-            return message;
-        }
-        String code = message.substring(1, message.length() - 1);
-        return messageSource.getMessage(code, null, message, LocaleContextHolder.getLocale());
-    }
-
-    /**
-     * 处理请求体超出大小限制异常
-     */
-    @ExceptionHandler(SizeLimitExceededException.class)
-    public Result<?> handleSizeLimitExceededException(SizeLimitExceededException ex) {
-        log.warn("请求数据过大: {}", ex.getMessage());
-        return Result.failed(ResultCode.REQUEST_DATA_TOO_LARGE);
-    }
-
-    /**
-     * 处理空指针异常（通常为代码 Bug，需关注日志）
-     */
-    @ExceptionHandler(NullPointerException.class)
-    public Result<?> handleNullPointerException(NullPointerException ex) {
-        log.error("空指针异常", ex);
-        return Result.failed(ResultCode.INTERNAL_SERVER_ERROR);
-    }
-
-    /**
-     * 处理 RMI 服务端异常
-     */
-    @ExceptionHandler(ServerException.class)
-    public Result<?> handleServerException(ServerException ex) {
-        log.error("服务端异常: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.SERVICE_EXCEPTION);
-    }
-
-    /**
-     * 处理权限不足异常
+     * Spring Security 授权拒绝(已认证但无权限):预期内的安全事件,WARN 不打栈,返回 403。
+     *
+     * <p>与基类覆盖的 {@link java.nio.file.AccessDeniedException}(文件系统)是不同类,故在此单独处理。
      */
     @ExceptionHandler(AccessDeniedException.class)
-    public Result<?> handleAccessDeniedException(AccessDeniedException ex) {
-        log.warn("权限不足: {}", ex.getMessage());
-        return Result.failed(ResultCode.NO_PERMISSION);
-    }
-
-    /**
-     * 兜底处理所有未被上面捕获的异常
-     */
-    @ExceptionHandler(Exception.class)
-    public Result<?> handleGeneralException(Exception ex) {
-        log.error("未处理的异常: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.INTERNAL_SERVER_ERROR);
+    public Result<?> handle(AccessDeniedException ex, HttpServletRequest request) {
+        warnExpected("forbidden", ResultCode.FORBIDDEN.getCode(), ex.getMessage(), request);
+        return Result.failed(ResultCode.FORBIDDEN);
     }
 
     // ==================== ResponseBodyAdvice ====================
 
     /**
-     * 判断是否需要对响应体进行包装
+     * 判断是否需要对响应体进行包装。
      *
      * <p>若控制器类或方法标注了 {@link ResponseNotIntercept} 则跳过包装。
      */
@@ -147,9 +85,9 @@ public class GlobalExceptionHandler implements ResponseBodyAdvice<Object> {
     }
 
     /**
-     * 将控制器返回值统一包装为 {@link Result} 结构
+     * 将控制器返回值统一包装为 {@link Result} 结构。
      *
-     * <p>已是 {@link Result} 类型的直接返回；{@code String} 类型需序列化为 JSON 字符串，
+     * <p>已是 {@link Result} 类型的直接返回;{@code String} 类型需序列化为 JSON 字符串,
      * 否则 Spring MVC 会将包装后的对象再次作为字符串处理导致格式错误。
      */
     @SneakyThrows

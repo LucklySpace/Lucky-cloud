@@ -37,7 +37,8 @@ public class ExecutorConfig {
     @Bean(name = "asyncServiceExecutor")
     public ThreadPoolTaskExecutor asyncServiceExecutor() {
 
-        log.info("start asyncServiceExecutor");
+        log.info("OSS 异步线程池初始化: event=oss.executor action=init status=start corePoolSize={} maxPoolSize={} queueCapacity={} threadPrefix={}",
+                corePoolSize, maxPoolSize, queueCapacity, namePrefix);
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         //配置核心线程数
         executor.setCorePoolSize(corePoolSize);
@@ -53,6 +54,8 @@ public class ExecutorConfig {
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
         //执行初始化
         executor.initialize();
+        log.info("OSS 异步线程池初始化完成: event=oss.executor action=init status=success corePoolSize={} maxPoolSize={} queueCapacity={}",
+                corePoolSize, maxPoolSize, queueCapacity);
         return executor;
     }
 }

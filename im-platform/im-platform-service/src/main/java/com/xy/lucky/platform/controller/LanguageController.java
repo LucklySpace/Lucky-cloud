@@ -45,7 +45,7 @@ public class LanguageController {
     })
     @PostMapping("/pack")
     public Mono<LanguagePackVo> upsert(@Valid @RequestBody LanguagePackVo request) {
-        log.info("收到语言包创建/更新请求，locale={}", request.getLocale());
+        log.info("语言包创建/更新: event=platform.language action=upsert status=received locale={}", request.getLocale());
         return Mono.fromCallable(() -> languageService.upsert(request)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -60,7 +60,7 @@ public class LanguageController {
             @Parameter(description = "语言包元信息", required = true) @Valid @RequestPart("meta") LanguagePackVo meta,
             @Parameter(description = "语言包文件", required = true) @RequestPart("file") FilePart file
     ) {
-        log.info("收到语言包上传请求，locale={} version={} file={}", meta.getLocale(), meta.getVersion(), file.filename());
+        log.info("语言包上传: event=platform.language action=upload status=received locale={} version={} file={}", meta.getLocale(), meta.getVersion(), file.filename());
         return Mono.fromCallable(() -> languageService.upload(meta, file)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -72,6 +72,7 @@ public class LanguageController {
     })
     @GetMapping("/pack/list")
     public Mono<List<LanguagePackVo>> list() {
+        log.info("语言包列表查询: event=platform.language action=list status=received");
         return Mono.fromCallable(languageService::listAll).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -80,6 +81,7 @@ public class LanguageController {
     public Mono<ResponseEntity<Resource>> download(
             @Parameter(description = "地区/语言标识", required = true) @PathVariable("locale") String locale
     ) {
+        log.info("语言包下载: event=platform.language action=download status=received locale={}", locale);
         return Mono.fromCallable(() -> languageService.download(locale)).subscribeOn(Schedulers.boundedElastic());
     }
 }

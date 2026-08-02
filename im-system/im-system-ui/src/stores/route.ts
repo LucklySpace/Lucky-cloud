@@ -87,7 +87,10 @@ const LOCAL_MENU_TREE: MenuTreeNode[] = [
     leaf('服务监控', 'im/monitor/services', 'im:monitor', 'ops'),
     leaf('Leaf 号段', 'im/leaf/segments', 'im:leaf', 'ops'),
     leaf('Leaf 业务标识', 'im/leaf/bizkeys', 'im:leaf', 'ops'),
-    leaf('应用发布', 'im/release/manage', 'im:release', 'ops')
+    leaf('应用发布', 'im/release/manage', 'im:release', 'ops'),
+    leaf('日志检索', 'im/logging/logs', 'im:logging', 'ops'),
+    leaf('日志分析', 'im/logging/analysis', 'im:logging', 'ops'),
+    leaf('日志清理', 'im/logging/cleanup', 'im:logging', 'ops')
   ]),
   group('数据分析', 'analytics', 'TrendCharts', [
     leaf('运营日报', 'im/analytics/daily', 'im:analytics', 'analytics')

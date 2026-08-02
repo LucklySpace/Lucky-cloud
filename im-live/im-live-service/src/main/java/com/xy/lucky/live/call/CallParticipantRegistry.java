@@ -37,7 +37,8 @@ public class CallParticipantRegistry {
             stringRedisTemplate.opsForSet().add(key, callerId, calleeId);
             stringRedisTemplate.expire(key, TTL);
         } catch (Exception e) {
-            log.error("参与者登记失败(多实例鉴权将退化为本机内存): roomId={}", roomId, e);
+            log.error("参与者登记失败: event=live.participant_registry action=register status=degraded roomId={} reason={}",
+                    roomId, e.getMessage(), e);
         }
     }
 
@@ -46,7 +47,8 @@ public class CallParticipantRegistry {
         try {
             stringRedisTemplate.delete(KEY_PREFIX + roomId);
         } catch (Exception e) {
-            log.warn("参与者登记清理失败(TTL 兜底): roomId={}", roomId, e);
+            log.warn("参与者登记清理失败: event=live.participant_registry action=unregister status=degraded roomId={} reason={}",
+                    roomId, e.getMessage(), e);
         }
     }
 
@@ -55,7 +57,8 @@ public class CallParticipantRegistry {
             return Boolean.TRUE.equals(
                     stringRedisTemplate.opsForSet().isMember(KEY_PREFIX + roomId, userId));
         } catch (Exception e) {
-            log.warn("参与者查询失败: roomId={}", roomId, e);
+            log.warn("参与者查询失败: event=live.participant_registry action=query status=degraded roomId={} userId={} reason={}",
+                    roomId, userId, e.getMessage(), e);
             return false;
         }
     }
@@ -65,7 +68,8 @@ public class CallParticipantRegistry {
         try {
             return Boolean.TRUE.equals(stringRedisTemplate.hasKey(KEY_PREFIX + roomId));
         } catch (Exception e) {
-            log.warn("会话接管查询失败: roomId={}", roomId, e);
+            log.warn("会话接管查询失败: event=live.participant_registry action=exists status=degraded roomId={} reason={}",
+                    roomId, e.getMessage(), e);
             return false;
         }
     }

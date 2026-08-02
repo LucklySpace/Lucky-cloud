@@ -95,13 +95,15 @@ public class ApiSignFilter implements GlobalFilter, Ordered {
                 Map<?, ?> jsonMap = JacksonUtils.toObj(body, Map.class);
                 if (jsonMap != null) {
                     if (containsComplexValue(jsonMap)) {
-                        log.warn("签名请求包含未纳入旧版签名规范的复杂 JSON 字段，拒绝请求");
+                        log.warn("签名请求包含复杂 JSON 字段: event=gateway.sign action=validate status=failed path={} reason=complex_json_body",
+                                request.getURI().getPath());
                         return Mono.just(false);
                     }
                     jsonMap.forEach((k, v) -> allParams.put(String.valueOf(k), v));
                 }
             } catch (Exception e) {
-                log.warn("签名解析 JSON Body 失败");
+                log.warn("签名解析 JSON Body 失败: event=gateway.sign action=parse-body status=degraded path={} reason={}",
+                        request.getURI().getPath(), e.getMessage());
             }
         }
 
@@ -117,7 +119,8 @@ public class ApiSignFilter implements GlobalFilter, Ordered {
         long now = System.currentTimeMillis() / 1000L;
         long ts = parseLong(timestampStr);
         if (Math.abs(now - ts) > properties.getSign().getExpireTimeSeconds()) {
-            log.warn("签名失效：时间戳超时 - {}", timestampStr);
+            log.warn("签名时间戳超时: event=gateway.sign action=validate status=failed appId={} timestamp={} expireSeconds={}",
+                    appId, timestampStr, properties.getSign().getExpireTimeSeconds());
             return Mono.just(false);
         }
 
@@ -137,7 +140,8 @@ public class ApiSignFilter implements GlobalFilter, Ordered {
                     .setIfAbsent(nonceKey, "1", Duration.ofSeconds(properties.getSign().getExpireTimeSeconds()))
                     .map(saved -> {
                         if (Boolean.FALSE.equals(saved)) {
-                            log.warn("重复请求：Nonce 已存在 - {}", nonce);
+                            log.warn("签名 Nonce 重放: event=gateway.sign action=validate status=failed appId={} nonce={}",
+                                    appId, nonce);
                             return false;
                         }
                         return true;

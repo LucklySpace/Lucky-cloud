@@ -43,6 +43,7 @@ public class ImFriendShipRequestController {
     })
     public Mono<List<ImFriendshipRequestPo>> listFriendshipRequests(@RequestParam("targetId") @NotNull @Positive Long targetId,
                                                                     @RequestParam(value = "minUpdateTimeMs", required = false) @PositiveOrZero Long minUpdateTimeMs) {
+        log.debug("查询好友请求列表: event=database.friend.request action=list status=received targetId={} minUpdateTimeMs={}", targetId, minUpdateTimeMs);
         return Mono.fromCallable(() -> imFriendshipRequestService.queryList(targetId, minUpdateTimeMs)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -55,6 +56,7 @@ public class ImFriendShipRequestController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<ImFriendshipRequestPo> getFriendshipRequest(@RequestParam("applyId") @NotNull @Positive Long applyId) {
+        log.debug("查询好友请求: event=database.friend.request action=get status=received applyId={}", applyId);
         return Mono.fromCallable(() -> imFriendshipRequestService.queryOne(applyId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -64,6 +66,7 @@ public class ImFriendShipRequestController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createFriendshipRequest(@RequestBody @Valid ImFriendshipRequestPo requestPo) {
+        log.info("创建好友请求: event=database.friend.request action=create status=received id={}", requestPo.getId());
         return Mono.fromCallable(() -> imFriendshipRequestService.create(requestPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -73,6 +76,7 @@ public class ImFriendShipRequestController {
             @ApiResponse(responseCode = "200", description = "更新成功")
     })
     public Mono<Boolean> updateFriendshipRequest(@RequestBody @Valid ImFriendshipRequestPo requestPo) {
+        log.info("更新好友请求: event=database.friend.request action=update status=received id={}", requestPo.getId());
         return Mono.fromCallable(() -> imFriendshipRequestService.modify(requestPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -83,6 +87,7 @@ public class ImFriendShipRequestController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<Boolean> deleteFriendshipRequestById(@RequestParam("id") @NotNull @Positive Long id) {
+        log.info("删除好友请求: event=database.friend.request action=delete status=received id={}", id);
         return Mono.fromCallable(() -> imFriendshipRequestService.removeOne(id)).subscribeOn(Schedulers.boundedElastic());
     }
 

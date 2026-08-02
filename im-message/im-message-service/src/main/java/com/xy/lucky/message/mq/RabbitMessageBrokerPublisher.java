@@ -38,12 +38,16 @@ public class RabbitMessageBrokerPublisher implements MessageBrokerPublisher {
     @Override
     public CompletableFuture<BrokerPublishResult> publishConfirmed(String destination, String key, String payload, String correlationId) {
         if (!StringUtils.hasText(destination) || !StringUtils.hasText(payload)) {
+            log.warn("RabbitMQ 发布跳过: event=message.mq action=publish transport=rabbitmq status=skipped routingKey={} reason=empty_destination_or_payload",
+                    destination);
             return CompletableFuture.completedFuture(BrokerPublishResult.retryableFailure("empty destination or payload"));
         }
         CorrelationData correlationData = new CorrelationData(StringUtils.hasText(correlationId) ? correlationId : UUID.randomUUID().toString());
         try {
             rabbitTemplate.convertAndSend(IMConstant.MQ_EXCHANGE_NAME, destination, payload, correlationData);
         } catch (Exception e) {
+            log.error("RabbitMQ 发布提交异常: event=message.mq action=publish transport=rabbitmq status=failed exchange={} routingKey={} corrId={} payloadSize={} reason={}",
+                    IMConstant.MQ_EXCHANGE_NAME, destination, correlationData.getId(), payload.length(), e.getMessage(), e);
             return CompletableFuture.completedFuture(BrokerPublishResult.retryableFailure(e.getMessage()));
         }
         return correlationData.getFuture()
@@ -66,6 +70,8 @@ public class RabbitMessageBrokerPublisher implements MessageBrokerPublisher {
     @Override
     public void publish(String destination, String key, String payload) {
         rabbitTemplate.convertAndSend(IMConstant.MQ_EXCHANGE_NAME, destination, payload);
+        log.debug("RabbitMQ 发布已提交: event=message.mq action=publish transport=rabbitmq status=submitted exchange={} routingKey={} payloadSize={}",
+                IMConstant.MQ_EXCHANGE_NAME, destination, payload == null ? 0 : payload.length());
     }
 
     @Override
@@ -79,6 +85,8 @@ public class RabbitMessageBrokerPublisher implements MessageBrokerPublisher {
                     return message;
                 }
         );
+        log.debug("RabbitMQ 延迟发布已提交: event=message.mq action=publish-delayed transport=rabbitmq status=submitted exchange={} routingKey={} delayMs={}",
+                IMConstant.MQ_EXCHANGE_NAME, destination, Math.max(1000L, delayMs));
     }
 
     @Override
@@ -93,12 +101,13 @@ public class RabbitMessageBrokerPublisher implements MessageBrokerPublisher {
 
     private void logUnexpectedConfirm(CorrelationData correlationData, boolean ack, String cause) {
         if (!ack) {
-            log.warn("Broker 未确认消息: correlationData={}, cause={}", correlationData, cause);
+            log.warn("RabbitMQ Broker 未确认: event=message.mq action=confirm transport=rabbitmq status=nack corrId={} reason={}",
+                    correlationData == null ? null : correlationData.getId(), cause);
         }
     }
 
     private void logReturn(ReturnedMessage returnedMessage) {
-        log.warn("消息无法路由到任何队列: exchange={}, routingKey={}, replyText={}",
+        log.warn("RabbitMQ 消息不可路由: event=message.mq action=return transport=rabbitmq status=unroutable exchange={} routingKey={} replyText={}",
                 returnedMessage.getExchange(), returnedMessage.getRoutingKey(), returnedMessage.getReplyText());
     }
 }

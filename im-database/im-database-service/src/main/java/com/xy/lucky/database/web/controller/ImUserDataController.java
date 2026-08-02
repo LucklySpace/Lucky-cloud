@@ -46,6 +46,7 @@ public class ImUserDataController {
                             schema = @Schema(implementation = ImUserDataPo.class)))
     })
     public Mono<List<ImUserDataPo>> searchUserData(@RequestParam("keyword") @NotBlank @Size(min = 2, max = 64) String keyword) {
+        log.debug("搜索用户数据: event=database.user.data action=search status=received keywordLen={}", keyword.length());
         return Mono.fromCallable(() -> imUserDataService.queryByKeyword(keyword)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -64,6 +65,7 @@ public class ImUserDataController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<ImUserDataPo> getUserDataById(@RequestParam("userId") @NotNull @Positive Long userId) {
+        log.debug("查询用户数据: event=database.user.data action=get status=received userId={}", userId);
         return Mono.fromCallable(() -> imUserDataService.queryOne(userId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -82,6 +84,7 @@ public class ImUserDataController {
                             schema = @Schema(implementation = ImUserDataPo.class)))
     })
     public Mono<List<ImUserDataPo>> listUserDataByIds(@RequestBody @NotEmpty List<@NotNull @Positive Long> userIdList) {
+        log.debug("批量查询用户数据: event=database.user.data action=listByIds status=received count={}", userIdList.size());
         return Mono.fromCallable(() -> imUserDataService.queryListByIds(userIdList)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -97,6 +100,7 @@ public class ImUserDataController {
             @ApiResponse(responseCode = "200", description = "更新成功")
     })
     public Mono<Boolean> updateUserData(@RequestBody @Valid ImUserDataPo po) {
+        log.info("更新用户数据: event=database.user.data action=update status=received userId={}", po.getUserId());
         return Mono.fromCallable(() -> imUserDataService.updateById(po)).subscribeOn(Schedulers.boundedElastic());
     }
     
@@ -112,6 +116,7 @@ public class ImUserDataController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createUserData(@RequestBody @Valid ImUserDataPo userDataPo) {
+        log.info("创建用户数据: event=database.user.data action=create status=received userId={}", userDataPo.getUserId());
         return Mono.fromCallable(() -> imUserDataService.create(userDataPo)).subscribeOn(Schedulers.boundedElastic());
     }
     
@@ -127,6 +132,7 @@ public class ImUserDataController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createUserDataBatch(@RequestBody @NotEmpty List<@Valid ImUserDataPo> userDataPoList) {
+        log.info("批量创建用户数据: event=database.user.data action=createBatch status=received count={}", userDataPoList.size());
         return Mono.fromCallable(() -> imUserDataService.createBatch(userDataPoList)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -143,6 +149,7 @@ public class ImUserDataController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<Boolean> deleteUserDataById(@RequestParam("userId") @NotNull @Positive Long userId) {
+        log.info("删除用户数据: event=database.user.data action=delete status=received userId={}", userId);
         return Mono.fromCallable(() -> imUserDataService.removeOne(userId)).subscribeOn(Schedulers.boundedElastic());
     }
 }

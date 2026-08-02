@@ -33,7 +33,8 @@ public class ErrorQueueListener {
             containerFactory = "rabbitListenerContainerFactory")
     public void handleError(String message, Message amqpMessage, Channel channel) {
         long total = errorCount.incrementAndGet();
-        log.error("下行处理失败进入 error 队列(累计 {} 条): payload={}", total, safeTruncate(message));
+        log.error("下行处理失败进入错误队列: event=mq.error action=consume transport=rabbitmq status=received total={} messageId={} payloadSize={}",
+                total, amqpMessage.getMessageProperties().getMessageId(), payloadSize(message));
         try {
             Long tag = amqpMessage.getMessageProperties().getDeliveryTag();
             if (tag != null) {
@@ -41,7 +42,8 @@ public class ErrorQueueListener {
                 channel.basicAck(tag, false);
             }
         } catch (Exception e) {
-            log.warn("error 队列消息 ack 失败", e);
+            log.warn("错误队列消息 ack 失败: event=mq.error action=ack transport=rabbitmq status=failed messageId={} reason={}",
+                    amqpMessage.getMessageProperties().getMessageId(), e.getMessage(), e);
         }
     }
 
@@ -50,11 +52,7 @@ public class ErrorQueueListener {
         return errorCount.get();
     }
 
-    private String safeTruncate(String s) {
-        if (s == null) {
-            return "<null>";
-        }
-        int max = 1024;
-        return s.length() <= max ? s : s.substring(0, max) + "...(truncated)";
+    private int payloadSize(String payload) {
+        return payload == null ? 0 : payload.length();
     }
 }

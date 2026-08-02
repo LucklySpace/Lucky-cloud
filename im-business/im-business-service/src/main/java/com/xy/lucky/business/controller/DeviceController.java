@@ -53,6 +53,7 @@ public class DeviceController {
             @com.xy.lucky.business.web.CurrentUserId Long currentUserId,
             @Parameter(name = "deviceType", description = "当前这一端的设备类型，用于标记「本机」", in = ParameterIn.QUERY)
             @RequestParam(required = false) String deviceType) {
+        log.debug("查询已登录设备: event=business.device action=list status=received deviceType={}", deviceType);
         // 只列本人在线设备：userId 取可信身份（原 @RequestParam userId 可传他人 → 越权窥探他人在线端）
         return Mono.fromCallable(() -> deviceService.listOnlineDevices(currentUserId, deviceType))
                 .subscribeOn(getScheduler());
@@ -62,6 +63,7 @@ public class DeviceController {
     @Operation(summary = "设备退出登录", description = "把本人的某一端踢下线；该端会收到 104 FORCE_LOGOUT 并断开")
     public Mono<BooleanResultVo> logout(@com.xy.lucky.business.web.CurrentUserId Long currentUserId,
                                         @RequestBody @Validated DeviceLogoutDto request) {
+        log.info("设备退出登录: event=business.device action=logout status=received deviceType={}", request.getDeviceType());
         request.setUserId(currentUserId); // 只能踢自己的端，杜绝越权踢他人下线
         return Mono.fromCallable(() -> deviceService.logoutDevice(request))
                 .subscribeOn(getScheduler());

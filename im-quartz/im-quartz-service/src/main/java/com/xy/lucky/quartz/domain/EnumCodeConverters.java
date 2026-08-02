@@ -1,6 +1,7 @@
 package com.xy.lucky.quartz.domain;
 
 import com.xy.lucky.rpc.api.quartz.enums.ConcurrencyStrategy;
+import com.xy.lucky.rpc.api.quartz.enums.RouteStrategy;
 import com.xy.lucky.rpc.api.quartz.enums.ScheduleType;
 import com.xy.lucky.rpc.api.quartz.enums.TaskStatus;
 import com.xy.lucky.rpc.api.quartz.enums.TriggerType;
@@ -41,6 +42,19 @@ public final class EnumCodeConverters {
         @Override
         public ConcurrencyStrategy convertToEntityAttribute(Integer dbData) {
             return dbData == null ? null : ConcurrencyStrategy.of(dbData);
+        }
+    }
+
+    @Converter(autoApply = true)
+    public static class RouteStrategyConverter implements AttributeConverter<RouteStrategy, Integer> {
+        @Override
+        public Integer convertToDatabaseColumn(RouteStrategy attribute) {
+            return attribute == null ? null : attribute.getCode();
+        }
+
+        @Override
+        public RouteStrategy convertToEntityAttribute(Integer dbData) {
+            return dbData == null ? null : RouteStrategy.of(dbData);
         }
     }
 

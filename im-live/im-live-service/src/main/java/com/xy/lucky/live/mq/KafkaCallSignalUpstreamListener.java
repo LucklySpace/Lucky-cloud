@@ -22,7 +22,12 @@ public class KafkaCallSignalUpstreamListener {
         try {
             delegate.handle(body);
         } catch (Exception e) {
-            log.error("处理 Kafka 上行呼叫信令失败(丢弃): body={}, err={}", body, e.getMessage(), e);
+            log.error("处理 Kafka 上行呼叫信令失败: event=call.signal action=consume transport=kafka status=failed payloadSize={} reason={}",
+                    payloadSize(body), e.getMessage(), e);
         }
+    }
+
+    private int payloadSize(String payload) {
+        return payload == null ? 0 : payload.length();
     }
 }

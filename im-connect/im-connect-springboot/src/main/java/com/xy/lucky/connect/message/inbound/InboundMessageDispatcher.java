@@ -3,6 +3,7 @@ package com.xy.lucky.connect.message.inbound;
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMessageWrap;
+import com.xy.lucky.logging.trace.TraceContext;
 import io.netty.channel.ChannelHandlerContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -57,7 +58,9 @@ public class InboundMessageDispatcher implements SmartLifecycle {
 
         int shard = processor.resolveShard(message, userId, shardCount);
         try {
-            current[shard].execute(() -> consume(shard, ctx, message, userId, messageType));
+            // 分片是原生 ThreadPoolExecutor(非 Spring Bean,BPP 不覆盖),此处显式传播 MDC:
+            // 捕获 EventLoop 线程当前的链路上下文(由 ClientInboundMessageHandler 起链),在分片线程还原。
+            current[shard].execute(TraceContext.wrap(() -> consume(shard, ctx, message, userId, messageType)));
             return true;
         } catch (RejectedExecutionException e) {
             log.warn("connect inbound 队列已满，拒绝上行: shard={}, userId={}, requestId={}",

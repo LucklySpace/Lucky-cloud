@@ -82,10 +82,12 @@ public class ImConfigCacheService {
             }
             stringRedisTemplate.opsForValue().set(VERSION_KEY, version);
             stringRedisTemplate.convertAndSend(REFRESH_CHANNEL, version);
-            log.info("IM 运行时配置快照已发布: keys={}, version={}", snapshot.size(), version);
+            log.info("IM 运行时配置快照发布完成: event=system.im-config action=publish status=success keys={} version={}",
+                    snapshot.size(), version);
         } catch (Exception e) {
             // fail-open:发布失败不阻断管理操作,消费方继续用旧快照/自身兜底
-            log.warn("发布 IM 运行时配置快照失败", e);
+            log.warn("IM 运行时配置快照发布失败: event=system.im-config action=publish status=failed reason={}",
+                    e.getMessage(), e);
         }
     }
 }

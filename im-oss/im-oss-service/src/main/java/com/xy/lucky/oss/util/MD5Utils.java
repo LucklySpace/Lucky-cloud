@@ -22,7 +22,8 @@ public class MD5Utils {
         if (!md5.equals(md5File)) {
             throw new FileException(ResultCode.FILE_MD5_MISMATCH, "文件MD5校验失败");
         }
-        log.info("[文件MD5校验] 文件MD5校验成功, md5={}", md5);
+        log.debug("文件 MD5 校验通过: event=oss.file action=check-md5 status=success fileName={} size={}",
+                file.getOriginalFilename(), file.getSize());
     }
 
     /**

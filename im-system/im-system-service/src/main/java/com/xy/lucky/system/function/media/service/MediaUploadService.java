@@ -32,8 +32,10 @@ public class MediaUploadService {
 
     public MediaUploadVo uploadImage(String identifier, MultipartFile file, String prefix) {
         // identifier 为内容哈希，作对象名实现同内容幂等去重（缺省时服务内回退随机名）
-        StoredObject object = ossStorageService.upload(file, resolvePrefix(prefix), identifier);
-        log.info("图片上传成功: identifier={}, prefix={}, url={}", identifier, prefix, object.url());
+        String resolvedPrefix = resolvePrefix(prefix);
+        StoredObject object = ossStorageService.upload(file, resolvedPrefix, identifier);
+        log.info("后台图片上传完成: event=system.media action=upload-image status=success identifier={} prefix={} bucket={} objectKey={} contentType={} size={}",
+                identifier, resolvedPrefix, object.bucket(), object.objectKey(), object.contentType(), object.size());
         return new MediaUploadVo(object.url(), object.url(), object.bucket(), object.objectKey());
     }
 

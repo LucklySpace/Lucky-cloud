@@ -88,7 +88,8 @@ public class DashboardWebSocketHandler extends TextWebSocketHandler {
             }
             return true;
         } catch (Exception e) {
-            log.warn("推送首页实时统计失败: {}", session.getId(), e);
+            log.warn("推送首页实时统计失败: event=dashboard.websocket action=push status=failed sessionId={} payloadSize={} reason={}",
+                    session.getId(), payload == null ? 0 : payload.length(), e.getMessage(), e);
             return false;
         }
     }

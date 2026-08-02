@@ -10,12 +10,14 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+@Slf4j
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/{version}/im-admin/analytics")
@@ -27,12 +29,14 @@ public class AnalyticsAdminController {
     @Operation(summary = "查询数据分析概览")
     @GetMapping("/overview")
     public AnalyticsOverviewVo overview() {
+        log.debug("查询数据分析概览: event=system.analytics action=overview status=received");
         return analyticsAdminService.overview();
     }
 
     @Operation(summary = "分页查询运营日报")
     @PostMapping("/daily/page")
     public Page<AnalyticsDailyVo> pageDaily(@Valid @RequestBody PageQuery query) {
+        log.debug("分页查询运营日报: event=system.analytics action=list-daily status=received pageNum={} pageSize={}", query.pageNum(), query.pageSize());
         return analyticsAdminService.pageDaily(query);
     }
 }

@@ -143,7 +143,7 @@ public class ChatServiceImpl implements ChatService {
             messageDubboService.pushRealtimeToUser(
                     IMessageType.READ_CURSOR_UPDATED.getCode(), notice, String.valueOf(request.getOwnerId()));
         } catch (Exception e) {
-            log.warn("多端已读同步广播失败: ownerId={}, sessionId={}, err={}",
+            log.warn("会话已读同步通知失败: event=business.chat action=notify-read-cursor status=degraded ownerId={} sessionId={} reason={}",
                     request.getOwnerId(), sessionId, e.getMessage());
         }
     }
@@ -166,7 +166,7 @@ public class ChatServiceImpl implements ChatService {
                     .attributes(extra)
                     .build());
         } catch (Exception e) {
-            log.warn("会话多端同步广播失败: ownerId={}, sessionId={}, type={}, err={}",
+            log.warn("会话多端同步通知失败: event=business.chat action=notify-conversation status=degraded ownerId={} sessionId={} type={} reason={}",
                     ownerId, sessionId, type, e.getMessage());
         }
     }
@@ -191,6 +191,11 @@ public class ChatServiceImpl implements ChatService {
                 // 仅真正新建时广播，避免「打开已存在会话」的重复噪声
                 broadcastConversationSync(request.getOwnerId(),
                         NotificationEventType.CONVERSATION_CREATED, sessionId, null);
+                log.info("会话创建成功: event=business.chat action=create status=success ownerId={} sessionId={} chatType={}",
+                        request.getOwnerId(), sessionId, request.getChatType());
+            } else {
+                log.debug("会话创建命中已有记录: event=business.chat action=create status=idempotent ownerId={} sessionId={} chatType={}",
+                        request.getOwnerId(), sessionId, request.getChatType());
             }
             return requireSessionVo(chatPo);
         });
@@ -229,6 +234,8 @@ public class ChatServiceImpl implements ChatService {
             if (!chatSessionRepository.modifyChat(update)) {
                 throw new ChatException(ResultCode.CHAT_OPERATION_FAILED, "更新会话设置失败");
             }
+            log.info("会话设置更新成功: event=business.chat action=update-settings status=success ownerId={} sessionId={} isTop={} isMute={}",
+                    request.getOwnerId(), sessionId, request.getIsTop(), request.getIsMute());
             Map<String, Object> attrs = new HashMap<>(4);
             attrs.put("isTop", chatPo.getIsTop());
             attrs.put("isMute", chatPo.getIsMute());
@@ -264,7 +271,8 @@ public class ChatServiceImpl implements ChatService {
             if (!chatSessionRepository.modifyChat(patch)) {
                 throw new ChatException(ResultCode.CHAT_OPERATION_FAILED, "清空会话记录失败");
             }
-            log.info("清空会话记录成功: userId={}, sessionId={}", request.getOwnerId(), sessionId);
+            log.info("会话记录清空成功: event=business.chat action=clear-history status=success ownerId={} sessionId={} readSeq={}",
+                    request.getOwnerId(), sessionId, lastSequence);
             broadcastConversationSync(request.getOwnerId(),
                     NotificationEventType.CONVERSATION_CLEARED, sessionId, null);
             return null;

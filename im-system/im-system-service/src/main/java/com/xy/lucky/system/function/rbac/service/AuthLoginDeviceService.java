@@ -25,7 +25,8 @@ public class AuthLoginDeviceService {
             userMapper.updateLastLogin(snapshot.userId(), snapshot.loginAt(), snapshot.clientIp());
             loginDeviceMapper.upsert(snapshot);
         } catch (Exception e) {
-            log.warn("记录后台登录设备失败 userId={}, ip={}", snapshot.userId(), snapshot.clientIp(), e);
+            log.warn("记录后台登录设备失败: event=system.auth-device action=record-login status=degraded userId={} ip={} deviceType={} reason={}",
+                    snapshot.userId(), snapshot.clientIp(), snapshot.deviceType(), e.getMessage(), e);
         }
     }
 }

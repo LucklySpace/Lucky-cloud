@@ -40,17 +40,25 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
     @Override
     public Boolean create(ImOfflineMessagePo offlineMessagePo) {
         if (offlineMessagePo == null || offlineMessagePo.getUserId() == null || offlineMessagePo.getMessageId() == null) {
+            log.warn("离线消息写入跳过: event=database.offline-message action=create status=skipped reason=invalid_record");
             return false;
         }
-        return super.save(offlineMessagePo);
+        boolean saved = super.save(offlineMessagePo);
+        log.debug("离线消息写入完成: event=database.offline-message action=create status={} userId={} messageId={}",
+                saved ? "success" : "failed", offlineMessagePo.getUserId(), offlineMessagePo.getMessageId());
+        return saved;
     }
 
     @Override
     public Boolean createBatch(List<ImOfflineMessagePo> list) {
         if (CollectionUtils.isEmpty(list)) {
+            log.debug("离线消息批量写入跳过: event=database.offline-message action=create-batch status=skipped reason=empty_batch");
             return false;
         }
-        return super.saveBatch(list);
+        boolean saved = super.saveBatch(list);
+        log.debug("离线消息批量写入完成: event=database.offline-message action=create-batch status={} batchSize={}",
+                saved ? "success" : "failed", list.size());
+        return saved;
     }
 
     @Override
@@ -71,6 +79,8 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
                 .filter(Objects::nonNull)
                 .toList();
         ackByIds(userId, ids, records.get(0).getLockToken());
+        log.debug("离线消息兼容拉取并删除完成: event=database.offline-message action=legacy-pull-remove status=success userId={} pulled={}",
+                userId, records.size());
         return records;
     }
 
@@ -118,12 +128,16 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
                         .in(ImOfflineMessagePo::getId, ids)
         );
         if (!claimed) {
+            log.debug("离线消息认领失败: event=database.offline-message action=claim status=failed userId={} candidateCount={}",
+                    userId, ids.size());
             return Collections.emptyList();
         }
         records.forEach(record -> record
                 .setDeliveryStatus(STATUS_IN_FLIGHT)
                 .setLockToken(token)
                 .setLockedUntil(lockExpireAt));
+        log.debug("离线消息认领成功: event=database.offline-message action=claim status=success userId={} claimedCount={} limit={}",
+                userId, records.size(), queryLimit);
         return records;
     }
 
@@ -133,12 +147,15 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
         if (userId == null || CollectionUtils.isEmpty(ids) || lockToken == null) {
             return false;
         }
-        return super.remove(
+        boolean removed = super.remove(
                 Wrappers.<ImOfflineMessagePo>lambdaQuery()
                         .eq(ImOfflineMessagePo::getUserId, userId)
                         .eq(ImOfflineMessagePo::getLockToken, lockToken)
                         .in(ImOfflineMessagePo::getId, ids)
         );
+        log.debug("离线消息确认完成: event=database.offline-message action=ack status={} userId={} ackCount={}",
+                removed ? "success" : "failed", userId, ids.size());
+        return removed;
     }
 
     @Override
@@ -154,11 +171,14 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
         if (CollectionUtils.isEmpty(normalizedIds)) {
             return false;
         }
-        return super.remove(
+        boolean removed = super.remove(
                 Wrappers.<ImOfflineMessagePo>lambdaQuery()
                         .eq(ImOfflineMessagePo::getUserId, userId)
                         .in(ImOfflineMessagePo::getMessageId, normalizedIds)
         );
+        log.debug("离线消息按 messageId 确认完成: event=database.offline-message action=ack-message-ids status={} userId={} messageCount={}",
+                removed ? "success" : "failed", userId, normalizedIds.size());
+        return removed;
     }
 
     private int normalizeLimit(Integer limit) {
@@ -173,12 +193,16 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
         if (userId == null || nowTime == null) {
             return;
         }
-        super.remove(
+        boolean removed = super.remove(
                 Wrappers.<ImOfflineMessagePo>lambdaQuery()
                         .eq(ImOfflineMessagePo::getUserId, userId)
                         .isNotNull(ImOfflineMessagePo::getExpireTime)
                         .le(ImOfflineMessagePo::getExpireTime, nowTime)
         );
+        if (removed) {
+            log.debug("用户过期离线消息清理完成: event=database.offline-message action=purge-expired-user status=success userId={}",
+                    userId);
+        }
     }
 
     @Scheduled(
@@ -219,6 +243,8 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
                 return;
             }
             super.removeByIds(ids);
+            log.info("过期离线消息清理批次完成: event=database.offline-message action=cleanup-expired status=success batchSize={}",
+                    ids.size());
             if (ids.size() < batchSize) {
                 return;
             }
@@ -235,7 +261,7 @@ public class ImOfflineMessageService extends ServiceImpl<ImOfflineMessagePoMappe
             return;
         }
         missingTableWarned = true;
-        log.warn("Skip offline message cleanup because table im_offline_message is not initialized yet: {}",
+        log.warn("离线消息清理跳过: event=database.offline-message action=cleanup-expired status=skipped reason=missing_table detail={}",
                 e.getMostSpecificCause().getMessage());
     }
 }

@@ -97,7 +97,8 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
                 ctx.fireChannelRead(msg);
             }
         } catch (Exception ex) {
-            log.error("鉴权处理异常: channelId={}, error={}", ctx.channel().id().asShortText(), ex.getMessage());
+            log.error("鉴权处理异常: event=connect.auth action=authenticate status=failed channelId={} reason={}",
+                    ctx.channel().id().asShortText(), ex.getMessage(), ex);
             ReferenceCountUtil.release(msg);
             closeOnFailure(ctx);
         }
@@ -110,13 +111,15 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         AuthResult result = extractFromHttpRequest(request);
 
         if (!result.isValid()) {
-            log.warn("HTTP 握手鉴权失败: uri={}", request.uri());
+            log.warn("HTTP 握手鉴权失败: event=connect.auth action=http-handshake status=failed channelId={} path={} reason=invalid_token",
+                    ctx.channel().id().asShortText(), requestPath(request.uri()));
             sendUnauthorizedAndClose(ctx);
             ReferenceCountUtil.release(request);
             return;
         }
 
-        log.debug("HTTP 握手鉴权成功: uri={}, userId={}, device={}", request.uri(), result.userId, result.deviceType);
+        log.debug("HTTP 握手鉴权成功: event=connect.auth action=http-handshake status=success channelId={} path={} userId={} deviceType={}",
+                ctx.channel().id().asShortText(), requestPath(request.uri()), result.userId, result.deviceType);
 
         // 解析并绑定客户端真实 IP（经可信网关/LB 的 XFF），供后续风控/审计使用
         bindClientIp(ctx, request);
@@ -146,12 +149,14 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         buf.resetReaderIndex();
 
         if (!result.isValid()) {
-            log.warn("TCP ByteBuf 鉴权失败");
+            log.warn("TCP ByteBuf 鉴权失败: event=connect.auth action=tcp-bytebuf status=failed channelId={} reason=invalid_token",
+                    ctx.channel().id().asShortText());
             closeOnFailure(ctx);
             return;
         }
 
-        log.debug("TCP ByteBuf 鉴权成功: userId={}, device={}", result.userId, result.deviceType);
+        log.debug("TCP ByteBuf 鉴权成功: event=connect.auth action=tcp-bytebuf status=success channelId={} userId={} deviceType={}",
+                ctx.channel().id().asShortText(), result.userId, result.deviceType);
 
         bindUserAttributes(ctx, result);
         ensurePostAuthPipeline(ctx);
@@ -165,12 +170,14 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         AuthResult result = extractFromString(text);
 
         if (!result.isValid()) {
-            log.warn("TCP String 鉴权失败");
+            log.warn("TCP String 鉴权失败: event=connect.auth action=tcp-string status=failed channelId={} reason=invalid_token",
+                    ctx.channel().id().asShortText());
             closeOnFailure(ctx);
             return;
         }
 
-        log.debug("TCP String 鉴权成功: userId={}, device={}", result.userId, result.deviceType);
+        log.debug("TCP String 鉴权成功: event=connect.auth action=tcp-string status=success channelId={} userId={} deviceType={}",
+                ctx.channel().id().asShortText(), result.userId, result.deviceType);
 
         bindUserAttributes(ctx, result);
         ensurePostAuthPipeline(ctx);
@@ -184,12 +191,14 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         String userId = validateToken(pojo.getToken());
 
         if (userId == null) {
-            log.warn("TCP POJO 鉴权失败");
+            log.warn("TCP POJO 鉴权失败: event=connect.auth action=tcp-pojo status=failed channelId={} reason=invalid_token",
+                    ctx.channel().id().asShortText());
             closeOnFailure(ctx);
             return;
         }
 
-        log.debug("TCP POJO 鉴权成功: userId={}, device={}", userId, pojo.getDeviceType());
+        log.debug("TCP POJO 鉴权成功: event=connect.auth action=tcp-pojo status=success channelId={} userId={} deviceType={}",
+                ctx.channel().id().asShortText(), userId, pojo.getDeviceType());
 
         bindUserAttributes(ctx, new AuthResult(userId, pojo.getDeviceType(), pojo.getToken()));
         ensurePostAuthPipeline(ctx);
@@ -450,7 +459,8 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         // 移除鉴权 Handler (已完成使命)
         try {
             pipeline.remove(this);
-            log.debug("AuthHandler 已从 Pipeline 移除");
+            log.debug("鉴权处理器已移除: event=connect.auth action=pipeline status=success channelId={}",
+                    ctx.channel().id().asShortText());
         } catch (NoSuchElementException ignored) {
         }
     }
@@ -465,8 +475,17 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
 
     @Override
     public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
-        log.error("AuthHandler 异常: channelId={}, error={}", ctx.channel().id().asShortText(), cause.getMessage());
+        log.error("AuthHandler 异常: event=connect.auth action=exception status=failed channelId={} reason={}",
+                ctx.channel().id().asShortText(), cause.getMessage(), cause);
         closeOnFailure(ctx);
+    }
+
+    private String requestPath(String uri) {
+        if (!StringUtils.hasText(uri)) {
+            return "";
+        }
+        int queryIndex = uri.indexOf('?');
+        return queryIndex >= 0 ? uri.substring(0, queryIndex) : uri;
     }
 
     /**

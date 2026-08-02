@@ -56,7 +56,7 @@ public class UpdateController {
     })
     @GetMapping("/tauri/latest")
     public Mono<UpdaterResponseVo> latest() {
-        log.info("收到获取最新版本信息请求");
+        log.debug("获取最新版本: event=platform.update action=check-latest status=received");
         return Mono.fromCallable(updaterService::latest)
                 .subscribeOn(Schedulers.boundedElastic());
     }
@@ -84,7 +84,7 @@ public class UpdateController {
     })
     @GetMapping("/download/{fileName:.+}")
     public Mono<ResponseEntity<Resource>> downloadFile(@NotBlank(message = "请输入文件名") @PathVariable("fileName") String fileName) {
-        log.info("收到文件下载请求，文件名: {}", fileName);
+        log.info("安装包下载: event=platform.update action=download status=received fileName={}", fileName);
         return Mono.fromCallable(() -> updaterService.downloadFile(fileName))
                 .subscribeOn(Schedulers.boundedElastic());
     }

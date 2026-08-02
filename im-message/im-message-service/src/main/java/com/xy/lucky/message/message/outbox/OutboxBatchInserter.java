@@ -62,7 +62,7 @@ public class OutboxBatchInserter {
     @PostConstruct
     public void init() {
         if (!enabled) {
-            log.info("Outbox 批量写入未启用，走单条插入");
+            log.info("Outbox 批量写入未启用: event=message.outbox action=start-batch-inserter status=disabled fallback=single_insert");
             return;
         }
         queue = new ArrayBlockingQueue<>(Math.max(1000, queueCapacity));
@@ -70,7 +70,7 @@ public class OutboxBatchInserter {
         flusher = new Thread(this::flushLoop, "outbox-batch-flusher");
         flusher.setDaemon(true);
         flusher.start();
-        log.info("Outbox 批量写入器启动: batchSize={}, flushIntervalMs={}, maxWaitMs={}",
+        log.info("Outbox 批量写入器启动: event=message.outbox action=start-batch-inserter status=success batchSize={} flushIntervalMs={} maxWaitMs={}",
                 Math.max(1, batchSize), Math.max(1, flushIntervalMs), Math.max(500, maxWaitMs));
     }
 
@@ -101,6 +101,8 @@ public class OutboxBatchInserter {
         CompletableFuture<Boolean> done = new CompletableFuture<>();
         if (!queue.offer(new Entry(po, done))) {
             // 背压：队列满 → 退化单条插入，既不阻塞也不丢
+            log.warn("Outbox 批量队列已满: event=message.outbox action=submit status=degraded outboxId={} fallback=single_insert",
+                    po.getId());
             return createSingle(po);
         }
         try {
@@ -109,7 +111,8 @@ public class OutboxBatchInserter {
             }
             return persistDirectlyOrConfirm(po);
         } catch (TimeoutException e) {
-            log.warn("Outbox 批量落库超时，使用同一 ID 单条确认: outboxId={}", po.getId());
+            log.warn("Outbox 批量落库等待超时: event=message.outbox action=submit status=timeout outboxId={} fallback=single_confirm",
+                    po.getId());
             return persistDirectlyOrConfirm(po);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -137,7 +140,8 @@ public class OutboxBatchInserter {
                 Thread.currentThread().interrupt();
                 return;
             } catch (Exception e) {
-                log.error("Outbox 批量落库循环异常", e);
+                log.error("Outbox 批量落库循环异常: event=message.outbox action=flush-loop status=failed reason={}",
+                        e.getMessage(), e);
             }
         }
     }
@@ -162,9 +166,12 @@ public class OutboxBatchInserter {
         try {
             ok = Boolean.TRUE.equals(outboxDubboService.createBatch(pos));
         } catch (Exception e) {
-            log.error("Outbox createBatch 失败: size={}, err={}", pos.size(), e.getMessage());
+            log.error("Outbox 批量落库失败: event=message.outbox action=create-batch status=failed batchSize={} reason={}",
+                    pos.size(), e.getMessage(), e);
             ok = false;
         }
+        log.debug("Outbox 批量落库完成: event=message.outbox action=create-batch status={} batchSize={}",
+                ok ? "success" : "failed", pos.size());
         for (Entry e : batch) {
             e.done().complete(ok);
         }
@@ -174,7 +181,8 @@ public class OutboxBatchInserter {
         try {
             return Boolean.TRUE.equals(outboxDubboService.create(po));
         } catch (Exception e) {
-            log.error("Outbox 单条插入失败: outboxId={}, err={}", po.getId(), e.getMessage());
+            log.error("Outbox 单条落库失败: event=message.outbox action=create-single status=failed outboxId={} reason={}",
+                    po.getId(), e.getMessage(), e);
             return false;
         }
     }
@@ -193,7 +201,8 @@ public class OutboxBatchInserter {
                     : outboxDubboService.queryOneByShard(po.getId(), po.getShardKey());
             return stored != null;
         } catch (Exception e) {
-            log.error("Outbox 落库结果确认失败: outboxId={}, err={}", po.getId(), e.getMessage());
+            log.error("Outbox 落库结果确认失败: event=message.outbox action=confirm-persist status=failed outboxId={} reason={}",
+                    po.getId(), e.getMessage(), e);
             return false;
         }
     }

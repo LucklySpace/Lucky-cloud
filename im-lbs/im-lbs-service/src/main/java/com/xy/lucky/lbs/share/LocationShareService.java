@@ -62,7 +62,8 @@ public class LocationShareService {
             stringRedisTemplate.opsForHash().put(key, userId, value);
             stringRedisTemplate.expire(key, Duration.ofSeconds(ROOM_TTL_SECONDS));
         } catch (Exception e) {
-            log.warn("位置共享上报失败: sessionId={}, userId={}", sessionId, userId, e);
+            // Redis/序列化故障属意外,ERROR 带栈;userId 由 pattern 自动带出不重复记
+            log.error("实时位置上报失败: event=lbs.share action=update status=failed sessionId={}", sessionId, e);
         }
     }
 

@@ -60,7 +60,8 @@ public class DeviceChangeNotifier {
             Set<String> brokers = loadBrokers(userId);
             if (brokers.isEmpty()) {
                 // 最后一端刚断开：已无人可通知，正常情况
-                log.debug("用户 {} 已无在线端，跳过设备变更通知: reason={}", userId, reason);
+                log.debug("设备变更通知跳过: event=connect.device action=notify-change status=skipped userId={} reason={} detail=no_online_broker",
+                        userId, reason);
                 return;
             }
             // 必须是 toPlainJSONString（纯 JSON）：消费端 MessageHandler 用 parsePlainObject 解析。
@@ -73,10 +74,11 @@ public class DeviceChangeNotifier {
             for (String broker : brokers) {
                 messageBrokerPublisher.publish(resolveDownlinkDestination(broker), userId, payload);
             }
-            log.debug("设备变更通知已投递: userId={}, reason={}, brokers={}", userId, reason, brokers);
+            log.debug("设备变更通知投递完成: event=connect.device action=notify-change status=success userId={} reason={} brokerCount={}",
+                    userId, reason, brokers.size());
         } catch (Exception e) {
-            log.warn("设备变更通知投递失败（不影响登录/清理主流程）: userId={}, reason={}, err={}",
-                    userId, reason, e.getMessage());
+            log.warn("设备变更通知投递失败: event=connect.device action=notify-change status=degraded userId={} reason={} error={}",
+                    userId, reason, e.getMessage(), e);
         }
     }
 

@@ -16,11 +16,12 @@ def normalize_lang(value, default_value):
     if not lang:
         return default_value
     mapping = {
-        "zh-cn": "zh",
-        "zh_cn": "zh",
-        "zh-hans": "zh",
-        "zh_hans": "zh",
-        "cn": "zh",
+        "zh": "zh-Hans",
+        "zh-cn": "zh-Hans",
+        "zh_cn": "zh-Hans",
+        "zh-hans": "zh-Hans",
+        "zh_hans": "zh-Hans",
+        "cn": "zh-Hans",
     }
     return mapping.get(lang.lower(), lang)
 

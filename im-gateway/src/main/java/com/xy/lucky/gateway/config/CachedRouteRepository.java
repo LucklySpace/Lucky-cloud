@@ -110,7 +110,7 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
     public Flux<RouteDefinition> getRouteDefinitions() {
         List<RouteDefinition> cached = cache.getIfPresent(CACHE_KEY);
         if (!CollectionUtils.isEmpty(cached)) {
-            log.debug("从缓存命中路由，共 {} 条", cached.size());
+            log.debug("网关路由缓存命中: event=gateway.route action=load status=hit routeCount={}", cached.size());
             return Flux.fromIterable(cached);
         }
 
@@ -125,25 +125,30 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
     // 从 Nacos 读取配置并解析、缓存
     private List<RouteDefinition> loadFromNacosAndCache() {
         try {
-            log.debug("从 Nacos 读取路由配置，dataId={}, group={}", dataId, group);
+            log.debug("从 Nacos 读取网关路由配置: event=gateway.route action=load-nacos status=start dataId={} group={}",
+                    dataId, group);
             ConfigService cs = nacosConfigManager.getConfigService();
             String config = cs.getConfig(dataId, group, timeoutMillis);
             if (!StringUtils.hasText(config)) {
                 List<RouteDefinition> local = loadFromClasspath(dataId);
                 if (!local.isEmpty()) {
                     cache.put(CACHE_KEY, local);
-                    log.info("[Nacos Route] 使用本地 classpath 路由，数量={}", local.size());
+                    log.info("网关路由使用本地配置: event=gateway.route action=load-classpath status=success routeCount={}",
+                            local.size());
                     return local;
                 }
-                log.warn("[Nacos Route] 配置为空：dataId={}, group={}", dataId, group);
+                log.warn("网关路由配置为空: event=gateway.route action=load-nacos status=empty dataId={} group={}",
+                        dataId, group);
                 return Collections.emptyList();
             }
             List<RouteDefinition> list = parseYamlToRoutes(config);
             cache.put(CACHE_KEY, list);
-            log.info("加载并缓存路由，共 {} 条", list.size());
+            log.info("网关路由加载完成: event=gateway.route action=load-nacos status=success dataId={} group={} routeCount={}",
+                    dataId, group, list.size());
             return list;
         } catch (Exception e) {
-            log.error("从 Nacos 加载路由失败", e);
+            log.error("从 Nacos 加载网关路由失败: event=gateway.route action=load-nacos status=failed dataId={} group={} reason={}",
+                    dataId, group, e.getMessage(), e);
             return Collections.emptyList();
         }
     }
@@ -156,19 +161,19 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
             Object loaded = yaml.load(ymlContent);
             Map<String, Object> root = safeCast(loaded, Map.class);
             if (root == null) {
-                log.warn("路由配置顶层不是 Map，忽略");
+                log.warn("网关路由配置顶层结构非法: event=gateway.route action=parse status=failed reason=root_not_map");
                 return Collections.emptyList();
             }
 
             Map<String, Object> routesParent = getNestedMap(root, "spring", "cloud", "gateway", "server", "webflux");
             if (routesParent == null) {
-                log.warn("路由配置未包含 spring.cloud.gateway.server.webflux 节点");
+                log.warn("网关路由配置缺少 webflux 节点: event=gateway.route action=parse status=failed reason=missing_webflux_node");
                 return Collections.emptyList();
             }
 
             List<?> routesObj = safeCast(routesParent.get("routes"), List.class);
             if (CollectionUtils.isEmpty(routesObj)) {
-                log.warn("spring.cloud.gateway.routes 缺失或为空");
+                log.warn("网关路由列表为空: event=gateway.route action=parse status=empty reason=missing_routes");
                 return Collections.emptyList();
             }
 
@@ -176,7 +181,7 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
             for (Object r : routesObj) {
                 Map<String, Object> map = safeCast(r, Map.class);
                 if (map == null) {
-                    log.warn("单个路由条目不是 Map，跳过：{}", r);
+                    log.warn("网关路由条目结构非法: event=gateway.route action=parse-route status=skipped reason=route_not_map");
                     continue;
                 }
                 try {
@@ -184,15 +189,18 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
                     if (rd != null && StringUtils.hasText(rd.getId())) {
                         result.add(rd);
                     } else {
-                        log.warn("解析到无效路由（缺少 id），跳过：{}", map);
+                        log.warn("网关路由缺少 id: event=gateway.route action=parse-route status=skipped fieldCount={}",
+                                map.size());
                     }
                 } catch (Exception ex) {
-                    log.error("解析单个路由定义失败，跳过该路由：{}", map, ex);
+                    log.error("网关路由条目解析失败: event=gateway.route action=parse-route status=failed routeId={} fieldCount={} reason={}",
+                            map.get("id"), map.size(), ex.getMessage(), ex);
                 }
             }
             return result;
         } catch (Exception e) {
-            log.error("解析路由 YML 失败", e);
+            log.error("网关路由 YML 解析失败: event=gateway.route action=parse status=failed reason={}",
+                    e.getMessage(), e);
             return Collections.emptyList();
         }
     }
@@ -212,7 +220,8 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
             try {
                 rd.setUri(URI.create(String.valueOf(uri)));
             } catch (Exception e) {
-                log.warn("非法的 URI 格式：{} for route {}", uri, rd.getId());
+                log.warn("网关路由 URI 非法: event=gateway.route action=parse-route status=degraded routeId={} reason=invalid_uri",
+                        rd.getId());
             }
         }
 
@@ -330,7 +339,7 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
             ConfigService configService = nacosConfigManager.getConfigService();
 
             if (configService == null) {
-                log.warn("未能获取 Nacos ConfigService，跳过 listener 注册");
+                log.warn("网关路由监听注册跳过: event=gateway.route action=register-listener status=skipped reason=config_service_missing");
                 return;
             }
             configService.addListener(dataId, group, new Listener() {
@@ -341,21 +350,26 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
 
                 @Override
                 public void receiveConfigInfo(String configInfo) {
-                    log.info("[Nacos Route] 配置变更，刷新缓存 dataId={}, group={}", dataId, group);
+                    log.info("网关路由配置变更: event=gateway.route action=refresh-cache status=start dataId={} group={} payloadSize={}",
+                            dataId, group, configInfo == null ? 0 : configInfo.length());
                     try {
                         List<RouteDefinition> list = StringUtils.hasText(configInfo)
                                 ? parseYamlToRoutes(configInfo)
                                 : loadFromClasspath(dataId);
                         cache.put(CACHE_KEY, list);
-                        log.info("[Nacos Route] 缓存已刷新，路由条数={}", list.size());
+                        log.info("网关路由缓存刷新完成: event=gateway.route action=refresh-cache status=success routeCount={}",
+                                list.size());
                     } catch (Exception e) {
-                        log.error("[Nacos Route] 刷新缓存失败", e);
+                        log.error("网关路由缓存刷新失败: event=gateway.route action=refresh-cache status=failed reason={}",
+                                e.getMessage(), e);
                     }
                 }
             });
-            log.debug("已为 Nacos dataId={} group={} 注册 listener", dataId, group);
+            log.debug("网关路由监听注册完成: event=gateway.route action=register-listener status=success dataId={} group={}",
+                    dataId, group);
         } catch (Throwable e) {
-            log.error("注册 Nacos listener 失败", e);
+            log.error("网关路由监听注册失败: event=gateway.route action=register-listener status=failed dataId={} group={} reason={}",
+                    dataId, group, e.getMessage(), e);
         }
     }
 
@@ -405,20 +419,21 @@ public class CachedRouteRepository implements RouteDefinitionRepository {
                 return parseYamlToRoutes(yml);
             }
         } catch (Exception e) {
-            log.error("从 classpath 加载路由失败", e);
+            log.error("从 classpath 加载网关路由失败: event=gateway.route action=load-classpath status=failed resource={} reason={}",
+                    resourceName, e.getMessage(), e);
             return empty;
         }
     }
 
     @Override
     public Mono<Void> save(Mono<RouteDefinition> route) {
-        log.warn("save 不支持（当前实现为只读缓存 + Nacos 驱动）");
+        log.warn("网关动态保存路由不支持: event=gateway.route action=save status=unsupported");
         return Mono.empty();
     }
 
     @Override
     public Mono<Void> delete(Mono<String> routeId) {
-        log.warn("delete 不支持（当前实现为只读缓存 + Nacos 驱动）");
+        log.warn("网关动态删除路由不支持: event=gateway.route action=delete status=unsupported");
         return Mono.empty();
     }
 }

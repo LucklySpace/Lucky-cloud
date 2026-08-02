@@ -38,7 +38,8 @@ public class CallSignalUpstreamListener {
     void handle(String body) {
         IMessageWrap<Object> wrap = JacksonUtils.parseObject(body, IMessageWrap.class);
         if (wrap == null || wrap.getCode() == null) {
-            log.warn("上行呼叫信令反序列化失败或 code 为空: body={}", body);
+            log.warn("上行呼叫信令解析失败: event=call.signal action=parse status=failed payloadSize={} reason=empty_wrap_or_code",
+                    payloadSize(body));
             return;
         }
         // 媒体在房事件(im-live 自产自销的回环,key=roomId 与控制信令同分区保序;见 CallMediaEventBus)
@@ -49,12 +50,14 @@ public class CallSignalUpstreamListener {
         }
         if (!IMessageType.VIDEO_MESSAGE.getCode().equals(wrap.getCode())) {
             // 本队列只应收到呼叫类；其余类型是路由错配，忽略
-            log.warn("上行呼叫队列收到非 VIDEO_MESSAGE 类型，忽略: code={}", wrap.getCode());
+            log.warn("上行呼叫信令类型不匹配: event=call.signal action=ignore status=skipped code={} requestId={}",
+                    wrap.getCode(), wrap.getRequestId());
             return;
         }
         IMVideoMessage msg = JacksonUtils.parseObject(wrap.getData(), IMVideoMessage.class);
         if (msg == null) {
-            log.warn("上行呼叫信令体解析失败: requestId={}", wrap.getRequestId());
+            log.warn("上行呼叫信令体解析失败: event=call.signal action=parse status=failed requestId={} code={}",
+                    wrap.getRequestId(), wrap.getCode());
             return;
         }
         // fromId 以连接身份为准，不信任消息体自带值
@@ -80,7 +83,8 @@ public class CallSignalUpstreamListener {
                     new CallSignalFailure(requestId, IMessageType.VIDEO_MESSAGE.getCode(), reason, System.currentTimeMillis()),
                     msg.getFromId());
         } catch (Exception e) {
-            log.warn("回推通话发起失败信令异常: requestId={}, err={}", requestId, e.getMessage());
+            log.warn("回推通话失败信令异常: event=call.signal action=push-failed status=failed requestId={} fromId={} reason={}",
+                    requestId, msg.getFromId(), e.getMessage(), e);
         }
     }
 
@@ -103,7 +107,8 @@ public class CallSignalUpstreamListener {
     private void handleMediaEvent(IMessageWrap<Object> wrap) {
         java.util.Map<?, ?> data = wrap.getData() instanceof java.util.Map<?, ?> m ? m : null;
         if (data == null) {
-            log.warn("媒体回环事件缺 data: code={}", wrap.getCode());
+            log.warn("媒体回环事件缺少数据: event=call.media action=ignore status=skipped code={} requestId={}",
+                    wrap.getCode(), wrap.getRequestId());
             return;
         }
         String roomId = String.valueOf(data.get("roomId"));
@@ -114,5 +119,9 @@ public class CallSignalUpstreamListener {
             Object reason = data.get("reason");
             callSessionManager.onMediaLeft(roomId, userId, reason == null ? null : String.valueOf(reason));
         }
+    }
+
+    private int payloadSize(String payload) {
+        return payload == null ? 0 : payload.length();
     }
 }

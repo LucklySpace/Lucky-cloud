@@ -59,7 +59,9 @@ public class LogController {
     @PostMapping
     public Mono<String> ingest(@RequestBody @Valid LogRecordVo record) {
         if (log.isDebugEnabled()) {
-            log.debug("接收日志采集请求: module={} level={}", record.getModule(), record.getLevel());
+            log.debug("接收日志采集请求: event=logging.api action=ingest status=accepted module={} service={} env={} level={} messageLength={}",
+                    record.getModule(), record.getService(), record.getEnv(), record.getLevel(),
+                    record.getMessage() == null ? 0 : record.getMessage().length());
         }
         return Mono.fromRunnable(() -> ingestService.ingest(record))
                 .subscribeOn(Schedulers.boundedElastic())
@@ -83,7 +85,7 @@ public class LogController {
     public Mono<Integer> ingestBatch(@RequestBody @Valid List<LogRecordVo> records) {
         int size = records != null ? records.size() : 0;
         if (log.isDebugEnabled()) {
-            log.debug("接收批量日志采集请求: count={}", size);
+            log.debug("接收批量日志采集请求: event=logging.api action=ingest-batch status=accepted batchSize={}", size);
         }
         return Mono.fromRunnable(() -> ingestService.ingestBatch(records))
                 .subscribeOn(Schedulers.boundedElastic())
@@ -123,9 +125,9 @@ public class LogController {
             @Parameter(description = "页码（从0开始）", example = "0") @RequestParam(name = "page", defaultValue = "1") int page,
             @Parameter(description = "每页大小", example = "20") @RequestParam(name = "size", defaultValue = "20") int size,
             @Parameter(description = "关键字（对message做包含匹配）", example = "timeout") @RequestParam(name = "keyword", required = false) String keyword) {
-        if (log.isDebugEnabled()) {
-            log.debug("查询日志请求: module={} service={} env={} level={} keyword={}", module, service, env, level, keyword);
-        }
+        log.info("日志分页查询请求: event=logging.api action=query status=received module={} service={} env={} level={} page={} size={} keywordPresent={} keywordLength={}",
+                module, service, env, level, page, size, keyword != null && !keyword.isBlank(),
+                keyword == null ? 0 : keyword.length());
         return Mono.fromCallable(() -> queryService.query(module, start, end, level, service, env, page, size, keyword))
                 .subscribeOn(Schedulers.boundedElastic());
     }
@@ -145,6 +147,7 @@ public class LogController {
     })
     @GetMapping("/stats/overview")
     public Mono<Map<String, Object>> overview() {
+        log.info("日志统计概览请求: event=logging.api action=overview status=received");
         return Mono.fromCallable(analysisService::overview).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -167,6 +170,7 @@ public class LogController {
     public Mono<Map<String, Long>> hourly(
             @Parameter(description = "日志级别") @RequestParam(name = "level", defaultValue = "ERROR") String level,
             @Parameter(description = "最近小时数") @RequestParam(name = "hours", defaultValue = "24") int hours) {
+        log.info("日志小时序列统计请求: event=logging.api action=hourly status=received level={} hours={}", level, hours);
         return Mono.fromCallable(() -> analysisService.hourlySeries(level, hours))
                 .subscribeOn(Schedulers.boundedElastic());
     }
@@ -189,6 +193,8 @@ public class LogController {
             @RequestParam(name = "env", required = false) String env,
             @RequestParam(name = "keyword", required = false) String keyword,
             @RequestParam(name = "interval", defaultValue = "hour") String interval) {
+        log.info("日志直方图统计请求: event=logging.api action=histogram status=received module={} service={} env={} level={} interval={} keywordPresent={}",
+                module, service, env, level, interval, keyword != null && !keyword.isBlank());
         return Mono.fromCallable(() -> queryService.histogram(module, start, end, level, service, env, keyword, interval))
                 .subscribeOn(Schedulers.boundedElastic());
     }
@@ -204,6 +210,7 @@ public class LogController {
     })
     @GetMapping("/meta/services")
     public Mono<List<String>> metaServices(@RequestParam(name = "env", required = false) String env) {
+        log.info("日志服务元数据请求: event=logging.api action=meta-services status=received env={}", env);
         return Mono.fromCallable(() -> queryService.listServices(env)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -220,6 +227,7 @@ public class LogController {
             @RequestParam(name = "start") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime start,
             @RequestParam(name = "end") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime end,
             @RequestParam(name = "limit", defaultValue = "10") int limit) {
+        log.info("服务错误聚合排行请求: event=logging.api action=top-services status=received limit={}", limit);
         return Mono.fromCallable(() -> queryService.topServices(start, end, limit)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -236,6 +244,7 @@ public class LogController {
             @RequestParam(name = "start") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime start,
             @RequestParam(name = "end") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime end,
             @RequestParam(name = "limit", defaultValue = "10") int limit) {
+        log.info("地址错误聚合排行请求: event=logging.api action=top-addresses status=received limit={}", limit);
         return Mono.fromCallable(() -> queryService.topAddresses(start, end, limit)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -248,7 +257,7 @@ public class LogController {
     })
     @DeleteMapping("/before")
     public Mono<String> deleteBefore(@Parameter(description = "截止时间") @RequestParam(name = "cutoff") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime cutoff) {
-        log.warn("执行日志清理: cutoff={}", cutoff);
+        log.warn("执行日志清理: event=logging.api action=delete-before status=start cutoff={}", cutoff);
         return Mono.fromRunnable(() -> queryService.deleteBefore(cutoff))
                 .subscribeOn(Schedulers.boundedElastic())
                 .thenReturn("ok");
@@ -264,7 +273,8 @@ public class LogController {
     public String deleteModuleBefore(
             @Parameter(description = "模块名") @PathVariable("module") String module,
             @Parameter(description = "截止时间") @RequestParam(name = "cutoff") @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime cutoff) {
-        log.warn("执行模块日志清理: module={} cutoff={}", module, cutoff);
+        log.warn("执行模块日志清理: event=logging.api action=delete-module-before status=start module={} cutoff={}",
+                module, cutoff);
         queryService.deleteModuleBefore(module, cutoff);
         return "ok";
     }

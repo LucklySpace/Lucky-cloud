@@ -1,5 +1,7 @@
 package com.xy.lucky.quartz.core;
 
+import com.xy.lucky.logging.trace.TraceContext;
+import com.xy.lucky.quartz.alarm.AlarmNotifier;
 import com.xy.lucky.quartz.domain.TaskInfoEntity;
 import com.xy.lucky.quartz.domain.TaskLogEntity;
 import com.xy.lucky.quartz.repository.TaskInfoRepository;
@@ -22,6 +24,11 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Date;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * 任务分发 Job(调度核心;并行版,串行版见 {@link SerialDispatchJob})。
@@ -46,6 +53,18 @@ public class DispatchJob implements Job {
 
     @Override
     public void execute(JobExecutionContext context) {
+        // 每次触发现起一条链路 traceId(Quartz 复用工作线程,begin 先清残留再起链)。REMOTE 任务经 Dubbo
+        // 消费端 TraceContextFilter 自动把该 traceId 带到执行器,调度→执行器日志得以串联;有超时的任务
+        // 卸载到 jobExecutionExecutor(已被 BPP 包成 MDC 传播代理),同样继承本 traceId。
+        TraceContext.begin();
+        try {
+            executeTraced(context);
+        } finally {
+            TraceContext.clear();
+        }
+    }
+
+    private void executeTraced(JobExecutionContext context) {
         ApplicationContext spring = applicationContext(context);
         TaskInfoRepository taskRepository = spring.getBean(TaskInfoRepository.class);
         TaskLogRepository logRepository = spring.getBean(TaskLogRepository.class);
@@ -74,13 +93,13 @@ public class DispatchJob implements Job {
 
         long startNanos = System.nanoTime();
         try {
-            String result = doExecute(spring, task);
+            String result = executeWithTimeout(spring, task);
             logRow.setSuccess(true);
             logRow.setResultMsg(truncate(result, 1000));
         } catch (Exception e) {
             logRow.setSuccess(false);
             logRow.setExceptionInfo(truncate(stackTraceOf(e), 8000));
-            scheduleRetryIfNeeded(context, task, retryRound, e);
+            scheduleRetryIfNeeded(context, spring, task, retryRound, e);
         } finally {
             logRow.setEndTime(LocalDateTime.now());
             logRow.setExecutionTime((System.nanoTime() - startNanos) / 1_000_000);
@@ -89,11 +108,42 @@ public class DispatchJob implements Job {
         }
     }
 
+    /**
+     * 有界执行:任务配了 timeout(>0)时,把执行体放到独立线程上跑,由本线程 {@code future.get(timeout)}
+     * 兜住时限。统一覆盖 LOCAL(无原生超时)与 REMOTE(除 Dubbo 调用超时外再加一层总时限),超时即
+     * 中断执行线程并抛 {@link JobTimeoutException}——让「超时」成为可识别的独立失败结果。timeout=0 时零开销直跑。
+     */
+    private String executeWithTimeout(ApplicationContext spring, TaskInfoEntity task) throws Exception {
+        int timeoutSec = task.getTimeout() == null ? 0 : task.getTimeout();
+        if (timeoutSec <= 0) {
+            return doExecute(spring, task);
+        }
+        ExecutorService pool = spring.getBean("jobExecutionExecutor", ExecutorService.class);
+        Future<String> future = pool.submit(() -> doExecute(spring, task));
+        try {
+            return future.get(timeoutSec, TimeUnit.SECONDS);
+        } catch (TimeoutException te) {
+            future.cancel(true); // 尽力中断:LOCAL 需响应中断;REMOTE 中断会打断 Dubbo 响应等待
+            throw new JobTimeoutException(timeoutSec);
+        } catch (ExecutionException ee) {
+            Throwable cause = ee.getCause();
+            if (cause instanceof Exception ex) {
+                throw ex; // 还原执行体真实异常,保持原有失败/重试语义
+            }
+            throw new RuntimeException(cause);
+        } catch (InterruptedException ie) {
+            future.cancel(true);
+            Thread.currentThread().interrupt();
+            throw ie;
+        }
+    }
+
     private String doExecute(ApplicationContext spring, TaskInfoEntity task) throws Exception {
         if (task.getTriggerType() == TriggerType.REMOTE) {
             return spring.getBean(RemoteJobExecutor.class).execute(
                     task.getAppName(), task.getJobHandler(), task.getJobData(),
-                    task.getTimeout() == null ? 0 : task.getTimeout());
+                    task.getTimeout() == null ? 0 : task.getTimeout(),
+                    task.getRouteStrategy());
         }
         return resolveLocalJob(spring, task.getJobClass()).execute(task.getJobData());
     }
@@ -119,14 +169,15 @@ public class DispatchJob implements Job {
         }
     }
 
-    /** 失败重试:按任务定义补挂 one-shot 触发器;重试耗尽记告警日志(告警外呼接缝见 im-message webhook 基建)。 */
-    private void scheduleRetryIfNeeded(JobExecutionContext context, TaskInfoEntity task, int retryRound, Exception cause) {
+    /** 失败重试:按任务定义补挂 one-shot 触发器;重试耗尽记 ERROR 并外呼告警(失败/超时区分)。 */
+    private void scheduleRetryIfNeeded(JobExecutionContext context, ApplicationContext spring,
+                                       TaskInfoEntity task, int retryRound, Exception cause) {
         int maxRetry = task.getRetryCount() == null ? 0 : task.getRetryCount();
         if (retryRound >= maxRetry) {
-            if (maxRetry > 0) {
-                log.error("任务重试耗尽仍失败: task={}/{}, rounds={}, alarmEmail={}, cause={}",
-                        task.getJobGroup(), task.getJobName(), retryRound, task.getAlarmEmail(), cause.getMessage());
-            }
+            boolean timeout = isTimeout(cause);
+            log.error("任务最终失败(重试耗尽): task={}/{}, rounds={}, timeout={}, alarmEmail={}, cause={}",
+                    task.getJobGroup(), task.getJobName(), retryRound, timeout, task.getAlarmEmail(), cause.getMessage());
+            fireAlarm(spring, task, retryRound, cause, timeout);
             return;
         }
         int delaySec = Math.max(1, task.getRetryInterval() == null ? 10 : task.getRetryInterval());
@@ -172,6 +223,31 @@ public class DispatchJob implements Job {
         } catch (Exception e) {
             log.error("FIXED_DELAY 续排失败,任务链中断: task={}/{}", task.getJobGroup(), task.getJobName(), e);
         }
+    }
+
+    /** 重试耗尽后外呼告警(旁路,失败不影响任务):超时走超时告警,其余走失败告警。 */
+    private void fireAlarm(ApplicationContext spring, TaskInfoEntity task, int retryRound, Throwable cause, boolean timeout) {
+        try {
+            AlarmNotifier notifier = spring.getBean(AlarmNotifier.class);
+            if (timeout) {
+                long timeoutSec = task.getTimeout() == null ? 0 : task.getTimeout();
+                notifier.notifyTaskTimeout(task, retryRound, timeoutSec);
+            } else {
+                notifier.notifyTaskFailure(task, retryRound, cause);
+            }
+        } catch (Exception e) {
+            log.warn("触发任务告警失败(不影响任务): task={}/{}", task.getJobGroup(), task.getJobName(), e);
+        }
+    }
+
+    /** 是否超时失败:识别本地包装的 {@link JobTimeoutException} 与 Dubbo 层超时(类名含 Timeout),据此区分告警类型。 */
+    private static boolean isTimeout(Throwable t) {
+        for (Throwable c = t; c != null; c = c.getCause()) {
+            if (c.getClass().getSimpleName().contains("Timeout")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static ApplicationContext applicationContext(JobExecutionContext context) {

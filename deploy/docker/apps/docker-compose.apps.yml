@@ -217,6 +217,22 @@ services:
     depends_on:
       - im-database
 
+  im-logging:
+    <<: *app-common
+    container_name: lucky-im-logging
+    environment:
+      <<: *app-env
+      SERVER_PORT: 8200
+      JAVA_OPTS: >-
+        -Xms128m -Xmx384m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=200
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-logging
+    volumes:
+      - /opt/lucky-cloud/apps/im-logging/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-logging:/var/log/lucky-cloud/im-logging
+    depends_on:
+      - im-database
+
   im-system:
     <<: *app-common
     container_name: lucky-im-system
@@ -235,6 +251,7 @@ services:
       - im-auth
       - im-business
       - im-message
+      - im-logging
 
   im-gateway:
     <<: *app-common

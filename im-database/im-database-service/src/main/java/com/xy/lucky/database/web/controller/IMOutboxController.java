@@ -43,6 +43,7 @@ public class IMOutboxController {
                             schema = @Schema(implementation = ImOutboxPo.class)))
     })
     public Mono<List<ImOutboxPo>> listOutboxMessages() {
+        log.debug("查询Outbox消息列表: event=database.outbox action=list status=received");
         return Mono.fromCallable(imOutboxService::queryList).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -61,6 +62,7 @@ public class IMOutboxController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<ImOutboxPo> getOutboxMessageById(@RequestParam("id") @NotNull @Positive Long id) {
+        log.debug("查询Outbox消息: event=database.outbox action=get status=received id={}", id);
         return Mono.fromCallable(() -> imOutboxService.queryOne(id)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -76,6 +78,7 @@ public class IMOutboxController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createOutboxMessage(@RequestBody @Valid ImOutboxPo outboxPo) {
+        log.info("创建Outbox消息: event=database.outbox action=create status=received messageId={}", outboxPo.getMessageId());
         return Mono.fromCallable(() -> imOutboxService.create(outboxPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -91,6 +94,7 @@ public class IMOutboxController {
             @ApiResponse(responseCode = "200", description = "创建成功")
     })
     public Mono<Boolean> createOutboxMessagesBatch(@RequestBody @NotEmpty List<@Valid ImOutboxPo> outboxPoList) {
+        log.info("批量创建Outbox消息: event=database.outbox action=createBatch status=received count={}", outboxPoList.size());
         return Mono.fromCallable(() -> imOutboxService.createBatch(outboxPoList)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -106,6 +110,7 @@ public class IMOutboxController {
             @ApiResponse(responseCode = "200", description = "更新成功")
     })
     public Mono<Boolean> updateOutboxMessage(@RequestBody @Valid ImOutboxPo outboxPo) {
+        log.info("更新Outbox消息: event=database.outbox action=update status=received id={}", outboxPo.getId());
         return Mono.fromCallable(() -> imOutboxService.modify(outboxPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -122,6 +127,7 @@ public class IMOutboxController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<Boolean> deleteOutboxMessageById(@RequestParam("id") @NotNull @Positive Long id) {
+        log.info("删除Outbox消息: event=database.outbox action=delete status=received id={}", id);
         return Mono.fromCallable(() -> imOutboxService.removeOne(id)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -141,6 +147,7 @@ public class IMOutboxController {
     })
     public Mono<List<ImOutboxPo>> listOutboxMessagesByStatus(@RequestParam("status") @NotNull Short status,
                                                              @RequestParam("limit") @NotNull @Positive @Max(1000) Integer limit) {
+        log.debug("按状态查询Outbox消息: event=database.outbox action=listByStatus status=received msgStatus={} limit={}", status, limit);
         return Mono.fromCallable(() -> imOutboxService.queryByStatus(status, limit)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -160,6 +167,7 @@ public class IMOutboxController {
     public Mono<Boolean> updateOutboxStatus(@RequestParam("id") @NotNull @Positive Long id,
                                             @RequestParam("status") @NotNull Short status,
                                             @RequestParam("attempts") @NotNull @PositiveOrZero @Max(1000) Integer attempts) {
+        log.info("更新Outbox消息状态: event=database.outbox action=updateStatus status=received id={} msgStatus={} attempts={}", id, status, attempts);
         return Mono.fromCallable(() -> imOutboxService.modifyStatus(id, status, attempts)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -179,6 +187,7 @@ public class IMOutboxController {
     public Mono<Boolean> markOutboxMessageFailed(@RequestParam("id") @NotNull @Positive Long id,
                                                  @RequestParam("lastError") @NotBlank @Size(max = 1024) String lastError,
                                                  @RequestParam("attempts") @NotNull @PositiveOrZero @Max(1000) Integer attempts) {
+        log.warn("标记Outbox消息投递失败: event=database.outbox action=markFailed status=received id={} attempts={}", id, attempts);
         return Mono.fromCallable(() -> imOutboxService.modifyToFailed(id, lastError, attempts)).subscribeOn(Schedulers.boundedElastic());
     }
 }

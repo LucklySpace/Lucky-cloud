@@ -7,10 +7,12 @@ import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.parameters.Parameter;
 import org.springdoc.core.customizers.OperationCustomizer;
+import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
+import java.util.ArrayList;
 import java.util.List;
 
 @Configuration
@@ -43,6 +45,22 @@ public class Knife4jConfig {
                     .forEach(this::fillDefaultApiVersion);
             return operation;
         };
+    }
+
+    @Bean
+    public OpenApiCustomizer apiVersionPathOpenApiCustomizer() {
+        return openApi -> {
+            if (openApi.getPaths() == null) {
+                return;
+            }
+            new ArrayList<>(openApi.getPaths().keySet()).stream()
+                    .filter(this::isCompatibilityApiPath)
+                    .forEach(path -> openApi.getPaths().remove(path));
+        };
+    }
+
+    private boolean isCompatibilityApiPath(String path) {
+        return path != null && path.startsWith("/api/") && !path.startsWith("/api/{version}/");
     }
 
     private void fillDefaultApiVersion(Parameter parameter) {

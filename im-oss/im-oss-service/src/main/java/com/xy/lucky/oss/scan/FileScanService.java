@@ -87,7 +87,8 @@ public class FileScanService {
         String identifier = ossFilePo.getIdentifier();
         if (scanTaskRepository.existsByIdentifierAndScanStatusIn(
                 identifier, List.of(ScanStatus.PENDING.name(), ScanStatus.SCANNING.name()))) {
-            log.debug("已存在未完成扫描任务，跳过建档 - identifier:{}", identifier);
+            log.debug("扫描任务建档跳过: event=oss.virus_scan action=submit status=skipped identifier={} reason=task_exists",
+                    identifier);
             return;
         }
         OssScanTaskPo task = OssScanTaskPo.builder()
@@ -120,7 +121,8 @@ public class FileScanService {
         int claimed = scanTaskRepository.compareAndClaim(
                 task.getId(), ScanStatus.PENDING.name(), ScanStatus.SCANNING.name(), NODE_ID, LocalDateTime.now());
         if (claimed == 0) {
-            log.debug("扫描任务被其他实例领取，跳过 - eventId:{}", eventId);
+            log.debug("扫描任务领取跳过: event=oss.virus_scan action=claim status=skipped eventId={} reason=claimed_by_other",
+                    eventId);
             return;
         }
         OssScanTaskPo claimedTask = scanTaskRepository.findByEventId(eventId).orElse(null);
@@ -130,7 +132,8 @@ public class FileScanService {
         try {
             executeScanAndApply(claimedTask);
         } catch (Exception e) {
-            log.warn("扫描任务执行异常 - eventId:{}, msg:{}", eventId, e.getMessage());
+            log.warn("扫描任务执行异常: event=oss.virus_scan action=execute status=failed eventId={} reason={}",
+                    eventId, e.getMessage(), e);
             applyResult(claimedTask, null, VirusScanResult.error("system", e.getMessage()));
         }
     }
@@ -159,7 +162,8 @@ public class FileScanService {
                 runTask(task.getEventId());
             }
         } catch (Exception e) {
-            log.warn("恢复卡住扫描任务失败: {}", e.getMessage());
+            log.warn("恢复卡住扫描任务失败: event=oss.virus_scan action=recover status=failed reason={}",
+                    e.getMessage(), e);
         } finally {
             redisUtils.del(RECOVERY_LOCK_KEY);
         }
@@ -182,7 +186,7 @@ public class FileScanService {
 
     private void applyResult(OssScanTaskPo task, OssFilePo file, VirusScanResult result) {
         if (result.infected()) {
-            log.warn("病毒扫描命中，隔离并删除对象 - identifier:{}, engine:{}, signature:{}",
+            log.warn("病毒扫描命中: event=oss.virus_scan action=apply-result status=infected identifier={} engine={} signature={}",
                     task.getIdentifier(), result.engine(), result.signature());
             ossUtils.deleteObjectQuietly(task.getBucketName(), task.getObjectKey());
             updateFileScanStatus(file, ScanStatus.INFECTED);
@@ -192,16 +196,18 @@ public class FileScanService {
         if (result.error()) {
             if (properties.isFailClosed()) {
                 if (task.getRetryCount() < Math.max(0, properties.getMaxRetries())) {
-                    log.warn("病毒扫描未决，重试({}/{}) - identifier:{}, detail:{}",
+                    log.warn("病毒扫描未决重试: event=oss.virus_scan action=retry status=pending retry={}/{} identifier={} detail={}",
                             task.getRetryCount() + 1, properties.getMaxRetries(), task.getIdentifier(), result.detail());
                     requeueTask(task, result.detail());
                 } else {
-                    log.warn("病毒扫描失败(重试耗尽→拦截) - identifier:{}, detail:{}", task.getIdentifier(), result.detail());
+                    log.warn("病毒扫描失败并拦截: event=oss.virus_scan action=apply-result status=failed identifier={} detail={}",
+                            task.getIdentifier(), result.detail());
                     updateFileScanStatus(file, ScanStatus.FAILED);
                     finishTask(task, ScanStatus.FAILED, null, result.detail());
                 }
             } else {
-                log.warn("病毒扫描失败(失败放行→通过) - identifier:{}, detail:{}", task.getIdentifier(), result.detail());
+                log.warn("病毒扫描失败但放行: event=oss.virus_scan action=apply-result status=degraded identifier={} detail={}",
+                        task.getIdentifier(), result.detail());
                 updateFileScanStatus(file, ScanStatus.PASSED);
                 finishTask(task, ScanStatus.PASSED, null, result.detail());
             }
@@ -216,7 +222,8 @@ public class FileScanService {
             return ossUtils.readObject(task.getBucketName(), task.getObjectKey(),
                     (stream, size) -> virusScanner.scan(stream, size));
         } catch (Exception e) {
-            log.warn("读取对象供扫描失败 - identifier:{}, msg:{}", task.getIdentifier(), e.getMessage());
+            log.warn("读取对象供扫描失败: event=oss.virus_scan action=read-object status=failed identifier={} reason={}",
+                    task.getIdentifier(), e.getMessage(), e);
             return VirusScanResult.error("system", e.getMessage());
         }
     }

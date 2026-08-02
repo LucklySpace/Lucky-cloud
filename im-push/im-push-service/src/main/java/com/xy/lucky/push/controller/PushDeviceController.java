@@ -15,6 +15,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+@Slf4j
 @Validated
 @RestController
 @RequestMapping({"/api/push/devices", "/api/{version}/push/devices"})
@@ -42,6 +44,8 @@ public class PushDeviceController {
     public Result<?> register(@Valid @RequestBody PushDeviceRegisterRequest request,
                               @Parameter(description = "登录用户 ID")
                               @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
+        log.info("注册设备推送Token: event=push.device action=register status=received platform={} channel={} tokenLen={}",
+                request.getPlatform(), request.getChannel(), request.getToken() == null ? 0 : request.getToken().length());
         if (!StringUtils.hasText(userId)) {
             return Result.failed(ResultCode.UNAUTHORIZED);
         }
@@ -55,11 +59,13 @@ public class PushDeviceController {
                                 @Parameter(description = "推送通道，为空时注销该设备全部通道") @RequestParam(required = false) String channel,
                                 @Parameter(description = "登录用户 ID")
                                 @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
+        log.info("注销设备推送Token: event=push.device action=unregister status=received channel={}", channel);
         if (!StringUtils.hasText(userId)) {
             return Result.failed(ResultCode.UNAUTHORIZED);
         }
         PushChannel pushChannel = PushChannel.of(channel);
         if (StringUtils.hasText(channel) && pushChannel == null) {
+            log.warn("注销设备推送Token被拒: event=push.device action=unregister status=failed reason=invalid_channel channel={}", channel);
             return Result.failed(ResultCode.BAD_REQUEST.getCode(), "invalid push channel");
         }
         pushDeviceService.unregister(pushApiConverter.toUnregisterCommand(userId, deviceId, pushChannel));
@@ -69,6 +75,7 @@ public class PushDeviceController {
     @GetMapping
     @Operation(summary = "分页查询推送设备", description = "后台排查 Token、设备、厂商通道与失效原因")
     public IPage<PushDeviceVo> page(@Valid @ModelAttribute PushDevicePageQuery query) {
+        log.info("分页查询推送设备: event=push.device action=page status=received");
         return pushDeviceService.pageDevices(query);
     }
 }

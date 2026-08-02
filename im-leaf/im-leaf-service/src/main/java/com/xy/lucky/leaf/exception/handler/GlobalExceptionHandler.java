@@ -1,48 +1,35 @@
 package com.xy.lucky.leaf.exception.handler;
 
-import com.xy.lucky.general.exception.BusinessException;
-import com.xy.lucky.general.exception.GlobalException;
+import com.xy.lucky.general.exception.handler.AbstractGlobalExceptionHandler;
 import com.xy.lucky.general.response.domain.Result;
 import com.xy.lucky.general.response.domain.ResultCode;
-import lombok.extern.slf4j.Slf4j;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@Slf4j
+/**
+ * im-leaf 全局异常处理:通用异常复用 {@link AbstractGlobalExceptionHandler}(reactive 共享基类),
+ * 本类只保留发号服务专属的非法参数/状态处理。
+ *
+ * @author dense
+ */
 @RestControllerAdvice(basePackages = "com.xy.lucky.leaf")
 @Order(Ordered.HIGHEST_PRECEDENCE)
-public class GlobalExceptionHandler {
+public class GlobalExceptionHandler extends AbstractGlobalExceptionHandler {
 
-    /** 业务异常（携带分类码，如 LEAF_ID_GENERATE_FAILED / LEAF_STRATEGY_NOT_FOUND） */
-    @ExceptionHandler(GlobalException.class)
-    public Result<?> handleGlobalException(GlobalException ex) {
-        log.error("GlobalException[{}]: {}", ex.getCode(), ex.getMessage(), ex);
-        return Result.failed(ex.getCode(), ex.getMessage());
-    }
-
-    @ExceptionHandler(BusinessException.class)
-    public Result<?> handleBusinessException(BusinessException ex) {
-        log.error("BusinessException[{}]: {}", ex.getCode(), ex.getMessage(), ex);
-        return Result.failed(ex.getCode(), ex.getMessage());
-    }
-
+    /** 非法入参(策略类型/数量等):预期内,WARN 不打栈。 */
     @ExceptionHandler(IllegalArgumentException.class)
-    public Result<?> handleIllegalArgument(IllegalArgumentException ex) {
-        log.warn("Bad request: {}", ex.getMessage());
+    public Result<?> handleIllegalArgument(IllegalArgumentException ex, HttpServletRequest request) {
+        warnExpected("validation", ResultCode.AUTH_VALIDATION_INCOMPLETE.getCode(), ex.getMessage(), request);
         return Result.failed(ResultCode.AUTH_VALIDATION_INCOMPLETE, ex.getMessage());
     }
 
+    /** 发号内部状态异常:意外,ERROR 带栈。 */
     @ExceptionHandler(IllegalStateException.class)
-    public Result<?> handleIllegalState(IllegalStateException ex) {
-        log.error("ID generation failed: {}", ex.getMessage(), ex);
+    public Result<?> handleIllegalState(IllegalStateException ex, HttpServletRequest request) {
+        errorUnexpected("id-generate", ResultCode.INTERNAL_SERVER_ERROR.getCode(), ex, request);
         return Result.failed(ResultCode.INTERNAL_SERVER_ERROR.getCode(), ex.getMessage());
-    }
-
-    @ExceptionHandler(Exception.class)
-    public Result<?> handleGeneric(Exception ex) {
-        log.error("Unhandled exception: {}", ex.getMessage(), ex);
-        return Result.failed(ResultCode.INTERNAL_SERVER_ERROR);
     }
 }

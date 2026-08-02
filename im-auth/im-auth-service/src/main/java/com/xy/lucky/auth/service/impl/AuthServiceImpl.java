@@ -262,10 +262,10 @@ public class AuthServiceImpl implements AuthService {
         long totalMs = watch.getTotalTimeMillis();
         String breakdown = formatLoginTaskBreakdown(watch);
         if ("success".equals(outcome)) {
-            log.info("login.performance outcome=success auth_type={} principal_len={} userId={} totalMs={} tasks=[{}]",
+            log.info("登录完成: event=auth.login action=authenticate status=success authType={} principalLength={} userId={} costMs={} tasks=[{}]",
                     authTypeLabel, principalLen(req), userId, totalMs, breakdown);
         } else {
-            log.warn("login.performance outcome={} auth_type={} principal_len={} totalMs={} tasks=[{}] err={}",
+            log.warn("登录失败: event=auth.login action=authenticate status={} authType={} principalLength={} costMs={} tasks=[{}] reason={}",
                     outcome, authTypeLabel, principalLen(req), totalMs, breakdown,
                     errorHint != null ? errorHint : "n/a");
         }
@@ -340,10 +340,12 @@ public class AuthServiceImpl implements AuthService {
                 default -> throw new AuthenticationFailException(ResultCode.AUTH_UNSUPPORTED_TYPE);
             };
         } catch (AuthenticationFailException ex) {
-            log.warn("认证失败 [{}]: {}", req.getAuthType(), ex.getResultCode().getCode());
+            log.warn("认证失败: event=auth.login action=provider-authenticate status=failed authType={} code={}",
+                    req.getAuthType(), ex.getResultCode().getCode());
             throw ex;
         } catch (Exception ex) {
-            log.error("认证系统异常 [{}]: {}", req.getAuthType(), ex.getMessage(), ex);
+            log.error("认证系统异常: event=auth.login action=provider-authenticate status=failed authType={} reason={}",
+                    req.getAuthType(), ex.getMessage(), ex);
             throw new AuthenticationFailException(ResultCode.AUTH_AUTHENTICATION_FAILED);
         }
     }
@@ -449,7 +451,8 @@ public class AuthServiceImpl implements AuthService {
                 List<ServiceInstance> fresh = loadEndpointsFromDiscovery();
                 endpointCache = new EndpointCache(fresh, now + ttlMs);
             } catch (Exception ex) {
-                log.warn("异步刷新连接端点失败: {}", ex.getMessage());
+                log.warn("刷新连接端点失败: event=auth.connect_endpoint action=refresh status=degraded reason={}",
+                        ex.getMessage());
             } finally {
                 endpointRefreshing.set(false);
             }
@@ -480,7 +483,7 @@ public class AuthServiceImpl implements AuthService {
      */
     @Override
     public UserVo info(Long userId) {
-        log.debug("查询用户信息: userId={}", userId);
+        log.debug("查询用户信息: event=auth.user action=info status=start userId={}", userId);
         return Optional.ofNullable(authAccountRepository.findUserDataById(userId))
                 .map(userDataAuthMapper::toUserVo)
                 .orElseGet(UserVo::new);
@@ -497,7 +500,8 @@ public class AuthServiceImpl implements AuthService {
     @Override
     public Boolean isOnline(Long userId) {
         boolean online = redisCache.hasKey(IMConstant.USER_CACHE_PREFIX + userId);
-        log.debug("在线状态检查: userId={}, online={}", userId, online);
+        log.debug("在线状态检查: event=auth.user action=online-check status=success userId={} online={}",
+                userId, online);
         return online;
     }
 
@@ -514,14 +518,15 @@ public class AuthServiceImpl implements AuthService {
         String refreshToken = authTokenService.resolveRefreshToken(request).orElse(null);
 
         if (!StringUtils.hasText(refreshToken)) {
-            log.warn("刷新令牌失败：请求中未包含 refresh token");
+            log.warn("刷新令牌失败: event=auth.token action=refresh status=failed reason=missing_refresh_token");
             throw new AuthenticationFailException(ResultCode.AUTH_TOKEN_IS_NULL);
         }
 
         String clientIp = RequestContextUtil.resolveClientIp(request);
         String deviceId = RequestContextUtil.resolveDeviceId(request, clientIp);
         AuthTokenPair pair = authTokenService.refreshTokens(refreshToken, clientIp, deviceId);
-        log.info("令牌刷新成功");
+        log.info("令牌刷新成功: event=auth.token action=refresh status=success deviceId={} clientIp={}",
+                deviceId, clientIp);
 
         return authTokenMapper.toRefreshVo(pair);
     }
@@ -554,7 +559,8 @@ public class AuthServiceImpl implements AuthService {
             return Boolean.FALSE;
         }
         authTokenService.revokeTokens(accessToken, refreshToken);
-        log.info("用户退出登录成功");
+        log.info("用户退出登录成功: event=auth.token action=logout status=success accessTokenPresent={} refreshTokenPresent={}",
+                StringUtils.hasText(accessToken), StringUtils.hasText(refreshToken));
         return Boolean.TRUE;
     }
 
@@ -616,7 +622,7 @@ public class AuthServiceImpl implements AuthService {
         String refreshToken = authTokenService.resolveRefreshToken(httpServletRequest).orElse(null);
         authTokenService.revokeTokens(accessToken, refreshToken);
 
-        log.info("密码修改成功: userId={}", userId);
+        log.info("密码修改成功: event=auth.user action=change-password status=success userId={}", userId);
         return Boolean.TRUE;
     }
 
@@ -644,7 +650,7 @@ public class AuthServiceImpl implements AuthService {
      */
     @Override
     public QRCodeVo generateQRCode(String qrCodeId) {
-        log.info("生成二维码: qrCodeId={}", qrCodeId);
+        log.info("生成登录二维码: event=auth.qrcode action=generate status=start qrCodeId={}", qrCodeId);
         String redisKey = IMConstant.QRCODE_KEY_PREFIX + qrCodeId;
         String imageBase64 = generateQRImageBase64(redisKey);
 
@@ -654,7 +660,8 @@ public class AuthServiceImpl implements AuthService {
                 .createdAt(System.currentTimeMillis())
                 .build();
         if (!redisCache.setIfAbsent(redisKey, qr, 3, TimeUnit.MINUTES)) {
-            log.warn("二维码重复生成被拒绝: qrCodeId={}", qrCodeId);
+            log.warn("二维码重复生成被拒绝: event=auth.qrcode action=generate status=failed qrCodeId={} reason=duplicate",
+                    qrCodeId);
             throw new AuthenticationFailException(ResultCode.AUTH_QRCODE_DUPLICATE);
         }
 
@@ -681,16 +688,18 @@ public class AuthServiceImpl implements AuthService {
     public QRCodeVo scanQRCode(QrCodeScanDto request) {
         String qrCodeId = request.getQrCode();
         String userId = request.getUserId() != null ? String.valueOf(request.getUserId()) : null;
-        log.info("二维码扫码授权: qrCodeId={}, userId={}", qrCodeId, userId);
+        log.info("二维码扫码授权: event=auth.qrcode action=scan status=start qrCodeId={} userId={}", qrCodeId, userId);
 
         String redisKey = IMConstant.QRCODE_KEY_PREFIX + qrCodeId;
         QRCode qr = redisCache.get(redisKey);
         if (qr == null) {
-            log.warn("二维码不存在或已过期: qrCodeId={}", qrCodeId);
+            log.warn("二维码不存在或已过期: event=auth.qrcode action=scan status=failed qrCodeId={} reason=expired",
+                    qrCodeId);
             return qrCodeMapper.toStatusVo(qrCodeId, IMConstant.QRCODE_EXPIRED);
         }
         if (!IMConstant.QRCODE_PENDING.equals(qr.getStatus())) {
-            log.warn("二维码状态不允许扫码授权: qrCodeId={}, status={}", qrCodeId, qr.getStatus());
+            log.warn("二维码状态不允许扫码授权: event=auth.qrcode action=scan status=failed qrCodeId={} qrStatus={}",
+                    qrCodeId, qr.getStatus());
             return qrCodeMapper.toStatusVo(qrCodeId, qr.getStatus());
         }
 
@@ -699,7 +708,7 @@ public class AuthServiceImpl implements AuthService {
                 .setScannedAt(System.currentTimeMillis());
         redisCache.set(redisKey, qr, 30, TimeUnit.SECONDS);
 
-        log.info("二维码授权成功: qrCodeId={}, userId={}", qrCodeId, userId);
+        log.info("二维码授权成功: event=auth.qrcode action=scan status=success qrCodeId={} userId={}", qrCodeId, userId);
         return qrCodeMapper.toAuthorizedScanVo(
                 qrCodeId,
                 IMConstant.QRCODE_AUTHORIZED,
@@ -731,7 +740,8 @@ public class AuthServiceImpl implements AuthService {
             String tempPwd = String.format("%06d", ThreadLocalRandom.current().nextInt(1_000_000));
             qr.setPassword(tempPwd).setLoggedInAt(System.currentTimeMillis());
             redisCache.set(redisKey, qr, 20, TimeUnit.SECONDS);
-            log.info("二维码临时密码已签发: qrCodeId={}", qrCodeId);
+            log.info("二维码临时密码已签发: event=auth.qrcode action=issue-temp-password status=success qrCodeId={}",
+                    qrCodeId);
 
             return qrCodeMapper.toAuthorizedStatusVo(
                     qrCodeId,
@@ -797,7 +807,8 @@ public class AuthServiceImpl implements AuthService {
         } catch (AuthenticationFailException ex) {
             throw ex;
         } catch (Exception e) {
-            log.error("短信发送异常: phone={}", phone, e);
+            log.error("短信发送异常: event=auth.sms action=send status=failed phone={} reason={}",
+                    maskPhone(phone), e.getMessage(), e);
             throw new AuthenticationFailException(ResultCode.AUTH_SMS_ERROR);
         }
     }
@@ -814,9 +825,17 @@ public class AuthServiceImpl implements AuthService {
         try {
             return QRCodeUtil.generateQRCodeBase64(content, "png");
         } catch (Exception e) {
-            log.error("二维码图片生成失败: content={}", content, e);
+            log.error("二维码图片生成失败: event=auth.qrcode action=render status=failed contentLength={} reason={}",
+                    content != null ? content.length() : 0, e.getMessage(), e);
             throw new AuthenticationFailException(ResultCode.AUTH_OPERATION_FAILED);
         }
+    }
+
+    private static String maskPhone(String phone) {
+        if (!StringUtils.hasText(phone) || phone.length() < 7) {
+            return "****";
+        }
+        return phone.substring(0, 3) + "****" + phone.substring(phone.length() - 4);
     }
 
     // ==================== 工具方法 ====================

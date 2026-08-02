@@ -8,10 +8,13 @@ import com.xy.lucky.rpc.api.quartz.dto.TaskInfoDto;
 import com.xy.lucky.rpc.api.quartz.enums.ConcurrencyStrategy;
 import com.xy.lucky.rpc.api.quartz.enums.ScheduleType;
 import com.xy.lucky.rpc.api.quartz.enums.TriggerType;
+import jakarta.validation.constraints.NotBlank;
 import org.junit.jupiter.api.Test;
 import org.quartz.CronTrigger;
 import org.quartz.SimpleTrigger;
 import org.quartz.Trigger;
+
+import java.lang.reflect.Field;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -72,6 +75,21 @@ class TaskDefinitionTest {
         dto.setAppName("im-message");
         dto.setJobHandler("cleanExpiredMessages");
         TaskDubboServiceImpl.validate(dto); // 不抛即通过
+    }
+
+    /**
+     * 回归守护:jobClass 不得再挂 @NotBlank(bean 校验)。此前它是必填,导致 @Valid 在网关/控制器层
+     * 直接把「合法的 REMOTE 任务(jobClass 留空)」判为违规 → 根本无法创建远程任务。
+     * 是否必填改由 {@link TaskDubboServiceImpl#validate} 按 triggerType 分场景裁决。
+     */
+    @Test
+    void jobClassIsNotBeanRequired() throws NoSuchFieldException {
+        Field jobClass = TaskInfoDto.class.getDeclaredField("jobClass");
+        assertThat(jobClass.isAnnotationPresent(NotBlank.class))
+                .as("jobClass 不应有 @NotBlank(REMOTE 任务合法留空)")
+                .isFalse();
+        // jobName 仍应必填,确认没有误删过头
+        assertThat(TaskInfoDto.class.getDeclaredField("jobName").isAnnotationPresent(NotBlank.class)).isTrue();
     }
 
     // ==================== 触发器构造 ====================

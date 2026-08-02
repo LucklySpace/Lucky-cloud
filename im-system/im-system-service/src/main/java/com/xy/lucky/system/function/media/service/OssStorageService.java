@@ -85,7 +85,8 @@ public class OssStorageService {
         try (InputStream in = new ByteArrayInputStream(bytes)) {
             ossTemplate.putObject(bucket, objectKey, in, contentType, bytes.length);
         } catch (Exception e) {
-            log.error("对象上传失败: bucket={}, key={}", bucket, objectKey, e);
+            log.error("对象上传失败: event=system.oss action=upload-image status=failed bucket={} objectKey={} contentType={} size={} reason={}",
+                    bucket, objectKey, contentType, bytes.length, e.getMessage(), e);
             throw new IllegalStateException("文件上传失败：" + e.getMessage(), e);
         }
         return new StoredObject(bucket, objectKey, publicUrl(bucket, objectKey), contentType, bytes.length);
@@ -117,7 +118,8 @@ public class OssStorageService {
         try (InputStream in = new ByteArrayInputStream(bytes)) {
             ossTemplate.putObject(bucket, objectKey, in, contentType, bytes.length);
         } catch (Exception e) {
-            log.error("对象上传失败: bucket={}, key={}", bucket, objectKey, e);
+            log.error("对象上传失败: event=system.oss action=upload-file status=failed bucket={} objectKey={} contentType={} size={} reason={}",
+                    bucket, objectKey, contentType, bytes.length, e.getMessage(), e);
             throw new IllegalStateException("文件上传失败：" + e.getMessage(), e);
         }
         return new StoredObject(bucket, objectKey, publicUrl(bucket, objectKey), contentType, bytes.length);
@@ -136,7 +138,8 @@ public class OssStorageService {
         try {
             ossTemplate.deleteObject(bucket, objectKey);
         } catch (Exception e) {
-            log.warn("删除对象失败: bucket={}, key={}", bucket, objectKey, e);
+            log.warn("删除对象失败: event=system.oss action=delete status=failed bucket={} objectKey={} reason={}",
+                    bucket, objectKey, e.getMessage(), e);
         }
     }
 
@@ -156,7 +159,8 @@ public class OssStorageService {
             // 后台图片需公网可读，返回稳定地址
             ossTemplate.setBucketPublic(bucket);
         } catch (Exception e) {
-            log.warn("确保存储桶可用/公开失败（继续尝试上传）: {}", bucket, e);
+            log.warn("确保存储桶失败但继续上传: event=system.oss action=ensure-bucket status=degraded bucket={} reason={}",
+                    bucket, e.getMessage(), e);
         }
         ensuredBuckets.add(bucket);
     }

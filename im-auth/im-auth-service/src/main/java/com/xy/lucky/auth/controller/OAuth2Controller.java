@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>参数通过 {@link OAuth2AuthorizeDto} / {@link OAuth2TokenDto} 绑定，
  * 便于统一校验与 OpenAPI 文档化；授权端点使用 GET 查询参数，令牌端点使用表单（{@code application/x-www-form-urlencoded}）。
  */
+@Slf4j
 @RestController
 @RequiredArgsConstructor
 @RequestMapping({"/api/oauth2", "/api/{version}/oauth2"})
@@ -43,6 +45,8 @@ public class OAuth2Controller {
     @Operation(summary = "授权码请求", description = "遵循 OAuth2.1 规范，支持 PKCE 挑战。成功后将重定向至指定 URI 并携带 code。")
     public OAuth2AuthorizeVo authorize(HttpServletRequest request,
                                            @Valid @ModelAttribute OAuth2AuthorizeDto authorizeRequest) {
+        log.info("OAuth2 授权码请求: event=auth.oauth action=authorize status=received clientId={} responseType={}",
+                authorizeRequest.clientId(), authorizeRequest.responseType());
         return oauth2Service.authorize(request, authorizeRequest);
     }
 
@@ -50,6 +54,9 @@ public class OAuth2Controller {
     @Operation(summary = "换取访问令牌", description = "使用授权码及 PKCE 校验码换取正式的 AccessToken 和 RefreshToken。")
     public OAuth2TokenVo token(HttpServletRequest request,
                                    @Valid @ModelAttribute OAuth2TokenDto tokenRequest) {
+        // 不打印授权码 code 与 PKCE code_verifier
+        log.info("OAuth2 令牌交换请求: event=auth.oauth action=token status=received grantType={} clientId={}",
+                tokenRequest.grantType(), tokenRequest.clientId());
         return oauth2Service.token(request, tokenRequest);
     }
 }

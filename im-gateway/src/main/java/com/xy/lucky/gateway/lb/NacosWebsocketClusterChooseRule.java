@@ -66,16 +66,19 @@ public class NacosWebsocketClusterChooseRule implements ReactorServiceInstanceLo
         String uid = extractQueryParam(rawQuery, "uid");
 
         if (uid == null) {
-            log.error("建立连接失败：缺少 uid 参数, url={}", rawQuery);
+            log.warn("长连接负载均衡失败: event=gateway.websocket_lb action=choose status=failed reason=missing_uid queryParamCount={}",
+                    countQueryParams(rawQuery));
             return Mono.just(new EmptyResponse());
         }
 
-        log.debug("长连接负载均衡：uid={}, url={}", uid, rawQuery);
+        log.debug("长连接负载均衡开始: event=gateway.websocket_lb action=choose status=start uid={} queryParamCount={}",
+                uid, countQueryParams(rawQuery));
 
         ServiceInstanceListSupplier supplier = serviceInstanceListSupplierProvider.getIfAvailable(NoopServiceInstanceListSupplier::new);
         return supplier.get(request).next().flatMap(instances -> {
             if (instances.isEmpty()) {
-                log.warn("没有可用的 im-connect 实例");
+                log.warn("长连接负载均衡失败: event=gateway.websocket_lb action=choose status=failed uid={} reason=no_connect_instance",
+                        uid);
                 return Mono.just(new EmptyResponse());
             }
 
@@ -101,7 +104,8 @@ public class NacosWebsocketClusterChooseRule implements ReactorServiceInstanceLo
                 .min(Comparator.comparingInt(this::getConnectionCount))
                 .orElse(instances.get(Math.abs(position.incrementAndGet()) % instances.size()));
 
-        log.debug("负载均衡结果：已选实例 {}, 当前连接数 {}", instance.getMetadata().get(IM_BROKER), getConnectionCount(instance));
+        log.debug("长连接负载均衡完成: event=gateway.websocket_lb action=choose status=success brokerId={} connectionCount={}",
+                instance.getMetadata().get(IM_BROKER), getConnectionCount(instance));
         return new DefaultResponse(instance);
     }
 
@@ -141,8 +145,16 @@ public class NacosWebsocketClusterChooseRule implements ReactorServiceInstanceLo
                 }
             }
         } catch (Exception e) {
-            log.debug("解析网关查询参数失败: param={}, query={}", param, query, e);
+            log.debug("解析网关查询参数失败: event=gateway.websocket_lb action=parse-query status=failed param={} queryParamCount={}",
+                    param, countQueryParams(query), e);
         }
         return null;
+    }
+
+    private int countQueryParams(String query) {
+        if (!StringUtils.hasText(query)) {
+            return 0;
+        }
+        return query.split("&").length;
     }
 }

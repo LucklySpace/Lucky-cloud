@@ -196,7 +196,7 @@ public class DubboOutboxRecordService implements OutboxRecordService {
             outboxDubboService.modify(update);
         }
         if (next == OutboxStatus.DLX) {
-            log.warn("outbox 进入 DLX: outboxId={}, messageId={}, attempts={}, reason={}",
+            log.warn("outbox 进入死信: event=message.outbox action=dead-letter status=failed outboxId={} messageId={} attempts={} reason={}",
                     outboxId, original.getMessageId(), attempts, update.getLastError());
         }
     }
@@ -219,7 +219,7 @@ public class DubboOutboxRecordService implements OutboxRecordService {
         try {
             return Long.parseLong(value.trim());
         } catch (NumberFormatException ex) {
-            log.warn("忽略非法 Long ID: {}", value);
+            log.warn("忽略非法 ID: event=message.outbox action=parse-id status=skipped value={}", value);
             return null;
         }
     }

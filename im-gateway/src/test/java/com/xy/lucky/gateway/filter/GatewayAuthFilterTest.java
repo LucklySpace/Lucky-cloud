@@ -137,4 +137,44 @@ class GatewayAuthFilterTest {
         verify(chain).filter(any());
         verify(redis, never()).hasKey(anyString());
     }
+
+    @Test
+    void allowsSwaggerTryoutWithoutTokenWhenEnabled() {
+        GatewayAuthProperties properties = versionOnlyProperties();
+        properties.getAuth().setSwaggerTryoutBypassEnabled(true);
+        properties.getAuth().setSwaggerTryoutUserId(USER_ID);
+        ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
+        GatewayAuthFilter filter = new GatewayAuthFilter(properties, redis);
+        GatewayFilterChain chain = mock(GatewayFilterChain.class);
+        when(chain.filter(any())).thenReturn(Mono.empty());
+
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+                .get("/system/api/v1/im-admin/dashboard/overview")
+                .header("Referer", "http://localhost:9191/doc.html")
+                .build());
+        filter.filter(exchange, chain).block();
+
+        ArgumentCaptor<ServerWebExchange> captor = ArgumentCaptor.forClass(ServerWebExchange.class);
+        verify(chain).filter(captor.capture());
+        assertThat(captor.getValue().getRequest().getHeaders().getFirst("X-User-Id")).isEqualTo(USER_ID);
+        verify(redis, never()).hasKey(anyString());
+    }
+
+    @Test
+    void rejectsMissingTokenWithoutSwaggerRefererEvenWhenTryoutBypassEnabled() {
+        GatewayAuthProperties properties = versionOnlyProperties();
+        properties.getAuth().setSwaggerTryoutBypassEnabled(true);
+        properties.getAuth().setSwaggerTryoutUserId(USER_ID);
+        ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
+        GatewayAuthFilter filter = new GatewayAuthFilter(properties, redis);
+        GatewayFilterChain chain = mock(GatewayFilterChain.class);
+
+        MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest
+                .get("/system/api/v1/im-admin/dashboard/overview")
+                .build());
+        filter.filter(exchange, chain).block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        verify(chain, never()).filter(any());
+    }
 }

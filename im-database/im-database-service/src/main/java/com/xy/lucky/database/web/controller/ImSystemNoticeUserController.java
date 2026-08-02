@@ -41,6 +41,7 @@ public class ImSystemNoticeUserController {
                             schema = @Schema(implementation = ImSystemNoticeUserPo.class)))
     })
     public Mono<ImSystemNoticeUserPo> getOne(@RequestParam("id") @NotNull @Positive Long id) {
+        log.debug("查询通知用户记录: event=database.system.notice.user action=get status=received id={}", id);
         return Mono.fromCallable(() -> imSystemNoticeUserService.queryOne(id)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -48,30 +49,35 @@ public class ImSystemNoticeUserController {
     @Operation(summary = "按用户查询通知列表", description = "按 userId 查询通知-用户记录（可选 readStatus 过滤）")
     public Mono<List<ImSystemNoticeUserPo>> listByUserId(@RequestParam("userId") @NotNull @Positive Long userId,
                                                          @RequestParam(value = "readStatus", required = false) Short readStatus) {
+        log.debug("查询用户通知列表: event=database.system.notice.user action=listByUser status=received userId={} readStatus={}", userId, readStatus);
         return Mono.fromCallable(() -> imSystemNoticeUserService.queryListByUserId(userId, readStatus)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PostMapping("/insert")
     @Operation(summary = "创建通知用户记录", description = "新增通知-用户记录")
     public Mono<Boolean> create(@RequestBody @Valid ImSystemNoticeUserPo noticeUserPo) {
+        log.info("创建通知用户记录: event=database.system.notice.user action=create status=received id={}", noticeUserPo.getId());
         return Mono.fromCallable(() -> imSystemNoticeUserService.create(noticeUserPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PostMapping("/batchInsert")
     @Operation(summary = "批量创建通知用户记录", description = "批量新增通知-用户记录")
     public Mono<Boolean> createBatch(@RequestBody @NotEmpty List<@Valid ImSystemNoticeUserPo> noticeUserPoList) {
+        log.info("批量创建通知用户记录: event=database.system.notice.user action=createBatch status=received count={}", noticeUserPoList.size());
         return Mono.fromCallable(() -> imSystemNoticeUserService.createBatch(noticeUserPoList)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PutMapping("/update")
     @Operation(summary = "更新通知用户记录", description = "按 id 更新通知-用户记录")
     public Mono<Boolean> update(@RequestBody @Valid ImSystemNoticeUserPo noticeUserPo) {
+        log.info("更新通知用户记录: event=database.system.notice.user action=update status=received id={}", noticeUserPo.getId());
         return Mono.fromCallable(() -> imSystemNoticeUserService.modify(noticeUserPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @DeleteMapping("/deleteById")
     @Operation(summary = "删除通知用户记录", description = "按 id 删除通知-用户记录")
     public Mono<Boolean> delete(@RequestParam("id") @NotNull @Positive Long id) {
+        log.info("删除通知用户记录: event=database.system.notice.user action=delete status=received id={}", id);
         return Mono.fromCallable(() -> imSystemNoticeUserService.removeOne(id)).subscribeOn(Schedulers.boundedElastic());
     }
 }

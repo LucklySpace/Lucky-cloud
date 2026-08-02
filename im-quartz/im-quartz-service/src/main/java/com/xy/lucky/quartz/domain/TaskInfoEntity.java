@@ -1,6 +1,7 @@
 package com.xy.lucky.quartz.domain;
 
 import com.xy.lucky.rpc.api.quartz.enums.ConcurrencyStrategy;
+import com.xy.lucky.rpc.api.quartz.enums.RouteStrategy;
 import com.xy.lucky.rpc.api.quartz.enums.ScheduleType;
 import com.xy.lucky.rpc.api.quartz.enums.TaskStatus;
 import com.xy.lucky.rpc.api.quartz.enums.TriggerType;
@@ -60,6 +61,10 @@ public class TaskInfoEntity {
 
     @Column(name = "concurrency_strategy", nullable = false)
     private ConcurrencyStrategy concurrencyStrategy;
+
+    /** REMOTE:同 appName 多执行器间的选点策略,映射 Dubbo loadbalance;LOCAL 无意义。 */
+    @Column(name = "route_strategy", nullable = false)
+    private RouteStrategy routeStrategy = RouteStrategy.ROUND_ROBIN;
 
     @Column(name = "trigger_type", nullable = false)
     private TriggerType triggerType;

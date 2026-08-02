@@ -44,6 +44,7 @@ public class ImGroupInviteRequestController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<ImGroupInviteRequestPo> getOne(@RequestParam("applyId") @NotNull @Positive Long applyId) {
+        log.debug("查询群申请: event=database.group.invite action=get status=received applyId={}", applyId);
         return Mono.fromCallable(() -> imGroupInviteRequestService.queryOne(applyId)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -52,24 +53,28 @@ public class ImGroupInviteRequestController {
     public Mono<List<ImGroupInviteRequestPo>> list(@RequestParam("groupId") @NotNull @Positive Long groupId,
                                                    @RequestParam(value = "status", required = false) Short status,
                                                    @RequestParam(value = "minUpdateTimeMs", required = false) @PositiveOrZero Long minUpdateTimeMs) {
+        log.debug("查询群申请列表: event=database.group.invite action=list status=received groupId={} inviteStatus={} minUpdateTimeMs={}", groupId, status, minUpdateTimeMs);
         return Mono.fromCallable(() -> imGroupInviteRequestService.queryList(groupId, status, minUpdateTimeMs)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PostMapping("/insert")
     @Operation(summary = "创建群申请", description = "新增群申请记录")
     public Mono<Boolean> create(@RequestBody @Valid ImGroupInviteRequestPo requestPo) {
+        log.info("创建群申请: event=database.group.invite action=create status=received id={}", requestPo.getId());
         return Mono.fromCallable(() -> imGroupInviteRequestService.create(requestPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PostMapping("/batchInsert")
     @Operation(summary = "批量创建群申请", description = "批量新增群申请记录")
     public Mono<Boolean> createBatch(@RequestBody @NotEmpty List<@Valid ImGroupInviteRequestPo> requestPoList) {
+        log.info("批量创建群申请: event=database.group.invite action=createBatch status=received count={}", requestPoList.size());
         return Mono.fromCallable(() -> imGroupInviteRequestService.createBatch(requestPoList)).subscribeOn(Schedulers.boundedElastic());
     }
 
     @PutMapping("/update")
     @Operation(summary = "更新群申请", description = "按主键ID更新群申请记录")
     public Mono<Boolean> update(@RequestBody @Valid ImGroupInviteRequestPo requestPo) {
+        log.info("更新群申请: event=database.group.invite action=update status=received id={}", requestPo.getId());
         return Mono.fromCallable(() -> imGroupInviteRequestService.modify(requestPo)).subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -83,6 +88,7 @@ public class ImGroupInviteRequestController {
             @ApiResponse(responseCode = "404", description = "未找到")
     })
     public Mono<Boolean> delete(@RequestParam("id") @NotNull @Positive Long id) {
+        log.info("删除群申请: event=database.group.invite action=delete status=received id={}", id);
         return Mono.fromCallable(() -> imGroupInviteRequestService.removeOne(id)).subscribeOn(Schedulers.boundedElastic());
     }
 

@@ -107,7 +107,7 @@ public class ChannelCleanupHelper {
         }
 
         if (log.isDebugEnabled()) {
-            log.debug("连接资源已清理: userId={}, device={}, channelId={}, reason={}",
+            log.debug("连接资源清理完成: event=connect.channel action=cleanup status=success userId={} device={} channelId={} reason={}",
                     userId, deviceType, channel.id().asShortText(), reason);
         }
     }
@@ -125,7 +125,8 @@ public class ChannelCleanupHelper {
         } catch (RejectedExecutionException rejected) {
             long total = REJECTED_ROUTE_CLEANUPS.incrementAndGet();
             if (total <= 10 || total % 1000 == 0) {
-                log.warn("Redis 路由清理队列已满，交由 TTL 兜底: rejected={}, userId={}", total, userId);
+                log.warn("Redis 路由清理队列已满，交由 TTL 兜底: event=connect.route action=cleanup-submit status=degraded rejected={} userId={}",
+                        total, userId);
             }
         }
     }
@@ -134,7 +135,8 @@ public class ChannelCleanupHelper {
         try {
             cleanupRedisRoute(userId, deviceType);
         } catch (RuntimeException e) {
-            log.warn("异步清理 Redis 路由失败，交由 TTL 兜底: userId={}, error={}", userId, e.getMessage());
+            log.warn("异步清理 Redis 路由失败，交由 TTL 兜底: event=connect.route action=cleanup status=degraded userId={} device={} reason={}",
+                    userId, deviceType, e.getMessage(), e);
         }
     }
 
@@ -169,7 +171,8 @@ public class ChannelCleanupHelper {
         IMDeviceType dt = IMDeviceType.ofOrDefault(deviceType, IMDeviceType.WEB);
         IMDeviceType.DeviceGroup group = dt.getGroup();
         if (userChannelMap.getChannel(userId, dt) != null) {
-            log.debug("分组 {} 仍有活跃连接，保留其 Redis driver: userId={}", group, userId);
+            log.debug("设备分组仍有活跃连接，保留 Redis driver: event=connect.route action=cleanup status=skipped userId={} group={} reason=active_channel_exists",
+                    userId, group);
             return;
         }
 
@@ -184,8 +187,8 @@ public class ChannelCleanupHelper {
         // brokerId 守卫：该端连在其他节点上，与本次断开无关，绝不代其清理
         if (StringUtils.hasText(driver.brokerId()) && StringUtils.hasText(brokerId)
                 && !brokerId.equals(driver.brokerId())) {
-            log.debug("分组 {} 的 driver 属于其他 Broker({})，跳过清理: userId={}",
-                    group, driver.brokerId(), userId);
+            log.debug("设备分组 driver 属于其他 Broker，跳过清理: event=connect.route action=cleanup status=skipped userId={} group={} ownerBroker={} currentBroker={}",
+                    userId, group, driver.brokerId(), brokerId);
             return;
         }
 
@@ -194,7 +197,8 @@ public class ChannelCleanupHelper {
         if (registerUser.getDrivers().isEmpty()) {
             // 剔除后已无任何在线端 driver：直接删除
             stringRedisTemplate.delete(routeKey);
-            log.debug("剔除末个分组 driver 后无在线端，删除 Redis 路由: key={}", routeKey);
+            log.debug("末端设备断开后删除 Redis 路由: event=connect.route action=cleanup status=deleted userId={} group={}",
+                    userId, group);
             return;
         }
 
@@ -212,7 +216,8 @@ public class ChannelCleanupHelper {
         Long remain = stringRedisTemplate.getExpire(routeKey);
         long ttlSeconds = (remain != null && remain > 0) ? remain : defaultRouteTtlSeconds();
         stringRedisTemplate.opsForValue().set(routeKey, JacksonUtil.toJSONString(registerUser), Duration.ofSeconds(ttlSeconds));
-        log.debug("已剔除断开端分组 driver: userId={}, group={}, 剩余端={}", userId, group, registerUser.getDrivers().keySet());
+        log.debug("断开端 driver 剔除完成: event=connect.route action=cleanup status=success userId={} group={} remainingGroups={}",
+                userId, group, registerUser.getDrivers().keySet());
 
         // 必须在写回之后：通知器要读到「已剔除该端」的注册表，否则其余端拉到的还是旧列表。
         // 上面所有 early return（分组仍活跃/属其他节点/无 driver）都不该通知——设备构成压根没变。

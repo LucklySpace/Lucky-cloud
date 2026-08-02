@@ -74,6 +74,15 @@ lucky:
         other: default
       create-watermark: true
       create-thumbnail: true
+      # CDN 可选加速(默认关=保持 S3 预签名现状)。开启:enabled=true + 配 domain(建议 https);
+      # 按桶策略:public=稳定 CDN URL 走公开桶(如头像,桶已 setBucketPublic、CDN 匿名回源),
+      # 其余默认 presigned(私有内容不走 CDN)。内容寻址=对象键不变,CDN 可 immutable 永久缓存。
+      cdn:
+        enabled: ${IM_OSS_CDN_ENABLED:false}
+        domain: ${IM_OSS_CDN_DOMAIN:}
+        default-policy: presigned
+        bucket-policy:
+          "*-avatar": public
       nsfw:
         enabled: ${IM_OSS_NSFW_ENABLED:false}
         endpoint: ${IM_OSS_NSFW_ENDPOINT:http://localhost:3333/classify}
@@ -89,8 +98,11 @@ lucky:
           - Sexy
       virus-scan: # 异步病毒扫描（ClamAV/clamd），默认关闭；开启后合并文件先隔离(PENDING)，扫描通过才可下载/秒传
         enabled: ${IM_OSS_VIRUS_SCAN_ENABLED:false}
+        type: ${IM_OSS_VIRUS_SCAN_TYPE:clamav}
         host: ${IM_OSS_VIRUS_SCAN_HOST:localhost}
         port: ${IM_OSS_VIRUS_SCAN_PORT:3310}
+        endpoint: ${IM_OSS_VIRUS_SCAN_ENDPOINT:}
+        api-key: ${IM_OSS_VIRUS_SCAN_API_KEY:}
         connect-timeout: ${IM_OSS_VIRUS_SCAN_CONNECT_TIMEOUT:5s}
         read-timeout: ${IM_OSS_VIRUS_SCAN_READ_TIMEOUT:60s}
         chunk-size: ${IM_OSS_VIRUS_SCAN_CHUNK_SIZE:65536}

@@ -16,6 +16,12 @@
 
     <dependencies>
 
+        <!-- 统一日志 appender / trace 配置，对应 logback-plus.xml -->
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-logging</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>com.xy.lucky</groupId>
             <artifactId>im-logging-rpc-api</artifactId>
@@ -33,6 +39,21 @@
         <dependency>
             <groupId>org.postgresql</groupId>
             <artifactId>postgresql</artifactId>
+        </dependency>
+
+        <!-- ClickHouse JDBC(多数据源:store=clickhouse 时的列式高吞吐后端;shaded all 自带驱动) -->
+        <dependency>
+            <groupId>com.clickhouse</groupId>
+            <artifactId>clickhouse-jdbc</artifactId>
+            <version>${clickhouse.version}</version>
+            <classifier>all</classifier>
+        </dependency>
+
+        <!-- LMAX Disruptor:摄取管道的无锁环形队列(极致吞吐、稳态零 GC) -->
+        <dependency>
+            <groupId>com.lmax</groupId>
+            <artifactId>disruptor</artifactId>
+            <version>${disruptor.version}</version>
         </dependency>
 
         <dependency>

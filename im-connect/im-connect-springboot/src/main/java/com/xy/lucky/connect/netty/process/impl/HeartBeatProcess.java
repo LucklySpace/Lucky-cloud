@@ -69,12 +69,14 @@ public class HeartBeatProcess implements WebsocketProcess {
             // 同 token 在复验窗口内且未过期则跳过全量验签(无状态验证、签名不变→零降级)与 JWT 解析；仅 token 变化/窗口到期才全量验签
             String tokenUserId = trustedUserIdOrValidate(state, token, System.currentTimeMillis());
             if (tokenUserId == null) {
-                log.warn("心跳处理失败：令牌无效或已过期");
+                log.warn("心跳处理失败: event=connect.heartbeat action=validate-token status=failed channelId={} reason=invalid_or_expired",
+                        ctx.channel().id().asShortText());
                 ctx.close();
                 return;
             }
             if (StringUtils.hasText(userId) && !userId.equals(tokenUserId)) {
-                log.warn("心跳处理失败：令牌用户与连接身份不一致");
+                log.warn("心跳处理失败: event=connect.heartbeat action=validate-token status=failed channelId={} userId={} tokenUserId={} reason=user_mismatch",
+                        ctx.channel().id().asShortText(), userId, tokenUserId);
                 ctx.close();
                 return;
             }
@@ -83,7 +85,8 @@ public class HeartBeatProcess implements WebsocketProcess {
             }
         }
         if (!StringUtils.hasText(userId)) {
-            log.warn("心跳处理失败：未识别的用户身份");
+            log.warn("心跳处理失败: event=connect.heartbeat action=identify status=failed channelId={} reason=missing_user",
+                    ctx.channel().id().asShortText());
             ctx.close();
             return;
         }
@@ -102,7 +105,8 @@ public class HeartBeatProcess implements WebsocketProcess {
                 .setMetadata(heartbeatMetadata.get(deviceType));
         MessageUtils.send(ctx, sendInfo);
         routeHeartbeatBatcher.refresh(state == null ? null : state.routeKey());
-        log.debug("心跳成功: userId={}, group={}, type={}", userId, deviceType.getGroup(), deviceType.getType());
+        log.debug("心跳成功: event=connect.heartbeat action=pong status=success userId={} deviceGroup={} deviceType={} code={}",
+                userId, deviceType.getGroup(), deviceType.getType(), code);
     }
 
     boolean tokenNeedsRefresh(ConnectionHeartbeatState state, String token, int thresholdMinutes) {
@@ -119,7 +123,8 @@ public class HeartBeatProcess implements WebsocketProcess {
                     state.tokenExpiresAtMillis(expiresAt);
                 }
             } catch (Exception e) {
-                log.debug("心跳 token 过期时间解析失败，按需要刷新处理");
+                log.debug("心跳 token 过期时间解析失败: event=connect.heartbeat action=parse-token-expire status=degraded reason={}",
+                        e.getMessage());
                 expiresAt = 0L;
             }
         }

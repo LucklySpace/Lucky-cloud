@@ -132,6 +132,9 @@ WITH menu_items(parent_code, code, name, permission, route_path, icon, group_cod
         ('grp.ops', 'menu.im.leaf.segments', 'Leaf 号段', 'im:leaf', 'im/leaf/segments', 'Cpu', 'ops', 2020),
         ('grp.ops', 'menu.im.leaf.bizkeys', 'Leaf 业务标识', 'im:leaf', 'im/leaf/bizkeys', 'Key', 'ops', 2030),
         ('grp.ops', 'menu.im.release.manage', '应用发布', 'im:release', 'im/release/manage', 'Upload', 'ops', 2040),
+        ('grp.ops', 'menu.im.logging.logs', '日志检索', 'im:logging', 'im/logging/logs', 'Tickets', 'ops', 2080),
+        ('grp.ops', 'menu.im.logging.analysis', '日志分析', 'im:logging', 'im/logging/analysis', 'DataAnalysis', 'ops', 2081),
+        ('grp.ops', 'menu.im.logging.cleanup', '日志清理', 'im:logging', 'im/logging/cleanup', 'Delete', 'ops', 2082),
 
         ('grp.analytics', 'menu.im.analytics.overview', '数据概览', 'im:analytics', 'im/analytics/overview', 'DataAnalysis', 'analytics', 2110),
         ('grp.analytics', 'menu.im.analytics.daily', '运营日报', 'im:analytics', 'im/analytics/daily', 'TrendCharts', 'analytics', 2120),
@@ -206,7 +209,7 @@ SET permissions = (
                 '[
                     "im:user","im:user-sticker","im:relationship","im:group","im:message","im:notice",
                     "im:sensitive","im:sticker","im:review","im:call","im:livekit","im:oss",
-                    "im:risk","im:security","im:monitor","im:leaf","im:release","im:analytics",
+                    "im:risk","im:security","im:monitor","im:leaf","im:release","im:logging","im:analytics",
                     "im:i18n","im:push","system:user","system:role","system:menu","system:config","system:audit"
                 ]'::jsonb
             ) AS p(value)

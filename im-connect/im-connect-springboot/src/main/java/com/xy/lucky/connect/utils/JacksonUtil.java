@@ -90,7 +90,8 @@ public final class JacksonUtil {
         try {
             return object instanceof String ? (String) object : PLAIN_MAPPER.writeValueAsString(object);
         } catch (JsonProcessingException e) {
-            log.error("对象转换为纯 JSON 字符串失败，对象：{}", object, e);
+            log.error("对象转换为纯 JSON 字符串失败: event=json.serialize action=to-plain-string status=failed objectType={} reason={}",
+                    typeName(object), e.getMessage(), e);
             return null;
         }
     }
@@ -115,7 +116,8 @@ public final class JacksonUtil {
         try {
             return MAPPER.readValue(jsonString, clazz);
         } catch (JsonProcessingException e) {
-            log.error("JSON 解析失败，目标类型：{}，JSON 字符串：{}", clazz.getName(), jsonString, e);
+            log.error("JSON 解析失败: event=json.deserialize action=parse status=failed targetType={} payloadSize={} reason={}",
+                    clazz.getName(), payloadSize(jsonString), e.getMessage(), e);
             return null;
         }
     }
@@ -132,7 +134,8 @@ public final class JacksonUtil {
         try {
             return PLAIN_MAPPER.readValue(jsonString, clazz);
         } catch (JsonProcessingException e) {
-            log.error("纯 JSON 解析失败，目标类型：{}，JSON 字符串：{}", clazz.getName(), jsonString, e);
+            log.error("纯 JSON 解析失败: event=json.deserialize action=parse-plain status=failed targetType={} payloadSize={} reason={}",
+                    clazz.getName(), payloadSize(jsonString), e.getMessage(), e);
             return null;
         }
     }
@@ -141,7 +144,8 @@ public final class JacksonUtil {
         try {
             return MAPPER.readValue(file, clazz);
         } catch (IOException e) {
-            log.error("从文件读取 JSON 失败，目标类型：{}，文件路径：{}", clazz.getName(), file.getPath(), e);
+            log.error("从文件读取 JSON 失败: event=json.deserialize action=parse-file status=failed targetType={} file={} reason={}",
+                    clazz.getName(), file.getPath(), e.getMessage(), e);
             return null;
         }
     }
@@ -150,7 +154,8 @@ public final class JacksonUtil {
         try {
             return MAPPER.readValue(jsonArray, reference);
         } catch (JsonProcessingException e) {
-            log.error("JSON 数组解析失败，目标类型：{}，JSON 字符串：{}", reference.getType(), jsonArray, e);
+            log.error("JSON 数组解析失败: event=json.deserialize action=parse-array status=failed targetType={} payloadSize={} reason={}",
+                    reference.getType(), payloadSize(jsonArray), e.getMessage(), e);
             return null;
         }
     }
@@ -159,7 +164,8 @@ public final class JacksonUtil {
         try {
             return MAPPER.convertValue(obj, clazz);
         } catch (Exception e) {
-            log.error("对象转换失败，目标类型：{}，对象：{}", clazz.getName(), obj, e);
+            log.error("对象转换失败: event=json.convert action=convert-value status=failed targetType={} objectType={} reason={}",
+                    clazz.getName(), typeName(obj), e.getMessage(), e);
             return null;
         }
     }
@@ -172,7 +178,8 @@ public final class JacksonUtil {
             }
             return MAPPER.convertValue(obj, clazz);
         } catch (Exception e) {
-            log.error("对象转换失败：{}", e.getMessage(), e);
+            log.error("对象转换失败: event=json.convert action=convert-actual status=failed targetType={} objectType={} reason={}",
+                    clazz.getName(), typeName(obj), e.getMessage(), e);
             return null;
         }
     }
@@ -182,7 +189,8 @@ public final class JacksonUtil {
             JsonNode jsonNode = MAPPER.valueToTree(obj);
             return MAPPER.convertValue(jsonNode, typeReference);
         } catch (Exception e) {
-            log.error("对象转换失败，目标类型：{}，对象：{}", typeReference.getType(), obj, e);
+            log.error("对象转换失败: event=json.convert action=convert-type-reference status=failed targetType={} objectType={} reason={}",
+                    typeReference.getType(), typeName(obj), e.getMessage(), e);
             return null;
         }
     }
@@ -199,7 +207,8 @@ public final class JacksonUtil {
         try {
             return object instanceof String ? (String) object : MAPPER.writeValueAsString(object);
         } catch (JsonProcessingException e) {
-            log.error("对象转换为 JSON 字符串失败，对象：{}", object, e);
+            log.error("对象转换为 JSON 字符串失败: event=json.serialize action=to-string status=failed objectType={} reason={}",
+                    typeName(object), e.getMessage(), e);
             return null;
         }
     }
@@ -211,7 +220,8 @@ public final class JacksonUtil {
         try {
             return MAPPER.writeValueAsBytes(object);
         } catch (JsonProcessingException e) {
-            log.error("对象转换为字节数组失败，对象：{}", object, e);
+            log.error("对象转换为字节数组失败: event=json.serialize action=to-bytes status=failed objectType={} reason={}",
+                    typeName(object), e.getMessage(), e);
             return null;
         }
     }
@@ -223,7 +233,8 @@ public final class JacksonUtil {
         try {
             MAPPER.writeValue(file, object);
         } catch (IOException e) {
-            log.error("对象写入文件失败，文件路径：{}，对象：{}", file.getPath(), object, e);
+            log.error("对象写入文件失败: event=json.serialize action=write-file status=failed file={} objectType={} reason={}",
+                    file.getPath(), typeName(object), e.getMessage(), e);
         }
     }
 
@@ -236,7 +247,8 @@ public final class JacksonUtil {
         try {
             return MAPPER.readTree(jsonString);
         } catch (JsonProcessingException e) {
-            log.error("JSON 字符串解析为 JsonNode 失败，JSON 字符串：{}", jsonString, e);
+            log.error("JSON 字符串解析为 JsonNode 失败: event=json.deserialize action=parse-tree status=failed payloadSize={} reason={}",
+                    payloadSize(jsonString), e.getMessage(), e);
             return null;
         }
     }
@@ -255,7 +267,8 @@ public final class JacksonUtil {
         try {
             return MAPPER.writeValueAsString(jsonNode);
         } catch (JsonProcessingException e) {
-            log.error("JsonNode 转为 JSON 字符串失败，JsonNode：{}", jsonNode, e);
+            log.error("JsonNode 转为 JSON 字符串失败: event=json.serialize action=tree-to-string status=failed nodeType={} reason={}",
+                    jsonNode == null ? null : jsonNode.getNodeType(), e.getMessage(), e);
             return null;
         }
     }
@@ -272,6 +285,14 @@ public final class JacksonUtil {
      */
     public static ArrayNode newJSONArray() {
         return MAPPER.createArrayNode();
+    }
+
+    private static int payloadSize(String payload) {
+        return payload == null ? 0 : payload.length();
+    }
+
+    private static String typeName(Object object) {
+        return object == null ? "null" : object.getClass().getName();
     }
 
     /**

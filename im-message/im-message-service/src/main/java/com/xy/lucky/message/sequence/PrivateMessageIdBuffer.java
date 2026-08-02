@@ -90,7 +90,8 @@ public class PrivateMessageIdBuffer {
             }
         } catch (Exception e) {
             // 旧版 leaf 无批量接口或抖动：不刷屏、由 next() 的逐条兜底扛住
-            log.warn("批量预取消息 ID 失败(将逐条兜底): {}", e.getMessage());
+            log.warn("批量预取消息 ID 失败，将逐条兜底: event=message.id-buffer action=refill status=degraded capacity={} buffered={} reason={}",
+                    capacity, size.get(), e.getMessage());
         }
     }
 

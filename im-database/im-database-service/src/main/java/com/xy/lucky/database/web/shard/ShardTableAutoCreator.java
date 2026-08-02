@@ -67,7 +67,7 @@ public class ShardTableAutoCreator {
     public void init() {
         String configPath = resolveConfigPath();
         if (configPath == null) {
-            log.warn("[ShardInit] ShardingSphere config not found, skipping");
+            log.warn("分片初始化跳过: event=database.shard action=init status=skipped reason=config_not_found");
             return;
         }
 
@@ -77,7 +77,8 @@ public class ShardTableAutoCreator {
             List<ShardedTable> shardedTables = resolveShardedTables(config);
 
             if (writeSources.isEmpty()) {
-                log.warn("[ShardInit] no write datasources resolved");
+                log.warn("分片初始化跳过: event=database.shard action=init status=skipped reason=write_datasource_empty configPath={}",
+                        configPath);
                 return;
             }
 
@@ -88,7 +89,8 @@ public class ShardTableAutoCreator {
                 } catch (Exception e) {
                     String msg = String.format("datasource '%s' failed: %s", ds.name(), e.getMessage());
                     failures.add(msg);
-                    log.error("[ShardInit] {}", msg, e);
+                    log.error("分片数据源初始化失败: event=database.shard action=init-datasource status=failed datasource={} reason={}",
+                            ds.name(), e.getMessage(), e);
                 }
             }
 
@@ -98,13 +100,13 @@ public class ShardTableAutoCreator {
                     throw new ShardInitializationException(
                             "Shard initialization failed for " + failures.size() + " datasource(s): " + failures);
                 } else {
-                    log.warn("[ShardInit] {} datasource(s) failed but fail-on-init-error=false, continuing",
+                    log.warn("分片初始化失败但允许继续启动: event=database.shard action=init status=degraded failedDatasourceCount={}",
                             failures.size());
                 }
             }
 
             int totalShards = shardedTables.stream().mapToInt(ShardedTable::shardCount).sum();
-            log.info("[ShardInit] completed: {} datasource(s), {} table(s), {} shard(s) per datasource",
+            log.info("分片初始化完成: event=database.shard action=init status=success datasourceCount={} tableCount={} shardCountPerDatasource={}",
                     writeSources.size(), shardedTables.size(), totalShards);
         } catch (ShardInitializationException e) {
             throw e;
@@ -113,7 +115,8 @@ public class ShardTableAutoCreator {
             if (failOnInitError) {
                 throw new ShardInitializationException("Shard initialization failed", e);
             }
-            log.error("[ShardInit] initialization failed (fail-on-init-error=false)", e);
+            log.error("分片初始化失败但允许继续启动: event=database.shard action=init status=failed failOnInitError=false reason={}",
+                    e.getMessage(), e);
         }
     }
 
@@ -124,7 +127,8 @@ public class ShardTableAutoCreator {
             ensureBaseSchema(conn);
             createShardTables(conn, tables);
         }
-        log.info("[ShardInit] datasource '{}' ready", ds.name());
+        log.info("分片数据源初始化完成: event=database.shard action=init-datasource status=success datasource={}",
+                ds.name());
     }
 
     // ==================== 自动建库 ====================
@@ -138,19 +142,21 @@ public class ShardTableAutoCreator {
 
         // 防御性校验：数据库名只能包含字母、数字、下划线
         if (!dbName.matches("[A-Za-z0-9_]+")) {
-            log.warn("[ShardInit] skipping database creation: invalid name '{}'", dbName);
+            log.warn("分片数据库创建跳过: event=database.shard action=create-database status=skipped database={} reason=invalid_name",
+                    dbName);
             return;
         }
 
         String adminUrl = "jdbc:postgresql://" + hostPort + "/postgres";
 
         try (Connection conn = DriverManager.getConnection(adminUrl, ds.username, ds.password);
-             Statement stmt = conn.createStatement()) {
+            Statement stmt = conn.createStatement()) {
             stmt.execute("CREATE DATABASE \"" + dbName + "\"");
-            log.info("[ShardInit] created database '{}'", dbName);
+            log.info("分片数据库创建完成: event=database.shard action=create-database status=success database={}", dbName);
         } catch (SQLException e) {
             if (!e.getMessage().contains("already exists")) {
-                log.warn("[ShardInit] create database '{}' failed: {}", dbName, e.getMessage());
+                log.warn("分片数据库创建失败: event=database.shard action=create-database status=failed database={} reason={}",
+                        dbName, e.getMessage());
             }
         }
     }
@@ -162,12 +168,12 @@ public class ShardTableAutoCreator {
 
         String sql = loadSchemaScript();
         if (sql == null) {
-            log.warn("[ShardInit] base tables missing, configure 'lucky.im.database.schema-script' for auto-creation");
+            log.warn("分片基表缺失且未配置初始化脚本: event=database.shard action=init-schema status=skipped reason=schema_script_missing");
             return;
         }
 
         executeSqlScript(conn, sql);
-        log.info("[ShardInit] base schema initialized from script");
+        log.info("分片基表初始化完成: event=database.shard action=init-schema status=success");
     }
 
     private boolean baseSchemaExists(Connection conn) throws SQLException {
@@ -190,7 +196,8 @@ public class ShardTableAutoCreator {
                 return new String(is.readAllBytes(), StandardCharsets.UTF_8);
             }
         } catch (IOException e) {
-            log.warn("[ShardInit] failed to load schema script '{}': {}", schemaScript, e.getMessage());
+            log.warn("分片初始化脚本读取失败: event=database.shard action=load-schema-script status=failed script={} reason={}",
+                    schemaScript, e.getMessage());
             return null;
         }
     }
@@ -221,13 +228,14 @@ public class ShardTableAutoCreator {
                 executed++;
             } catch (SQLException e) {
                 failed++;
-                log.warn("[ShardInit] script statement failed ({} chars): {}",
+                log.warn("分片初始化 SQL 执行失败: event=database.shard action=execute-schema-statement status=failed sqlLength={} reason={}",
                         trimmed.length(), e.getMessage());
                 // 语句级失败不再被静默吞掉 — 至少以 WARN 级别记录完整信息
                 // 若需严格失败，可在此抛出
             }
         }
-        log.info("[ShardInit] script executed: {} succeeded, {} failed", executed, failed);
+        log.info("分片初始化 SQL 执行完成: event=database.shard action=execute-schema status=success executed={} failed={}",
+                executed, failed);
     }
 
     /**
@@ -373,13 +381,16 @@ public class ShardTableAutoCreator {
                     } catch (SQLException e) {
                         failed++;
                         // 不再静默 — 至少 DEBUG 级别记录
-                        log.debug("[ShardInit] create shard {}_{} failed: {}", table.name, i, e.getMessage());
+                        log.debug("分片表创建失败: event=database.shard action=create-shard-table status=failed table={} shardIndex={} reason={}",
+                                table.name, i, e.getMessage());
                     }
                 }
                 if (failed > 0) {
-                    log.warn("[ShardInit] table '{}': {} shard(s) created, {} failed", table.name, created, failed);
+                    log.warn("分片表创建部分失败: event=database.shard action=create-shard-table status=degraded table={} created={} failed={}",
+                            table.name, created, failed);
                 } else {
-                    log.debug("[ShardInit] table '{}': {} shard(s) ensured", table.name, created);
+                    log.debug("分片表确认完成: event=database.shard action=create-shard-table status=success table={} shardCount={}",
+                            table.name, created);
                 }
             }
         }

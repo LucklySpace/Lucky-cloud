@@ -184,7 +184,8 @@ public class GroupServiceImpl implements GroupService {
                 generateGroupAvatar(dto.getGroupId());
                 // 剩余成员由上面的可靠 1005 LEAVE_GROUP 就地更新，无需再发 903 广播（单轨）
                 notifyGroupMemberRemoved(dto.getGroupId(), dto.getUserId(), dto.getUserId());
-                log.info("退出群聊成功: groupId={}, userId={}", dto.getGroupId(), dto.getUserId());
+                log.info("退出群聊成功: event=business.group action=quit status=success groupId={} userId={}",
+                        dto.getGroupId(), dto.getUserId());
             }
         });
     }
@@ -240,7 +241,8 @@ public class GroupServiceImpl implements GroupService {
             notifyGroupMembers(groupId, NotificationEventType.GROUP_CREATED, dto.getUserId(), null,
                     Map.of("memberIds", members.stream().map(ImGroupMemberPo::getUserId).toList()));
 
-            log.info("创建群聊成功: groupId={}, ownerId={}", groupId, dto.getUserId());
+            log.info("群聊创建成功: event=business.group action=create status=success groupId={} ownerId={} memberCount={}",
+                    groupId, dto.getUserId(), members.size());
             return groupMapper.toTextResult(String.valueOf(groupId));
         } catch (RuntimeException ex) {
             compensateFailedGroupCreate(groupId, ex);
@@ -249,21 +251,25 @@ public class GroupServiceImpl implements GroupService {
     }
 
     private void compensateFailedGroupCreate(Long groupId, RuntimeException cause) {
-        log.warn("创建群聊失败，开始补偿清理: groupId={}, reason={}", groupId, cause.getMessage());
+        log.warn("群聊创建失败开始补偿: event=business.group action=create-compensate status=started groupId={} reason={}",
+                groupId, cause.getMessage());
         try {
             groupDomainRepository.removeGroupMembersByGroup(groupId);
         } catch (Exception e) {
-            log.warn("补偿删除群成员失败: groupId={}", groupId, e);
+            log.warn("群聊创建补偿删除成员失败: event=business.group action=compensate-members status=failed groupId={}",
+                    groupId, e);
         }
         try {
             groupDomainRepository.removeGroupExt(groupId);
         } catch (Exception e) {
-            log.warn("补偿删除群扩展失败: groupId={}", groupId, e);
+            log.warn("群聊创建补偿删除扩展失败: event=business.group action=compensate-ext status=failed groupId={}",
+                    groupId, e);
         }
         try {
             groupDomainRepository.removeGroup(groupId);
         } catch (Exception e) {
-            log.warn("补偿删除群失败: groupId={}", groupId, e);
+            log.warn("群聊创建补偿删除群失败: event=business.group action=compensate-group status=failed groupId={}",
+                    groupId, e);
         }
         // 跨服务 RPC 无本地事务，失败时依赖补偿清理兜底。
     }
@@ -410,7 +416,8 @@ public class GroupServiceImpl implements GroupService {
         }
         notifyGroupMembers(dto.getGroupId(), NotificationEventType.GROUP_INFO_UPDATED, dto.getUserId(), null, extra);
 
-        log.info("更新群信息成功: groupId={}", dto.getGroupId());
+        log.info("群资料更新成功: event=business.group action=update-info status=success groupId={} operatorId={} fieldCount={}",
+                dto.getGroupId(), dto.getUserId(), extra.size());
         return groupMapper.toBooleanResult(true);
     }
 
@@ -457,7 +464,7 @@ public class GroupServiceImpl implements GroupService {
             notifyGroupRemarkUpdated(dto.getGroupId(), dto.getUserId(), dto.getRemark());
         }
 
-        log.info("更新群成员信息成功: groupId={}, userId={}, 昵称={}, 备注={}",
+        log.info("群成员资料更新成功: event=business.group action=update-member-profile status=success groupId={} userId={} nicknameChanged={} remarkChanged={}",
                 dto.getGroupId(), dto.getUserId(), touchNickname, touchRemark);
         return groupMapper.toBooleanResult(true);
     }
@@ -482,7 +489,8 @@ public class GroupServiceImpl implements GroupService {
                     Map.of("userId", String.valueOf(userId), "nickname", normalized));
         } catch (Exception e) {
             // 广播失败不影响昵称本身，最终一致由下次拉取成员列表兜底（与备注广播同处理）
-            log.warn("群昵称变更广播失败: groupId={}, userId={}, err={}", groupId, userId, e.getMessage());
+            log.warn("群昵称同步通知失败: event=business.group action=notify-nickname-updated status=degraded groupId={} userId={} reason={}",
+                    groupId, userId, e.getMessage());
         }
     }
 
@@ -505,7 +513,8 @@ public class GroupServiceImpl implements GroupService {
                             .build());
         } catch (Exception e) {
             // 广播失败不影响备注本身，最终一致由下次拉取群资料兜底
-            log.warn("群备注变更广播失败: groupId={}, userId={}, err={}", groupId, userId, e.getMessage());
+            log.warn("群备注同步通知失败: event=business.group action=notify-remark-updated status=degraded groupId={} userId={} reason={}",
+                    groupId, userId, e.getMessage());
         }
     }
 
@@ -578,7 +587,8 @@ public class GroupServiceImpl implements GroupService {
 
             sendBatchInviteMessages(dto.getUserId(), requests, group);
 
-            log.info("群邀请发送成功: groupId={}, inviter={}, invitees={}", groupId, dto.getUserId(), newInvitees.size());
+            log.info("群邀请发送成功: event=business.group action=invite status=success groupId={} inviterId={} inviteeCount={}",
+                    groupId, dto.getUserId(), newInvitees.size());
             return String.valueOf(groupId);
         });
     }
@@ -613,7 +623,8 @@ public class GroupServiceImpl implements GroupService {
         }
         notifyGroupMembers(groupId, NotificationEventType.GROUP_MEMBERS_ADDED, inviterId, null,
                 Map.of("memberIds", inviteeIds));
-        log.info("群成员直接加入成功: groupId={}, inviter={}, invitees={}", groupId, inviterId, inviteeIds.size());
+        log.info("群成员直接加入成功: event=business.group action=direct-add-members status=success groupId={} inviterId={} inviteeCount={}",
+                groupId, inviterId, inviteeIds.size());
         return String.valueOf(groupId);
     }
 
@@ -636,7 +647,8 @@ public class GroupServiceImpl implements GroupService {
 
                         updateGroupInfoAndNotify(groupId, inviterId, userId);
 
-                        log.info("用户加入群聊成功: groupId={}, userId={}", groupId, userId);
+                        log.info("用户加入群聊成功: event=business.group action=join status=success groupId={} userId={} inviterId={}",
+                                groupId, userId, inviterId);
                         return "成功加入群聊";
                     });
         });
@@ -671,7 +683,8 @@ public class GroupServiceImpl implements GroupService {
             try {
                 doGenerateGroupAvatar(groupId);
             } catch (Exception e) {
-                log.warn("异步生成群头像失败: groupId={}", groupId, e);
+                log.warn("异步生成群头像失败: event=business.group action=generate-avatar status=failed groupId={}",
+                        groupId, e);
             } finally {
                 // 清除可能残留的中断标记，避免污染线程池后续任务
                 Thread.interrupted();
@@ -706,7 +719,7 @@ public class GroupServiceImpl implements GroupService {
             }
             headFile = groupHeadImageUtils.getCombinationOfhead(avatars, "defaultGroupHead" + groupId);
             if (headFile == null || !headFile.exists()) {
-                log.warn("群头像合成失败，未生成文件: groupId={}", groupId);
+                log.warn("群头像合成未生成文件: event=business.group action=compose-avatar status=failed groupId={}", groupId);
                 return;
             }
             try (InputStream fileInputStream = new FileInputStream(headFile)) {
@@ -717,12 +730,13 @@ public class GroupServiceImpl implements GroupService {
                         .ifPresent(path -> groupDomainRepository.modifyGroup(new ImGroupPo().setGroupId(groupId).setGroupAvatar(path)));
             }
         } catch (Exception e) {
-            log.warn("头像生成失败", e);
+            log.warn("群头像生成失败: event=business.group action=generate-avatar status=failed groupId={}", groupId, e);
         } finally {
             // 清理临时文件，避免磁盘泄漏
             if (headFile != null && headFile.exists()) {
                 if (!headFile.delete()) {
-                    log.warn("临时群头像文件删除失败: {}", headFile.getAbsolutePath());
+                    log.warn("临时群头像文件删除失败: event=business.group action=delete-temp-avatar status=failed groupId={} fileName={}",
+                            groupId, headFile.getName());
                 }
             }
         }
@@ -1082,7 +1096,7 @@ public class GroupServiceImpl implements GroupService {
             // 剩余成员由可靠 1005 KICK_FROM_GROUP 就地更新；被移出者本人无法收群扇出，单独定向通知（单轨）
             notifyGroupMemberRemoved(dto.getGroupId(), dto.getUserId(), dto.getTargetUserId());
 
-            log.info("踢出群成员成功: groupId={}, operator={}, target={}",
+            log.info("群成员移除成功: event=business.group action=remove-member status=success groupId={} operatorId={} targetUserId={}",
                     dto.getGroupId(), dto.getUserId(), dto.getTargetUserId());
         });
     }
@@ -1131,7 +1145,7 @@ public class GroupServiceImpl implements GroupService {
                     dto.getUserId(), dto.getTargetUserId(), action, extra);
             // 成员由可靠 1005 PROMOTE/DEMOTE 就地更新角色，无需再发 903 广播（单轨）
 
-            log.info("设置管理员成功: groupId={}, target={}, role={}",
+            log.info("群管理员角色更新成功: event=business.group action=set-admin status=success groupId={} targetUserId={} role={}",
                     dto.getGroupId(), dto.getTargetUserId(), newRole);
         });
     }
@@ -1204,7 +1218,7 @@ public class GroupServiceImpl implements GroupService {
                     dto.getUserId(), dto.getTargetUserId(), "设为新群主", extra);
             // 成员由可靠 1005 TRANSFER_GROUP_OWNER 就地更新新老群主角色，无需再发 903 广播（单轨）
 
-            log.info("移交群主成功: groupId={}, oldOwner={}, newOwner={}",
+            log.info("群主移交成功: event=business.group action=transfer-owner status=success groupId={} oldOwnerId={} newOwnerId={}",
                     dto.getGroupId(), dto.getUserId(), dto.getTargetUserId());
         });
     }
@@ -1221,7 +1235,8 @@ public class GroupServiceImpl implements GroupService {
                     .setId(newOwner.getId())
                     .setGroupRole(GROUP_ROLE_MEMBER));
         } catch (Exception e) {
-            log.error("移交群主回滚失败(新群主角色未复原): groupMemberId={}", newOwner.getId(), e);
+            log.error("群主移交回滚失败: event=business.group action=rollback-transfer-owner status=failed rollbackTarget=newOwner groupMemberId={}",
+                    newOwner.getId(), e);
         }
         try {
             groupDomainRepository.modifyGroupMember(new ImGroupMemberPo()
@@ -1229,7 +1244,8 @@ public class GroupServiceImpl implements GroupService {
                     .setGroupRole(GROUP_ROLE_OWNER)
                     .setBecameOwnerTime(originalBecameOwnerTime));
         } catch (Exception e) {
-            log.error("移交群主回滚失败(原群主角色未复原): groupMemberId={}", currentOwner.getId(), e);
+            log.error("群主移交回滚失败: event=business.group action=rollback-transfer-owner status=failed rollbackTarget=currentOwner groupMemberId={}",
+                    currentOwner.getId(), e);
         }
     }
 
@@ -1262,8 +1278,8 @@ public class GroupServiceImpl implements GroupService {
                     dto.getUserId(), description, extra);
             // 成员由可靠 1005 SET_GROUP_JOIN_MODE 就地更新加入方式，无需再发 903 广播（单轨）
 
-            log.info("设置群加入方式成功: groupId={}, joinType={}",
-                    dto.getGroupId(), joinStatus.getDesc());
+            log.info("群加入方式设置成功: event=business.group action=set-join-mode status=success groupId={} joinType={}",
+                    dto.getGroupId(), dto.getApplyJoinType());
         });
     }
 
@@ -1332,7 +1348,7 @@ public class GroupServiceImpl implements GroupService {
                     dto.getUserId(), dto.getTargetUserId(), action, extra);
             // 成员由可靠 1005 MUTE/UNMUTE 就地更新禁言状态，无需再发 903 广播（单轨）
 
-            log.info("禁言成员操作成功: groupId={}, target={}, mute={}, muteEndTime={}",
+            log.info("群成员禁言设置成功: event=business.group action=mute-member status=success groupId={} targetUserId={} mute={} muteEndTime={}",
                     dto.getGroupId(), dto.getTargetUserId(), dto.getMute(), muteEndTime);
         });
     }
@@ -1371,7 +1387,8 @@ public class GroupServiceImpl implements GroupService {
             sendGroupOperationWithoutTarget(dto.getGroupId(), actionType, dto.getUserId(), description, extra);
             // 成员由可靠 1005 MUTE_ALL/UNMUTE_ALL 就地更新全员禁言状态，无需再发 903 广播（单轨）
 
-            log.info("全员禁言操作成功: groupId={}, muteAll={}", dto.getGroupId(), dto.getMuteAll());
+            log.info("群全员禁言设置成功: event=business.group action=mute-all status=success groupId={} muteAll={}",
+                    dto.getGroupId(), dto.getMuteAll());
         });
     }
 
@@ -1410,7 +1427,8 @@ public class GroupServiceImpl implements GroupService {
                 throw new GroupException(ResultCode.GROUP_OPERATION_FAILED, "解散群组失败");
             }
 
-            log.info("解散群组成功: groupId={}, operator={}", dto.getGroupId(), dto.getUserId());
+            log.info("群组解散成功: event=business.group action=dismiss status=success groupId={} operatorId={} memberCount={}",
+                    dto.getGroupId(), dto.getUserId(), members.size());
         });
     }
 
@@ -1435,7 +1453,9 @@ public class GroupServiceImpl implements GroupService {
                     dto.getUserId(), description, extra);
             // 成员由可靠 1005 SET_GROUP_ANNOUNCEMENT 就地更新群公告并刷新会话，无需再发 903 广播（单轨）
 
-            log.info("设置群公告成功: groupId={}", dto.getGroupId());
+            log.info("群公告设置成功: event=business.group action=set-announcement status=success groupId={} operatorId={} textLength={}",
+                    dto.getGroupId(), dto.getUserId(),
+                    dto.getNotification() == null ? 0 : dto.getNotification().length());
         });
     }
 

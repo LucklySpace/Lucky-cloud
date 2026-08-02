@@ -31,36 +31,38 @@ public class FileDubboServiceImpl implements FileDubboService {
 
     @Override
     public FileUploadProgressVo getMultipartUploadProgress(String identifier) {
-        log.info("Dubbo调用 - 获取分片上传进度: {}", identifier);
+        log.debug("OSS RPC 获取分片上传进度: event=oss.rpc action=query-multipart-progress status=start identifier={}", identifier);
         return ossFileService.getMultipartUploadProgress(identifier, OssFileService.SYSTEM_OWNER);
     }
 
     @Override
     public FileChunkVo initMultiPartUpload(OssFileDto ossFileDto) {
-        log.info("Dubbo调用 - 初始化分片上传: {}", ossFileDto.getIdentifier());
+        log.info("OSS RPC 初始化分片上传: event=oss.rpc action=init-multipart status=start identifier={} fileSize={} partNum={}",
+                ossFileDto.getIdentifier(), ossFileDto.getFileSize(), ossFileDto.getPartNum());
         return ossFileService.initMultiPartUpload(toOssFilePo(ossFileDto), OssFileService.SYSTEM_OWNER);
     }
 
     @Override
     public FileVo mergeMultipartUpload(String identifier) {
-        log.info("Dubbo调用 - 合并分片上传: {}", identifier);
+        log.info("OSS RPC 合并分片上传: event=oss.rpc action=merge-multipart status=start identifier={}", identifier);
         return ossFileService.mergeMultipartUpload(identifier, OssFileService.SYSTEM_OWNER);
     }
 
     @Override
     public FileVo isExits(String identifier) {
-        log.info("Dubbo调用 - 检查文件是否存在: {}", identifier);
+        log.debug("OSS RPC 检查文件是否存在: event=oss.rpc action=exists status=start identifier={}", identifier);
         try {
             return ossFileService.isExits(identifier, OssFileService.SYSTEM_OWNER);
         } catch (Exception e) {
-            log.warn("文件不存在: {}", identifier);
+            log.debug("OSS RPC 文件不存在: event=oss.rpc action=exists status=not_found identifier={}", identifier);
             return null;
         }
     }
 
     @Override
     public FileVo uploadFile(String identifier, String fileName, String contentType, byte[] fileBytes) {
-        log.info("Dubbo调用 - 上传文件: identifier={}, fileName={}, size={}", identifier, fileName, fileBytes != null ? fileBytes.length : 0);
+        log.info("OSS RPC 上传文件: event=oss.rpc action=upload status=start identifier={} fileName={} contentType={} payloadSize={}",
+                identifier, fileName, contentType, fileBytes != null ? fileBytes.length : 0);
         if (fileBytes == null || fileBytes.length == 0) {
             throw new IllegalArgumentException("文件字节数组不能为空");
         }
@@ -70,7 +72,8 @@ public class FileDubboServiceImpl implements FileDubboService {
 
     @Override
     public FileDownloadRangeDto downloadFile(String identifier, String range) {
-        log.info("Dubbo调用 - 下载文件: identifier={}, range={}", identifier, range);
+        log.info("OSS RPC 下载文件: event=oss.rpc action=download status=start identifier={} rangePresent={}",
+                identifier, range != null && !range.isBlank());
         ResponseEntity<?> response = ossFileService.downloadFile(identifier, range, OssFileService.SYSTEM_OWNER);
         if (response.getStatusCode().is2xxSuccessful() && response.getBody() instanceof FileDownloadRangeDto body) {
             return body;
@@ -80,7 +83,8 @@ public class FileDubboServiceImpl implements FileDubboService {
 
     @Override
     public FileVo getFileMd5(byte[] fileBytes, String fileName) {
-        log.info("Dubbo调用 - 获取文件MD5: fileName={}", fileName);
+        log.debug("OSS RPC 计算文件 MD5: event=oss.rpc action=md5 status=start fileName={} payloadSize={}",
+                fileName, fileBytes != null ? fileBytes.length : 0);
         if (fileBytes == null || fileBytes.length == 0) {
             throw new IllegalArgumentException("文件字节数组不能为空");
         }

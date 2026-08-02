@@ -29,8 +29,18 @@ import java.util.Objects;
  */
 @Slf4j
 @Configuration
-@EnableConfigurationProperties(OssProperties.class)
+@EnableConfigurationProperties({OssProperties.class, CdnProperties.class})
 public class OssAutoConfiguration {
+
+    /**
+     * 客户端 URL 解析器:默认预签名;{@code lucky.im.oss.cdn.enabled=true} 且桶命中 public 策略时走 CDN。
+     * 业务只经此出 URL,CDN 开关对 im-oss/客户端透明。
+     */
+    @Bean
+    @ConditionalOnMissingBean(ObjectUrlResolver.class)
+    public ObjectUrlResolver objectUrlResolver(OssTemplate ossTemplate, CdnProperties cdnProperties) {
+        return new DefaultObjectUrlResolver(ossTemplate, cdnProperties);
+    }
 
     @Bean
     @Primary

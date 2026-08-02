@@ -65,11 +65,12 @@ public class CallRecordArchiver {
             }
 
             Long id = callRecordDubboService.saveCallWithParticipants(record, participants);
-            log.info("通话记录已归档: id={}, roomId={}, status={}, durationSec={}, peak={}",
+            log.info("通话记录归档完成: event=live.call-record action=archive status=success id={} roomId={} callStatus={} durationSec={} peakParticipantCount={}",
                     id, s.roomId(), s.status(), s.durationSec(), s.peakParticipantCount());
         } catch (Exception e) {
             // 落库失败只告警，不影响信令（表缺失/im-database 不可用等）
-            log.warn("通话记录归档失败（不影响通话）: roomId={}, err={}", s.roomId(), e.getMessage());
+            log.warn("通话记录归档失败: event=live.call-record action=archive status=degraded roomId={} reason={}",
+                    s.roomId(), e.getMessage(), e);
         }
     }
 

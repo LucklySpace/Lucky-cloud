@@ -17,6 +17,9 @@ public class VirusScanProperties {
     /** 是否启用异步病毒扫描。 */
     private boolean enabled = false;
 
+    /** 扫描器类型：clamav 为原生 clamd TCP，http 为带鉴权的扫描代理。 */
+    private String type = "clamav";
+
     /** clamd 主机。 */
     private String host = "localhost";
 
@@ -50,4 +53,10 @@ public class VirusScanProperties {
 
     /** 扫描器错误时的最大重试次数（失败关闭下，超过则判 FAILED）。 */
     private int maxRetries = 2;
+
+    /** HTTP 扫描代理地址，例如 http://host:3311/api/v1/scan。 */
+    private String endpoint;
+
+    /** HTTP 扫描代理密钥，请求时写入 X-Api-Key。 */
+    private String apiKey;
 }

@@ -50,8 +50,8 @@ public class NsfwImageContentReviewService implements ImageContentReviewService 
                     .body(NsfwReviewResponse.class);
             return decisionPolicy.decide(response == null ? null : response.prediction(), properties);
         } catch (Exception ex) {
-            log.warn("NSFW 图片审核失败: endpoint={}, file={}, size={}, message={}",
-                    properties.getEndpoint(), filename, imageBytes.length, ex.getMessage());
+            log.warn("NSFW 图片审核失败: event=oss.content_review action=review-image status=failed endpointConfigured={} fileName={} contentType={} size={} reason={}",
+                    StringUtils.hasText(properties.getEndpoint()), safeFilename(filename), contentType, imageBytes.length, ex.getMessage());
             return ImageReviewResult.error(ex.getMessage());
         }
     }

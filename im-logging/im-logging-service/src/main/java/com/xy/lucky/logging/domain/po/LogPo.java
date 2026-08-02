@@ -65,6 +65,18 @@ public class LogPo {
     @Column(name = "span_id", length = 64)
     private String spanId;
 
+    @Schema(description = "requestId（一次请求/一条消息）")
+    @Column(name = "request_id", length = 64)
+    private String requestId;
+
+    @Schema(description = "用户ID（链路归属人）")
+    @Column(name = "user_id", length = 64)
+    private String userId;
+
+    @Schema(description = "日志器名（类全名）")
+    @Column(name = "logger", length = 256)
+    private String logger;
+
     @Schema(description = "线程")
     @Column(name = "thread", length = 100)
     private String thread;

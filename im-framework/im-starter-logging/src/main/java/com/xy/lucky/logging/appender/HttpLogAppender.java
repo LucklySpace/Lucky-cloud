@@ -24,6 +24,7 @@ public class HttpLogAppender extends UnsynchronizedAppenderBase<ILoggingEvent> {
 
     // XML 配置支持的可选属性（通过setter注入）
     private String serverBaseUrl;
+    private String apiKey;
     private String url;
     private String ingestPath;
     private String ingestBatchPath;
@@ -59,6 +60,7 @@ public class HttpLogAppender extends UnsynchronizedAppenderBase<ILoggingEvent> {
             if (enabled != null) p.setEnabled(enabled);
             if (url != null) p.setServerBaseUrl(url);
             if (serverBaseUrl != null) p.setServerBaseUrl(serverBaseUrl);
+            if (apiKey != null) p.setApiKey(apiKey);
             if (ingestPath != null) p.setIngestPath(ingestPath);
             if (ingestBatchPath != null) p.setIngestBatchPath(ingestBatchPath);
             String appName = module;
@@ -127,10 +129,8 @@ public class HttpLogAppender extends UnsynchronizedAppenderBase<ILoggingEvent> {
         map.put("address", resolveAddress());
         map.put("message", event.getFormattedMessage());
         map.put("logger", event.getLoggerName());
+        // 发 epoch 毫秒(绝对时刻,无时区歧义);服务端 LenientTimeJacksonConfig 统一按服务端时区归一化为 LocalDateTime。
         map.put("timestamp", event.getTimeStamp());
-
-//        map.put("timestamp", event.getTimeStamp());
-//        map.put("logger", event.getLoggerName());
 
         if (props.isIncludeThread()) {
             map.put("thread", event.getThreadName());
@@ -175,6 +175,10 @@ public class HttpLogAppender extends UnsynchronizedAppenderBase<ILoggingEvent> {
     // setters for XML configuration
     public void setServerBaseUrl(String serverBaseUrl) {
         this.serverBaseUrl = serverBaseUrl;
+    }
+
+    public void setApiKey(String apiKey) {
+        this.apiKey = apiKey;
     }
 
     public void setUrl(String url) {

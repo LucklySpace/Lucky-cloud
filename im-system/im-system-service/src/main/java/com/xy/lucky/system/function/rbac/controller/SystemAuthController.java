@@ -24,6 +24,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -41,6 +42,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 
+@Slf4j
 @RestController
 @RequiredArgsConstructor
 @RequestMapping({"/auth/api/v1/auth", "/system/auth/api/v1/auth"})
@@ -59,6 +61,7 @@ public class SystemAuthController {
     @PostMapping("/login")
     @Operation(summary = "系统后台登录")
     public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest servletRequest) {
+        log.info("系统后台登录: event=system.auth action=login status=received");
         loginRateLimiter.check(request.email(), servletRequest.getRemoteAddr());
         SysUserPo user = userMapper.selectOne(new LambdaQueryWrapper<SysUserPo>()
                 .eq(SysUserPo::getDeleted, 0)
@@ -83,6 +86,7 @@ public class SystemAuthController {
     @GetMapping("/me")
     @Operation(summary = "当前登录用户")
     public MeResponse me(HttpServletRequest request) {
+        log.debug("查询当前登录用户: event=system.auth action=me status=received");
         Long userId = currentUserId(request);
         SysUserPo user = userMapper.selectById(userId);
         if (user == null || Objects.equals(user.getDeleted(), 1)) {
@@ -96,6 +100,7 @@ public class SystemAuthController {
     @GetMapping("/permissions/catalog")
     @Operation(summary = "权限点目录")
     public List<PermissionCatalogEntry> permissionCatalog() {
+        log.debug("查询权限点目录: event=system.auth action=permission-catalog status=received");
         return List.of(
                 new PermissionCatalogEntry("im:user", "IM 用户管理"),
                 new PermissionCatalogEntry("im:relationship", "关系链管理"),
@@ -129,6 +134,7 @@ public class SystemAuthController {
     @Operation(summary = "修改当前用户密码")
     @Transactional(transactionManager = "systemTransactionManager")
     public Boolean changePassword(@Valid @RequestBody ChangePasswordRequest body, HttpServletRequest request) {
+        log.info("修改当前用户密码: event=system.auth action=change-password status=received");
         if (!Objects.equals(body.newPassword(), body.confirmPassword())) {
             throw new IllegalArgumentException("两次输入的密码不一致");
         }

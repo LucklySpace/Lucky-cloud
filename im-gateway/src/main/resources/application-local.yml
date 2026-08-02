@@ -137,6 +137,8 @@ lucky:
           enabled: true
           check-blacklist-enabled: true
           replay-protection-enabled: true
+          swagger-tryout-bypass-enabled: ${IM_GATEWAY_SWAGGER_TRYOUT_BYPASS_ENABLED:true}
+          swagger-tryout-user-id: ${IM_GATEWAY_SWAGGER_TRYOUT_USER_ID:1001}
         ip-guard:
           enabled: true
           window-seconds: 5

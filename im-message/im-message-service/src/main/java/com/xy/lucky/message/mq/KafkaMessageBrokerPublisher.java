@@ -33,6 +33,8 @@ public class KafkaMessageBrokerPublisher implements MessageBrokerPublisher {
     @Override
     public CompletableFuture<BrokerPublishResult> publishConfirmed(String destination, String key, String payload, String correlationId) {
         if (!StringUtils.hasText(destination) || !StringUtils.hasText(payload)) {
+            log.warn("Kafka 发布跳过: event=message.mq action=publish transport=kafka status=skipped topic={} reason=empty_destination_or_payload",
+                    destination);
             return CompletableFuture.completedFuture(BrokerPublishResult.retryableFailure("empty destination or payload"));
         }
         String resolvedKey = StringUtils.hasText(key) ? key : correlationId;
@@ -44,6 +46,8 @@ public class KafkaMessageBrokerPublisher implements MessageBrokerPublisher {
                             ? BrokerPublishResult.ok()
                             : BrokerPublishResult.retryableFailure(ex.getMessage()));
         } catch (Exception e) {
+            log.error("Kafka 发布提交异常: event=message.mq action=publish transport=kafka status=failed topic={} key={} payloadSize={} reason={}",
+                    destination, messageKey, payload.length(), e.getMessage(), e);
             return CompletableFuture.completedFuture(BrokerPublishResult.retryableFailure(e.getMessage()));
         }
     }
@@ -52,7 +56,11 @@ public class KafkaMessageBrokerPublisher implements MessageBrokerPublisher {
     public void publish(String destination, String key, String payload) {
         publishConfirmed(destination, key, payload, null).thenAccept(result -> {
             if (!result.success()) {
-                log.warn("Kafka 消息发布失败: topic={}, reason={}", destination, result.reason());
+                log.warn("Kafka 发布确认失败: event=message.mq action=publish transport=kafka status=failed topic={} key={} reason={}",
+                        destination, key, result.reason());
+            } else {
+                log.debug("Kafka 发布确认成功: event=message.mq action=publish transport=kafka status=success topic={} key={} payloadSize={}",
+                        destination, key, payload == null ? 0 : payload.length());
             }
         });
     }
@@ -61,6 +69,8 @@ public class KafkaMessageBrokerPublisher implements MessageBrokerPublisher {
     public void publishDelayed(String destination, String key, String payload, long delayMs) {
         scheduledExecutor.schedule(() -> publish(destination, key, payload),
                 Math.max(1000L, delayMs), TimeUnit.MILLISECONDS);
+        log.debug("Kafka 延迟发布已调度: event=message.mq action=publish-delayed transport=kafka status=scheduled topic={} key={} delayMs={}",
+                destination, key, Math.max(1000L, delayMs));
     }
 
     @Override

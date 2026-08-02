@@ -63,7 +63,8 @@ public class BlackListFilter implements GlobalFilter, Ordered {
         return reactiveStringRedisTemplate.hasKey(banKey)
                 .flatMap(banned -> {
                     if (Boolean.TRUE.equals(banned)) {
-                        log.warn("拒绝访问：IP 已被封禁 - {}", ip);
+                        log.warn("网关拒绝封禁 IP: event=gateway.ip_guard action=reject status=banned ip={} path={}",
+                                ip, path);
                         return ResponseUtil.writeJson(exchange, HttpStatus.FORBIDDEN, "IP_BANNED");
                     }
                     return checkRateLimit(ip, path)
@@ -81,7 +82,8 @@ public class BlackListFilter implements GlobalFilter, Ordered {
                             });
                 })
                 .onErrorResume(ex -> {
-                    log.error("IP 频控校验异常: {}", ex.getMessage(), ex);
+                    log.error("IP 频控校验异常: event=gateway.ip_guard action=check status=degraded ip={} path={} reason={}",
+                            ip, path, ex.getMessage(), ex);
                     return chain.filter(exchange);
                 });
     }
@@ -133,11 +135,11 @@ public class BlackListFilter implements GlobalFilter, Ordered {
                 })
                 .flatMap(violations -> {
                     if (violations < config.getBanAfterViolations()) {
-                        log.warn("IP 请求触发限流 - ip={}, violation={}/{}", ip, violations,
-                                config.getBanAfterViolations());
+                        log.warn("IP 请求触发限流: event=gateway.ip_guard action=rate-limit status=limited ip={} violations={} threshold={}",
+                                ip, violations, config.getBanAfterViolations());
                         return Mono.just(RateLimitDecision.RATE_LIMITED);
                     }
-                    log.warn("IP 连续触发限流，执行封禁 - ip={}, violations={}, banSeconds={}",
+                    log.warn("IP 连续触发限流并封禁: event=gateway.ip_guard action=ban status=banned ip={} violations={} banSeconds={}",
                             ip, violations, config.getBanSeconds());
                     return reactiveStringRedisTemplate.opsForValue()
                             .set(banKey, "1", Duration.ofSeconds(Math.max(1L, config.getBanSeconds())))

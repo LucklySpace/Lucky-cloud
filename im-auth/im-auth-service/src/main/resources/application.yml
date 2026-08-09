@@ -137,3 +137,12 @@ seata:
     rm:
       # 是否上报成功状态
       report-success-enable: true
+
+# 登录后长连接路由由服务端统一决策；客户端不写死 Region。
+auth:
+  connect-endpoint-cache-seconds: ${IM_AUTH_CONNECT_ENDPOINT_CACHE_SECONDS:10}
+  connect-routing:
+    default-region: ${IM_AUTH_DEFAULT_REGION:local}
+    fallback-ws-endpoint: ${IM_AUTH_WS_FALLBACK_ENDPOINT:ws://localhost:9191/im}
+    # 源站应只接受可信 Cloudflare/Gateway 流量，避免 CF-IPCountry 被直连请求伪造。
+    country-region-map: ${IM_AUTH_COUNTRY_REGION_MAP:SG=ap-sg,MY=ap-sg,ID=ap-sg,TH=ap-sg,PH=ap-sg,VN=ap-sg,JP=ap-jp,KR=ap-kr,HK=ap-hk,TW=ap-tw,US=us,CA=us,GB=eu,DE=eu,FR=eu}

@@ -24,7 +24,9 @@ public interface AuthTokenMapper {
             @Mapping(target = "refreshExpiration", source = "pair.refreshExpiresIn"),
             @Mapping(target = "tokenType", ignore = true),
             @Mapping(target = "version", ignore = true),
-            @Mapping(target = "connectEndpoints", ignore = true),
+            @Mapping(target = "region", ignore = true),
+            @Mapping(target = "wsEndpoint", ignore = true),
+            @Mapping(target = "wsFallbackEndpoints", ignore = true),
             // 二次验证挑战字段仅在登录安全链路手工设置，签发令牌时恒为空
             @Mapping(target = "needVerify", ignore = true),
             @Mapping(target = "verifyTicket", ignore = true),

@@ -140,6 +140,24 @@ public final class JacksonUtil {
         }
     }
 
+    /**
+     * 纯 JSON 流式解析（不启用 default typing）。
+     * 用于 Netty 解码热路径：直接消费 {@code ByteBufInputStream} 等字节流，
+     * 走 Jackson 的 UTF-8 流式 parser，省去「整帧字节 → String」的中间物化与字符集解码。
+     */
+    public static <T> T parsePlainObject(java.io.InputStream in, Class<T> clazz) {
+        if (in == null) {
+            return null;
+        }
+        try {
+            return PLAIN_MAPPER.readValue(in, clazz);
+        } catch (IOException e) {
+            log.error("纯 JSON 流式解析失败: event=json.deserialize action=parse-plain-stream status=failed targetType={} reason={}",
+                    clazz.getName(), e.getMessage(), e);
+            return null;
+        }
+    }
+
     public static <T> T parseObject(File file, Class<T> clazz) {
         try {
             return MAPPER.readValue(file, clazz);

@@ -49,11 +49,21 @@ public class ConnectEndpointDirector {
      * @return 至多 {@value #MAX_ENDPOINTS} 个实例,顺序即优先级
      */
     public List<ServiceInstance> direct(List<ServiceInstance> instances, String userId, String grayTag) {
+        return direct(instances, userId, grayTag, null);
+    }
+
+    /**
+     * 区域优先、容量保护、HRW 稳定定向。区域内无节点时自动使用其它区域作为灾备。
+     */
+    public List<ServiceInstance> direct(List<ServiceInstance> instances,
+                                        String userId,
+                                        String grayTag,
+                                        String preferredRegion) {
         if (instances == null || instances.isEmpty()) {
             return List.of();
         }
         // 灰度泳道隔离:灰度用户只见同标签节点(缺则回退稳定),稳定用户剔除金丝雀节点
-        List<ServiceInstance> lane = filterByLane(instances, grayTag);
+        List<ServiceInstance> lane = excludeSaturated(filterByLane(instances, grayTag));
         // 每个 broker 取一个代表实例(同 broker 多端口注册,任选其一即可,选择须确定性:取 host:port 最小)
         Map<String, ServiceInstance> byBroker = lane.stream().collect(Collectors.toMap(
                 ConnectEndpointDirector::brokerKey,
@@ -68,11 +78,47 @@ public class ConnectEndpointDirector {
         }
 
         return byBroker.entrySet().stream()
-                .sorted(Comparator.comparingLong(
-                        (Map.Entry<String, ServiceInstance> e) -> rendezvousScore(userId, e.getKey())).reversed())
+                .sorted(Comparator
+                        .comparingInt((Map.Entry<String, ServiceInstance> e) ->
+                                regionRank(e.getValue(), preferredRegion))
+                        .thenComparing(Comparator.comparingLong(
+                                (Map.Entry<String, ServiceInstance> e) ->
+                                        rendezvousScore(userId, e.getKey())).reversed()))
                 .limit(MAX_ENDPOINTS)
                 .map(Map.Entry::getValue)
                 .toList();
+    }
+
+    private static int regionRank(ServiceInstance instance, String preferredRegion) {
+        return StringUtils.hasText(preferredRegion)
+                && preferredRegion.equalsIgnoreCase(instance.getMetadata().get(NacosMetadataConstants.REGION)) ? 0 : 1;
+    }
+
+    /**
+     * 元数据提供连接数与容量时摘除已达 90% 的节点；若全部繁忙则保留原列表，确保服务可用。
+     * 只做过载门控而不把瞬时负载混入 HRW 分数，避免连接数波动导致大规模路由抖动。
+     */
+    private static List<ServiceInstance> excludeSaturated(List<ServiceInstance> instances) {
+        List<ServiceInstance> available = instances.stream()
+                .filter(instance -> utilization(instance) < 0.90D)
+                .toList();
+        return available.isEmpty() ? instances : available;
+    }
+
+    private static double utilization(ServiceInstance instance) {
+        Map<String, String> metadata = instance.getMetadata();
+        long connections = parseLong(metadata.get(NacosMetadataConstants.CONNECTION_COUNT),
+                parseLong(metadata.get(NacosMetadataConstants.CONNECTION), 0L));
+        long capacity = parseLong(metadata.get(NacosMetadataConstants.MAX_CONNECTIONS), 0L);
+        return capacity > 0 ? Math.max(0D, (double) connections / capacity) : 0D;
+    }
+
+    private static long parseLong(String value, long fallback) {
+        try {
+            return StringUtils.hasText(value) ? Long.parseLong(value) : fallback;
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
     }
 
     private static List<ServiceInstance> filterByLane(List<ServiceInstance> instances, String grayTag) {

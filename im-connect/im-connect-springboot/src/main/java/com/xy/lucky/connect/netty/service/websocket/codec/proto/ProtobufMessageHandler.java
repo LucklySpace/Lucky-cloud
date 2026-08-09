@@ -1,6 +1,7 @@
 package com.xy.lucky.connect.netty.service.websocket.codec.proto;
 
 import com.xy.lucky.connect.domain.proto.IMessageProto;
+import com.xy.lucky.connect.message.EncodedDownlink;
 import com.xy.lucky.connect.utils.ProtoMessageMapper;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.buffer.Unpooled;
@@ -41,6 +42,19 @@ public class ProtobufMessageHandler extends ChannelDuplexHandler {
 
     @Override
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
+        // 扇出共享编码：字节已（或将被一次性）编码缓存，逐通道仅做零拷贝装帧。
+        // 服务端→客户端 WS 帧不做掩码，wrappedBuffer 共享底层数组安全。
+        if (msg instanceof EncodedDownlink shared) {
+            try {
+                ctx.write(new BinaryWebSocketFrame(Unpooled.wrappedBuffer(shared.protoBytes())), promise);
+            } catch (Exception e) {
+                // 编码失败即丢弃（消息已在 im-message 持久化，客户端按 sequence 补齐）；
+                // 不能把 POJO 继续下传——WS 编码器不认，会 exceptionCaught 误伤连接。
+                log.error("Protobuf 共享编码失败，丢弃该通道本次下行: requestId={}", shared.wrap().getRequestId(), e);
+                promise.trySuccess();
+            }
+            return;
+        }
         if (!(msg instanceof IMessageWrap<?> imMsg)) {
             ctx.write(msg, promise);
             return;

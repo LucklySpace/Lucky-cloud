@@ -82,10 +82,11 @@ public class AuthController {
 
     @PostMapping("/login/verify")
     @Operation(summary = "登录二次验证-校验并签发", description = "校验短信验证码，通过后返回完整登录结果（令牌+连接端点）")
-    public LoginVo loginVerify(@Valid @RequestBody com.xy.lucky.auth.api.dto.LoginVerifyDto request) {
+    public LoginVo loginVerify(@Valid @RequestBody com.xy.lucky.auth.api.dto.LoginVerifyDto request,
+                               HttpServletRequest httpServletRequest) {
         // 不打印 ticket 与短信验证码(code)
         log.info("登录二次验证校验请求: event=auth.login.verify action=verify status=received");
-        return authService.verifyLogin(request);
+        return authService.verifyLogin(request, httpServletRequest);
     }
 
     @GetMapping("/qrcode")

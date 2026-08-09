@@ -20,6 +20,7 @@ import com.xy.lucky.system.function.release.mapper.ImAppMapper;
 import com.xy.lucky.system.function.release.mapper.ImAppReleaseAssetMapper;
 import com.xy.lucky.system.function.release.mapper.ImAppReleaseDownloadMapper;
 import com.xy.lucky.system.function.release.mapper.ImAppReleaseMapper;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -338,6 +339,7 @@ public class AppReleaseService {
                 .filter(asset -> !StringUtils.hasText(normalizedArch) || normalizedArch.equals(asset.getArch()))
                 .filter(asset -> !StringUtils.hasText(normalizedPackageType) || normalizedPackageType.equals(normalize(asset.getPackageType())))
                 .map(asset -> new AppReleaseVo.GenericAsset(
+                        asset.getId(),
                         asset.getFileName(),
                         asset.getPlatform(),
                         asset.getArch(),
@@ -368,25 +370,78 @@ public class AppReleaseService {
                 assets);
     }
 
+    /**
+     * 桌面和移动端共用的更新决策。只有“版本更高 + 命中灰度 + 有匹配资产”才返回结果，
+     * 其余情况由控制器统一转成 204，客户端不会把网络成功误报成“有更新”。
+     */
+    public Optional<AppReleaseVo.ReleaseCheck> checkUpdate(
+            String appCode, String channel, String currentVersion, Integer currentBuildNumber,
+            String platform, String arch, String packageType, String variant, String deviceId,
+            String clientIp, String userAgent) {
+        ReleaseVersion current = ReleaseVersion.parse(currentVersion);
+        String normalizedChannel = normalizeRequired(channel, "发布渠道");
+        if (!CHANNELS.contains(normalizedChannel)) {
+            throw new IllegalArgumentException("发布渠道不支持");
+        }
+        ImAppReleasePo release = findLatestRelease(appCode, normalizedChannel).orElse(null);
+        if (release == null) return Optional.empty();
+
+        int versionCompared = ReleaseVersion.parse(release.getVersion()).compareTo(current);
+        int localBuild = currentBuildNumber == null ? 0 : Math.max(0, currentBuildNumber);
+        int remoteBuild = release.getBuildNumber() == null ? 0 : release.getBuildNumber();
+        // 公共更新检查绝不主动向客户端下发相同或更低版本。allowDowngrade 只描述安装策略，
+        // 不能把常规自动更新变成降级入口。
+        if (versionCompared < 0 || (versionCompared == 0 && remoteBuild <= localBuild)) {
+            return Optional.empty();
+        }
+        if (!inRollout(release, deviceId, clientIp, userAgent)) return Optional.empty();
+
+        boolean fullPackageRequired = StringUtils.hasText(release.getMinAppVersion())
+                && current.compareTo(ReleaseVersion.parse(release.getMinAppVersion())) < 0;
+        ImAppReleaseAssetPo asset = selectClientAsset(
+                release.getId(), platform, arch, packageType, variant).orElse(null);
+        if (asset == null || !StringUtils.hasText(asset.getDownloadUrl())) return Optional.empty();
+
+        return Optional.of(new AppReleaseVo.ReleaseCheck(
+                appCode,
+                normalizedChannel,
+                currentVersion,
+                localBuild,
+                release.getVersion(),
+                remoteBuild,
+                Boolean.TRUE.equals(release.getForceUpdate()),
+                fullPackageRequired,
+                release.getMinOsVersion(),
+                release.getMinAppVersion(),
+                release.getReleaseNotes(),
+                rfc3339(release.getPublishTime()),
+                toGenericAsset(asset)));
+    }
+
     @Transactional(transactionManager = "imTransactionManager")
     public Optional<AppReleaseVo.TauriUpdate> tauriUpdate(String appCode, String channel, String target, String arch,
                                                          String currentVersion, String clientIp, String userAgent) {
+        return tauriUpdate(appCode, channel, target, arch, currentVersion, null, clientIp, userAgent);
+    }
+
+    public Optional<AppReleaseVo.TauriUpdate> tauriUpdate(String appCode, String channel, String target, String arch,
+                                                         String currentVersion, String deviceId,
+                                                         String clientIp, String userAgent) {
         Optional<ImAppReleasePo> releaseOpt = findLatestRelease(appCode, channel);
         if (releaseOpt.isEmpty()) {
             return Optional.empty();
         }
         ImAppReleasePo release = releaseOpt.get();
-        if (!Boolean.TRUE.equals(release.getAllowDowngrade()) && compareVersion(release.getVersion(), currentVersion) <= 0) {
+        if (ReleaseVersion.parse(release.getVersion()).compareTo(ReleaseVersion.parse(currentVersion)) <= 0) {
             return Optional.empty();
         }
-        if (!inRollout(release, clientIp, userAgent)) {
+        if (!inRollout(release, deviceId, clientIp, userAgent)) {
             return Optional.empty();
         }
         ImAppReleaseAssetPo asset = selectAsset(release.getId(), target, arch).orElse(null);
         if (asset == null || !StringUtils.hasText(asset.getDownloadUrl()) || !StringUtils.hasText(asset.getSignature())) {
             return Optional.empty();
         }
-        recordDownload(release, asset, currentVersion, channel, clientIp, userAgent);
         return Optional.of(new AppReleaseVo.TauriUpdate(
                 release.getVersion(),
                 rfc3339(release.getPublishTime()),
@@ -396,6 +451,10 @@ public class AppReleaseService {
     }
 
     private Optional<ImAppReleasePo> findLatestRelease(String appCode, String channel) {
+        String normalizedChannel = StringUtils.hasText(channel) ? normalize(channel) : "stable";
+        if (!CHANNELS.contains(normalizedChannel)) {
+            throw new IllegalArgumentException("发布渠道不支持");
+        }
         ImAppPo app = appMapper.selectOne(new QueryWrapper<ImAppPo>()
                 .eq("deleted", false)
                 .eq("status", STATUS_ENABLED)
@@ -408,12 +467,15 @@ public class AppReleaseService {
         List<ImAppReleasePo> releases = releaseMapper.selectList(new QueryWrapper<ImAppReleasePo>()
                 .eq("deleted", false)
                 .eq("app_id", app.getId())
-                .eq("channel", StringUtils.hasText(channel) ? channel : "stable")
+                .eq("channel", normalizedChannel)
                 .eq("release_status", RELEASE_PUBLISHED)
                 .ne("draft", true)
                 .le("publish_time", now)
                 .and(w -> w.isNull("expire_time").or().gt("expire_time", now)));
-        return releases.stream().max(Comparator
+        return releases.stream()
+                // stable 渠道不接受被误标为正式渠道的预发布记录，避免污染正式用户。
+                .filter(release -> !"stable".equals(normalizedChannel) || !Boolean.TRUE.equals(release.getPrerelease()))
+                .max(Comparator
                 .comparing(ImAppReleasePo::getVersion, AppReleaseService::compareVersion)
                 .thenComparing(po -> po.getBuildNumber() == null ? 0 : po.getBuildNumber()));
     }
@@ -434,6 +496,48 @@ public class AppReleaseService {
                 .filter(asset -> normalizedTarget.equals(asset.getTarget())
                         || (normalizedTarget.equals(asset.getPlatform()) && normalizedArch.equals(asset.getArch())))
                 .findFirst();
+    }
+
+    private Optional<ImAppReleaseAssetPo> selectClientAsset(Long releaseId, String platform, String arch,
+                                                           String packageType, String variant) {
+        String normalizedPlatform = normalizeRequired(platform, "客户端平台");
+        if (!PLATFORMS.contains(normalizedPlatform)) {
+            throw new IllegalArgumentException("客户端平台不支持");
+        }
+        String normalizedArch = normalize(arch);
+        String normalizedPackage = normalize(packageType);
+        String normalizedVariant = normalize(variant);
+        return enabledAssets(releaseId).stream()
+                // 通用客户端只能消费可直接安装/跳转的资产；manifest、签名、符号表及
+                // Tauri updater 由各自专用链路处理，不能误选成移动端安装包。
+                .filter(asset -> !StringUtils.hasText(asset.getAssetKind())
+                        || Set.of("installer", "mobile_package", "other").contains(normalize(asset.getAssetKind())))
+                .filter(asset -> normalizedPlatform.equals(normalize(asset.getPlatform()))
+                        || "generic".equals(normalize(asset.getPlatform())))
+                .filter(asset -> !StringUtils.hasText(normalizedArch)
+                        || normalizedArch.equals(normalize(asset.getArch()))
+                        || Set.of("universal", "noarch").contains(normalize(asset.getArch())))
+                .filter(asset -> !StringUtils.hasText(normalizedPackage)
+                        || normalizedPackage.equals(normalize(asset.getPackageType())))
+                .filter(asset -> !StringUtils.hasText(normalizedVariant)
+                        || normalizedVariant.equals(normalize(asset.getVariant())))
+                .max(Comparator.comparingInt(asset -> assetMatchScore(
+                        asset, normalizedPlatform, normalizedArch, normalizedVariant)));
+    }
+
+    private int assetMatchScore(ImAppReleaseAssetPo asset, String platform, String arch, String variant) {
+        int score = platform.equals(normalize(asset.getPlatform())) ? 100 : 0;
+        if (StringUtils.hasText(arch) && arch.equals(normalize(asset.getArch()))) score += 20;
+        if (StringUtils.hasText(variant) && variant.equals(normalize(asset.getVariant()))) score += 10;
+        return score;
+    }
+
+    private AppReleaseVo.GenericAsset toGenericAsset(ImAppReleaseAssetPo asset) {
+        return new AppReleaseVo.GenericAsset(
+                asset.getId(), asset.getFileName(), asset.getPlatform(), asset.getArch(), asset.getTarget(),
+                asset.getAssetKind(), asset.getDistributionType(), asset.getVariant(), asset.getPackageType(),
+                asset.getContentType(), asset.getFileSize(), asset.getChecksumType(), asset.getChecksum(),
+                asset.getDownloadUrl(), asset.getMetadata());
     }
 
     private void validateAssetOwner(Long appId, Long releaseId) {
@@ -634,7 +738,11 @@ public class AppReleaseService {
         if (!StringUtils.hasText(value)) {
             throw new IllegalArgumentException("版本号不能为空");
         }
-        return value.trim();
+        String normalized = value.trim();
+        // v/V 只属于展示 Tag，不写入版本字段；Tauri 与移动端均消费纯 SemVer。
+        return normalized.startsWith("v") || normalized.startsWith("V")
+                ? normalized.substring(1)
+                : normalized;
     }
 
     private String rfc3339(LocalDateTime time) {
@@ -642,16 +750,25 @@ public class AppReleaseService {
         return value.atOffset(ZoneOffset.UTC).format(RFC3339);
     }
 
-    private boolean inRollout(ImAppReleasePo release, String clientIp, String userAgent) {
+    private boolean inRollout(ImAppReleasePo release, String deviceId, String clientIp, String userAgent) {
         int percent = release.getRolloutPercent() == null ? 100 : release.getRolloutPercent();
-        if (percent >= 100 || Boolean.TRUE.equals(release.getForceUpdate())) {
+        if (percent >= 100) {
             return true;
         }
         if (percent <= 0) {
             return false;
         }
-        int bucket = Math.abs((String.valueOf(clientIp) + "|" + String.valueOf(userAgent)).hashCode()) % 100;
-        return bucket < percent;
+        String identity = StringUtils.hasText(deviceId)
+                ? deviceId.trim()
+                : String.valueOf(clientIp) + "|" + String.valueOf(userAgent);
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest((release.getId() + "|" + identity).getBytes(StandardCharsets.UTF_8));
+            int bucket = ((digest[0] & 0xff) << 8 | (digest[1] & 0xff)) % 100;
+            return bucket < percent;
+        } catch (Exception e) {
+            throw new IllegalStateException("计算发布灰度桶失败", e);
+        }
     }
 
     private void recordDownload(ImAppReleasePo release, ImAppReleaseAssetPo asset, String currentVersion,
@@ -674,31 +791,6 @@ public class AppReleaseService {
     }
 
     private static int compareVersion(String left, String right) {
-        String[] l = normalizeVersion(left).split("\\.");
-        String[] r = normalizeVersion(right).split("\\.");
-        int len = Math.max(l.length, r.length);
-        for (int i = 0; i < len; i++) {
-            int lv = i < l.length ? parsePart(l[i]) : 0;
-            int rv = i < r.length ? parsePart(r[i]) : 0;
-            if (lv != rv) {
-                return Integer.compare(lv, rv);
-            }
-        }
-        return 0;
-    }
-
-    private static String normalizeVersion(String value) {
-        if (!StringUtils.hasText(value)) {
-            return "0.0.0";
-        }
-        return value.trim().replaceFirst("^[vV]", "").split("[-+]")[0];
-    }
-
-    private static int parsePart(String value) {
-        try {
-            return Integer.parseInt(value.replaceAll("[^0-9]", ""));
-        } catch (Exception e) {
-            return 0;
-        }
+        return ReleaseVersion.parse(left).compareTo(ReleaseVersion.parse(right));
     }
 }

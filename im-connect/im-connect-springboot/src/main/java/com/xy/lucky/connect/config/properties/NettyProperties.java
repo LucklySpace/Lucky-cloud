@@ -84,8 +84,14 @@ public class NettyProperties {
     /** Netty 自适应读缓冲的初始值。 */
     private int receiveAllocatorInitialBytes = 1024;
 
-    /** Netty 自适应读缓冲上限。 */
-    private int receiveAllocatorMaxBytes = 64 * 1024;
+    /**
+     * Netty 自适应读缓冲上限。
+     *
+     * <p>自适应分配器会按实际读到的字节数上下调整每连接的读缓冲，并在**上限附近保持一段时间**。
+     * IM 报文以百字节量级为主，64KB 上限意味着偶发大包会把该连接的读缓冲长期抬到 64KB；
+     * 百万连接尺度下这是数十 GB 的差别，十亿尺度下不可接受。16KB 仍留有 IM 报文数十倍的余量。</p>
+     */
+    private int receiveAllocatorMaxBytes = 16 * 1024;
 
     /**
      * 是否启用多设备登录
@@ -161,14 +167,24 @@ public class NettyProperties {
     private int soBacklog = 8192;
 
     /**
-     * 每连接接收缓冲区大小。IM 长连接多数为空闲/小包，默认保持 16KB，避免空闲连接直接内存膨胀。
+     * 每连接内核接收缓冲区大小（SO_RCVBUF）。<b>0 = 不设置，交给内核自动调优（默认，推荐）</b>。
+     *
+     * <p>显式设置 SO_RCVBUF 会<b>关闭该 socket 的内核自动调优</b>（{@code tcp_moderate_rcvbuf}），
+     * 缓冲区被钉死在给定值上，不再随实际流量伸缩。IM 连接绝大多数时间空闲且只收小包，
+     * 固定 16KB 在百万连接下就是 16GB 内核内存的上界，十亿级更无从谈起。
+     *
+     * <p>置 0 后内核从 {@code net.ipv4.tcp_rmem} 的最小值起步（通常 4KB），按需增长、空闲回落——
+     * 对"海量空闲连接 + 偶发小包"这一 IM 典型负载，自动调优严格优于任何固定值。
+     * 仅在确有大吞吐单连接场景（如文件直传）时才考虑设固定值。
      */
-    private int receiveBufferBytes = 16 * 1024;
+    private int receiveBufferBytes = 0;
 
     /**
-     * WebSocket HTTP 握手阶段聚合上限。
+     * WebSocket HTTP 握手阶段聚合上限。握手请求实际只有 1KB 量级（请求行 + 头部 + Cookie），
+     * 128KB 既无必要，又给了「大量连接各发一个超大握手体」的内存耗尽攻击可乘之机。
+     * 该 handler 在握手完成后即被剪除，不影响正常报文尺寸。
      */
-    private int httpAggregatorMaxContentLength = 128 * 1024;
+    private int httpAggregatorMaxContentLength = 16 * 1024;
 
     /**
      * 单连接上行业务消息的速率上限（令牌桶补充速率，条/秒）。0 或负数表示不限制（默认）。

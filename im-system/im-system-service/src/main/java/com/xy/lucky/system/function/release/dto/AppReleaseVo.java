@@ -113,6 +113,7 @@ public final class AppReleaseVo {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Schema(description = "通用发布资产")
     public record GenericAsset(
+            @Schema(description = "资产ID") Long id,
             @Schema(description = "文件名") String name,
             @Schema(description = "平台") String platform,
             @Schema(description = "架构") String arch,
@@ -127,6 +128,26 @@ public final class AppReleaseVo {
             @Schema(description = "校验值") String checksum,
             @Schema(description = "下载地址") String downloadUrl,
             @Schema(description = "扩展元数据 JSON") String metadata
+    ) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "客户端更新检查结果")
+    public record ReleaseCheck(
+            @Schema(description = "应用编码") String appCode,
+            @Schema(description = "发布渠道") String channel,
+            @Schema(description = "客户端当前版本") String currentVersion,
+            @Schema(description = "客户端当前构建号") Integer currentBuildNumber,
+            @Schema(description = "最新版本") String version,
+            @Schema(description = "最新构建号") Integer buildNumber,
+            @Schema(description = "是否强制更新") Boolean forceUpdate,
+            @Schema(description = "是否必须使用全量包") Boolean fullPackageRequired,
+            @Schema(description = "最低操作系统版本") String minOsVersion,
+            @Schema(description = "最低可增量升级客户端版本") String minAppVersion,
+            @Schema(description = "更新说明") String notes,
+            @JsonProperty("published_at")
+            @Schema(description = "RFC3339 发布时间") String publishedAt,
+            @Schema(description = "与当前平台、架构和分发变体匹配的资产") GenericAsset asset
     ) {
     }
 

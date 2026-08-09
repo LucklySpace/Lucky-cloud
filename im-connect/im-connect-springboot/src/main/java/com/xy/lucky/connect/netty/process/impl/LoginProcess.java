@@ -24,6 +24,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
@@ -45,7 +46,7 @@ public class LoginProcess implements WebsocketProcess {
 
     // 「用户用过的设备槽」持久集合（供 im-message per-device 同步精确扇出）。长期保留、每次登录刷新。
     private static final String KNOWN_SLOTS_PREFIX = "im:sync:slots:";
-    private static final java.time.Duration KNOWN_SLOTS_TTL = java.time.Duration.ofDays(30);
+    private static final Duration KNOWN_SLOTS_TTL = Duration.ofDays(30);
 
     @Value("${brokerId}")
     private String brokerId;

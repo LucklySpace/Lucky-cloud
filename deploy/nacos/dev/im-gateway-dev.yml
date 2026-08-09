@@ -118,6 +118,7 @@ lucky:
         enabled: true
         ignore:
           - '/auth/**'
+          - '/system/api/*/releases/**'
           - '/im/**'
           - '/live/**'
           - '/actuator/**'

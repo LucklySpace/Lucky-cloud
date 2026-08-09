@@ -6,6 +6,7 @@ import io.netty.channel.AdaptiveRecvByteBufAllocator;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
+import io.netty.channel.ChannelOption;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.RecvByteBufAllocator;
 import jakarta.annotation.PreDestroy;
@@ -75,6 +76,23 @@ public abstract class AbstractRemoteServer {
         int max = Math.max(1024, maxBytes);
         int initial = Math.min(max, Math.max(256, initialBytes));
         return new AdaptiveRecvByteBufAllocator(256, initial, max);
+    }
+
+    /**
+     * 仅在显式配置正值时才设置 SO_RCVBUF。
+     *
+     * <p>一旦设置该选项，内核就会关闭这条 socket 的接收缓冲自动调优（{@code tcp_moderate_rcvbuf}），
+     * 缓冲区被钉死在固定值上，无论连接是否空闲。对"海量空闲长连接 + 偶发小包"的 IM 负载，
+     * 自动调优（从 {@code tcp_rmem} 最小值起步、按需增长、空闲回落）在内存上严格更优；
+     * 百万连接尺度上固定 16KB 与自动调优的差距是 GB 量级，十亿尺度上是 TB 量级。</p>
+     *
+     * @param bytes 配置值；{@code <= 0} 表示交给内核自动调优
+     */
+    protected final void applyFixedReceiveBufferIfConfigured(ServerBootstrap bootstrap, int bytes) {
+        if (bytes > 0) {
+            bootstrap.childOption(ChannelOption.SO_RCVBUF, bytes);
+            log.info("{} 已固定 SO_RCVBUF={} 字节（已关闭内核接收缓冲自动调优）", serverName, bytes);
+        }
     }
 
     @PreDestroy

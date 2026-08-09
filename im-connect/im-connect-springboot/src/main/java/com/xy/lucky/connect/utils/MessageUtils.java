@@ -1,6 +1,7 @@
 package com.xy.lucky.connect.utils;
 
 import com.xy.lucky.connect.channel.UserChannelMap;
+import com.xy.lucky.connect.message.EncodedDownlink;
 import com.xy.lucky.core.enums.IMDeviceType;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.channel.Channel;
@@ -31,6 +32,9 @@ public class MessageUtils {
                     typeName, wrap.getRequestId());
             return;
         }
+        // 编码一次、字节共享：所有目标通道共用同一个载体，协议编解码器首次写出时编码并缓存，
+        // 其余通道零拷贝复用（见 EncodedDownlink 的线程模型说明）。
+        EncodedDownlink shared = new EncodedDownlink(wrap);
         for (String userId : ids) {
             Collection<Channel> channels = resolver.apply(userId);
             if (channels.isEmpty()) {
@@ -39,7 +43,7 @@ public class MessageUtils {
                 continue;
             }
             for (Channel channel : channels) {
-                if (!pushIfWritable(channel, wrap)) {
+                if (!pushIfWritable(channel, shared)) {
                     log.warn("下行扇出跳过: event=connect.downlink action=fanout status=skipped type={} requestId={} userId={} channelId={} reason=channel_not_writable",
                             typeName, wrap.getRequestId(), userId,
                             channel != null ? channel.id().asShortText() : null);
@@ -67,9 +71,10 @@ public class MessageUtils {
      * 避免出站缓冲无上限堆积导致 OOM。被跳过的消息已在 im-message 侧持久化，客户端重连后按
      * sequence 补齐，故跳过是安全的降级。使用 voidPromise 省去 promise 分配（fire-and-forget）。
      *
+     * @param msg 下行消息：{@link EncodedDownlink}（扇出共享编码）或 {@link IMessageWrap}（单发）
      * @return true 已提交写；false 因不活跃或不可写而跳过
      */
-    public static boolean pushIfWritable(Channel channel, IMessageWrap<?> msg) {
+    public static boolean pushIfWritable(Channel channel, Object msg) {
         if (channel == null || !channel.isActive() || !channel.isWritable()) {
             return false;
         }
@@ -85,7 +90,8 @@ public class MessageUtils {
         if (ctx == null || msg == null || !ctx.channel().isOpen()) {
             return false;
         }
-        ctx.channel().writeAndFlush(msg);
+        // fire-and-forget：调用方从不消费写结果，voidPromise 省去每次写的 promise 分配
+        ctx.channel().writeAndFlush(msg, ctx.channel().voidPromise());
         return true;
     }
 

@@ -37,7 +37,11 @@
               <el-select v-model="releaseQuery.channel" size="small" class="small-select" @change="loadReleases">
                 <el-option label="stable" value="stable" />
                 <el-option label="beta" value="beta" />
+                <el-option label="alpha" value="alpha" />
                 <el-option label="canary" value="canary" />
+                <el-option label="nightly" value="nightly" />
+                <el-option label="internal" value="internal" />
+                <el-option label="store" value="store" />
               </el-select>
               <el-button :disabled="!selectedApp" size="small" type="primary" :icon="Plus" @click="openReleaseDialog()">
                 {{ t('im.release.addVersion') }}
@@ -128,10 +132,9 @@
           <el-select v-model="appDialog.form.appType">
             <el-option label="desktop" value="desktop" />
             <el-option label="mobile" value="mobile" />
-            <el-option label="flutter" value="flutter" />
-            <el-option label="ios" value="ios" />
-            <el-option label="android" value="android" />
             <el-option label="web" value="web" />
+            <el-option label="server" value="server" />
+            <el-option label="cli" value="cli" />
           </el-select>
         </el-form-item>
         <el-form-item :label="t('im.release.bundleId')"><el-input v-model="appDialog.form.bundleId" /></el-form-item>
@@ -152,10 +155,16 @@
           <el-select v-model="releaseDialog.form.channel">
             <el-option label="stable" value="stable" />
             <el-option label="beta" value="beta" />
+            <el-option label="alpha" value="alpha" />
             <el-option label="canary" value="canary" />
+            <el-option label="nightly" value="nightly" />
+            <el-option label="internal" value="internal" />
+            <el-option label="store" value="store" />
           </el-select>
         </el-form-item>
         <el-form-item :label="t('im.release.rollout')"><el-slider v-model="releaseDialog.form.rolloutPercent" :min="0" :max="100" /></el-form-item>
+        <el-form-item :label="t('im.release.minOsVersion')"><el-input v-model="releaseDialog.form.minOsVersion" placeholder="Windows 10 / Android 8.0 / iOS 15" /></el-form-item>
+        <el-form-item :label="t('im.release.minAppVersion')"><el-input v-model="releaseDialog.form.minAppVersion" placeholder="1.0.0" /></el-form-item>
         <el-form-item :label="t('im.release.force')"><el-switch v-model="releaseDialog.form.forceUpdate" /></el-form-item>
         <el-form-item :label="t('im.release.allowDowngrade')"><el-switch v-model="releaseDialog.form.allowDowngrade" /></el-form-item>
         <el-form-item :label="t('im.release.draftFlag')"><el-switch v-model="releaseDialog.form.draft" /></el-form-item>
@@ -175,6 +184,7 @@
             <el-option label="generic" value="generic" />
             <el-option label="windows" value="windows" />
             <el-option label="macos" value="macos" />
+            <el-option label="darwin" value="darwin" />
             <el-option label="linux" value="linux" />
             <el-option label="android" value="android" />
             <el-option label="ios" value="ios" />
@@ -189,7 +199,7 @@
             <el-option label="aarch64" value="aarch64" />
             <el-option label="arm64" value="arm64" />
             <el-option label="armeabi-v7a" value="armeabi-v7a" />
-            <el-option label="i686" value="i686" />
+            <el-option label="x86" value="x86" />
             <el-option label="armv7" value="armv7" />
           </el-select>
         </el-form-item>
@@ -202,6 +212,9 @@
             <el-option label="desktop" value="desktop" />
             <el-option label="android" value="android" />
             <el-option label="ios" value="ios" />
+            <el-option label="store" value="store" />
+            <el-option label="enterprise" value="enterprise" />
+            <el-option label="internal" value="internal" />
           </el-select>
         </el-form-item>
         <el-form-item :label="t('im.release.assetKind')">
@@ -209,8 +222,10 @@
             <el-option label="installer" value="installer" />
             <el-option label="mobile_package" value="mobile_package" />
             <el-option label="manifest" value="manifest" />
+            <el-option label="updater" value="updater" />
             <el-option label="symbol" value="symbol" />
             <el-option label="source" value="source" />
+            <el-option label="signature" value="signature" />
             <el-option label="other" value="other" />
           </el-select>
         </el-form-item>

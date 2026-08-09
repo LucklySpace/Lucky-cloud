@@ -1,7 +1,5 @@
 package com.xy.lucky.business.config;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -11,18 +9,23 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 /**
- * im-business 运行时系统参数读取器。
- * 数据由 im-system 发布到 Redis；本地短缓存用于削峰，Redis 异常时使用调用方默认值，避免影响主链路。
+ * im-business 运行时配置读取器（业务库 im_config）。
+ *
+ * <p>如群人数上限 {@code im.group.max-members} 等运行时开关，已统一到业务库 {@code im_config}，由
+ * im-system 发布到 Redis 快照 {@code im:config:all}（Hash，field=config_key、value=config_value 裸串）。
+ * 本类只读快照、不直连库；本地短缓存削峰，Redis 异常时回退调用方默认值，避免影响主链路。
+ *
+ * <p>注意：{@code im:config:all} 的 value 是<b>裸串</b>（如 {@code "500"}），与管理库 {@code sys_config}
+ * 的 {@code im:system:config:all}（行包装 JSON）不同，此处直接按 number 解析。
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class SystemRuntimeConfigReader {
-    public static final String CONFIG_HASH = "im:system:config:all";
+    public static final String CONFIG_HASH = "im:config:all";
     private static final Duration LOCAL_TTL = Duration.ofSeconds(5);
 
     private final StringRedisTemplate stringRedisTemplate;
-    private final ObjectMapper objectMapper;
     private final Map<String, CacheItem> localCache = new ConcurrentHashMap<>();
 
     public int getInt(String key, int defaultValue) {
@@ -46,23 +49,17 @@ public class SystemRuntimeConfigReader {
         }
         try {
             Object payload = stringRedisTemplate.opsForHash().get(CONFIG_HASH, key);
-            String value = parseValue(payload == null ? null : String.valueOf(payload));
+            String value = payload == null ? null : String.valueOf(payload);
+            if (value != null && value.isBlank()) {
+                value = null;
+            }
             localCache.put(key, new CacheItem(value, now + LOCAL_TTL.toMillis()));
             return value;
         } catch (Exception e) {
-            log.warn("读取系统运行参数失败，使用默认值: key={}", key, e);
+            log.warn("读取 IM 运行时配置失败，使用默认值: key={}", key, e);
             localCache.put(key, new CacheItem(null, now + LOCAL_TTL.toMillis()));
             return null;
         }
-    }
-
-    private String parseValue(String payload) throws Exception {
-        if (payload == null || payload.isBlank()) {
-            return null;
-        }
-        JsonNode root = objectMapper.readTree(payload);
-        JsonNode value = root.get("value");
-        return value == null || value.isNull() ? null : value.asText();
     }
 
     private record CacheItem(String value, long expiresAt) {

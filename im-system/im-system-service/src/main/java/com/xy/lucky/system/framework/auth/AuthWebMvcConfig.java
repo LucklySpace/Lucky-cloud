@@ -39,7 +39,8 @@ public class AuthWebMvcConfig implements WebMvcConfigurer {
                         "/swagger-ui.html",
                         "/auth/api/v1/auth/login",
                         "/system/auth/api/v1/auth/login",
-                        "/api/*/system/client-config"
+                        "/api/*/system/client-config",
+                        "/api/*/releases/**"
                 );
     }
 

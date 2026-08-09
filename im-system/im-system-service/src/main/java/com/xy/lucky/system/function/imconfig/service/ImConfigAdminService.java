@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xy.lucky.general.exception.BusinessException;
 import com.xy.lucky.general.response.domain.ResultCode;
+import com.xy.lucky.system.function.imconfig.domain.ConfigScope;
 import com.xy.lucky.system.function.imconfig.domain.ImConfigPo;
 import com.xy.lucky.system.function.imconfig.dto.ImConfigRequest;
 import com.xy.lucky.system.function.imconfig.dto.ImConfigVo;
@@ -53,6 +54,9 @@ public class ImConfigAdminService {
         if (StringUtils.hasText(request.configName())) {
             row.setConfigName(request.configName());
         }
+        if (StringUtils.hasText(request.scope())) {
+            row.setScope(validateScope(request.scope()));
+        }
         if (request.enabled() != null) {
             row.setEnabled(request.enabled());
         }
@@ -77,8 +81,18 @@ public class ImConfigAdminService {
         }
     }
 
+    /** 可见范围强校验:非法值在管理端即被拒(而非静默回退 SERVER),避免误标后排查困难。 */
+    private String validateScope(String scope) {
+        String normalized = scope.trim().toUpperCase();
+        try {
+            return ConfigScope.valueOf(normalized).name();
+        } catch (IllegalArgumentException e) {
+            throw new BusinessException(ResultCode.PARAM_ERROR, "可见范围只能是 SERVER/CLIENT/BOTH: " + scope);
+        }
+    }
+
     private ImConfigVo toVo(ImConfigPo po) {
         return new ImConfigVo(po.getId(), po.getConfigKey(), po.getConfigName(), po.getConfigValue(),
-                po.getValueType(), po.getEnabled(), po.getDescription(), po.getUpdateTime());
+                po.getValueType(), po.getScope(), po.getEnabled(), po.getDescription(), po.getUpdateTime());
     }
 }

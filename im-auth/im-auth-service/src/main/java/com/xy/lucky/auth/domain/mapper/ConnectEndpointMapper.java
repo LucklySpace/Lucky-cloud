@@ -17,7 +17,7 @@ public interface ConnectEndpointMapper {
             @Mapping(target = "priority", source = "metadata", qualifiedByName = "metadataPriority"),
             @Mapping(target = "wsPath", source = "metadata", qualifiedByName = "metadataWsPath"),
             @Mapping(target = "protocols", source = "metadata", qualifiedByName = "metadataProtocols"),
-            @Mapping(target = "endpoint", expression = "java(instance.getHost() + \":\" + instance.getPort())"),
+            @Mapping(target = "endpoint", source = "metadata", qualifiedByName = "metadataPublicWsEndpoint"),
             @Mapping(target = "createdAt", expression = "java(System.currentTimeMillis() / 1000L)")
     })
     ConnectEndpointVo toConnectEndpointVo(ServiceInstance instance);

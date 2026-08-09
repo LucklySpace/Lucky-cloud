@@ -14,6 +14,7 @@ public record ImConfigVo(
         @Schema(description = "配置名称") String configName,
         @Schema(description = "配置值") String configValue,
         @Schema(description = "值类型", example = "json") String valueType,
+        @Schema(description = "可见范围", example = "SERVER") String scope,
         @Schema(description = "是否启用") Boolean enabled,
         @Schema(description = "配置说明") String description,
         @Schema(description = "更新时间") LocalDateTime updateTime

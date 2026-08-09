@@ -1,0 +1,40 @@
+[package]
+name = "im-connect-rust"
+version = "0.1.0"
+edition = "2021"
+description = "im-connect Rust 服务端——完全复刻 springboot 版（WS 接入 + 心跳时间轮 + Redis 路由 + Kafka + Nacos）"
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "time", "io-util", "macros", "sync", "signal"] }
+redis = { version = "0.27", features = ["tokio-comp", "connection-manager"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+hmac = "0.12"
+base64 = "0.22"
+log = "0.4"
+env_logger = "0.11"
+rand = "0.8"
+rskafka = "0.6.0"
+reqwest = { version = "0.13", features = ["json"] }
+anyhow = "1"
+async-trait = "0.1"
+chrono = "0.4"
+# 本地 userId→连接映射：对标 springboot UserChannelMap 的 ConcurrentHashMap（分段锁、per-key 原子）。
+dashmap = "6"
+# 下行扇出零拷贝：一条消息 proto 编码一次为 Bytes，克隆（Arc 计数）分发到 N 个目标连接。
+bytes = "1"
+# Kafka 下行消费用 StreamConsumer（rskafka 的 Stream）。
+futures = "0.3"
+# 全局分配器换 mimalloc：高连接场景下每连接有多次小额分配（buf/Session/task/channel），
+# 系统/glibc malloc 的 size-class 舍入 + 多线程 arena 会显著抬高常驻内存；mimalloc 的
+# 分段小对象堆打包更紧、per-thread 更省，是高并发 Rust 服务降 RSS 的主流选择（Linux glibc 上收益尤大）。
+mimalloc = { version = "0.1", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+# 刻意用默认的 panic = "unwind"：服务端承载数十万连接，单个连接 task 的 panic 应被 tokio
+# 隔离在该 task 内（不影响其余连接），而非 abort 整个进程。abort 会让一次意外 panic 拖垮全节点。

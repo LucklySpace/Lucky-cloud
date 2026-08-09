@@ -324,6 +324,8 @@ export default {
       force: 'Force',
       allowDowngrade: 'Allow Downgrade',
       rollout: 'Rollout',
+      minOsVersion: 'Minimum OS Version',
+      minAppVersion: 'Minimum Upgradable Version',
       publishTime: 'Publish Time',
       expireTime: 'Expire Time',
       notes: 'Notes',

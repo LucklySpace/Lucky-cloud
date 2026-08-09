@@ -55,6 +55,12 @@ spring:
         metadata:
           # 灰度/金丝雀泳道标记，供网关按实例元数据筛选；默认空=稳定版
           gray-version: ${LUCKY_GRAY_VERSION:}
+          # 生产按 broker 注入，例如 wss://ws-sg-01.luckyweb.net/im。
+          brokerId: ${brokerId:${IM_CONNECT_BROKER_ID:}}
+          region: ${IM_CONNECT_REGION:local}
+          publicWsEndpoint: ${IM_CONNECT_PUBLIC_WS_ENDPOINT:}
+          wsPath: ${IM_CONNECT_WS_PATH:/im}
+          protocols: '${IM_CONNECT_PROTOCOLS:["proto","json"]}'
       config: # 配置中心
         enabled: true
         import-check:

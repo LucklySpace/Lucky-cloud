@@ -123,15 +123,10 @@ public class MessageServiceImpl implements MessageService {
         ImSessionPo session = resolveOrCreateSingleSession(fromUserId, toUserId);
 
         ensureClientRequestId(singleMessageDto);
-        ImPrivateMessagePo existingByRequest = messageDataRepository.findPrivateMessageBySenderRequest(
-                fromUserId, singleMessageDto.getMessageTempId());
-        if (existingByRequest != null) {
-            fillSingleMessageFromExisting(singleMessageDto, existingByRequest);
-            log.info("命中单聊发送幂等: event=message.send action=idempotent scene=single status=hit fromId={} requestId={} messageId={} sessionId={}",
-                    fromUserId, singleMessageDto.getMessageTempId(), existingByRequest.getMessageId(), existingByRequest.getSessionId());
-            return new SingleMessageSendVo(singleMessageDto);
-        }
-
+        // 热路径不做幂等预查：createXxxIgnoreDuplicateRequest 本身即原子去重
+        // （archive 开=INSERT..ON CONFLICT；archive 关=Redis SET NX），下面「插入失败→回读」的
+        // 兜底分支已完整覆盖重复请求。预查在正常首发路径上纯属多花 1 次往返；代价仅是重复请求会
+        // 先分配 messageId/sequence 再被去重（浪费一个 ID + 一个序号空洞，均属已声明可接受）。
         prepareMessage(singleMessageDto);
         ImPrivateMessagePo messagePo = messageMapper.toImPrivateMessagePo(singleMessageDto);
         messagePo.setMessageId(parseRequiredLong(singleMessageDto.getMessageId(), "messageId"));
@@ -184,14 +179,7 @@ public class MessageServiceImpl implements MessageService {
         }
 
         ensureClientRequestId(groupMessageDto);
-        ImGroupMessagePo existingMessage = messageDataRepository.findGroupMessageBySenderRequest(
-                fromUserId, groupMessageDto.getMessageTempId());
-        if (existingMessage != null) {
-            fillGroupMessageFromExisting(groupMessageDto, existingMessage);
-            log.info("命中群聊发送幂等: event=message.send action=idempotent scene=group status=hit fromId={} requestId={} messageId={} sessionId={}",
-                    fromUserId, groupMessageDto.getMessageTempId(), existingMessage.getMessageId(), existingMessage.getSessionId());
-            return new GroupMessageSendVo(groupMessageDto);
-        }
+        // 同单聊：删除热路径幂等预查，去重由下方 createGroupMessageIgnoreDuplicateRequest 原子完成 + 失败回读兜底。
         prepareMessage(groupMessageDto);
         ImGroupMessagePo messagePo = messageMapper.toImGroupPo(groupMessageDto);
         messagePo.setMessageId(parseRequiredLong(groupMessageDto.getMessageId(), "messageId"));

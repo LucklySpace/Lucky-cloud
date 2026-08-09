@@ -27,6 +27,15 @@ class ConnectEndpointDirectorTest {
         return new DefaultServiceInstance(brokerId + ":" + port, "im-connect", host, port, false, md);
     }
 
+    private static ServiceInstance broker(String brokerId, String region, int connections, int capacity) {
+        Map<String, String> md = new HashMap<>();
+        md.put("brokerId", brokerId);
+        md.put("region", region);
+        md.put("connection_count", String.valueOf(connections));
+        md.put("maxConnections", String.valueOf(capacity));
+        return new DefaultServiceInstance(brokerId, "im-connect", brokerId + ".internal", 19000, false, md);
+    }
+
     private List<ServiceInstance> cluster() {
         return List.of(
                 broker("b1", "10.0.0.1", 19000, null),
@@ -100,5 +109,28 @@ class ConnectEndpointDirectorTest {
     void anonymousStillGetsEndpoints() {
         assertThat(director.direct(cluster(), null, null)).hasSize(3);
         assertThat(director.direct(List.of(), "10001", null)).isEmpty();
+    }
+
+    @Test
+    void preferredRegionComesBeforeDisasterRecoveryRegions() {
+        List<ServiceInstance> result = director.direct(List.of(
+                broker("sg-1", "ap-sg", 10, 100),
+                broker("jp-1", "ap-jp", 10, 100),
+                broker("sg-2", "ap-sg", 10, 100)), "10001", null, "ap-sg");
+
+        assertThat(result.get(0).getMetadata().get("region")).isEqualTo("ap-sg");
+        assertThat(result.get(1).getMetadata().get("region")).isEqualTo("ap-sg");
+        assertThat(result.get(2).getMetadata().get("region")).isEqualTo("ap-jp");
+    }
+
+    @Test
+    void saturatedBrokerIsExcludedButAllSaturatedStillFailOpen() {
+        ServiceInstance saturated = broker("sg-full", "ap-sg", 90, 100);
+        ServiceInstance available = broker("sg-ok", "ap-sg", 89, 100);
+        assertThat(director.direct(List.of(saturated, available), "10001", null, "ap-sg"))
+                .extracting(instance -> instance.getMetadata().get("brokerId"))
+                .containsExactly("sg-ok");
+
+        assertThat(director.direct(List.of(saturated), "10001", null, "ap-sg")).containsExactly(saturated);
     }
 }

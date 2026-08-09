@@ -13,11 +13,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-import java.util.HashMap;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
 /**
  * 「本人在线设备变化」实时通知：某端登录接入 / 断开后，告知<b>本人其余在线端</b>重拉设备列表。
@@ -44,6 +40,13 @@ public class DeviceChangeNotifier {
     private String connectDownlinkTopicPrefix;
 
     /**
+     * 设备变更广播总开关。注册/登出时的 Redis 查 broker + Kafka 发布在百万级连接下
+     * 是建连风暴期的 CPU/IO 大户；纯连接容量压测/纯在线 IM 场景可关闭。
+     */
+    @Value("${lucky.im.connect.device-change-notify-enabled:true}")
+    private boolean deviceChangeNotifyEnabled;
+
+    /**
      * 广播「设备列表变了」。
      *
      * <p>失败只记日志、绝不外抛：它是<b>锦上添花</b>的实时刷新——登录/断线清理是主流程，
@@ -53,6 +56,9 @@ public class DeviceChangeNotifier {
      * @param reason 变化原因（login / logout），仅用于日志与客户端调试，不参与路由
      */
     public void notifyDeviceChanged(String userId, String reason) {
+        if (!deviceChangeNotifyEnabled) {
+            return;
+        }
         if (!StringUtils.hasText(userId)) {
             return;
         }
@@ -69,7 +75,7 @@ public class DeviceChangeNotifier {
             // 通知被静默丢弃（发送方毫无感知）。与 im-message 发 MQ 的口径一致。
             String payload = JacksonUtil.toPlainJSONString(new IMessageWrap<>()
                     .setCode(IMessageType.BUSINESS_NOTIFICATION.getCode())
-                    .setIds(java.util.List.of(userId))
+                    .setIds(List.of(userId))
                     .setData(buildEvent(userId, reason)));
             for (String broker : brokers) {
                 messageBrokerPublisher.publish(resolveDownlinkDestination(broker), userId, payload);

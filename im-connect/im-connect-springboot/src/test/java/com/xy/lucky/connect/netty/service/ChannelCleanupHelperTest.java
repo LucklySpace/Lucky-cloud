@@ -2,7 +2,7 @@ package com.xy.lucky.connect.netty.service;
 
 import com.xy.lucky.connect.channel.UserChannelMap;
 import com.xy.lucky.connect.config.properties.NettyProperties;
-import com.xy.lucky.connect.redis.UserRouteLock;
+import com.xy.lucky.connect.redis.UserRouteStore;
 import com.xy.lucky.connect.utils.JacksonUtil;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMDeviceType;
@@ -14,8 +14,6 @@ import io.netty.util.AttributeKey;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Duration;
@@ -26,7 +24,9 @@ import java.util.concurrent.Executor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -47,31 +47,23 @@ class ChannelCleanupHelperTest {
 
     private ChannelCleanupHelper helper;
     private UserChannelMap userChannelMap;
-    private StringRedisTemplate redis;
-    private ValueOperations<String, String> valueOps;
+    private UserRouteStore routeStore;
 
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setUp() {
         helper = new ChannelCleanupHelper();
         userChannelMap = mock(UserChannelMap.class);
-        redis = mock(StringRedisTemplate.class);
-        valueOps = mock(ValueOperations.class);
-        when(redis.opsForValue()).thenReturn(valueOps);
+        // CAS 写入取代了「锁 + GET + PTTL + SET/DEL」；默认放行，冲突场景在专门用例里单独构造
+        routeStore = mock(UserRouteStore.class);
+        when(routeStore.compareAndSet(anyString(), anyString(), anyString(), anyLong())).thenReturn(true);
 
         NettyProperties props = new NettyProperties(); // heartBeatTime=30000, timeout=5000 → 兜底 TTL=35s
-        // 注册表锁：单测里直通执行被保护的 RMW（锁语义单独在 UserRouteLockTest 覆盖）
-        UserRouteLock routeLock = mock(UserRouteLock.class);
-        doAnswer(inv -> {
-            inv.getArgument(1, Runnable.class).run();
-            return null;
-        }).when(routeLock).runExclusive(anyString(), any());
 
         ReflectionTestUtils.setField(helper, "userChannelMap", userChannelMap);
-        ReflectionTestUtils.setField(helper, "stringRedisTemplate", redis);
+        ReflectionTestUtils.setField(helper, "userRouteStore", routeStore);
         ReflectionTestUtils.setField(helper, "nettyProperties", props);
         ReflectionTestUtils.setField(helper, "brokerId", BROKER);
-        ReflectionTestUtils.setField(helper, "userRouteLock", routeLock);
     }
 
     /** 构造带 userId / deviceType 标签的确定性连接。 */
@@ -101,12 +93,12 @@ class ChannelCleanupHelperTest {
     void 末个driver剔除后_整键删除() {
         when(userChannelMap.getChannelsByUser(USER)).thenReturn(List.of());
         when(userChannelMap.getChannel(eq(USER), any(IMDeviceType.class))).thenReturn(null);
-        when(valueOps.get(ROUTE_KEY)).thenReturn(registerJson("MOBILE"));
+        when(routeStore.get(ROUTE_KEY)).thenReturn(registerJson("MOBILE"));
 
         helper.cleanup(channel("android"), "test", false);
 
-        verify(redis).delete(ROUTE_KEY);
-        verify(valueOps, never()).set(any(), any(), any(Duration.class));
+        verify(routeStore).compareAndSet(eq(ROUTE_KEY), anyString(), eq(UserRouteStore.DELETE), anyLong());
+        verify(routeStore, never()).compareAndSet(anyString(), anyString(), argThat(v -> !UserRouteStore.DELETE.equals(v)), anyLong());
     }
 
     /**
@@ -123,14 +115,13 @@ class ChannelCleanupHelperTest {
         drivers.put("DESKTOP", new IMRegisterUser.Driver("req-d", "windows", "other-broker", "1"));
         String json = JacksonUtil.toJSONString(
                 new IMRegisterUser().setUserId(USER).setBrokerId(BROKER).setDrivers(drivers));
-        when(valueOps.get(ROUTE_KEY)).thenReturn(json);
-        when(redis.getExpire(ROUTE_KEY)).thenReturn(120L);
+        when(routeStore.get(ROUTE_KEY)).thenReturn(json);
 
         helper.cleanup(channel("android"), "test", false); // android → MOBILE
 
-        verify(redis, never()).delete(anyString());
+        verify(routeStore, never()).compareAndSet(anyString(), anyString(), eq(UserRouteStore.DELETE), anyLong());
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-        verify(valueOps).set(eq(ROUTE_KEY), body.capture(), any(Duration.class));
+        verify(routeStore).compareAndSet(eq(ROUTE_KEY), anyString(), body.capture(), anyLong());
         IMRegisterUser written = JacksonUtil.parseObject(body.getValue(), IMRegisterUser.class);
         assertThat(written.getDrivers()).doesNotContainKey("MOBILE");
         assertThat(written.getDrivers()).containsKey("DESKTOP"); // 他节点的端保住了
@@ -142,12 +133,12 @@ class ChannelCleanupHelperTest {
     void 断开端driver属于他节点_跳过清理() {
         when(userChannelMap.getChannelsByUser(USER)).thenReturn(List.of());
         when(userChannelMap.getChannel(eq(USER), any(IMDeviceType.class))).thenReturn(null);
-        when(valueOps.get(ROUTE_KEY)).thenReturn(registerJsonOnBroker("other-broker", "MOBILE"));
+        when(routeStore.get(ROUTE_KEY)).thenReturn(registerJsonOnBroker("other-broker", "MOBILE"));
 
         helper.cleanup(channel("android"), "test", false);
 
-        verify(redis, never()).delete(anyString());
-        verify(valueOps, never()).set(any(), any(), any(Duration.class));
+        verify(routeStore, never()).compareAndSet(anyString(), anyString(), eq(UserRouteStore.DELETE), anyLong());
+        verify(routeStore, never()).compareAndSet(anyString(), anyString(), argThat(v -> !UserRouteStore.DELETE.equals(v)), anyLong());
     }
 
     @Test
@@ -155,12 +146,12 @@ class ChannelCleanupHelperTest {
         // 该分组仍有活跃连接（新连接已在 map 中）
         when(userChannelMap.getChannelsByUser(USER)).thenReturn(List.of(new EmbeddedChannel()));
         when(userChannelMap.getChannel(eq(USER), any(IMDeviceType.class))).thenReturn(new EmbeddedChannel());
-        when(valueOps.get(ROUTE_KEY)).thenReturn(registerJson("MOBILE"));
+        when(routeStore.get(ROUTE_KEY)).thenReturn(registerJson("MOBILE"));
 
         helper.cleanup(channel("android"), "test", false);
 
-        verify(redis, never()).delete(anyString());
-        verify(valueOps, never()).set(any(), any(), any(Duration.class));
+        verify(routeStore, never()).compareAndSet(anyString(), anyString(), eq(UserRouteStore.DELETE), anyLong());
+        verify(routeStore, never()).compareAndSet(anyString(), anyString(), argThat(v -> !UserRouteStore.DELETE.equals(v)), anyLong());
     }
 
     @Test
@@ -168,20 +159,21 @@ class ChannelCleanupHelperTest {
         // 用户仍在线（DESKTOP），但断开端 MOBILE 分组已无连接
         when(userChannelMap.getChannelsByUser(USER)).thenReturn(List.of(new EmbeddedChannel()));
         when(userChannelMap.getChannel(eq(USER), any(IMDeviceType.class))).thenReturn(null);
-        when(valueOps.get(ROUTE_KEY)).thenReturn(registerJson("MOBILE", "DESKTOP"));
-        when(redis.getExpire(ROUTE_KEY)).thenReturn(120L);
+        when(routeStore.get(ROUTE_KEY)).thenReturn(registerJson("MOBILE", "DESKTOP"));
 
         helper.cleanup(channel("android"), "test", false); // android → MOBILE
 
-        verify(redis, never()).delete(anyString());
+        verify(routeStore, never()).compareAndSet(anyString(), anyString(), eq(UserRouteStore.DELETE), anyLong());
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-        ArgumentCaptor<Duration> ttl = ArgumentCaptor.forClass(Duration.class);
-        verify(valueOps).set(eq(ROUTE_KEY), body.capture(), ttl.capture());
+        ArgumentCaptor<Long> fallbackTtlMillis = ArgumentCaptor.forClass(Long.class);
+        verify(routeStore).compareAndSet(eq(ROUTE_KEY), anyString(), body.capture(), fallbackTtlMillis.capture());
 
         IMRegisterUser written = JacksonUtil.parseObject(body.getValue(), IMRegisterUser.class);
         assertThat(written.getDrivers()).containsKey("DESKTOP");
         assertThat(written.getDrivers()).doesNotContainKey("MOBILE");
-        assertThat(ttl.getValue()).isEqualTo(Duration.ofSeconds(120L)); // 保留原剩余 TTL
+        // 原剩余 TTL 的保留已下沉到 Lua 脚本内的 PTTL（见 UserRouteStore）；
+        // Java 侧只负责传兜底值，取不到有效 TTL 时才会用到它
+        assertThat(fallbackTtlMillis.getValue()).isEqualTo(120_000L); // routeTtlSeconds 默认 120s
     }
 
     @Test
@@ -189,26 +181,26 @@ class ChannelCleanupHelperTest {
         when(userChannelMap.getChannelsByUser(USER)).thenReturn(List.of(new EmbeddedChannel()));
         when(userChannelMap.getChannel(eq(USER), any(IMDeviceType.class))).thenReturn(null);
         // Redis 仅剩 MOBILE 一个 driver，而本次断开的正是 MOBILE
-        when(valueOps.get(ROUTE_KEY)).thenReturn(registerJson("MOBILE"));
+        when(routeStore.get(ROUTE_KEY)).thenReturn(registerJson("MOBILE"));
 
         helper.cleanup(channel("android"), "test", false);
 
-        verify(redis).delete(ROUTE_KEY);
-        verify(valueOps, never()).set(any(), any(), any(Duration.class));
+        verify(routeStore).compareAndSet(eq(ROUTE_KEY), anyString(), eq(UserRouteStore.DELETE), anyLong());
+        verify(routeStore, never()).compareAndSet(anyString(), anyString(), argThat(v -> !UserRouteStore.DELETE.equals(v)), anyLong());
     }
 
     @Test
     void 重复清理同一连接_内存与Redis都只执行一次() {
         when(userChannelMap.getChannelsByUser(USER)).thenReturn(List.of());
-        when(valueOps.get(ROUTE_KEY)).thenReturn(registerJson("MOBILE"));
+        when(routeStore.get(ROUTE_KEY)).thenReturn(registerJson("MOBILE"));
         Channel channel = channel("android");
 
         helper.cleanup(channel, "timeout", false);
         helper.cleanup(channel, "handlerRemoved", false);
 
         verify(userChannelMap, times(1)).removeByChannel(channel);
-        verify(valueOps, times(1)).get(ROUTE_KEY);
-        verify(redis, times(1)).delete(ROUTE_KEY);
+        verify(routeStore, times(1)).get(ROUTE_KEY);
+        verify(routeStore, times(1)).compareAndSet(eq(ROUTE_KEY), anyString(), eq(UserRouteStore.DELETE), anyLong());
     }
 
     @Test
@@ -217,16 +209,16 @@ class ChannelCleanupHelperTest {
         Executor deferred = queued::set;
         ReflectionTestUtils.setField(helper, "routeCleanupExecutor", deferred);
         when(userChannelMap.getChannelsByUser(USER)).thenReturn(List.of());
-        when(valueOps.get(ROUTE_KEY)).thenReturn(registerJson("MOBILE"));
+        when(routeStore.get(ROUTE_KEY)).thenReturn(registerJson("MOBILE"));
         Channel channel = channel("android");
 
         helper.cleanup(channel, "test", false);
 
         verify(userChannelMap).removeByChannel(channel);
-        verify(valueOps, never()).get(anyString());
+        verify(routeStore, never()).get(anyString());
         assertThat(queued.get()).isNotNull();
 
         queued.get().run();
-        verify(valueOps).get(ROUTE_KEY);
+        verify(routeStore).get(ROUTE_KEY);
     }
 }

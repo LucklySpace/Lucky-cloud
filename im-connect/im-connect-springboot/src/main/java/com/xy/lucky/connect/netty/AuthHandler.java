@@ -55,8 +55,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String BEARER_PREFIX = "bearer ";
 
-    private final LoginHandler loginHandler;
-    private final HeartBeatHandler heartBeatHandler;
+    private final HeartbeatLoginHandler heartbeatLoginHandler;
     private final ClientInboundMessageHandler clientInboundMessageHandler;
     private final HeartbeatTimeoutWheel heartbeatTimeoutWheel;
     private final NettyProperties nettyProperties;
@@ -67,14 +66,12 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
      */
     private final boolean trustProxyHeaders;
 
-    public AuthHandler(LoginHandler loginHandler,
-                       HeartBeatHandler heartBeatHandler,
+    public AuthHandler(HeartbeatLoginHandler heartbeatLoginHandler,
                        ClientInboundMessageHandler clientInboundMessageHandler,
                        HeartbeatTimeoutWheel heartbeatTimeoutWheel,
                        NettyProperties nettyProperties,
                        @Value("${lucky.im.connect.netty.trust-proxy-headers:true}") boolean trustProxyHeaders) {
-        this.loginHandler = loginHandler;
-        this.heartBeatHandler = heartBeatHandler;
+        this.heartbeatLoginHandler = heartbeatLoginHandler;
         this.clientInboundMessageHandler = clientInboundMessageHandler;
         this.heartbeatTimeoutWheel = heartbeatTimeoutWheel;
         this.nettyProperties = nettyProperties;
@@ -445,11 +442,8 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         if (pipeline.get("handshake-timeout") != null) {
             pipeline.remove("handshake-timeout");
         }
-        if (pipeline.get(HeartBeatHandler.class) == null) {
-            pipeline.addLast("heartBeat", heartBeatHandler);
-        }
-        if (pipeline.get(LoginHandler.class) == null) {
-            pipeline.addLast("login", loginHandler);
+        if (pipeline.get(HeartbeatLoginHandler.class) == null) {
+            pipeline.addLast("heartbeatLogin", heartbeatLoginHandler);
         }
         if (pipeline.get(ClientInboundMessageHandler.class) == null) {
             pipeline.addLast("clientInbound", clientInboundMessageHandler);

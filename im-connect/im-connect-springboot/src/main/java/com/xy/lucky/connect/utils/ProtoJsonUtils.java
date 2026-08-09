@@ -132,13 +132,15 @@ public final class ProtoJsonUtils {
         if (any == null) return null;
 
         String typeUrl = any.getTypeUrl();
-        byte[] raw = any.getValue() == null ? new byte[0] : any.getValue().toByteArray();
+        // 热路径不做 toByteArray() 拷贝：well-known 类型直接从 ByteString 解析；
+        // byte[] 只在走到最终退化分支时才物化。
+        ByteString value = any.getValue() == null ? ByteString.EMPTY : any.getValue();
 
         // 优先使用 protobuf 解析 well-known 类型（Struct/Value/ListValue）
         try {
             if (typeUrl != null && (typeUrl.endsWith("google.protobuf.Struct") || typeUrl.contains("Struct"))) {
                 try {
-                    Struct s = Struct.parseFrom(raw);
+                    Struct s = Struct.parseFrom(value);
                     return structToMap(s);
                 } catch (InvalidProtocolBufferException e) {
                     // 继续后续回退逻辑
@@ -147,7 +149,7 @@ public final class ProtoJsonUtils {
 
             if (typeUrl != null && (typeUrl.endsWith("google.protobuf.ListValue") || typeUrl.contains("ListValue"))) {
                 try {
-                    ListValue lv = ListValue.parseFrom(raw);
+                    ListValue lv = ListValue.parseFrom(value);
                     return listToList(lv);
                 } catch (InvalidProtocolBufferException e) {
                     // 继续后续回退逻辑
@@ -156,7 +158,7 @@ public final class ProtoJsonUtils {
 
             if (typeUrl != null && (typeUrl.endsWith("google.protobuf.Value") || typeUrl.contains("Value"))) {
                 try {
-                    Value v = Value.parseFrom(raw);
+                    Value v = Value.parseFrom(value);
                     return valueToJava(v);
                 } catch (InvalidProtocolBufferException e) {
                     // 继续后续回退逻辑
@@ -168,7 +170,7 @@ public final class ProtoJsonUtils {
 
         // 回退 1：尝试把 raw 当作 UTF-8 JSON 文本解析（处理服务端将 JSON bytes 放进 Any.value 的情况）
         try {
-            String text = new String(raw, java.nio.charset.StandardCharsets.UTF_8);
+            String text = value.toStringUtf8();
             if (looksLikeJsonText(text)) {
                 try {
                     return MAPPER.readValue(text, Object.class);
@@ -201,8 +203,8 @@ public final class ProtoJsonUtils {
             // JsonFormat 打印失败 -> 继续
         }
 
-        // 最后退化：返回原始二进制
-        return raw;
+        // 最后退化：返回原始二进制（仅此分支才发生 ByteString → byte[] 拷贝）
+        return value.toByteArray();
     }
 
     // ===============================

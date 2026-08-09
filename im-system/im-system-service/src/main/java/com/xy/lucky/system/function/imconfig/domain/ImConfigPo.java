@@ -33,6 +33,9 @@ public class ImConfigPo {
     /** 值类型：json/string/number/boolean。 */
     private String valueType;
 
+    /** 可见范围：SERVER/CLIENT/BOTH（见 {@link ConfigScope}）。默认 SERVER=不下发客户端。 */
+    private String scope;
+
     /** 是否启用：禁用行不发布到 Redis 快照。 */
     private Boolean enabled;
 

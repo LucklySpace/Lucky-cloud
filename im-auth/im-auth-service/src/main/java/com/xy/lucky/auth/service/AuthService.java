@@ -161,7 +161,7 @@ public interface AuthService {
      * @param request 票据 + 验证码
      * @return 完整登录结果（含令牌与定向的连接端点）
      */
-    LoginVo verifyLogin(com.xy.lucky.auth.api.dto.LoginVerifyDto request);
+    LoginVo verifyLogin(com.xy.lucky.auth.api.dto.LoginVerifyDto request, HttpServletRequest httpServletRequest);
 
     /**
      * 登录二次验证：按票据向账号绑定手机发送验证码（客户端不接触明文手机号）。

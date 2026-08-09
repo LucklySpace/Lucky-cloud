@@ -3,7 +3,7 @@ package com.xy.lucky.connect.netty.service;
 import com.xy.lucky.connect.channel.UserChannelMap;
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.config.properties.NettyProperties;
-import com.xy.lucky.connect.redis.UserRouteLock;
+import com.xy.lucky.connect.redis.UserRouteStore;
 import com.xy.lucky.connect.utils.JacksonUtil;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMDeviceType;
@@ -16,10 +16,9 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
-import java.time.Duration;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
@@ -37,6 +36,20 @@ public class ChannelCleanupHelper {
     private static final AttributeKey<Boolean> CLEANUP_STARTED_ATTR =
             AttributeKey.valueOf("im_channel_cleanup_started");
     private static final AtomicLong REJECTED_ROUTE_CLEANUPS = new AtomicLong();
+    private static final AtomicLong CAS_CONFLICT_GIVEUPS = new AtomicLong();
+    private static final AtomicLong COALESCED_ROUTE_CLEANUPS = new AtomicLong();
+
+    /**
+     * 在途/待处理的清理键（值为脏标记）。存在即表示已有任务在跑，重复提交只置脏不再排队，
+     * 使队列深度由「不同用户+设备分组数」而非「断连事件数」决定——重连风暴下这是数量级的差别。
+     */
+    private final ConcurrentHashMap<String, Boolean> pendingCleanups = new ConcurrentHashMap<>();
+
+    /**
+     * CAS 冲突重试上限。冲突意味着期间有并发写入（几乎总是同端顶替登录），此时新写入的 driver
+     * 才是最新意图；重试两三次仍冲突说明该用户正被高频改写，继续重试只是徒增 Redis 压力。
+     */
+    private static final int MAX_CAS_ATTEMPTS = 3;
 
     @Autowired
     private DeviceChangeNotifier deviceChangeNotifier;
@@ -51,10 +64,7 @@ public class ChannelCleanupHelper {
     private NettyProperties nettyProperties;
 
     @Autowired
-    private StringRedisTemplate stringRedisTemplate;
-
-    @Autowired
-    private UserRouteLock userRouteLock;
+    private UserRouteStore userRouteStore;
 
     /** 测试默认同步执行；Spring 运行时注入有界线程池。 */
     @Resource(name = "routeCleanupExecutor")
@@ -120,15 +130,63 @@ public class ChannelCleanupHelper {
         if (!StringUtils.hasText(userId)) {
             return;
         }
+        String key = coalesceKey(userId, deviceType);
+
+        // 同键清理是「读当前状态再收敛」的幂等操作，重复排队只是浪费。但**不能**简单丢弃后来者：
+        // 在途任务可能已经读过状态，晚到的断连意图会被它漏掉。这里用脏标记——有在途任务时只置脏，
+        // 由它收尾时再跑一轮，既合并了排队又不丢意图。
+        boolean[] startWorker = {false};
+        pendingCleanups.compute(key, (k, dirty) -> {
+            if (dirty == null) {
+                startWorker[0] = true;
+                return Boolean.FALSE;
+            }
+            return Boolean.TRUE;
+        });
+        if (!startWorker[0]) {
+            COALESCED_ROUTE_CLEANUPS.incrementAndGet();
+            return;
+        }
+
         try {
-            routeCleanupExecutor.execute(() -> cleanupRedisRouteSafely(userId, deviceType));
+            routeCleanupExecutor.execute(() -> runCoalescedCleanup(key, userId, deviceType));
         } catch (RejectedExecutionException rejected) {
+            // 必须回滚占位，否则该键会永久卡住，后续断连再也进不了队列
+            pendingCleanups.remove(key);
             long total = REJECTED_ROUTE_CLEANUPS.incrementAndGet();
             if (total <= 10 || total % 1000 == 0) {
                 log.warn("Redis 路由清理队列已满，交由 TTL 兜底: event=connect.route action=cleanup-submit status=degraded rejected={} userId={}",
                         total, userId);
             }
         }
+    }
+
+    /**
+     * 执行清理，并在收尾时检查期间是否又有新的清理意图（脏标记）；有则再跑一轮。
+     *
+     * <p>{@code remove(key, FALSE)} 是原子的：值仍为 FALSE 才移除。若此刻并发 submit 把值置成了 TRUE，
+     * 移除失败，本任务继续循环处理那次意图——submit 侧因此不会误判「无人在途」而重复投递。</p>
+     */
+    private void runCoalescedCleanup(String key, String userId, String deviceType) {
+        try {
+            while (true) {
+                cleanupRedisRouteSafely(userId, deviceType);
+                if (pendingCleanups.remove(key, Boolean.FALSE)) {
+                    return;
+                }
+                pendingCleanups.put(key, Boolean.FALSE);
+            }
+        } catch (RuntimeException unexpected) {
+            // 兜底：异常也必须让出占位，否则该键永久卡死
+            pendingCleanups.remove(key);
+            throw unexpected;
+        }
+    }
+
+    /** 合并粒度取到设备分组：不同端的断连是互不相干的清理意图，不能相互吞掉。 */
+    private static String coalesceKey(String userId, String deviceType) {
+        IMDeviceType.DeviceGroup group = IMDeviceType.ofOrDefault(deviceType, IMDeviceType.WEB).getGroup();
+        return userId + ' ' + group.name();
     }
 
     private void cleanupRedisRouteSafely(String userId, String deviceType) {
@@ -154,17 +212,39 @@ public class ChannelCleanupHelper {
      * 节点上仍在线端的路由。同理 brokerId 守卫不能用 {@code json.contains(brokerId)} 粗匹配：driver
      * 携带 brokerId 后，多节点的 id 会同时出现在同一份 json 里，粗匹配必然误判。
      */
+    /**
+     * 清理入口：以 CAS 重试取代分布式锁完成「GET → 改 drivers → SET/DEL」。
+     *
+     * <p>加锁版本一次清理需 5 次 Redis 往返（抢锁+GET+PTTL+写+放锁），且同用户争用时抢锁自旋，
+     * 十万级连接风暴下会把清理队列打满。CAS 把校验与写入压进单条 Lua，往返降到 2 次；
+     * 冲突说明期间有并发写入（通常是同端顶替登录），重读重算再试即可，语义与加锁等价。</p>
+     */
     private void cleanupRedisRoute(String userId, String deviceType) {
-        // per-user 锁串行化清理时的「GET→改 drivers→SET/DEL」，与登录写入互斥，避免并发丢/错删 driver
-        userRouteLock.runExclusive(userId, () -> cleanupRedisRouteLocked(userId, deviceType));
+        for (int attempt = 1; attempt <= MAX_CAS_ATTEMPTS; attempt++) {
+            if (tryCleanupRedisRoute(userId, deviceType)) {
+                return;
+            }
+        }
+        // 重试仍冲突：说明该用户正被高频并发写入，此刻的清理意图很可能已被更新的登录取代。
+        // 放弃并交由路由 TTL 兜底，与 Redis 抖动时的降级口径一致。
+        long total = CAS_CONFLICT_GIVEUPS.incrementAndGet();
+        if (total <= 10 || total % 1000 == 0) {
+            log.warn("路由清理 CAS 持续冲突，交由 TTL 兜底: event=connect.route action=cleanup status=degraded userId={} device={} giveups={}",
+                    userId, deviceType, total);
+        }
     }
 
-    private void cleanupRedisRouteLocked(String userId, String deviceType) {
+    /**
+     * 单次清理尝试。
+     *
+     * @return true 表示本次意图已达成（含"无需改动"的各种提前返回）；false 表示 CAS 冲突需重试
+     */
+    private boolean tryCleanupRedisRoute(String userId, String deviceType) {
         String routeKey = IMConstant.USER_CACHE_PREFIX + userId;
 
-        String json = stringRedisTemplate.opsForValue().get(routeKey);
+        String json = userRouteStore.get(routeKey);
         if (!StringUtils.hasText(json)) {
-            return; // 已不存在，无需处理
+            return true; // 已不存在，无需处理
         }
 
         // 断开端所属分组：若该分组仍有活跃连接（顶替登录/重连已注册新 driver），保持不动
@@ -173,33 +253,35 @@ public class ChannelCleanupHelper {
         if (userChannelMap.getChannel(userId, dt) != null) {
             log.debug("设备分组仍有活跃连接，保留 Redis driver: event=connect.route action=cleanup status=skipped userId={} group={} reason=active_channel_exists",
                     userId, group);
-            return;
+            return true;
         }
 
         IMRegisterUser registerUser = JacksonUtil.parseObject(json, IMRegisterUser.class);
         if (registerUser == null || registerUser.getDrivers() == null) {
-            return;
+            return true;
         }
         IMRegisterUser.Driver driver = registerUser.getDrivers().get(group.name());
         if (driver == null) {
-            return; // 无该分组 driver，无需写回
+            return true; // 无该分组 driver，无需写回
         }
         // brokerId 守卫：该端连在其他节点上，与本次断开无关，绝不代其清理
         if (StringUtils.hasText(driver.brokerId()) && StringUtils.hasText(brokerId)
                 && !brokerId.equals(driver.brokerId())) {
             log.debug("设备分组 driver 属于其他 Broker，跳过清理: event=connect.route action=cleanup status=skipped userId={} group={} ownerBroker={} currentBroker={}",
                     userId, group, driver.brokerId(), brokerId);
-            return;
+            return true;
         }
 
         registerUser.getDrivers().remove(group.name());
 
         if (registerUser.getDrivers().isEmpty()) {
-            // 剔除后已无任何在线端 driver：直接删除
-            stringRedisTemplate.delete(routeKey);
+            // 剔除后已无任何在线端 driver：仅当注册表未被并发改写时才删除
+            if (!userRouteStore.compareAndSet(routeKey, json, UserRouteStore.DELETE, defaultRouteTtlMillis())) {
+                return false;
+            }
             log.debug("末端设备断开后删除 Redis 路由: event=connect.route action=cleanup status=deleted userId={} group={}",
                     userId, group);
-            return;
+            return true;
         }
 
         // 用户级 brokerId 是兼容字段；若它指向本节点而本节点已无 driver，改指向任一存活端所在节点，
@@ -212,22 +294,46 @@ public class ChannelCleanupHelper {
                     .ifPresent(registerUser::setBrokerId);
         }
 
-        // 保留原 TTL 写回；取不到有效剩余 TTL 时以心跳周期兜底，杜绝写成永不过期的僵尸键
-        Long remain = stringRedisTemplate.getExpire(routeKey);
-        long ttlSeconds = (remain != null && remain > 0) ? remain : defaultRouteTtlSeconds();
-        stringRedisTemplate.opsForValue().set(routeKey, JacksonUtil.toJSONString(registerUser), Duration.ofSeconds(ttlSeconds));
+        // CAS 写回：脚本内保留原 TTL，取不到有效剩余 TTL 时以心跳周期兜底，杜绝写成永不过期的僵尸键
+        if (!userRouteStore.compareAndSet(routeKey, json, JacksonUtil.toJSONString(registerUser), defaultRouteTtlMillis())) {
+            return false;
+        }
         log.debug("断开端 driver 剔除完成: event=connect.route action=cleanup status=success userId={} group={} remainingGroups={}",
                 userId, group, registerUser.getDrivers().keySet());
 
         // 必须在写回之后：通知器要读到「已剔除该端」的注册表，否则其余端拉到的还是旧列表。
         // 上面所有 early return（分组仍活跃/属其他节点/无 driver）都不该通知——设备构成压根没变。
         // 「剔除后已无任何端」那支已提前 return：没人可通知了。
+        // 也必须在 CAS 成功之后：写回失败会重试，此时通知会与最终状态不一致。
         deviceChangeNotifier.notifyDeviceChanged(userId, "logout");
+        return true;
     }
 
     /** 路由键兜底 TTL（与 LoginProcess 写入口径一致，覆盖批处理和 Redis 短暂故障窗口）。 */
-    private long defaultRouteTtlSeconds() {
-        return Math.max(1L, nettyProperties.getRouteTtlSeconds());
+    private long defaultRouteTtlMillis() {
+        return Math.max(1L, nettyProperties.getRouteTtlSeconds()) * 1000L;
+    }
+
+    // —— 监控指标：压测与线上都靠这几个数判断清理路径是否健康 ——
+
+    /** 提交被拒次数（队列已满，退化为 TTL 兜底）。持续增长说明清理吞吐不足。 */
+    public long getRejectedRouteCleanups() {
+        return REJECTED_ROUTE_CLEANUPS.get();
+    }
+
+    /** 被合并的重复提交次数。风暴期间该值远大于实际执行次数属正常，说明合并在生效。 */
+    public long getCoalescedRouteCleanups() {
+        return COALESCED_ROUTE_CLEANUPS.get();
+    }
+
+    /** CAS 重试耗尽而放弃的次数。持续增长说明存在同用户高频并发写入。 */
+    public long getCasConflictGiveups() {
+        return CAS_CONFLICT_GIVEUPS.get();
+    }
+
+    /** 当前在途/待处理的清理键数量。这是队列压力的真实指标。 */
+    public int getPendingCleanupCount() {
+        return pendingCleanups.size();
     }
 
     /**

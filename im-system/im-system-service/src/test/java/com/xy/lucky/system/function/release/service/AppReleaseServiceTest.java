@@ -7,13 +7,15 @@ import com.xy.lucky.system.function.release.domain.ImAppPo;
 import com.xy.lucky.system.function.release.domain.ImAppReleaseAssetPo;
 import com.xy.lucky.system.function.release.domain.ImAppReleasePo;
 import com.xy.lucky.system.function.release.dto.AppReleaseRequest;
+import com.xy.lucky.system.function.release.dto.AppReleaseVo;
 import com.xy.lucky.system.function.release.mapper.ImAppMapper;
 import com.xy.lucky.system.function.release.mapper.ImAppReleaseAssetMapper;
 import com.xy.lucky.system.function.release.mapper.ImAppReleaseDownloadMapper;
 import com.xy.lucky.system.function.release.mapper.ImAppReleaseMapper;
 import java.security.MessageDigest;
-import java.util.List;
 import java.util.HexFormat;
+import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -102,13 +104,14 @@ class AppReleaseServiceTest {
         when(appMapper.selectById(10L)).thenReturn(new ImAppPo());
         ImAppReleasePo release = new ImAppReleasePo();
         release.setAppId(10L);
-        release.setVersion("1.2.3");
+        release.setVersion("V1.2.3");
         release.setChannel("stable");
         release.setRolloutPercent(30);
         release.setGrayStrategy("{\"userIds\":[10001]}");
         when(releaseMapper.insert(any(ImAppReleasePo.class))).thenReturn(1);
 
         assertThat(service.saveRelease(release)).isTrue();
+        assertThat(release.getVersion()).isEqualTo("1.2.3");
         assertThat(release.getTagName()).isEqualTo("v1.2.3");
         assertThat(release.getTargetCommitish()).isEqualTo("main");
 
@@ -130,6 +133,71 @@ class AppReleaseServiceTest {
         assertThatThrownBy(() -> service.updateReleaseStatus(new AppReleaseRequest.ReleaseStatus(20L, (short) 1)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("安装包资产");
+    }
+
+    @Test
+    void checkUpdateReturnsMatchedAssetAndNeverOffersDowngrade() {
+        ImAppPo app = new ImAppPo();
+        app.setId(10L);
+        when(appMapper.selectOne(any())).thenReturn(app);
+
+        ImAppReleasePo release = publishedRelease("2.0.0", 20);
+        release.setId(20L);
+        release.setMinAppVersion("1.5.0");
+        release.setAllowDowngrade(true);
+        when(releaseMapper.selectList(any())).thenReturn(List.of(release));
+
+        ImAppReleaseAssetPo asset = new ImAppReleaseAssetPo();
+        asset.setId(30L);
+        asset.setPlatform("android");
+        asset.setArch("arm64-v8a");
+        asset.setPackageType("apk");
+        asset.setFileName("lucky-mobile.apk");
+        asset.setDownloadUrl("https://cdn.example/lucky-mobile.apk");
+        when(assetMapper.selectList(any())).thenReturn(List.of(asset));
+
+        AppReleaseVo.ReleaseCheck update = service.checkUpdate(
+                        "lucky-mobile", "stable", "1.0.0", 1,
+                        "android", "arm64-v8a", "apk", null,
+                        "install-1", "127.0.0.1", "test")
+                .orElseThrow();
+        assertThat(update.version()).isEqualTo("2.0.0");
+        assertThat(update.fullPackageRequired()).isTrue();
+        assertThat(update.asset().id()).isEqualTo(30L);
+
+        release.setVersion("0.9.0");
+        assertThat(service.checkUpdate(
+                "lucky-mobile", "stable", "1.0.0", 1,
+                "android", "arm64-v8a", "apk", null,
+                "install-1", "127.0.0.1", "test")).isEmpty();
+    }
+
+    @Test
+    void stableChannelSkipsPrereleaseEvenWhenPublished() {
+        ImAppPo app = new ImAppPo();
+        app.setId(10L);
+        when(appMapper.selectOne(any())).thenReturn(app);
+        ImAppReleasePo release = publishedRelease("2.0.0-rc.1", 1);
+        release.setPrerelease(true);
+        when(releaseMapper.selectList(any())).thenReturn(List.of(release));
+
+        assertThat(service.checkUpdate(
+                "lucky-desktop", "stable", "1.0.0", 0,
+                "windows", "x86_64", null, null,
+                "install-1", "127.0.0.1", "test")).isEmpty();
+    }
+
+    private ImAppReleasePo publishedRelease(String version, int buildNumber) {
+        ImAppReleasePo release = new ImAppReleasePo();
+        release.setVersion(version);
+        release.setBuildNumber(buildNumber);
+        release.setChannel("stable");
+        release.setReleaseStatus((short) 1);
+        release.setDraft(false);
+        release.setPrerelease(false);
+        release.setRolloutPercent(100);
+        release.setPublishTime(LocalDateTime.now().minusMinutes(1));
+        return release;
     }
 
     private String sha256(byte[] bytes) throws Exception {

@@ -103,7 +103,7 @@ public class HeartbeatTimeoutWheel {
         trackedConnections.incrementAndGet();
         scheduleState(created, currentTick.get());
         channel.closeFuture().addListener(ignored -> unregister(channel));
-    }
+        }
 
     public void renew(Channel channel) {
         if (!running.get() || channel == null || !channel.isActive()) {
@@ -112,9 +112,9 @@ public class HeartbeatTimeoutWheel {
 
         TimeoutState state = channel.attr(TIMEOUT_STATE).get();
         if (state != null) {
-            renewState(state, currentTick.get() + timeoutTicks);
+        	renewState(state, currentTick.get() + timeoutTicks);
         }
-    }
+        }
 
     public void unregister(Channel channel) {
         if (channel == null) {
@@ -183,9 +183,9 @@ public class HeartbeatTimeoutWheel {
                 // 与 renew 使用同一个 deadline CAS：边界时刻若心跳先续期，超时 CAS 会失败并按新期限重排；
                 // 若超时先成功，后续 renew 看到 EXPIRED 不会把已判死连接复活。
                 if (TimeoutState.DEADLINE_UPDATER.compareAndSet(state, deadline, EXPIRED)) {
-                    fireTimeout(state.channel);
+                	fireTimeout(state.channel);
                 } else if (state.deadlineTick != EXPIRED) {
-                    scheduleState(state, tick);
+                	scheduleState(state, tick);
                 }
             }
         } catch (Throwable t) {

@@ -120,8 +120,6 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
                 .option(ChannelOption.SO_REUSEADDR, true)
                 // 对象池分配器：作用于每个连接(child)，而非监听 socket
                 .childOption(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
-                // 每连接接收缓冲区大小（childOption 才作用于已建立的连接）
-                .childOption(ChannelOption.SO_RCVBUF, nettyProperties.getReceiveBufferBytes())
                 .childOption(ChannelOption.RCVBUF_ALLOCATOR, receiveBufferAllocator(
                         nettyProperties.getReceiveAllocatorInitialBytes(),
                         nettyProperties.getReceiveAllocatorMaxBytes()))
@@ -171,6 +169,10 @@ public class WebSocketTemplate extends AbstractRemoteServer implements Applicati
                         pipeline.addLast("protocol", protocolHandler);
                     }
                 });
+
+        // SO_RCVBUF 只在显式配置(>0)时才设置：一旦设置就会关闭该 socket 的内核自动调优，
+        // 把缓冲区钉死在固定值上。海量空闲连接场景下自动调优更省内存，故默认不设。
+        applyFixedReceiveBufferIfConfigured(bootstrap, nettyProperties.getReceiveBufferBytes());
 
         bindPorts(webSocketPort);
         nacosRegistrationService.registerWebsocketPorts(getBoundPorts());

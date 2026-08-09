@@ -120,3 +120,8 @@ lucky:
       vonage:
         api-key: ${IM_SMS_VONAGE_KEY:}
         api-secret: ${IM_SMS_VONAGE_SECRET:}
+
+auth:
+  connect-routing:
+    default-region: ${IM_AUTH_DEFAULT_REGION:ap-sg}
+    fallback-ws-endpoint: ${IM_AUTH_WS_FALLBACK_ENDPOINT:wss://ws.luckyweb.net/im}

@@ -108,7 +108,6 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
                 .option(ChannelOption.SO_REUSEADDR, true)
                 // 子 Channel 配置（作用于已建立的连接）
                 .childOption(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
-                .childOption(ChannelOption.SO_RCVBUF, nettyProperties.getReceiveBufferBytes())
                 .childOption(ChannelOption.RCVBUF_ALLOCATOR, receiveBufferAllocator(
                         nettyProperties.getReceiveAllocatorInitialBytes(),
                         nettyProperties.getReceiveAllocatorMaxBytes()))
@@ -150,6 +149,9 @@ public class TCPSocketTemplate extends AbstractRemoteServer implements Applicati
                         }
                     }
                 });
+
+        // 见 AbstractRemoteServer#applyFixedReceiveBufferIfConfigured：默认不设，保留内核自动调优
+        applyFixedReceiveBufferIfConfigured(bootstrap, nettyProperties.getReceiveBufferBytes());
 
         bindPorts(tcpPorts);
         nacosRegistrationService.registerTcpPorts(getBoundPorts());

@@ -227,21 +227,17 @@ INSERT INTO sys_config (
 )
 VALUES
     ('system.audit.retention-days', '审计日志保留天数', 'audit', 'admin', 0, 'number', '180', '180', '{"min":30,"max":3650,"unit":"day"}', 1, 1, '后台操作审计日志默认保留时间。', 0),
-    ('message.recall.timeout-sec', '消息撤回时限', 'message', 'shared', 1, 'number', '120', '120', '{"min":0,"max":86400,"unit":"second"}', 1, 1, '普通消息允许撤回的时间窗口，单位秒。', 0),
+    -- 消息类开关（max-length / recall.enabled / recall.timeout-sec / image.enabled / voice.enabled /
+    -- read-receipt.enabled / im.group.max-members / sensitive-filter.enabled）已统一迁至业务库 im_config，
+    -- 经快照 im:config:all 下发（scope=BOTH 者随登录 clientConfig 回客户端）；见 deploy/sql/19-business-config.sql。
+    -- 仅服务端运维项（history-retention-days / send-rate-limit-per-minute / image.max-size-mb）保留于此。
     ('upload.max-file-size-mb', '最大上传文件大小', 'upload', 'shared', 1, 'number', '100', '100', '{"min":1,"max":2048,"unit":"MB"}', 1, 1, '后台与客户端通用上传限制，单位 MB。', 0),
     ('push.offline.enabled', '离线推送开关', 'push', 'shared', 1, 'boolean', 'true', 'true', NULL, 1, 1, '控制 APNs/FCM/厂商通道离线推送总开关。', 0),
     ('risk.login.enabled', '登录风控开关', 'risk', 'server', 0, 'boolean', 'true', 'true', NULL, 1, 1, '控制后台和 IM 侧登录风控能力总开关。', 0),
     ('release.force-update.enabled', '应用强更开关', 'release', 'server', 0, 'boolean', 'true', 'true', NULL, 1, 1, '控制应用发布平台是否允许配置强制更新。', 0),
-    ('im.group.max-members', '最大群组人数', 'message', 'shared', 1, 'number', '500', '500', '{"min":2,"max":10000,"unit":"person"}', 1, 1, '群聊可容纳的最大成员数，服务端强校验，客户端用于创建/邀请提示。', 0),
     ('im.message.history-retention-days', '历史消息保存天数', 'message', 'server', 0, 'number', '7', '7', '{"min":1,"max":3650,"unit":"day"}', 1, 1, '消息存储与归档清理的默认保留天数。', 0),
-    ('im.message.max-length', '单条消息最大长度', 'message', 'shared', 1, 'number', '500', '500', '{"min":1,"max":10000,"unit":"char"}', 1, 1, '文本消息最大字符数，发送链路和客户端输入框共同使用。', 0),
     ('im.message.image.max-size-mb', '图片消息最大大小', 'message', 'shared', 1, 'number', '1', '1', '{"min":1,"max":100,"unit":"MB"}', 1, 1, '图片消息上传大小限制。', 0),
     ('im.message.send-rate-limit-per-minute', '消息发送频率限制', 'message', 'server', 0, 'number', '1', '1', '{"min":1,"max":600,"unit":"count/min"}', 1, 1, '单用户每分钟允许发送的消息数量，防刷链路读取。', 0),
-    ('im.message.recall.enabled', '消息撤回开关', 'message', 'shared', 1, 'boolean', 'true', 'true', NULL, 1, 1, '控制普通消息是否允许撤回。', 0),
-    ('im.message.read-receipt.enabled', '消息已读回执', 'message', 'shared', 1, 'boolean', 'true', 'true', NULL, 1, 1, '控制会话已读回执能力。', 0),
-    ('im.message.image.enabled', '图片消息开关', 'message', 'shared', 1, 'boolean', 'true', 'true', NULL, 1, 1, '控制图片消息发送能力。', 0),
-    ('im.message.voice.enabled', '语音消息开关', 'message', 'shared', 1, 'boolean', 'true', 'true', NULL, 1, 1, '控制语音消息发送能力。', 0),
-    ('im.message.sensitive-filter.enabled', '消息敏感词过滤', 'message', 'server', 0, 'boolean', 'true', 'true', NULL, 1, 1, '控制消息发送链路是否执行敏感词过滤。', 0),
     ('im.client.footprint.enabled', '脚印回显', 'client', 'client', 1, 'boolean', 'false', 'false', NULL, 1, 1, '控制客户端是否展示消息/会话足迹回显。', 0),
     ('im.group.join-source.visible', '显示进群来源', 'client', 'client', 1, 'boolean', 'true', 'true', NULL, 1, 1, '控制客户端群成员资料是否展示进群来源。', 0),
     ('im.relationship.promotion-auto-friend.enabled', '推广自动成为好友', 'relationship', 'server', 0, 'boolean', 'false', 'false', NULL, 1, 1, '控制推广关系是否自动建立好友关系。', 0),

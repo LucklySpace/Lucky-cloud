@@ -5,8 +5,10 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelPipeline;
 import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
+import lombok.extern.slf4j.Slf4j;
 
 /** WebSocket 升级完成后移除只服务于 HTTP 握手的 handler，降低长连接常驻 Pipeline 开销。 */
+@Slf4j
 @ChannelHandler.Sharable
 public final class WebSocketPostHandshakeHandler extends ChannelInboundHandlerAdapter {
 
@@ -21,6 +23,7 @@ public final class WebSocketPostHandshakeHandler extends ChannelInboundHandlerAd
         if (evt instanceof WebSocketServerProtocolHandler.HandshakeComplete) {
             ChannelPipeline pipeline = ctx.pipeline();
             removeIfPresent(pipeline, "aggregator");
+            removeIfPresent(pipeline, "http-codec");
             removeIfPresent(pipeline, "health");
             removeIfPresent(pipeline, ctx.name());
         }

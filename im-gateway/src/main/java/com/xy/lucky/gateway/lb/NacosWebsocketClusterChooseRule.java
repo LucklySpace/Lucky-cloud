@@ -1,5 +1,6 @@
 package com.xy.lucky.gateway.lb;
 
+import com.xy.lucky.core.constants.NacosMetadataConstants;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.cloud.client.ServiceInstance;
@@ -42,10 +43,10 @@ public class NacosWebsocketClusterChooseRule implements ReactorServiceInstanceLo
     private static final String IM_USER_PREFIX = "im:user:";
 
     // 机器码
-    private static final String IM_BROKER = "brokerId";
+    private static final String IM_BROKER = NacosMetadataConstants.BROKER_ID;
 
     // metadata 中的连接数
-    private static final String CONNECTION_COUNT = "connection_count";
+    private static final String CONNECTION_COUNT = NacosMetadataConstants.CONNECTION_COUNT;
 
     // 轮询计数器
     private final AtomicInteger position = new AtomicInteger(0);
@@ -76,7 +77,11 @@ public class NacosWebsocketClusterChooseRule implements ReactorServiceInstanceLo
 
         ServiceInstanceListSupplier supplier = serviceInstanceListSupplierProvider.getIfAvailable(NoopServiceInstanceListSupplier::new);
         return supplier.get(request).next().flatMap(instances -> {
-            if (instances.isEmpty()) {
+            List<ServiceInstance> websocketInstances = instances.stream()
+                    .filter(instance -> "ws".equalsIgnoreCase(
+                            instance.getMetadata().get(NacosMetadataConstants.NETTY)))
+                    .toList();
+            if (websocketInstances.isEmpty()) {
                 log.warn("长连接负载均衡失败: event=gateway.websocket_lb action=choose status=failed uid={} reason=no_connect_instance",
                         uid);
                 return Mono.just(new EmptyResponse());
@@ -84,14 +89,14 @@ public class NacosWebsocketClusterChooseRule implements ReactorServiceInstanceLo
 
             return getUserBroker(uid).map(brokerId -> {
                 if (StringUtils.hasText(brokerId)) {
-                    Optional<ServiceInstance> match = instances.stream()
+                    Optional<ServiceInstance> match = websocketInstances.stream()
                             .filter(i -> brokerId.equals(i.getMetadata().get(IM_BROKER)))
                             .findFirst();
                     if (match.isPresent()) {
                         return (Response<ServiceInstance>) new DefaultResponse(match.get());
                     }
                 }
-                return chooseByLeastConnection(instances);
+                return chooseByLeastConnection(websocketInstances);
             });
         });
     }

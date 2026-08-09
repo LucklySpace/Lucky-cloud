@@ -325,6 +325,8 @@ export default {
       force: '强更',
       allowDowngrade: '允许降级',
       rollout: '灰度比例',
+      minOsVersion: '最低系统版本',
+      minAppVersion: '最低可升级版本',
       publishTime: '发布时间',
       expireTime: '过期时间',
       notes: '更新说明',

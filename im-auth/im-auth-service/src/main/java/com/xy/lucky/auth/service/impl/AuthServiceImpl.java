@@ -46,6 +46,7 @@ import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.security.exception.AuthenticationFailException;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
+import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -63,9 +64,11 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StopWatch;
 import org.springframework.util.StringUtils;
 
+import java.net.URI;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -129,6 +132,9 @@ public class AuthServiceImpl implements AuthService {
     private final AuthTokenMapper authTokenMapper;
     private final ConnectEndpointMapper connectEndpointMapper;
     private final ConnectEndpointDirector connectEndpointDirector;
+    private final ConnectRegionResolver connectRegionResolver;
+    private final ClientConfigProvider clientConfigProvider;
+    private final ConnectLoadSnapshotService connectLoadSnapshotService;
     private final LoginSecurityService loginSecurityService;
     private final QRCodeMapper qrCodeMapper;
 
@@ -137,11 +143,21 @@ public class AuthServiceImpl implements AuthService {
 
     @org.springframework.beans.factory.annotation.Value("${auth.connect-endpoint-cache-seconds:10}")
     private long connectEndpointCacheSeconds;
+    @org.springframework.beans.factory.annotation.Value("${auth.connect-routing.fallback-ws-endpoint:}")
+    private String fallbackWsEndpoint;
     private final RSAKeyProperties rsaKeyProperties;
     /**
      * 连接端点本地缓存（volatile 保证可见性，record 保证不可变）
      */
     private volatile EndpointCache endpointCache = new EndpointCache(Collections.emptyList(), 0L);
+
+    @PostConstruct
+    void validateConnectRoutingConfiguration() {
+        if (!isValidPublicWsEndpoint(fallbackWsEndpoint)) {
+            throw new IllegalStateException(
+                    "auth.connect-routing.fallback-ws-endpoint must be a complete ws:// or wss:// URL");
+        }
+    }
 
     // ==================== 登录 ====================
 
@@ -210,8 +226,9 @@ public class AuthServiceImpl implements AuthService {
             LoginVo result = runTimed(watch, "issueTokens", () ->
                     buildLoginResult(auth, ctx.id(), ctx.ip(), versionHint));
 
+            String preferredRegion = connectRegionResolver.resolve(request);
             runTimed(watch, "endpoints", () ->
-                    result.setConnectEndpoints(fetchEndpointsFast(auth.getPrincipal().toString())));
+                    applyConnectRouting(result, auth.getPrincipal().toString(), preferredRegion));
 
             logLoginTiming("success", req, auth.getPrincipal().toString(), watch, authTypeLabel, null);
             recordLoginMeter(meterSample, authTypeLabel, "success");
@@ -398,12 +415,12 @@ public class AuthServiceImpl implements AuthService {
      * 并按用户定向返回长连接端点。
      */
     @Override
-    public LoginVo verifyLogin(LoginVerifyDto dto) {
+    public LoginVo verifyLogin(LoginVerifyDto dto, HttpServletRequest request) {
         LoginSecurityService.LoginContext ctx =
                 loginSecurityService.verifyAndConsume(dto.getTicket(), dto.getCode());
         AuthTokenPair pair = authTokenService.issueTokens(ctx.userId(), ctx.deviceKey(), ctx.clientIp(), null);
         LoginVo result = authTokenMapper.toLoginVo(Long.valueOf(ctx.userId()), pair);
-        result.setConnectEndpoints(fetchEndpointsFast(ctx.userId()));
+        applyConnectRouting(result, ctx.userId(), connectRegionResolver.resolve(request));
         return result;
     }
 
@@ -416,26 +433,82 @@ public class AuthServiceImpl implements AuthService {
     // ==================== 连接端点 ====================
 
     /**
-     * 快速返回连接端点（优先命中本地内存缓存，过期后异步刷新）。
+     * 快速返回连接端点（首次同步预热，已有缓存过期后异步刷新）。
      *
      * <p>缓存存的是<b>原始实例列表</b>(全体 broker),按用户定向在读侧进行:同一 uid 经
      * {@link ConnectEndpointDirector} 会合哈希恒得同一首选节点(定向),列表顺序即优先级,
-     * {@code priority} 按序回填覆盖元数据静态值。缓存未命中时立即返回旧值,不阻塞登录主链路。
+     * {@code priority} 按序回填覆盖元数据静态值。首次发现失败时返回配置的公开兜底地址；
+     * 已有缓存过期时继续使用旧视图并异步刷新，不阻塞登录主链路。
      */
-    private List<ConnectEndpointVo> fetchEndpointsFast(String userId) {
+    private List<ConnectEndpointVo> fetchEndpointsFast(String userId, String preferredRegion) {
         long ttlMs = Math.max(1L, connectEndpointCacheSeconds) * 1000L;
         long now = System.currentTimeMillis();
         EndpointCache current = endpointCache;
         if (current.expireAtMs <= now) {
-            triggerAsyncEndpointRefresh(ttlMs);
+            if (current.instances.isEmpty() && endpointRefreshing.compareAndSet(false, true)) {
+                try {
+                    List<ServiceInstance> fresh = loadEndpointsFromDiscovery();
+                    endpointCache = current = new EndpointCache(fresh, now + ttlMs);
+                } catch (Exception ex) {
+                    log.warn("首次加载连接端点失败，使用运维兜底地址: event=auth.connect_endpoint action=warmup status=degraded reason={}",
+                            ex.getMessage());
+                } finally {
+                    endpointRefreshing.set(false);
+                }
+            } else {
+                triggerAsyncEndpointRefresh(ttlMs);
+            }
         }
         List<ServiceInstance> directed = connectEndpointDirector.direct(
-                current.instances, userId, org.slf4j.MDC.get("grayTag"));
+                current.instances, userId, org.slf4j.MDC.get("grayTag"), preferredRegion);
         List<ConnectEndpointVo> endpoints = new java.util.ArrayList<>(directed.size());
         for (int i = 0; i < directed.size(); i++) {
-            endpoints.add(toEndpointMetadata(directed.get(i)).setPriority(i));
+            ConnectEndpointVo endpoint = toEndpointMetadata(directed.get(i));
+            if (isValidPublicWsEndpoint(endpoint.getEndpoint())) {
+                endpoints.add(endpoint.setPriority(endpoints.size()));
+            }
         }
         return endpoints;
+    }
+
+    private void applyConnectRouting(LoginVo result, String userId, String preferredRegion) {
+        List<ConnectEndpointVo> endpoints = fetchEndpointsFast(userId, preferredRegion);
+        LinkedHashSet<String> candidates = endpoints.stream()
+                .map(ConnectEndpointVo::getEndpoint)
+                .filter(this::isValidPublicWsEndpoint)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (isValidPublicWsEndpoint(fallbackWsEndpoint)) {
+            candidates.add(fallbackWsEndpoint.trim());
+        }
+        if (candidates.isEmpty()) {
+            throw new IllegalStateException("No public WebSocket endpoint is configured");
+        }
+
+        List<String> ordered = List.copyOf(candidates);
+        String selectedRegion = endpoints.isEmpty() || !StringUtils.hasText(endpoints.get(0).getRegion())
+                ? preferredRegion
+                : endpoints.get(0).getRegion();
+        result.setRegion(selectedRegion)
+                .setWsEndpoint(ordered.get(0))
+                .setWsFallbackEndpoints(ordered.subList(1, ordered.size()))
+                // 客户端可见配置随登录下发（scope∈{CLIENT,BOTH}），平台专用配置绝不外泄
+                .setClientConfig(clientConfigProvider.snapshot());
+    }
+
+    private boolean isValidPublicWsEndpoint(String endpoint) {
+        if (!StringUtils.hasText(endpoint)) {
+            return false;
+        }
+        try {
+            URI uri = URI.create(endpoint.trim());
+            return ("ws".equalsIgnoreCase(uri.getScheme()) || "wss".equalsIgnoreCase(uri.getScheme()))
+                    && StringUtils.hasText(uri.getHost())
+                    && uri.getUserInfo() == null
+                    && uri.getRawQuery() == null
+                    && uri.getFragment() == null;
+        } catch (IllegalArgumentException ignored) {
+            return false;
+        }
     }
 
     private void triggerAsyncEndpointRefresh(long ttlMs) {
@@ -468,7 +541,16 @@ public class AuthServiceImpl implements AuthService {
      */
     private List<ServiceInstance> loadEndpointsFromDiscovery() {
         List<ServiceInstance> instances = discoveryClient.getInstances(ServiceNameConstants.SVC_IM_CONNECT);
-        return CollectionUtils.isEmpty(instances) ? Collections.emptyList() : List.copyOf(instances);
+        if (CollectionUtils.isEmpty(instances)) {
+            return Collections.emptyList();
+        }
+        List<ServiceInstance> websocketInstances = instances.stream()
+                .filter(instance -> "ws".equalsIgnoreCase(
+                        instance.getMetadata().get(NacosMetadataConstants.NETTY)))
+                .filter(instance -> isValidPublicWsEndpoint(
+                        instance.getMetadata().get(NacosMetadataConstants.PUBLIC_WS_ENDPOINT)))
+                .toList();
+        return connectLoadSnapshotService.enrich(websocketInstances);
     }
 
     private ConnectEndpointVo toEndpointMetadata(ServiceInstance instance) {

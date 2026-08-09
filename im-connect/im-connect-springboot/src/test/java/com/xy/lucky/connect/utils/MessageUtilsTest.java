@@ -1,6 +1,7 @@
 package com.xy.lucky.connect.utils;
 
 import com.xy.lucky.connect.channel.UserChannelMap;
+import com.xy.lucky.connect.message.EncodedDownlink;
 import com.xy.lucky.core.enums.IMDeviceType;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMessageWrap;
@@ -8,6 +9,9 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.WriteBufferWaterMark;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -56,6 +60,28 @@ class MessageUtilsTest {
         EmbeddedChannel closed = new EmbeddedChannel();
         closed.close();
         assertThat(MessageUtils.pushIfWritable(closed, wrap())).isFalse();
+    }
+
+    // ==================== 扇出共享编码载体 ====================
+
+    @Test
+    void fanOutSharesSingleEncodedDownlinkAcrossChannels() {
+        EmbeddedChannel ch1 = new EmbeddedChannel();
+        EmbeddedChannel ch2 = new EmbeddedChannel();
+        IMessageWrap<Object> msg = wrap();
+        msg.setIds(List.of("u1", "u2"));
+
+        MessageUtils.fanOut(msg, "SINGLE_MESSAGE",
+                userId -> "u1".equals(userId) ? List.of(ch1) : List.of(ch2),
+                LoggerFactory.getLogger("test"));
+
+        Object out1 = ch1.readOutbound();
+        Object out2 = ch2.readOutbound();
+        // 两个通道拿到同一个共享载体：编码只会发生一次
+        assertThat(out1).isInstanceOf(EncodedDownlink.class).isSameAs(out2);
+        assertThat(((EncodedDownlink) out1).wrap()).isSameAs(msg);
+        ch1.finishAndReleaseAll();
+        ch2.finishAndReleaseAll();
     }
 
     // ==================== per-device 同步批「按槽推」的通道定向 ====================

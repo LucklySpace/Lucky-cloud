@@ -79,6 +79,11 @@ public class AuthMappingConverters {
         return metadata == null ? null : metadata.get(NacosMetadataConstants.WS_PATH);
     }
 
+    @Named("metadataPublicWsEndpoint")
+    public String metadataPublicWsEndpoint(Map<String, String> metadata) {
+        return metadata == null ? null : metadata.get(NacosMetadataConstants.PUBLIC_WS_ENDPOINT);
+    }
+
     @Named("metadataPriority")
     public Integer metadataPriority(Map<String, String> metadata) {
         if (metadata == null) {

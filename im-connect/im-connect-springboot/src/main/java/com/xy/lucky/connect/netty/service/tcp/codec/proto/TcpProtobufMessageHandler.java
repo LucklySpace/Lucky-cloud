@@ -2,6 +2,7 @@ package com.xy.lucky.connect.netty.service.tcp.codec.proto;
 
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.domain.proto.IMessageProto;
+import com.xy.lucky.connect.message.EncodedDownlink;
 import com.xy.lucky.connect.utils.ProtoMessageMapper;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.buffer.ByteBuf;
@@ -27,9 +28,8 @@ public class TcpProtobufMessageHandler extends ChannelDuplexHandler {
         }
 
         try {
-            byte[] bytes = new byte[buf.readableBytes()];
-            buf.getBytes(buf.readerIndex(), bytes);
-            IMessageProto.IMessageWrap proto = IMessageProto.IMessageWrap.parseFrom(bytes);
+            // 直接从 ByteBuf 的 nioBuffer 解析，省去整帧 byte[] 拷贝（与 WS proto 路径一致）
+            IMessageProto.IMessageWrap proto = IMessageProto.IMessageWrap.parseFrom(buf.nioBuffer());
             ctx.fireChannelRead(ProtoMessageMapper.toPojo(proto));
         } catch (Exception e) {
             log.warn("TCP Protobuf 解码失败，关闭连接: {}", e.getMessage());
@@ -41,6 +41,17 @@ public class TcpProtobufMessageHandler extends ChannelDuplexHandler {
 
     @Override
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
+        // 扇出共享编码：字节只编码一次，逐通道零拷贝装帧（LengthFieldPrepender 仅前置长度头，不改共享字节）
+        if (msg instanceof EncodedDownlink shared) {
+            try {
+                ctx.write(Unpooled.wrappedBuffer(shared.protoBytes()), promise);
+            } catch (Exception e) {
+                // 编码失败即丢弃（已持久化，客户端按 sequence 补齐），POJO 下传会被帧编码器拒绝
+                log.error("TCP Protobuf 共享编码失败，丢弃该通道本次下行: requestId={}", shared.wrap().getRequestId(), e);
+                promise.trySuccess();
+            }
+            return;
+        }
         if (!(msg instanceof IMessageWrap<?> imMsg)) {
             ctx.write(msg, promise);
             return;

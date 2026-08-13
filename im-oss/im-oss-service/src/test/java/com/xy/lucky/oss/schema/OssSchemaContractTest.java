@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class OssSchemaContractTest {
 
     private static final List<Path> SQL_FILES = List.of(
-            Path.of("..", "..", "deploy", "sql", "17-business-file.sql").normalize(),
+            Path.of("..", "..", "deploy", "sql", "17-core-file.sql").normalize(),
             Path.of("..", "..", "im-database", "im-database-service", "src", "main", "resources", "sql", "schema.sql").normalize()
     );
 

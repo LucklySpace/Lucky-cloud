@@ -1,6 +1,6 @@
 package com.xy.lucky.translation.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.rpc.api.translation.dto.TranslationResult;
 import com.xy.lucky.translation.config.TranslationProperties;
 import lombok.RequiredArgsConstructor;

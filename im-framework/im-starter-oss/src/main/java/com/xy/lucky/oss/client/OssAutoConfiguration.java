@@ -9,10 +9,12 @@ import com.amazonaws.client.builder.AwsClientBuilder;
 import com.amazonaws.services.s3.AmazonS3;
 import com.amazonaws.services.s3.AmazonS3ClientBuilder;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 
 import java.util.LinkedHashMap;
@@ -28,7 +30,9 @@ import java.util.Objects;
  * 使用方式：引入依赖并在配置文件填写 oss.* 属性后，可直接注入使用
  */
 @Slf4j
-@Configuration
+@AutoConfiguration
+@ConditionalOnClass(AmazonS3.class)
+@ConditionalOnProperty(prefix = "lucky.im.oss", name = "default-provider")
 @EnableConfigurationProperties({OssProperties.class, CdnProperties.class})
 public class OssAutoConfiguration {
 

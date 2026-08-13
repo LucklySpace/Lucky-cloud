@@ -4,13 +4,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
-import org.springframework.ai.chat.client.advisor.QuestionAnswerAdvisor;
 import org.springframework.ai.chat.client.advisor.SafeGuardAdvisor;
 import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.memory.ChatMemory;
-import org.springframework.ai.chat.memory.InMemoryChatMemory;
+import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.chat.prompt.ChatOptions;
+import org.springframework.ai.rag.advisor.RetrievalAugmentationAdvisor;
+import org.springframework.ai.rag.retrieval.search.VectorStoreDocumentRetriever;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.ai.vectorstore.pgvector.PgVectorStore;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -38,8 +39,8 @@ public class ChatConfig {
      */
     @Bean("inMemoryMemory")
     public ChatMemory inMemoryMemory() {
-        logger.info("Initializing InMemoryChatMemory");
-        return new InMemoryChatMemory();
+        logger.info("Initializing MessageWindowChatMemory");
+        return MessageWindowChatMemory.builder().maxMessages(100).build();
     }
 
     /**
@@ -57,9 +58,13 @@ public class ChatConfig {
 
         List<Advisor> advisors = List.of(
                 // RAG 检索
-                new QuestionAnswerAdvisor(vectorStore),
+                RetrievalAugmentationAdvisor.builder()
+                        .documentRetriever(VectorStoreDocumentRetriever.builder()
+                                .vectorStore(vectorStore)
+                                .build())
+                        .build(),
                 // 短期对话记忆
-                new MessageChatMemoryAdvisor(chatMemory),
+                MessageChatMemoryAdvisor.builder(chatMemory).build(),
                 // 敏感词拦截
                 SafeGuardAdvisor.builder()
                         .sensitiveWords(List.of("色情", "暴力", "政治", "恐怖"))
@@ -74,7 +79,7 @@ public class ChatConfig {
         ChatClient client = builder
                 .defaultSystem(systemPrompt)
                 .defaultAdvisors(advisors)
-                .defaultTools(toolCallbackProviders)
+                .defaultToolCallbacks(toolCallbackProviders.toArray(ToolCallbackProvider[]::new))
                 .defaultOptions(ChatOptions.builder()
                         .topP(0.7)
                         .build())

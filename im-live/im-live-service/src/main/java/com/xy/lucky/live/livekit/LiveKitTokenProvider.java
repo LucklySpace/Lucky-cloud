@@ -1,7 +1,7 @@
 package com.xy.lucky.live.livekit;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Value;
 import lombok.extern.slf4j.Slf4j;
@@ -110,7 +110,7 @@ public class LiveKitTokenProvider {
         }
     }
 
-    private String encodeJson(Object value) throws JsonProcessingException {
+    private String encodeJson(Object value) throws JacksonException {
         return base64Url(objectMapper.writeValueAsBytes(value));
     }
 

@@ -1,7 +1,7 @@
 package com.xy.lucky.system.function.imconfig.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.general.exception.BusinessException;
 import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.system.function.imconfig.domain.ConfigScope;

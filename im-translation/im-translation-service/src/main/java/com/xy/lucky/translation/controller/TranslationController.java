@@ -29,7 +29,7 @@ import java.util.List;
 @Validated
 @RestController
 @RequiredArgsConstructor
-@RequestMapping({"/api/translations", "/api/{version}/translations"})
+@RequestMapping("/api/{version}/translations")
 @Tag(name = "translation", description = "消息翻译")
 public class TranslationController {
 

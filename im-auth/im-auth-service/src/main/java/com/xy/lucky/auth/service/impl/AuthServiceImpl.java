@@ -29,6 +29,8 @@ import com.xy.lucky.auth.security.token.QrScanAuthenticationToken;
 import com.xy.lucky.auth.security.token.UserAuthenticationToken;
 import com.xy.lucky.auth.service.AuthService;
 import com.xy.lucky.auth.service.AuthTokenService;
+import com.xy.lucky.auth.security.anomaly.LoginAnomalyDetector;
+import com.xy.lucky.auth.security.anomaly.LoginAuditRecorder;
 import com.xy.lucky.auth.service.LoginSecurityService;
 import com.xy.lucky.auth.service.RateLimitService;
 import com.xy.lucky.auth.service.SliderCaptchaService;
@@ -136,6 +138,8 @@ public class AuthServiceImpl implements AuthService {
     private final ClientConfigProvider clientConfigProvider;
     private final ConnectLoadSnapshotService connectLoadSnapshotService;
     private final LoginSecurityService loginSecurityService;
+    private final LoginAnomalyDetector loginAnomalyDetector;
+    private final LoginAuditRecorder loginAuditRecorder;
     private final QRCodeMapper qrCodeMapper;
 
     @Autowired(required = false)
@@ -210,6 +214,8 @@ public class AuthServiceImpl implements AuthService {
                     logLoginTiming("challenge", req, auth.getPrincipal().toString(), watch, authTypeLabel,
                             "reason_" + assessment.reason());
                     recordLoginMeter(meterSample, authTypeLabel, "challenge");
+                    loginAuditRecorder.challenge(auth.getPrincipal().toString(), req.getPrincipal(),
+                            req.getAuthType(), securityCtx, assessment.reason().name());
                     return new LoginVo()
                             .setNeedVerify(true)
                             .setVerifyTicket(assessment.ticket())
@@ -218,6 +224,16 @@ public class AuthServiceImpl implements AuthService {
                 }
             } else {
                 loginSecurityService.recordLogin(securityCtx);
+            }
+
+            // 登录异常检测（ITDR）：新设备/新省份/不可能行程/密码喷洒 → 风险定级并落审计
+            LoginAnomalyDetector.Result anomaly = loginAnomalyDetector.detectOnSuccess(
+                    securityCtx.userId(), securityCtx.deviceKey(), securityCtx.regionId(), securityCtx.clientIp());
+            loginAuditRecorder.success(auth.getPrincipal().toString(), req.getPrincipal(),
+                    req.getAuthType(), securityCtx, anomaly);
+            if (anomaly.isHigh()) {
+                log.warn("高风险登录: event=auth.login action=anomaly status=high userId={} anomalies={} ip={} region={}",
+                        securityCtx.userId(), anomaly.anomaliesCsv(), securityCtx.clientIp(), securityCtx.regionId());
             }
 
             Long versionHint = IMConstant.AUTH_TYPE_FORM.equals(req.getAuthType())
@@ -237,6 +253,12 @@ public class AuthServiceImpl implements AuthService {
             logLoginTiming("failure", req, null, watch, authTypeLabel,
                     "code_" + ex.getResultCode().getCode());
             recordLoginMeter(meterSample, authTypeLabel, "failure");
+            // 失败审计 + 喷洒特征采集（ctx 在 try 内，此处从 request 重解析 IP）
+            String failIp = RequestContextUtil.resolveClientIp(request);
+            String principalHash = LoginAnomalyDetector.principalHash(req.getPrincipal());
+            loginAnomalyDetector.recordFailure(principalHash, failIp);
+            loginAuditRecorder.failure(req.getPrincipal(), req.getAuthType(), failIp,
+                    "code_" + ex.getResultCode().getCode());
             throw ex;
         } catch (RuntimeException ex) {
             logLoginTiming("error", req, null, watch, authTypeLabel, ex.getClass().getSimpleName());

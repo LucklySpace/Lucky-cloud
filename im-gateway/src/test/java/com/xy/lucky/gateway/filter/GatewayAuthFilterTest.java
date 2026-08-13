@@ -139,6 +139,40 @@ class GatewayAuthFilterTest {
     }
 
     @Test
+    void delegatesSystemAdminAuthenticationWithoutOpeningOtherRoutes() {
+        GatewayAuthProperties properties = versionOnlyProperties();
+        properties.getAuth().getDelegatedPaths().add("/system/api/**");
+        properties.getAuth().getDelegatedPaths().add("/system/auth/**");
+        ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
+        GatewayAuthFilter filter = new GatewayAuthFilter(properties, redis);
+        GatewayFilterChain chain = mock(GatewayFilterChain.class);
+        when(chain.filter(any())).thenReturn(Mono.empty());
+
+        MockServerWebExchange loginExchange = MockServerWebExchange.from(MockServerHttpRequest
+                .post("/system/auth/api/v1/auth/login")
+                .build());
+        filter.filter(loginExchange, chain).block();
+
+        verify(chain).filter(loginExchange);
+
+        MockServerWebExchange profileExchange = MockServerWebExchange.from(MockServerHttpRequest
+                .get("/system/auth/api/v1/auth/me")
+                .build());
+        filter.filter(profileExchange, chain).block();
+
+        verify(chain).filter(profileExchange);
+
+        MockServerWebExchange clientApiExchange = MockServerWebExchange.from(MockServerHttpRequest
+                .get("/message/api/v1/messages")
+                .build());
+        filter.filter(clientApiExchange, chain).block();
+
+        assertThat(clientApiExchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        verify(chain, never()).filter(clientApiExchange);
+        verify(redis, never()).hasKey(anyString());
+    }
+
+    @Test
     void allowsSwaggerTryoutWithoutTokenWhenEnabled() {
         GatewayAuthProperties properties = versionOnlyProperties();
         properties.getAuth().setSwaggerTryoutBypassEnabled(true);

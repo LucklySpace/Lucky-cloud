@@ -21,7 +21,7 @@ import java.util.List;
 @Slf4j
 @RestController
 @RequiredArgsConstructor
-@RequestMapping({"/api/lbs/region", "/api/{version}/lbs/region"})
+@RequestMapping("/api/{version}/lbs/region")
 @Tag(name = "region", description = "中国省市区街道村查询接口")
 public class RegionController {
 

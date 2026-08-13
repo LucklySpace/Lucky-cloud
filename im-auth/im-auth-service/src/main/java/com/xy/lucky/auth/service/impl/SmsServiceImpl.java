@@ -3,15 +3,20 @@ package com.xy.lucky.auth.service.impl;
 import com.xy.lucky.auth.config.SmsCodeProperties;
 import com.xy.lucky.auth.service.RateLimitService;
 import com.xy.lucky.auth.service.SmsService;
-import com.xy.lucky.auth.sms.SmsChannelRouter;
+import com.xy.lucky.auth.sms.SmsSendLogRecorder;
+import com.xy.lucky.auth.sms.SmsSendOutbox;
+import com.xy.lucky.auth.sms.SmsSendWorker;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.crypto.CryptoProperties;
 import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.security.exception.AuthenticationFailException;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.codec.binary.Hex;
 import org.apache.commons.codec.digest.DigestUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cloud.context.config.annotation.RefreshScope;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -28,7 +33,12 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * 多渠道发送（{@link SmsChannelRouter} 分域路由 + 故障转移）+ Redis 验证码（HMAC 存储、Lua 原子消费）。
+ * 短信验证码：受理/投递分离（{@link SmsSendOutbox} + {@link SmsSendWorker}）
+ * + Redis 验证码（HMAC 存储、Lua 原子消费）。
+ *
+ * <p>{@code sendMessage} 是<b>受理</b>语义：限流通过后任务入 outbox 即返回,
+ * 渠道调用与重试由后台投递完成,供应商 RT 抖动不进登录入口。入队失败会向上抛出——
+ * 绝不把「没准备好发送」伪装成「已受理」。
  *
  * <p>{@link RefreshScope}：短信配置可由 Nacos 热更新；渠道凭证与路由另支持 im-system 后台（DB）热管理。
  */
@@ -91,7 +101,11 @@ public class SmsServiceImpl implements SmsService {
     private final StringRedisTemplate stringRedisTemplate;
     private final CryptoProperties cryptoProperties;
     private final SmsCodeProperties smsCodeProperties;
-    private final SmsChannelRouter smsChannelRouter;
+    private final SmsSendOutbox smsSendOutbox;
+    private final SmsSendLogRecorder smsSendLogRecorder;
+
+    @Autowired(required = false)
+    private MeterRegistry meterRegistry;
 
     private static String hmacSha256(String secret, String message) {
         if (!StringUtils.hasText(secret)) {
@@ -147,7 +161,7 @@ public class SmsServiceImpl implements SmsService {
                 String.valueOf(smsCodeProperties.getMaxRetry())
         );
 
-        return switch (Objects.requireNonNullElse(result, 0L).intValue()) {
+        VerifyResult verifyResult = switch (Objects.requireNonNullElse(result, 0L).intValue()) {
             case 1 -> VerifyResult.OK;
             case -1 -> VerifyResult.WRONG_CODE;
             case -2 -> VerifyResult.DEVICE_MISMATCH;
@@ -155,6 +169,14 @@ public class SmsServiceImpl implements SmsService {
             case -4 -> VerifyResult.LOCKED;
             default -> VerifyResult.NOT_FOUND;
         };
+        if (meterRegistry != null) {
+            Counter.builder("auth.sms.verify")
+                    .description("SMS code verification outcomes")
+                    .tag("result", verifyResult.name().toLowerCase())
+                    .register(meterRegistry)
+                    .increment();
+        }
+        return verifyResult;
     }
 
     @Override
@@ -164,19 +186,19 @@ public class SmsServiceImpl implements SmsService {
         }
     }
 
+    /**
+     * 受理发送请求：限流 → 入 outbox → 返回。验证码由投递侧生成（明文码从不落存储）。
+     *
+     * @return true 表示已受理（短信将异步送达）；入队失败抛异常,上游转「发送失败」
+     */
     @Override
     public Boolean sendMessage(String phone, String clientIp, String deviceId) {
         rateLimitService.allowSmsSend(phone, clientIp, deviceId);
-        String plainCode = generateAndStore(phone, clientIp, deviceId);
-        try {
-            long validMinutes = Math.max(1, smsCodeProperties.getTtl().toMinutes());
-            smsChannelRouter.send(phone, plainCode, validMinutes);
-            return true;
-        } catch (Exception e) {
-            log.error("短信发送失败: phone={}, error={}", phone, e.getMessage());
-            deleteCode(phone);
-            return false;
-        }
+        String taskId = smsSendOutbox.enqueue(phone, deviceId, clientIp);
+        smsSendLogRecorder.accept(taskId, phone, "LOGIN", deviceId, clientIp);
+        log.info("短信发送已受理: event=auth.sms action=accept status=queued taskId={} phone={}",
+                taskId, SmsSendWorker.maskPhone(phone));
+        return true;
     }
 
     private String buildKey(String phone) {

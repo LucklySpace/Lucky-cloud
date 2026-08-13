@@ -251,3 +251,18 @@ export const RISK_BAN_TYPE: EnumMap = {
   3: { label: '建群', type: 'primary' },
   4: { label: '上传', type: 'info' }
 }
+
+/** 短信发送状态。 */
+export const SMS_SEND_STATUS: EnumMap = {
+  ACCEPTED: { label: '已受理', type: 'info' },
+  SENT: { label: '已发出', type: 'success' },
+  FAILED: { label: '重试中', type: 'warning' },
+  DEAD: { label: '失败', type: 'danger' },
+  EXPIRED: { label: '已过期', type: 'info' }
+}
+
+/** 短信泳道。 */
+export const SMS_LANE: EnumMap = {
+  domestic: { label: '国内', type: 'primary' },
+  international: { label: '国际', type: 'warning' }
+}

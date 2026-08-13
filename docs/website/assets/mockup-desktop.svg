@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" font-family="-apple-system,'PingFang SC','Segoe UI',sans-serif">
+  <defs>
+    <linearGradient id="rail" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1e40af"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="out" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#60a5fa"/>
+      <stop offset="1" stop-color="#3b82f6"/>
+    </linearGradient>
+    <clipPath id="win"><rect width="960" height="600" rx="18"/></clipPath>
+  </defs>
+  <g clip-path="url(#win)">
+    <rect width="960" height="600" fill="#ffffff"/>
+
+    <!-- 左侧图标栏 -->
+    <rect width="64" height="600" fill="url(#rail)"/>
+    <rect x="14" y="52" width="36" height="36" rx="10" fill="#ffffff" opacity="0.95"/>
+    <g fill="#2563eb">
+      <rect x="22" y="60" width="8.5" height="8.5" rx="3"/>
+      <rect x="33.5" y="60" width="8.5" height="8.5" rx="3"/>
+      <rect x="22" y="71.5" width="8.5" height="8.5" rx="3"/>
+      <rect x="33.5" y="71.5" width="8.5" height="8.5" rx="3"/>
+    </g>
+    <g fill="#ffffff">
+      <rect x="20" y="128" width="24" height="24" rx="7" opacity="0.95"/>
+      <rect x="20" y="176" width="24" height="24" rx="7" opacity="0.4"/>
+      <rect x="20" y="224" width="24" height="24" rx="7" opacity="0.4"/>
+      <rect x="20" y="272" width="24" height="24" rx="7" opacity="0.4"/>
+      <circle cx="32" cy="552" r="14" opacity="0.9"/>
+    </g>
+
+    <!-- 会话列表 -->
+    <rect x="64" width="256" height="600" fill="#f8fafc"/>
+    <line x1="320" y1="0" x2="320" y2="600" stroke="#e2e8f0"/>
+    <rect x="80" y="20" width="190" height="34" rx="10" fill="#eef2f7"/>
+    <circle cx="98" cy="37" r="7" fill="none" stroke="#94a3b8" stroke-width="2.4"/>
+    <line x1="103" y1="42" x2="108" y2="47" stroke="#94a3b8" stroke-width="2.4" stroke-linecap="round"/>
+    <rect x="286" y="20" width="34" height="34" rx="10" fill="#eff6ff" transform="translate(-34)"/>
+
+    <!-- 选中会话 -->
+    <rect x="72" y="70" width="240" height="64" rx="12" fill="#eff6ff"/>
+    <circle cx="102" cy="102" r="19" fill="url(#out)"/>
+    <text x="102" y="108" font-size="15" fill="#fff" text-anchor="middle" font-weight="700">L</text>
+    <rect x="132" y="86" width="96" height="11" rx="5.5" fill="#334155"/>
+    <rect x="132" y="106" width="150" height="9" rx="4.5" fill="#94a3b8"/>
+    <circle cx="296" cy="102" r="9" fill="#2563eb"/>
+    <text x="296" y="106" font-size="10" fill="#fff" text-anchor="middle" font-weight="700">3</text>
+
+    <!-- 其他会话行 -->
+    <g>
+      <circle cx="102" cy="172" r="19" fill="#c7d2fe"/><text x="102" y="178" font-size="15" fill="#4f46e5" text-anchor="middle" font-weight="700">A</text>
+      <rect x="132" y="156" width="76" height="11" rx="5.5" fill="#475569"/>
+      <rect x="132" y="176" width="132" height="9" rx="4.5" fill="#cbd5e1"/>
+      <circle cx="102" cy="240" r="19" fill="#fbcfe8"/><text x="102" y="246" font-size="15" fill="#db2777" text-anchor="middle" font-weight="700">M</text>
+      <rect x="132" y="224" width="88" height="11" rx="5.5" fill="#475569"/>
+      <rect x="132" y="244" width="118" height="9" rx="4.5" fill="#cbd5e1"/>
+      <circle cx="102" cy="308" r="19" fill="#fde68a"/><text x="102" y="314" font-size="15" fill="#b45309" text-anchor="middle" font-weight="700">D</text>
+      <rect x="132" y="292" width="70" height="11" rx="5.5" fill="#475569"/>
+      <rect x="132" y="312" width="140" height="9" rx="4.5" fill="#cbd5e1"/>
+      <circle cx="102" cy="376" r="19" fill="#bae6fd"/><text x="102" y="382" font-size="15" fill="#0369a1" text-anchor="middle" font-weight="700">S</text>
+      <rect x="132" y="360" width="94" height="11" rx="5.5" fill="#475569"/>
+      <rect x="132" y="380" width="108" height="9" rx="4.5" fill="#cbd5e1"/>
+    </g>
+
+    <!-- 聊天区头部 -->
+    <rect x="320" y="0" width="640" height="64" fill="#ffffff"/>
+    <line x1="320" y1="64" x2="960" y2="64" stroke="#eef2f7"/>
+    <circle cx="352" cy="32" r="16" fill="url(#out)"/>
+    <text x="352" y="37" font-size="13" fill="#fff" text-anchor="middle" font-weight="700">L</text>
+    <rect x="378" y="20" width="110" height="12" rx="6" fill="#334155"/>
+    <rect x="378" y="38" width="64" height="8" rx="4" fill="#94a3b8"/>
+    <!-- 通话 / 视频图标 -->
+    <g stroke="#475569" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M856 26 a3 3 0 0 1 3-3 h4 l3 7 -3.5 2.5 a14 14 0 0 0 6.5 6.5 l2.5-3.5 7 3 v4 a3 3 0 0 1-3 3 c-11 0-20-9-20-20 z"/>
+      <rect x="902" y="24" width="18" height="14" rx="3"/>
+      <path d="M920 29 l8-4 v12 l-8-4"/>
+    </g>
+
+    <!-- 消息流 -->
+    <rect x="320" y="64" width="640" height="456" fill="#fbfcfe"/>
+    <!-- 时间条 -->
+    <rect x="596" y="86" width="86" height="20" rx="10" fill="#eef2f7"/>
+    <rect x="614" y="93" width="50" height="6" rx="3" fill="#94a3b8"/>
+    <!-- 对方消息 -->
+    <circle cx="360" cy="140" r="15" fill="#c7d2fe"/><text x="360" y="145" font-size="12" fill="#4f46e5" text-anchor="middle" font-weight="700">A</text>
+    <rect x="386" y="122" width="230" height="42" rx="14" fill="#ffffff" stroke="#e8edf3"/>
+    <rect x="404" y="138" width="150" height="9" rx="4.5" fill="#64748b"/>
+    <!-- 对方图片消息 -->
+    <circle cx="360" cy="222" r="15" fill="#c7d2fe"/><text x="360" y="227" font-size="12" fill="#4f46e5" text-anchor="middle" font-weight="700">A</text>
+    <rect x="386" y="184" width="180" height="112" rx="14" fill="#e0f2fe"/>
+    <circle cx="428" cy="222" r="14" fill="#fde68a"/>
+    <path d="M386 268 l52-40 44 30 30-20 54 38 v6 a14 14 0 0 1-14 14 h-152 a14 14 0 0 1-14-14 z" fill="#7dd3fc"/>
+    <!-- 我方语音消息 -->
+    <rect x="668" y="130" width="176" height="44" rx="14" fill="url(#out)"/>
+    <g stroke="#ffffff" stroke-width="3" stroke-linecap="round">
+      <line x1="694" y1="146" x2="694" y2="158"/><line x1="704" y1="141" x2="704" y2="163"/>
+      <line x1="714" y1="148" x2="714" y2="156"/><line x1="724" y1="143" x2="724" y2="161"/>
+      <line x1="734" y1="147" x2="734" y2="157"/><line x1="744" y1="144" x2="744" y2="160"/>
+      <line x1="754" y1="149" x2="754" y2="155"/>
+    </g>
+    <text x="812" y="157" font-size="12" fill="#ffffff" font-weight="600">0:12</text>
+    <!-- 我方文本 -->
+    <rect x="612" y="316" width="232" height="42" rx="14" fill="url(#out)"/>
+    <rect x="632" y="332" width="160" height="9" rx="4.5" fill="#ffffff" opacity="0.9"/>
+    <!-- 对方翻译消息:原文+译文分隔 -->
+    <circle cx="360" cy="410" r="15" fill="#fbcfe8"/><text x="360" y="415" font-size="12" fill="#db2777" text-anchor="middle" font-weight="700">M</text>
+    <rect x="386" y="380" width="252" height="76" rx="14" fill="#ffffff" stroke="#e8edf3"/>
+    <rect x="404" y="396" width="170" height="9" rx="4.5" fill="#64748b"/>
+    <line x1="404" y1="416" x2="620" y2="416" stroke="#eef2f7"/>
+    <g>
+      <rect x="404" y="426" width="14" height="14" rx="4" fill="#eff6ff"/>
+      <text x="411" y="437" font-size="9" fill="#2563eb" text-anchor="middle" font-weight="700">译</text>
+      <rect x="426" y="429" width="140" height="8" rx="4" fill="#94a3b8"/>
+    </g>
+
+    <!-- 输入栏 -->
+    <rect x="320" y="520" width="640" height="80" fill="#ffffff"/>
+    <line x1="320" y1="520" x2="960" y2="520" stroke="#eef2f7"/>
+    <g stroke="#64748b" stroke-width="2" fill="none" stroke-linecap="round">
+      <circle cx="352" cy="548" r="9"/>
+      <path d="M348.5 550 a4.5 4.5 0 0 0 7 0"/>
+      <circle cx="349" cy="545.5" r="0.8" fill="#64748b"/><circle cx="355" cy="545.5" r="0.8" fill="#64748b"/>
+      <path d="M382 552 l10-10 a5.2 5.2 0 0 1 7.4 7.4 l-12 12 a8.6 8.6 0 0 1-12.2-12.2 l11-11"/>
+    </g>
+    <rect x="416" y="534" width="424" height="30" rx="10" fill="#f4f6f9"/>
+    <rect x="856" y="534" width="64" height="30" rx="10" fill="url(#out)"/>
+    <path d="M879 543 l14 6 -14 6 3-6 z" fill="#ffffff"/>
+  </g>
+  <rect x="0.5" y="0.5" width="959" height="599" rx="18" fill="none" stroke="#e2e8f0"/>
+</svg>

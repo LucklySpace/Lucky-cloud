@@ -1,6 +1,7 @@
 <template><ImAdminDataView :config="config" /></template>
 <script setup lang="ts">
-import ImAdminDataView, { type ImAdminPageConfig } from './components/ImAdminDataView.vue'
+import ImAdminDataView from './components/ImAdminDataView.vue'
+import type { ImAdminPageConfig } from '@/features/im/admin-data/types'
 import { imAdminApi } from '@/api'
 import { APPLY_STATUS, FORBID_STATUS, GROUP_ALLOW_FLAG, GROUP_MEMBER_STATUS, GROUP_ROLE, GROUP_STATUS } from './im-field-maps'
 

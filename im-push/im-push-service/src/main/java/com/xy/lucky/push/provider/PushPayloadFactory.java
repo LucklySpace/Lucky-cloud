@@ -1,8 +1,8 @@
 package com.xy.lucky.push.provider;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.push.domain.PushDevicePo;
 import com.xy.lucky.push.domain.PushPreferencePo;
 import com.xy.lucky.push.domain.PushTaskPo;

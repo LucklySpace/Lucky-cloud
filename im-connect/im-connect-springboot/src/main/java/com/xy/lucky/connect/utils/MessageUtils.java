@@ -46,10 +46,14 @@ public class MessageUtils {
                 if (!pushIfWritable(channel, shared)) {
                     log.warn("下行扇出跳过: event=connect.downlink action=fanout status=skipped type={} requestId={} userId={} channelId={} reason=channel_not_writable",
                             typeName, wrap.getRequestId(), userId,
-                            channel != null ? channel.id().asShortText() : null);
+                            channelId(channel));
                 }
             }
         }
+    }
+
+    private static String channelId(Channel channel) {
+        return channel == null || channel.id() == null ? null : channel.id().asShortText();
     }
 
     /**

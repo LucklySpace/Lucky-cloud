@@ -1,6 +1,7 @@
 <template><ImAdminDataView :config="config" /></template>
 <script setup lang="ts">
-import ImAdminDataView, { type ImAdminPageConfig } from './components/ImAdminDataView.vue'
+import ImAdminDataView from './components/ImAdminDataView.vue'
+import type { ImAdminPageConfig } from '@/features/im/admin-data/types'
 import { imAdminApi } from '@/api'
 import { CHAT_TYPE, OFFLINE_DELIVERY_STATUS, OUTBOX_STATUS, SESSION_STATUS } from './im-field-maps'
 

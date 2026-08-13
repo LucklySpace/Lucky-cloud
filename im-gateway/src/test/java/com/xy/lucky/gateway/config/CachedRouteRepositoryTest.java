@@ -2,6 +2,7 @@ package com.xy.lucky.gateway.config;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.cloud.gateway.route.RouteDefinition;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.List;
 
@@ -11,7 +12,7 @@ class CachedRouteRepositoryTest {
 
     @Test
     void parseStandardGatewayFilterArgsFromNacosYaml() {
-        CachedRouteRepository repository = new CachedRouteRepository(null);
+        CachedRouteRepository repository = repository();
 
         List<RouteDefinition> routes = repository.parseYamlToRoutes("""
                 spring:
@@ -59,5 +60,30 @@ class CachedRouteRepositoryTest {
                 .containsEntry("redis-rate-limiter.replenishRate", "30")
                 .containsEntry("redis-rate-limiter.burstCapacity", "60")
                 .containsEntry("redis-rate-limiter.requestedTokens", "1");
+    }
+
+    @Test
+    void rejectsDuplicateRouteIds() {
+        CachedRouteRepository repository = repository();
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> repository.parseYamlToRoutes("""
+                spring:
+                  cloud:
+                    gateway:
+                      server:
+                        webflux:
+                          routes:
+                            - id: duplicate
+                              uri: lb://first
+                            - id: duplicate
+                              uri: lb://second
+                """))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("重复");
+    }
+
+    private CachedRouteRepository repository() {
+        return new CachedRouteRepository(null, org.mockito.Mockito.mock(ApplicationEventPublisher.class),
+                new GatewayRouteProperties());
     }
 }

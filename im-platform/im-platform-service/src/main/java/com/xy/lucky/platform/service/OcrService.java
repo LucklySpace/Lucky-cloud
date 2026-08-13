@@ -2,7 +2,6 @@ package com.xy.lucky.platform.service;
 
 import com.xy.lucky.platform.config.PaddleOcrProperties;
 import com.xy.lucky.platform.domain.vo.OcrResponseVo;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
@@ -22,7 +21,6 @@ import java.util.Objects;
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class OcrService {
 
     private final PaddleOcrProperties props;
@@ -32,33 +30,23 @@ public class OcrService {
      * - 统一超时
      * - 避免频繁创建连接
      */
-    private WebClient ocrClient;
+    private final WebClient ocrClient;
 
     /**
      * 下载图片专用 WebClient
      */
-    private WebClient downloadClient;
+    private final WebClient downloadClient;
 
-    /**
-     * 懒加载初始化 WebClient
-     */
-    private void initClientsIfNeeded() {
-        if (ocrClient != null) {
-            return;
-        }
-
+    public OcrService(PaddleOcrProperties props, WebClient.Builder webClientBuilder) {
+        this.props = props;
         long timeout = Math.max(2000, props.getTimeoutMillis());
         HttpClient httpClient = HttpClient.create()
                 .responseTimeout(Duration.ofMillis(timeout));
-
-        ReactorClientHttpConnector connector =
-                new ReactorClientHttpConnector(httpClient);
-
-        this.ocrClient = WebClient.builder()
+        ReactorClientHttpConnector connector = new ReactorClientHttpConnector(httpClient);
+        this.ocrClient = webClientBuilder.clone()
                 .clientConnector(connector)
                 .build();
-
-        this.downloadClient = WebClient.builder()
+        this.downloadClient = webClientBuilder.clone()
                 .clientConnector(connector)
                 .build();
     }
@@ -115,8 +103,6 @@ public class OcrService {
      * 向 PaddleOCR 服务提交图片数据
      */
     private OcrResponseVo postImages(List<String> images) {
-        initClientsIfNeeded();
-
         String url = buildPredictUrl();
         Map<String, Object> payload = Map.of("images", images);
 
@@ -134,7 +120,6 @@ public class OcrService {
      * 下载远程图片为 byte[]
      */
     private byte[] fetchBytes(String url) {
-        initClientsIfNeeded();
         validateHttpUrl(url);
 
         return downloadClient.get()
@@ -197,4 +182,3 @@ public class OcrService {
         return base.endsWith("/") ? base.substring(0, base.length() - 1) : base;
     }
 }
-

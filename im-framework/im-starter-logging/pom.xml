@@ -3,11 +3,6 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.xy.lucky</groupId>
-    <artifactId>im-starter-logging</artifactId>
-    <name>im-starter-logging</name>
-    <description>im-starter-logging</description>
-
     <parent>
         <groupId>com.xy.lucky</groupId>
         <artifactId>im-framework</artifactId>
@@ -15,6 +10,9 @@
         <relativePath>../pom.xml</relativePath>
     </parent>
 
+    <artifactId>im-starter-logging</artifactId>
+    <name>Lucky Observability Logging Starter</name>
+    <description>结构化日志、Trace/MDC 传播、Servlet/WebFlux 请求日志与健康探针默认配置</description>
 
     <dependencies>
         <dependency>
@@ -38,7 +36,7 @@
 
         <!-- Jackson for JSON serialization -->
         <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
+            <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
 

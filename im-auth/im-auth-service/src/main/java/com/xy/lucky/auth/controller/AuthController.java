@@ -55,7 +55,7 @@ import java.util.Map;
 @RestController
 @Validated
 @RequiredArgsConstructor
-@RequestMapping({"/api/auth", "/api/{version}/auth"})
+@RequestMapping("/api/{version}/auth")
 @Tag(name = "Auth", description = "统一认证接口")
 public class AuthController {
 

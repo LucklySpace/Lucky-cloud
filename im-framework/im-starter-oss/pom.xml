@@ -3,17 +3,16 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.xy.lucky</groupId>
-    <artifactId>im-starter-oss</artifactId>
-    <name>im-starter-oss</name>
-    <description>im-starter-oss</description>
-
     <parent>
         <groupId>com.xy.lucky</groupId>
         <artifactId>im-framework</artifactId>
         <version>${revision}</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
+
+    <artifactId>im-starter-oss</artifactId>
+    <name>Lucky Object Storage Starter</name>
+    <description>S3 兼容对象存储、多提供商路由、预签名 URL 与 CDN 自动配置</description>
 
     <dependencies>
         <dependency>

@@ -1,6 +1,6 @@
 package com.xy.lucky.message.push;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.xy.lucky.message.config.MessageRabbitConstants;
 import com.xy.lucky.message.message.outbox.OutboxRecordService;
 import com.xy.lucky.message.mq.MessageBrokerPublisher;
@@ -94,6 +94,11 @@ public class DefaultOfflinePushService implements OfflinePushTrigger {
         Long shardKey = shardKeyOf(command.getSessionId(), outboxMessageId);
         try {
             String payload = JacksonUtils.toJSONString(command);
+            if (payload == null) {
+                // toJSONString 失败吞异常返回 null；null 直插 im_outbox 必违反非空约束，提前拦下留清晰现场
+                log.error("离线推送命令序列化失败，事件丢弃: messageId={}, receivers={}", messageId, offlineUserIds.size());
+                return;
+            }
             String destination = "kafka".equalsIgnoreCase(messageBrokerPublisher.transport())
                     ? pushOfflineKafkaTopic
                     : pushOfflineRoutingKey;

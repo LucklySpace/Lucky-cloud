@@ -213,7 +213,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage, type FormInstance } from 'element-plus'
-import AdminCrudPanel, { type CrudColumn, type CrudForm, type CrudRowAction } from '@/components/common/AdminCrudPanel.vue'
+import AdminCrudPanel from '@/components/common/AdminCrudPanel.vue'
+import type { CrudColumn, CrudForm, CrudRowAction } from '@/features/admin-crud/types'
 import ImageUploadField from '@/components/common/ImageUploadField.vue'
 import UserProfileDialog from '@/components/common/UserProfileDialog.vue'
 import { imAdminApi, type LookupOption } from '@/api'

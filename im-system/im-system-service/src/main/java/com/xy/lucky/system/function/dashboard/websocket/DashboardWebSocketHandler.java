@@ -1,6 +1,7 @@
 package com.xy.lucky.system.function.dashboard.websocket;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.system.function.dashboard.dto.DashboardOverviewVo;
 import com.xy.lucky.system.function.dashboard.service.DashboardAdminService;
 import lombok.RequiredArgsConstructor;
@@ -13,7 +14,6 @@ import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
-import java.io.IOException;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Set;
@@ -73,7 +73,7 @@ public class DashboardWebSocketHandler extends TextWebSocketHandler {
                     "timestamp", Instant.now().toString(),
                     "data", overview
             ));
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("序列化首页实时统计失败", e);
         }
     }

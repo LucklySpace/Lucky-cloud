@@ -5,10 +5,7 @@ import com.xy.lucky.crypto.core.crypto.core.CryptoAlgorithm;
 import com.xy.lucky.crypto.core.crypto.domain.CryptoMode;
 import com.xy.lucky.crypto.core.crypto.utils.RsaUtil;
 import jakarta.annotation.PostConstruct;
-import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 /**
@@ -18,12 +15,13 @@ import org.springframework.util.StringUtils;
  * 适用于密钥交换、短数据加密场景
  */
 @Slf4j
-@Component
-@ConditionalOnProperty(prefix = "lucky.im.security.crypto", name = "rsa-public-key")
 public class RsaAlgorithm implements CryptoAlgorithm {
 
-    @Resource
-    private CryptoProperties properties;
+    private final CryptoProperties properties;
+
+    public RsaAlgorithm(CryptoProperties properties) {
+        this.properties = properties;
+    }
 
     @PostConstruct
     public void init() {

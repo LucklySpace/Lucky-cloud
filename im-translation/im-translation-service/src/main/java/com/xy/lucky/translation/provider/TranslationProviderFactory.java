@@ -1,11 +1,12 @@
 package com.xy.lucky.translation.provider;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.rpc.api.translation.dto.TranslationProviderInfo;
 import com.xy.lucky.rpc.api.translation.enums.TranslationProviderType;
 import com.xy.lucky.translation.config.TranslationProperties;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -22,14 +23,17 @@ public class TranslationProviderFactory {
 
     public TranslationProviderFactory(TranslationProperties properties,
                                       ObjectMapper objectMapper,
+                                      RestClient.Builder restClientBuilder,
                                       List<TranslationProvider> providers) {
         this.properties = properties;
         providers.forEach(this::register);
         if (properties.getCustomHttp() != null) {
-            register(new CustomHttpTranslationProvider("custom-http", properties.getCustomHttp(), objectMapper));
+            register(new CustomHttpTranslationProvider(
+                    "custom-http", properties.getCustomHttp(), objectMapper, restClientBuilder));
         }
         properties.getAdapters().forEach((code, config) ->
-                register(new CustomHttpTranslationProvider(normalizeCode(code), config, objectMapper)));
+                register(new CustomHttpTranslationProvider(
+                        normalizeCode(code), config, objectMapper, restClientBuilder)));
     }
 
     public TranslationProvider choose(TranslationProviderType type, String providerCode) {

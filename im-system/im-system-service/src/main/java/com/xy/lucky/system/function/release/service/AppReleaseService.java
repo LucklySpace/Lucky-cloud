@@ -1,6 +1,6 @@
 package com.xy.lucky.system.function.release.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.xy.lucky.system.framework.common.dto.LookupOption;

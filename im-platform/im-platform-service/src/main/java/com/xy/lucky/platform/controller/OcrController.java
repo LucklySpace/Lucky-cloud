@@ -21,7 +21,7 @@ import reactor.core.scheduler.Schedulers;
 @Slf4j
 @Validated
 @RestController
-@RequestMapping({"/api/ocr", "/api/{version}/ocr"})
+@RequestMapping("/api/{version}/ocr")
 @RequiredArgsConstructor
 @Tag(name = "ocr", description = "PaddleOCR 文字识别接口")
 public class OcrController {

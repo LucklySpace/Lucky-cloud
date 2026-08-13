@@ -1,7 +1,7 @@
 package com.xy.lucky.leaf.core.impl;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.core.model.IMetaId;
 import com.xy.lucky.leaf.core.IDGen;
 import com.xy.lucky.leaf.model.IdMetaInfo;

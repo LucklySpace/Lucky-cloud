@@ -75,7 +75,7 @@ public class RabbitMQConfig {
      * （im-connect {@code toPlainJSONString} / im-message {@code toJSONString}），
      * 必须用 SimpleMessageConverter 原样透传。
      * <p>
-     * 若用 Jackson2JsonMessageConverter，convertAndSend(String) 会把 String 再序列化一层
+     * 若用 Jackson JSON MessageConverter，convertAndSend(String) 会把 String 再序列化一层
      * （得到 {@code "{\"code\":...}"}），与 im-message 端（Spring Boot 默认 SimpleMessageConverter）
      * 不一致，导致上行消费方 IMessageWrap 反序列化失败（no String-argument constructor）。
      */

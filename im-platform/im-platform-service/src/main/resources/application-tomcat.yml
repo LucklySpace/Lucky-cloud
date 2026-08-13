@@ -1,0 +1,9 @@
+server:
+  tomcat:
+    threads:
+      max: 256
+      min-spare: 10
+    accept-count: 256
+    max-connections: 8192
+    max-http-form-post-size: -1
+    max-swallow-size: -1

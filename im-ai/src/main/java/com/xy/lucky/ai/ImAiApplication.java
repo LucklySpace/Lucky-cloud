@@ -1,16 +1,16 @@
 package com.xy.lucky.ai;
 
-import com.github.xiaoymin.knife4j.spring.annotations.EnableKnife4j;
+import com.xy.lucky.ai.tools.weather.WeatherHttpService;
 import io.swagger.v3.oas.annotations.OpenAPIDefinition;
 import io.swagger.v3.oas.annotations.info.Info;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
 import org.springframework.cache.annotation.EnableCaching;
+import org.springframework.web.service.registry.ImportHttpServices;
 
-@SpringBootApplication(exclude = {SecurityAutoConfiguration.class})
+@SpringBootApplication
 @EnableCaching
-@EnableKnife4j
+@ImportHttpServices(group = "weather", types = WeatherHttpService.class)
 @OpenAPIDefinition(
         info = @Info(
                 title = "IM AI API",

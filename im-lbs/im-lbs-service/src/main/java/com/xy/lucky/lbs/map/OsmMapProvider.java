@@ -1,13 +1,13 @@
 package com.xy.lucky.lbs.map;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.RequiredArgsConstructor;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
+import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -24,15 +24,26 @@ import java.util.List;
  * <b>无静态图能力</b>(返回 null → HTTP 404),客户端降级为瓦片渲染。坐标系 WGS-84。
  */
 @Component
-@RequiredArgsConstructor
 public class OsmMapProvider implements MapProvider {
 
     private final MapRuntimeConfig config;
-    private final ObjectMapper mapper = new ObjectMapper();
-    private final OkHttpClient client = new OkHttpClient.Builder()
-            .connectTimeout(Duration.ofSeconds(3))
-            .readTimeout(Duration.ofSeconds(6))
-            .build();
+    private final ObjectMapper mapper;
+    private final RestClient restClient;
+
+    public OsmMapProvider(MapRuntimeConfig config,
+                          ObjectMapper mapper,
+                          RestClient.Builder restClientBuilder) {
+        this.config = config;
+        this.mapper = mapper;
+        HttpClientSettings settings = HttpClientSettings.defaults()
+                .withConnectTimeout(Duration.ofSeconds(3))
+                .withReadTimeout(Duration.ofSeconds(6));
+        this.restClient = restClientBuilder.clone()
+                .baseUrl(config.osm().getEndpoint())
+                .defaultHeader("User-Agent", config.osm().getUserAgent())
+                .requestFactory(ClientHttpRequestFactoryBuilder.jdk().build(settings))
+                .build();
+    }
 
     @Override
     public String name() {
@@ -120,15 +131,14 @@ public class OsmMapProvider implements MapProvider {
     }
 
     private JsonNode fetch(String pathAndQuery) throws MapProviderException {
-        Request request = new Request.Builder()
-                .url(config.osm().getEndpoint() + pathAndQuery)
-                .header("User-Agent", config.osm().getUserAgent())
-                .build();
-        try (Response response = client.newCall(request).execute()) {
-            if (!response.isSuccessful() || response.body() == null) {
-                throw new MapProviderException("osm HTTP " + response.code());
+        try {
+            String body = restClient.get().uri(pathAndQuery).retrieve().body(String.class);
+            if (body == null) {
+                throw new MapProviderException("osm 响应为空");
             }
-            return mapper.readTree(response.body().string());
+            return mapper.readTree(body);
+        } catch (RestClientResponseException e) {
+            throw new MapProviderException("osm HTTP " + e.getStatusCode().value(), e);
         } catch (MapProviderException e) {
             throw e;
         } catch (Exception e) {

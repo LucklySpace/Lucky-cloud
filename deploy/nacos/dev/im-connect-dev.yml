@@ -1,8 +1,6 @@
 spring:
   data:
     redis:
-      redisson:
-        address: redis://${REDIS_HOST}:${REDIS_PORT}
       host: ${REDIS_HOST}
       port: ${REDIS_PORT}
       password: ${REDIS_PASSWORD}

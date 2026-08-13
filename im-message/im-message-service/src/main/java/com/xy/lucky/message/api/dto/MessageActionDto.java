@@ -1,6 +1,6 @@
 package com.xy.lucky.message.api.dto;
 
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import tools.jackson.databind.annotation.JsonDeserialize;
 import com.xy.lucky.core.model.IMessageAction;
 import com.xy.lucky.message.api.json.MessageActionDtoDeserializer;
 import io.swagger.v3.oas.annotations.media.Schema;

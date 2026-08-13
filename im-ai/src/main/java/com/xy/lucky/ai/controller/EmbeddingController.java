@@ -13,7 +13,7 @@ import java.util.List;
 
 @Slf4j
 @RestController
-@RequestMapping({"/api/{version}/ai/embedding", "/api/ai/embedding", "/api/file"})
+@RequestMapping("/api/{version}/ai/embedding")
 @Tag(name = "embedding", description = "知识库向量管理")
 @RequiredArgsConstructor
 public class EmbeddingController {

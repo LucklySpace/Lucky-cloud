@@ -17,8 +17,6 @@
         <java.version>21</java.version>
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
-        <netty.version>4.2.6.Final</netty.version>
-        <hutool.version>5.8.25</hutool.version>
     </properties>
 
     <dependencies>
@@ -52,30 +50,15 @@
             <optional>true</optional>
         </dependency>
 
-        <!-- 服务注册发现 / 配置中心（Spring Cloud Alibaba Nacos） -->
         <dependency>
-            <groupId>com.alibaba.cloud</groupId>
-            <artifactId>spring-cloud-starter-alibaba-nacos-config</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.alibaba.cloud</groupId>
-            <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
-        </dependency>
-
-        <!-- Sentinel：音视频信令接口/下游依赖熔断，规则从 Nacos 动态加载 -->
-        <dependency>
-            <groupId>com.alibaba.cloud</groupId>
-            <artifactId>spring-cloud-starter-alibaba-sentinel</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.alibaba.csp</groupId>
-            <artifactId>sentinel-datasource-nacos</artifactId>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-cloud</artifactId>
         </dependency>
 
         <!-- Dubbo 消费者：通话记录落库调用 im-database（版本由根 BOM 管理） -->
         <dependency>
             <groupId>com.xy.lucky</groupId>
-            <artifactId>im-starter-dubbo</artifactId>
+            <artifactId>im-starter-rpc</artifactId>
         </dependency>
         <dependency>
             <groupId>com.xy.lucky</groupId>
@@ -103,8 +86,8 @@
             <artifactId>spring-boot-starter-amqp</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.springframework.kafka</groupId>
-            <artifactId>spring-kafka</artifactId>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-mq-kafka</artifactId>
         </dependency>
         <dependency>
             <groupId>com.xy.lucky</groupId>
@@ -115,7 +98,6 @@
         <dependency>
             <groupId>io.netty</groupId>
             <artifactId>netty-all</artifactId>
-            <version>${netty.version}</version>
         </dependency>
 
         <!-- Netty 原生 epoll 传输（Linux）：LiveChatServer 在 Linux 上改用 epoll transport；
@@ -123,20 +105,17 @@
         <dependency>
             <groupId>io.netty</groupId>
             <artifactId>netty-transport-native-epoll</artifactId>
-            <version>${netty.version}</version>
             <classifier>linux-x86_64</classifier>
         </dependency>
         <dependency>
             <groupId>io.netty</groupId>
             <artifactId>netty-transport-native-epoll</artifactId>
-            <version>${netty.version}</version>
             <classifier>linux-aarch_64</classifier>
         </dependency>
 
         <dependency>
             <groupId>cn.hutool</groupId>
             <artifactId>hutool-all</artifactId>
-            <version>${hutool.version}</version>
         </dependency>
 
         <dependency>

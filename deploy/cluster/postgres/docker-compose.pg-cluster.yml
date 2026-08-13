@@ -1,0 +1,81 @@
+# ============================================================
+# PostgreSQL 主从集群（1 主 + 1 从，异步流复制）
+#
+# 与单机 deploy/docker/docker-compose.yml 的 postgres 服务二选一。
+# 镜像沿用 pgvector/pgvector:pg16（与单机一致，保证 pgvector 扩展可用）。
+#
+# - 主库：挂载 deploy/sql 走与单机完全相同的 initdb（im-core + im-system 双库），
+#         并追加 zz-replication-init.sh 创建复制账号/复制槽/pg_hba 条目。
+# - 从库：首启 pg_basebackup 自主库全量拉取（含两库），standby 只读，
+#         复制槽 replica_1 防止主库过早回收 WAL。
+# - 应用侧：DB_HOST 指向主库（写）；从库供读扩展/备份/故障时手动提升。
+#   提升从库：docker exec pg-replica pg_ctl promote -D /var/lib/postgresql/data
+#
+# 启动：docker compose -f docker-compose.pg-cluster.yml --env-file .env up -d
+# 验证：./smoke.sh
+# ============================================================
+name: lucky-cluster-pg
+
+services:
+  pg-primary:
+    image: pgvector/pgvector:pg16
+    container_name: lucky-pg-primary
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lucky}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?必填,见 .env.example}
+      POSTGRES_DB: ${POSTGRES_DB:-im-core}
+      REPLICATION_USER: ${REPLICATION_USER:-repl}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?必填,见 .env.example}
+    entrypoint: ["/usr/local/bin/primary-entrypoint.sh"]
+    ports:
+      - "${PG_PRIMARY_BIND:-127.0.0.1}:${PG_PRIMARY_PORT:-15432}:5432"
+    volumes:
+      # sql 挂到暂存路径，入口脚本拷进 initdb 目录（ro 挂载内无法再挂单文件）
+      - ../../sql:/sql-src:ro
+      - ./zz-replication-init.sh:/cluster-init/zz-replication-init.sh:ro
+      - ./primary-entrypoint.sh:/usr/local/bin/primary-entrypoint.sh:ro
+      - pg_primary_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lucky} -d ${POSTGRES_DB:-im-core}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: ${PG_MEMORY_LIMIT:-1G}
+
+  pg-replica:
+    image: pgvector/pgvector:pg16
+    container_name: lucky-pg-replica
+    restart: unless-stopped
+    depends_on:
+      pg-primary:
+        condition: service_healthy
+    environment:
+      PG_PRIMARY_HOST: pg-primary
+      REPLICATION_USER: ${REPLICATION_USER:-repl}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?必填,见 .env.example}
+      REPLICATION_SLOT: replica_1
+    entrypoint: ["/usr/local/bin/replica-entrypoint.sh"]
+    ports:
+      - "${PG_REPLICA_BIND:-127.0.0.1}:${PG_REPLICA_PORT:-15433}:5432"
+    volumes:
+      - ./replica-entrypoint.sh:/usr/local/bin/replica-entrypoint.sh:ro
+      - pg_replica_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: ${PG_MEMORY_LIMIT:-1G}
+
+volumes:
+  pg_primary_data:
+  pg_replica_data:

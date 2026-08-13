@@ -23,6 +23,6 @@ class MessageDevConfigTest {
         Map<?, ?> rabbit = (Map<?, ?>) spring.get("rabbitmq");
 
         assertThat(redis.get("password")).isEqualTo("${REDIS_PASSWORD}");
-        assertThat(rabbit.get("password")).isEqualTo("${RABBITMQ_DEFAULT_PASS}");
+        assertThat(rabbit.get("password")).isEqualTo("${RABBITMQ_PASSWORD}");
     }
 }

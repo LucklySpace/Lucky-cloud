@@ -20,6 +20,8 @@ import java.util.UUID;
 @Component
 public class ChatPostgresMemory implements ChatMemory {
 
+    private static final int MAX_MESSAGES = 100;
+
     @Resource
     private ChatMessageRepository chatMessageRepository;
 
@@ -96,7 +98,7 @@ public class ChatPostgresMemory implements ChatMemory {
     }
 
     @Override
-    public List<Message> get(String conversationId, int lastN) {
+    public List<Message> get(String conversationId) {
 
         if (chatSessionRepository.findById(conversationId).isEmpty()) {
 
@@ -105,9 +107,9 @@ public class ChatPostgresMemory implements ChatMemory {
             return Collections.emptyList();
         }
 
-        // 根据会话id查询最近 lastN 条消息（按时间倒序）
+        // 根据会话 id 查询最近的消息（按时间倒序）
         List<ChatMessagePo> messageList = chatMessageRepository.findBySession_Id(
-                conversationId, PageRequest.of(0, Math.max(lastN, 1), org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "createdAt")));
+                conversationId, PageRequest.of(0, MAX_MESSAGES, org.springframework.data.domain.Sort.by(org.springframework.data.domain.Sort.Direction.DESC, "createdAt")));
 
         List<Message> listOut = new ArrayList<>();
 
@@ -133,7 +135,7 @@ public class ChatPostgresMemory implements ChatMemory {
         // 转为时间正序（从老到新），便于模型理解上下文
         Collections.reverse(listOut);
 
-        log.info("[get] 会话 {} 获取最近 {} 条消息，实际返回 {} 条。", conversationId, lastN, listOut.size());
+        log.info("[get] 会话 {} 获取最近 {} 条消息，实际返回 {} 条。", conversationId, MAX_MESSAGES, listOut.size());
 
         return listOut;
     }

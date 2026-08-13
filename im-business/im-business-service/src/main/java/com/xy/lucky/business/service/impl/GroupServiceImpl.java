@@ -55,6 +55,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -906,12 +907,21 @@ public class GroupServiceImpl implements GroupService {
         return IMGroupMessage.builder()
                 .groupId(String.valueOf(groupId))
                 .fromId(String.valueOf(fromUserId))
+                .messageTempId(systemRequestId())
                 .messageContentType(IMessageContentType.TIP.getCode())
                 .messageType(IMessageType.GROUP_MESSAGE.getCode())
                 .messageTime(DateTimeUtils.getCurrentUTCTimestamp())
                 .readStatus(IMessageReadStatus.UNREAD.getCode())
                 .messageBody(new IMessage.TextMessageBody().setText(message))
                 .build();
+    }
+
+    /**
+     * 服务端内部发消息的客户端请求 ID：im-message 强制非空（幂等键 fromId+messageTempId）。
+     * 随机生成——tip/邀请这类事件可合法重复发生，确定性 ID 会被永久唯一约束吞掉后续消息。
+     */
+    private static String systemRequestId() {
+        return "sys-" + UUID.randomUUID();
     }
 
     /**
@@ -941,6 +951,7 @@ public class GroupServiceImpl implements GroupService {
             IMSingleMessage message = IMSingleMessage.builder()
                     .toId(String.valueOf(inviteeId))
                     .fromId(String.valueOf(inviterId))
+                    .messageTempId(systemRequestId())
                     .messageContentType(IMessageContentType.INVITE_TO_GROUP.getCode())
                     .messageType(IMessageType.SINGLE_MESSAGE.getCode())
                     .messageTime(DateTimeUtils.getCurrentUTCTimestamp())

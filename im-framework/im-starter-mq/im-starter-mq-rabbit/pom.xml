@@ -10,8 +10,8 @@
     </parent>
 
     <artifactId>im-starter-mq-rabbit</artifactId>
-    <name>im-starter-mq-rabbit</name>
-    <description>im-starter-mq-rabbit</description>
+    <name>Lucky RabbitMQ Starter</name>
+    <description>Spring Boot 4 AMQP/RabbitMQ 客户端与自动配置依赖集合</description>
 
     <dependencies>
 
@@ -19,6 +19,18 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-amqp</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-autoconfigure-processor</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
         </dependency>
 
     </dependencies>

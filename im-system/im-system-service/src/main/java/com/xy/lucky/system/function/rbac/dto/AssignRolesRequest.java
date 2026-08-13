@@ -8,7 +8,6 @@ import java.util.List;
 
 public record AssignRolesRequest(
         @NotNull @Positive Long userId,
-        @NotEmpty List<@NotNull @Positive Long> roleIds,
-        Long createdBy
+        @NotEmpty List<@NotNull @Positive Long> roleIds
 ) {
 }

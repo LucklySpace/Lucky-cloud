@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>回归守卫：
  * <ul>
  *   <li><b>数值入参被引号包裹</b>——服务原先注入 {@code RedisTemplate<String,Object>}（value 用
- *       {@code GenericJackson2Json}），脚本入参走 value 序列化器会把 {@code "500"} 序列化成带引号的
+ *       通用 Jackson JSON），脚本入参走 value 序列化器会把 {@code "500"} 序列化成带引号的
  *       JSON 字符串，{@code tonumber(ARGV[1])} 得 nil、脚本早退 → pull 永远拉不到、也不删除。
  *       改用 {@link StringRedisTemplate}（与 {@code SessionSequenceRedis} 同款）后入参原样传递。</li>
  *   <li><b>破坏性 pull 丢消息</b>——pull 后、写 Outbox 前若进程崩溃，已删除记录无法恢复。

@@ -45,7 +45,7 @@ public class GatewayAuthFilter implements GlobalFilter, Ordered {
         }
 
         String path = exchange.getRequest().getPath().value();
-        if (isIgnored(path) || isSwaggerRequest(path)) {
+        if (isIgnored(path) || isDelegated(path, config) || isSwaggerRequest(path)) {
             return chain.filter(exchange);
         }
 
@@ -194,6 +194,10 @@ public class GatewayAuthFilter implements GlobalFilter, Ordered {
 
     private boolean isIgnored(String path) {
         return properties.getIgnore().stream().anyMatch(pattern -> PATH_MATCHER.match(pattern, path));
+    }
+
+    private boolean isDelegated(String path, GatewayAuthProperties.Auth config) {
+        return config.getDelegatedPaths().stream().anyMatch(pattern -> PATH_MATCHER.match(pattern, path));
     }
 
     private boolean isSwaggerRequest(String path) {

@@ -1,8 +1,8 @@
 # 🍀 Lucky-Cloud — High-Performance IM Backend
 
 [![Java](https://img.shields.io/badge/Java-21-orange.svg)](https://www.oracle.com/java/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.2.4-green.svg)](https://spring.io/projects/spring-boot)
-[![Spring Cloud Alibaba](https://img.shields.io/badge/Spring%20Cloud%20Alibaba-2023.0.0.0-RC1-blue.svg)](https://github.com/alibaba/spring-cloud-alibaba)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0.7-green.svg)](https://spring.io/projects/spring-boot)
+[![Spring Cloud Alibaba](https://img.shields.io/badge/Spring%20Cloud%20Alibaba-2025.1.0.0-blue.svg)](https://github.com/alibaba/spring-cloud-alibaba)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 [简体中文](README.md) | English (this page)
@@ -10,7 +10,7 @@
 ## 📖 Overview
 
 Lucky-Cloud is a high-performance and highly available instant messaging (IM) backend built on **Spring Cloud Alibaba +
-Spring Boot 3**.  
+Spring Boot 4**.
 The system adopts a microservice architecture, supports massive concurrent connections, and provides a complete IM
 solution including message delivery, audio/video calls, and file transfer.
 
@@ -19,7 +19,7 @@ solution including message delivery, audio/video calls, and file transfer.
 ### 🚀 Tech Architecture
 
 - **Java 21**: Leverages the latest language features for performance and security
-- **Spring Boot 3.5.9**: Native support for JDK 21, optimized for containerized deployment
+- **Spring Boot 4.0.7**: Spring Framework 7 and Jackson 3 baseline on JDK 21
 - **Spring Cloud Alibaba 2025**: Full microservice governance
 - **MyBatis Plus**: ORM framework on top of MyBatis
 - **Apache Dubbo**: RPC across microservice modules
@@ -169,8 +169,8 @@ Client → im-gateway → im-server → RabbitMQ → im-connect → Client
 ### Backend
 
 - **Java 21**: Runtime
-- **Spring Boot 3.2.4**: Application framework
-- **Spring Cloud Alibaba 2023.0.0.0-RC1**: Microservice framework
+- **Spring Boot 4.0.7**: Application framework
+- **Spring Cloud Alibaba 2025.1.0.0**: Microservice framework
 - **Spring WebFlux**: Reactive web framework
 - **MyBatis Plus**: Persistence layer
 - **Netty**: Server-side long connections

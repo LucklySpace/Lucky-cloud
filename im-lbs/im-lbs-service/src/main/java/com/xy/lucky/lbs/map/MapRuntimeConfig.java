@@ -1,7 +1,8 @@
 package com.xy.lucky.lbs.map;
 
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -34,8 +35,9 @@ public class MapRuntimeConfig {
 
     private final Props defaults;
     private final StringRedisTemplate stringRedisTemplate;
-    private final ObjectMapper mapper = new ObjectMapper()
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private final ObjectMapper mapper = JsonMapper.builder()
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .build();
     private volatile Cached cached = new Cached(null, 0L);
 
     public MapRuntimeConfig(Props defaults, StringRedisTemplate stringRedisTemplate) {

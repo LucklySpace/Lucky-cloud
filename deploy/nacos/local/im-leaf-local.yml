@@ -33,13 +33,9 @@ spring:
       host: ${REDIS_HOST:127.0.0.1}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:lucky}
-      timeout: 2000
-      lettuce:
-        pool:
-          max-active: 256
-          max-idle: 64
-          min-idle: 16
-          max-wait: 2000ms
+      database: ${REDIS_DATABASE:0}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
+      timeout: ${REDIS_TIMEOUT:3s}
 
 generate:
   step: ${IM_LEAF_SEGMENT_STEP:10000}

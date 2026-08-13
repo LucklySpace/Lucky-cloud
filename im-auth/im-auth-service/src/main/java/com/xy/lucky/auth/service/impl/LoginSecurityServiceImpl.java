@@ -1,8 +1,9 @@
 package com.xy.lucky.auth.service.impl;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.xy.lucky.auth.config.LoginSecurityProperties;
 import com.xy.lucky.auth.repository.AuthAccountRepository;
 import com.xy.lucky.auth.service.LoginSecurityService;
@@ -54,9 +55,11 @@ public class LoginSecurityServiceImpl implements LoginSecurityService {
     private final TaskExecutor taskExecutor;
 
     /** 私有 mapper：画像/票据 JSON 与全局配置解耦，字段演进容忍未知属性。 */
-    private final ObjectMapper mapper = new ObjectMapper()
-            .setSerializationInclusion(JsonInclude.Include.NON_NULL)
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private final ObjectMapper mapper = JsonMapper.builder()
+            .changeDefaultPropertyInclusion(ignored -> JsonInclude.Value.construct(
+                    JsonInclude.Include.NON_NULL, JsonInclude.Include.NON_NULL))
+            .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .build();
 
     /** 已知设备记录（Hash value）。字段演进只增不改语义。 */
     record DeviceRecord(String name, String type, String ip, Integer regionId, long lastSeenAt) {

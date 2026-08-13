@@ -6,9 +6,11 @@ import com.xy.lucky.crypto.core.crypto.annotation.advice.DecryptRequestBodyAdvic
 import com.xy.lucky.crypto.core.crypto.annotation.advice.EncryptResponseBodyAdvice;
 import com.xy.lucky.crypto.core.crypto.core.CryptoExecutor;
 import com.xy.lucky.crypto.core.crypto.core.impl.AesAlgorithm;
+import com.xy.lucky.crypto.core.crypto.core.impl.RsaAlgorithm;
 import com.xy.lucky.crypto.core.sign.annotation.aspect.SignatureAspect;
 import com.xy.lucky.crypto.core.sign.core.impl.HmacSha256Signature;
 import com.xy.lucky.crypto.core.sign.core.impl.HmacSha512Signature;
+import com.xy.lucky.crypto.exception.CryptoExceptionHandler;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -17,7 +19,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.ComponentScan;
 
 /**
  * 加解密模块自动配置类
@@ -50,10 +51,6 @@ import org.springframework.context.annotation.ComponentScan;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @ConditionalOnProperty(prefix = "lucky.im.security", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(CryptoProperties.class)
-@ComponentScan(basePackages = {
-        "com.xy.lucky.crypto.core.crypto",
-        "com.xy.lucky.crypto.core.sign"
-})
 public class ImCryptoAutoConfiguration {
 
     private final CryptoProperties properties;
@@ -150,6 +147,14 @@ public class ImCryptoAutoConfiguration {
         return new AesAlgorithm();
     }
 
+    /** RSA 仅在公钥存在时装配，避免无配置的占位实现污染算法集合。 */
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "lucky.im.security.crypto", name = "rsa-public-key")
+    public RsaAlgorithm rsaAlgorithm(CryptoProperties properties) {
+        return new RsaAlgorithm(properties);
+    }
+
     /**
      * 请求解密 Advice
      */
@@ -198,5 +203,11 @@ public class ImCryptoAutoConfiguration {
     @ConditionalOnProperty(prefix = "lucky.im.security.sign", name = "enabled", havingValue = "true", matchIfMissing = true)
     public SignatureAspect signatureAspect() {
         return new SignatureAspect(java.util.Collections.emptyList());
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public CryptoExceptionHandler cryptoExceptionHandler() {
+        return new CryptoExceptionHandler();
     }
 }

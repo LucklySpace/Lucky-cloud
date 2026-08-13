@@ -1,6 +1,6 @@
 package com.xy.lucky.push.listener;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.push.config.PushRabbitConstants;
 import com.xy.lucky.push.service.PushTaskService;
 import com.xy.lucky.rpc.api.push.dto.OfflinePushCommand;

@@ -2,8 +2,9 @@ package com.xy.lucky.ai.advisor;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.client.ChatClientRequest;
+import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.*;
-import org.springframework.ai.chat.model.MessageAggregator;
 import reactor.core.publisher.Flux;
 
 /**
@@ -11,7 +12,7 @@ import reactor.core.publisher.Flux;
  *
  * @author ricejson
  */
-public class LoggingAdvisor implements CallAroundAdvisor, StreamAroundAdvisor {
+public class LoggingAdvisor implements CallAdvisor, StreamAdvisor {
 
     private static final Logger logger = LoggerFactory.getLogger(LoggingAdvisor.class);
 
@@ -26,26 +27,24 @@ public class LoggingAdvisor implements CallAroundAdvisor, StreamAroundAdvisor {
     }
 
     @Override
-    public AdvisedResponse aroundCall(AdvisedRequest advisedRequest, CallAroundAdvisorChain chain) {
+    public ChatClientResponse adviseCall(ChatClientRequest request, CallAdvisorChain chain) {
         // 调用前记录请求日志
-        logger.info("before req:{}", advisedRequest);
+        logger.info("before req:{}", request);
         // 调用执行链
-        AdvisedResponse advisedResponse = chain.nextAroundCall(advisedRequest);
+        ChatClientResponse response = chain.nextCall(request);
         // 调用后记录响应日志
-        logger.info("after resp:{}", advisedResponse);
-        return advisedResponse;
+        logger.info("after resp:{}", response);
+        return response;
     }
 
     @Override
-    public Flux<AdvisedResponse> aroundStream(AdvisedRequest advisedRequest, StreamAroundAdvisorChain chain) {
+    public Flux<ChatClientResponse> adviseStream(ChatClientRequest request, StreamAdvisorChain chain) {
         // 调用前记录请求日志
-        logger.info("before req:{}", advisedRequest);
+        logger.info("before req:{}", request);
         // 调用执行链
-        Flux<AdvisedResponse> flux = chain.nextAroundStream(advisedRequest);
-        return new MessageAggregator().aggregateAdvisedResponse(flux, (advisedResponse) -> {
-            // 调用后记录响应日志
-            logger.info("after resp:{}", advisedResponse);
-        });
+        return chain.nextStream(request)
+                .doOnNext(response -> logger.debug("stream resp:{}", response))
+                .doOnComplete(() -> logger.info("stream completed"));
     }
 }
 

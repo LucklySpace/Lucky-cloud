@@ -413,6 +413,16 @@ export const imAdminApi = {
     publicBundle: (namespaceCode: string, localeCode: string) =>
       get<AdminRecord>(`/api/v1/im-admin/i18n/public/${encodeURIComponent(namespaceCode)}/${encodeURIComponent(localeCode)}`)
   },
+  sms: {
+    records: (data: AdminQuery) => page('/api/v1/im-admin/sms/records/page', data),
+    dashboard: (params?: { startTime?: string; endTime?: string }) => {
+      const q = new URLSearchParams()
+      if (params?.startTime) q.set('startTime', params.startTime)
+      if (params?.endTime) q.set('endTime', params.endTime)
+      const qs = q.toString()
+      return get<AdminRecord>(`/api/v1/im-admin/sms/dashboard${qs ? `?${qs}` : ''}`)
+    }
+  },
   push: {
     overview: () => get<AdminRecord>('/api/v1/im-admin/push/overview'),
     providers: () => get<AdminRecord[]>('/api/v1/im-admin/push/providers'),

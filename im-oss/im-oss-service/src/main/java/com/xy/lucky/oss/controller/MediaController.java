@@ -17,7 +17,7 @@ import org.springframework.web.multipart.MultipartFile;
 @Slf4j
 @Validated
 @RestController
-@RequestMapping({"/api/media", "/api/{version}/media"})
+@RequestMapping("/api/{version}/media")
 @Tag(name = "media", description = "媒体文件管理（S3）")
 @RequiredArgsConstructor
 public class MediaController {

@@ -7,9 +7,6 @@ public class ServerRuntimeHintsConfig implements RuntimeHintsRegistrar {
 
     @Override
     public void registerHints(RuntimeHints hints, ClassLoader classLoader) {
-        hints.resources().registerPattern("logback-plus.xml")
-                .registerPattern("redisson-cluster.yml")
-                .registerPattern("redisson-single.yml");
-
+        hints.resources().registerPattern("logback-plus.xml");
     }
 }

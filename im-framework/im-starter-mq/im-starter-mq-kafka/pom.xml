@@ -10,15 +10,15 @@
     </parent>
 
     <artifactId>im-starter-mq-kafka</artifactId>
-    <name>im-starter-mq-kafka</name>
-    <description>im-starter-mq-kafka</description>
+    <name>Lucky Kafka Starter</name>
+    <description>Spring Boot 4 Kafka 客户端与自动配置依赖集合</description>
 
     <dependencies>
 
-        <!-- Spring Kafka -->
+        <!-- Boot 4 模块化 Kafka 自动配置；仅依赖 spring-kafka 不再创建 KafkaTemplate。 -->
         <dependency>
-            <groupId>org.springframework.kafka</groupId>
-            <artifactId>spring-kafka</artifactId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-kafka</artifactId>
         </dependency>
 
     </dependencies>

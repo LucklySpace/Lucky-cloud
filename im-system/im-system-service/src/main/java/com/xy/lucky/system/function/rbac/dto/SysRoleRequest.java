@@ -10,7 +10,6 @@ public record SysRoleRequest(
         Long id,
         @NotBlank @Size(max = 64) String code,
         @NotBlank @Size(max = 64) String name,
-        @NotNull List<@NotBlank String> permissions,
-        Integer builtIn
+        @NotNull List<@NotBlank String> permissions
 ) {
 }

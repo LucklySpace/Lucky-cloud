@@ -1,7 +1,7 @@
 spring:
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: ${IM_LBS_DB_URL:jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${IM_LBS_DB_NAME:im-lbs}}
+    url: ${IM_LBS_DB_URL:jdbc:postgresql://${DB_HOST:127.0.0.1}:${DB_PORT:5432}/${IM_LBS_DB_NAME:${IM_CORE_DB_NAME:im-core}}}
     username: ${IM_LBS_DB_USERNAME:${DB_USERNAME:lucky}}
     password: ${IM_LBS_DB_PASSWORD:${DB_PASSWORD:lucky}}
   data:

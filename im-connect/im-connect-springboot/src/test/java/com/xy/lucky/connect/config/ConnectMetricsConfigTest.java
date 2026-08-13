@@ -23,8 +23,9 @@ class ConnectMetricsConfigTest {
         RouteHeartbeatBatcher batcher = mock(RouteHeartbeatBatcher.class);
         when(batcher.getQueueSize()).thenReturn(0);
 
-        PrometheusMeterRegistry registry = new ConnectMetricsConfig()
-                .connectMeterRegistry(limit, wheel, batcher, "im-connect", "broker-1");
+        ConnectMetricsConfig config = new ConnectMetricsConfig();
+        PrometheusMeterRegistry registry = config.connectMeterRegistry("im-connect", "broker-1");
+        config.connectRuntimeMetrics(registry, limit, wheel, batcher).afterSingletonsInstantiated();
         try {
             String scrape = registry.scrape();
             assertThat(scrape)

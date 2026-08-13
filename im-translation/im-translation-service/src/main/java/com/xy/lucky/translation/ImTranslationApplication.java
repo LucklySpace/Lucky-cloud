@@ -7,13 +7,12 @@ import org.apache.dubbo.config.spring.context.annotation.EnableDubbo;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.security.servlet.SecurityAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 
 @EnableDubbo(scanBasePackages = "com.xy.lucky.translation.rpc")
 @MapperScan("com.xy.lucky.translation.mapper")
 @EnableConfigurationProperties(TranslationProperties.class)
-@SpringBootApplication(exclude = {SecurityAutoConfiguration.class})
+@SpringBootApplication
 @OpenAPIDefinition(info = @Info(title = "IM Translation API", version = "v1", description = "IM 消息翻译服务"))
 public class ImTranslationApplication {
 

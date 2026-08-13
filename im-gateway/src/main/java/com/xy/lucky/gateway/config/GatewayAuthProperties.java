@@ -39,25 +39,23 @@ public class GatewayAuthProperties {
      */
     private ApiSign sign = new ApiSign();
 
-    // 兼容旧命名或快捷访问
-    @Deprecated
-    public Auth getAuth() {
-        return auth;
-    }
-
     @Data
     public static class Auth {
         private boolean enabled = true;
         private String header = IMConstant.AUTH_TOKEN_HEADER;
         private String bearerPrefix = IMConstant.BEARER_PREFIX;
-        private String accessTokenParam = IMConstant.ACCESS_TOKEN_PARAM;
         private String userHeader = "X-User-Id";
+
+        /**
+         * 由目标服务校验令牌的路径。用于系统后台等独立认证域，网关只透传 Authorization，
+         * 不使用 IM 客户端令牌规则重复解析。
+         */
+        private List<String> delegatedPaths = new ArrayList<>();
 
         /**
          * 令牌黑名单校验（对接 Redis）
          */
         private boolean checkBlacklistEnabled = true;
-        private String blacklistKeyPrefix = "auth:token:blacklist:";
 
         /**
          * 令牌版本校验（对接 Redis）：与 im-auth 的版本递增批量失效对齐——改密码/强制全端登出后，
@@ -125,6 +123,7 @@ public class GatewayAuthProperties {
     public static class ApiSign {
         private boolean enabled = false;
         private long expireTimeSeconds = 300;
+        private int maxBodyBytes = 1024 * 1024;
         private String secretKeyPrefix = "auth:sign:secret:";
     }
 }

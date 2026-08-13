@@ -11,32 +11,14 @@
     </parent>
 
     <artifactId>im-spring</artifactId>
-    <name>im-spring</name>
-    <description>im-spring</description>
+    <name>Lucky Experimental IoC Container</name>
+    <description>独立的轻量 IoC 实验模块；不属于 Spring Boot Starter，也不应作为业务运行时依赖</description>
 
     <dependencies>
-        <dependency>
-            <groupId>net.bytebuddy</groupId>
-            <artifactId>byte-buddy</artifactId>
-            <version>${byte-buddy}</version>
-        </dependency>
-
-        <dependency>
-            <groupId>net.bytebuddy</groupId>
-            <artifactId>byte-buddy-agent</artifactId>
-            <version>${byte-buddy}</version>
-        </dependency>
-
-
         <!--  slf4j-->
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
-        </dependency>
-
-        <dependency>
-            <groupId>ch.qos.logback</groupId>
-            <artifactId>logback-classic</artifactId>
         </dependency>
 
         <dependency>

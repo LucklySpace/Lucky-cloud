@@ -19,8 +19,7 @@ import reactor.core.publisher.Flux;
 
 import java.util.Map;
 
-import static org.springframework.ai.chat.client.advisor.AbstractChatMemoryAdvisor.CHAT_MEMORY_CONVERSATION_ID_KEY;
-import static org.springframework.ai.chat.client.advisor.AbstractChatMemoryAdvisor.CHAT_MEMORY_RETRIEVE_SIZE_KEY;
+import static org.springframework.ai.chat.memory.ChatMemory.CONVERSATION_ID;
 
 /**
  * MessageController 提供对单条消息的管理接口：
@@ -31,7 +30,7 @@ import static org.springframework.ai.chat.client.advisor.AbstractChatMemoryAdvis
  */
 @Slf4j
 @RestController
-@RequestMapping({"/api/chat", "/api/{version}/ai/chat"})
+@RequestMapping("/api/{version}/ai/chat")
 @Tag(name = "chat", description = "对话接口")
 @CrossOrigin("*")
 @RequiredArgsConstructor
@@ -76,7 +75,7 @@ public class ChatController {
         PromptTemplate template = new PromptTemplate(chatTemplate);
         Prompt prompt = template.create(Map.of("text", text));
         return chatClient.prompt(prompt)
-                .advisors(advisorSpec -> advisorSpec.param(CHAT_MEMORY_CONVERSATION_ID_KEY, sessionId).param(CHAT_MEMORY_RETRIEVE_SIZE_KEY, 100))
+                .advisors(advisorSpec -> advisorSpec.param(CONVERSATION_ID, sessionId))
                 .stream().content()
                 .map(content -> ServerSentEvent.builder(content).event("message").build())
                 .concatWithValues(
@@ -92,4 +91,3 @@ public class ChatController {
                 });
     }
 }
-

@@ -29,13 +29,15 @@ public class JobAdminClient implements InitializingBean, DisposableBean {
 
     private final LuckyJobProperties properties;
     private final Environment environment;
+    private final JobRegistry jobRegistry;
     private final RestTemplate restTemplate = new RestTemplate();
     private Thread registryThread;
     private volatile boolean toStop = false;
 
-    public JobAdminClient(LuckyJobProperties properties, Environment environment) {
+    public JobAdminClient(LuckyJobProperties properties, Environment environment, JobRegistry jobRegistry) {
         this.properties = properties;
         this.environment = environment;
+        this.jobRegistry = jobRegistry;
     }
 
     @Override
@@ -120,7 +122,7 @@ public class JobAdminClient implements InitializingBean, DisposableBean {
         param.setAddress(address);
 
         List<RegistryParam.JobInfo> jobInfos = new ArrayList<>();
-        JobRegistry.getJobHandlerMap().forEach((name, handler) -> {
+        jobRegistry.getJobHandlerMap().forEach((name, handler) -> {
             RegistryParam.JobInfo info = new RegistryParam.JobInfo();
             info.setName(name);
             info.setDescription(handler.getAnnotation().description());

@@ -15,7 +15,7 @@ spring: #springboot的配置
   banner:
     location: classpath:banner.txt
   profiles:
-    include: undertow  # 引用其他的yml文件
+    include: tomcat
   threads:
     virtual:
       enabled: true  # 开启虚拟线程

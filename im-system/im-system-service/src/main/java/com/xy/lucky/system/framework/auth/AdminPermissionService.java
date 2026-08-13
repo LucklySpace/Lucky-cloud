@@ -1,8 +1,8 @@
 package com.xy.lucky.system.framework.auth;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.system.function.rbac.domain.SysRolePo;
 import com.xy.lucky.system.function.rbac.domain.SysUserRolePo;
 import com.xy.lucky.system.function.rbac.domain.SysUserPo;
@@ -36,7 +36,18 @@ public class AdminPermissionService {
         }
     }
 
+    public void requireAuthenticated(Long userId, Integer tokenVersion) {
+        if (!isAuthenticated(userId, tokenVersion)) {
+            throw new SecurityException("登录状态已失效");
+        }
+    }
+
     public boolean hasPermission(Long userId, Integer tokenVersion, String permission) {
+        return isAuthenticated(userId, tokenVersion)
+                && PermissionMatcher.hasPermission(loadPermissions(userId), permission);
+    }
+
+    private boolean isAuthenticated(Long userId, Integer tokenVersion) {
         if (userId == null) {
             return false;
         }
@@ -47,7 +58,7 @@ public class AdminPermissionService {
         if (tokenVersion != null && user.getTokenVersion() != null && !Objects.equals(user.getTokenVersion(), tokenVersion)) {
             return false;
         }
-        return PermissionMatcher.hasPermission(loadPermissions(userId), permission);
+        return true;
     }
 
     public Set<String> loadPermissions(Long userId) {

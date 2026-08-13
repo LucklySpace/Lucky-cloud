@@ -23,7 +23,6 @@
       <el-form :model="form" label-position="top">
         <el-form-item label="编码"><el-input v-model="form.code" /></el-form-item>
         <el-form-item label="名称"><el-input v-model="form.name" /></el-form-item>
-        <el-form-item label="内置"><el-switch v-model="form.builtIn" :active-value="1" :inactive-value="0" /></el-form-item>
         <el-form-item label="权限树"><PermissionTreePicker v-model="form.permissions" :nodes="menus" /></el-form-item>
       </el-form>
     </AdminFormDialog>
@@ -50,15 +49,15 @@ const menus = ref<MenuTreeNode[]>([])
 const loading = ref(false)
 const saving = ref(false)
 const visible = ref(false)
-const form = reactive({ id: undefined as number | undefined, code: '', name: '', permissions: [] as string[], builtIn: 0 })
+const form = reactive({ id: undefined as number | undefined, code: '', name: '', permissions: [] as string[] })
 function permissionsOf(role: RoleVO) { return Array.isArray(role.permissions) ? role.permissions : JSON.parse(String(role.permissions || '[]')) as string[] }
 async function loadData() { loading.value = true; try { const result = await roleApi.page({ pageNum: page.pageNum, pageSize: page.pageSize, keyword: query.keyword }); const normalized = normalizePageResult(result, page); records.value = normalized.records; page.total = normalized.total } finally { loading.value = false } }
 function reset() { query.keyword = ''; page.pageNum = 1; void loadData() }
 async function ensureMenus() { if (!menus.value.length) menus.value = await menuApi.tree() }
-async function openCreate() { await ensureMenus(); Object.assign(form, { id: undefined, code: '', name: '', permissions: [], builtIn: 0 }); visible.value = true }
-async function openEdit(row: RoleVO) { await ensureMenus(); Object.assign(form, { id: row.id, code: row.code, name: row.name, permissions: permissionsOf(row), builtIn: row.builtIn || 0 }); visible.value = true }
+async function openCreate() { await ensureMenus(); Object.assign(form, { id: undefined, code: '', name: '', permissions: [] }); visible.value = true }
+async function openEdit(row: RoleVO) { await ensureMenus(); Object.assign(form, { id: row.id, code: row.code, name: row.name, permissions: permissionsOf(row) }); visible.value = true }
 async function saveRole() { saving.value = true; try { if (form.id) await roleApi.update(form); else await roleApi.create(form as typeof form & { code: string }); ElMessage.success('保存成功'); visible.value = false; await loadData() } finally { saving.value = false } }
-async function removeRole(row: RoleVO) { await ElMessageBox.confirm(`确认删除角色 ${row.name}？`, '删除角色', { type: 'warning' }); await roleApi.remove(row.id); ElMessage.success('删除成功'); await loadData() }
+async function removeRole(row: RoleVO) { if (row.builtIn === 1) return; await ElMessageBox.confirm(`确认删除角色 ${row.name}？`, '删除角色', { type: 'warning' }); await roleApi.remove(row.id); ElMessage.success('删除成功'); await loadData() }
 function changePage(value: number) { page.pageNum = value; void loadData() }
 function changeSize(value: number) { const next = normalizePageQuery(1, value); page.pageNum = next.pageNum; page.pageSize = next.pageSize; void loadData() }
 onMounted(loadData)

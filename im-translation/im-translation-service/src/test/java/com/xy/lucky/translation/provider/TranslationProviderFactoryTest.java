@@ -1,9 +1,10 @@
 package com.xy.lucky.translation.provider;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.rpc.api.translation.enums.TranslationProviderType;
 import com.xy.lucky.translation.config.TranslationProperties;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.client.RestClient;
 
 import java.util.List;
 
@@ -26,6 +27,7 @@ class TranslationProviderFactoryTest {
         TranslationProviderFactory factory = new TranslationProviderFactory(
                 properties,
                 new ObjectMapper(),
+                RestClient.builder(),
                 List.of(new NoopTranslationProvider()));
 
         TranslationProvider provider = factory.choose(TranslationProviderType.CUSTOM_HTTP, "global-edge");
@@ -43,6 +45,7 @@ class TranslationProviderFactoryTest {
         TranslationProviderFactory factory = new TranslationProviderFactory(
                 properties,
                 new ObjectMapper(),
+                RestClient.builder(),
                 List.of(new NoopTranslationProvider()));
 
         assertThat(factory.choose(null, null).type()).isEqualTo(TranslationProviderType.NOOP);

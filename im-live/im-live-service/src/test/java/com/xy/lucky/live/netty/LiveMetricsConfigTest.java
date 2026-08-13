@@ -4,6 +4,7 @@ import com.xy.lucky.live.call.CallSessionManager;
 import com.xy.lucky.live.room.CallRoomManager;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -18,9 +19,15 @@ class LiveMetricsConfigTest {
         when(sessions.activeSessionCount()).thenReturn(4);
         CallRoomManager rooms = mock(CallRoomManager.class);
         when(rooms.activeRoomCount()).thenReturn(2);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<CallSessionManager> sessionProvider = mock(ObjectProvider.class);
+        when(sessionProvider.getIfAvailable()).thenReturn(sessions);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<CallRoomManager> roomProvider = mock(ObjectProvider.class);
+        when(roomProvider.getIfAvailable()).thenReturn(rooms);
 
         PrometheusMeterRegistry registry = new LiveMetricsConfig()
-                .liveMeterRegistry(sessions, rooms, "im-live");
+                .liveMeterRegistry(sessionProvider, roomProvider, "im-live");
         try {
             String scrape = registry.scrape();
             assertThat(scrape)

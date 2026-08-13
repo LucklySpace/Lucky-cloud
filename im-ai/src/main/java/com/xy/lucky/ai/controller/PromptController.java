@@ -17,7 +17,7 @@ import java.util.List;
 
 @Slf4j
 @RestController
-@RequestMapping({"/api/prompts", "/api/{version}/ai/prompts"})
+@RequestMapping("/api/{version}/ai/prompts")
 @Tag(name = "prompt", description = "增删改查 Prompt 配置")
 @RequiredArgsConstructor
 public class PromptController {

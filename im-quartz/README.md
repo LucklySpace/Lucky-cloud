@@ -40,9 +40,9 @@ LOCAL 任务(逻辑跑在调度中心进程内):实现 `com.xy.lucky.quartz.core
 
 ## 数据与部署
 
-- 库:**管理库 `im-system`**(QRTZ_ 集群表 + `scheduler_task_info`/`scheduler_task_log`),DDL 见 `deploy/sql/40-scheduler.sql`(JPA `ddl-auto: validate`,显式 DDL 为权威);
+- 库:**管理库 `im-system`**(QRTZ_ 集群表 + `scheduler_task_info`/`scheduler_task_log`),DDL 见 `deploy/sql/40-system-scheduler.sql`(JPA `ddl-auto: validate`,显式 DDL 为权威);
 - 端口:8202;多实例直接横向部署即集群(QRTZ 行锁互备,须时钟同步);
-- 管理端菜单/权限种子:`deploy/sql/95-seed-quartz-menu.sql`。
+- 管理端菜单/权限种子:`deploy/sql/95-seed-system-menu-quartz.sql`。
 
 ## 关键语义(严谨性)
 

@@ -32,10 +32,12 @@ import java.util.stream.Collectors;
 public class SmsChannelRouter {
 
     private final SmsRuntimeConfig config;
+    private final SmsChannelHealth health;
     private final Map<String, SmsChannel> channelsByName;
 
-    public SmsChannelRouter(SmsRuntimeConfig config, List<SmsChannel> channels) {
+    public SmsChannelRouter(SmsRuntimeConfig config, SmsChannelHealth health, List<SmsChannel> channels) {
         this.config = config;
+        this.health = health;
         this.channelsByName = channels.stream().collect(Collectors.toMap(
                 SmsChannel::name, Function.identity(), (a, b) -> a, LinkedHashMap::new));
     }
@@ -52,49 +54,68 @@ public class SmsChannelRouter {
     }
 
     /**
-     * 发送验证码（带故障转移）。
+     * 发送验证码（带故障转移 + 熔断跳过）。
      *
-     * @throws SmsChannelException 无可用渠道或全部渠道失败
+     * <p>熔断中的渠道直接跳过（半开探测由 {@link SmsChannelHealth} 放行）；若配置齐全的
+     * 渠道全部处于熔断，抛暂时性异常交由后台投递退避重试——半开探测会在打开时长后自动恢复。
+     *
+     * @return 成功发出的渠道名（供审计记录「哪个渠道发的」）
+     * @throws SmsChannelException 无可用渠道或全部渠道失败；{@code isPermanent()} 为 true
+     *                             表示所有尝试均为确定性失败（重试同链无意义）
      */
-    public void send(String rawPhone, String code, long validMinutes) throws SmsChannelException {
+    public String send(String rawPhone, String code, long validMinutes) throws SmsChannelException {
         Normalized n = normalize(rawPhone, config.defaultCountryCode());
         List<String> chain = n.domestic() ? config.domesticRoute() : config.internationalRoute();
         SmsRequest request = new SmsRequest(n.e164(), n.national(), n.countryCode(), code, validMinutes);
 
-        List<SmsChannel> candidates = new ArrayList<>();
+        List<SmsChannel> configured = new ArrayList<>();
         for (String name : chain) {
             SmsChannel channel = channelsByName.get(name);
             if (channel == null) {
                 log.warn("路由链引用了未注册的短信渠道: {}", name);
             } else if (channel.isConfigured()) {
-                candidates.add(channel);
+                configured.add(channel);
             }
         }
         // console 兜底:仅当真实渠道全不可用且显式开启,避免生产误配时验证码只进日志
-        if (candidates.isEmpty()) {
+        if (configured.isEmpty()) {
             SmsChannel console = channelsByName.get("console");
             if (console != null && console.isConfigured()) {
-                candidates.add(console);
+                configured.add(console);
             }
         }
-        if (candidates.isEmpty()) {
+        if (configured.isEmpty()) {
             throw new SmsChannelException("无可用短信渠道(泳道=" + (n.domestic() ? "domestic" : "international")
                     + ", 链=" + chain + "),请在 im-system 后台或 yml 配置渠道凭证");
         }
 
+        List<SmsChannel> candidates = configured.stream()
+                .filter(channel -> health.allowRequest(channel.name()))
+                .toList();
+        if (candidates.isEmpty()) {
+            throw new SmsChannelException("全部短信渠道处于熔断(泳道="
+                    + (n.domestic() ? "domestic" : "international") + "),等待半开探测恢复");
+        }
+
         SmsChannelException last = null;
+        boolean allPermanent = true;
         for (SmsChannel channel : candidates) {
+            long start = System.currentTimeMillis();
             try {
                 channel.send(request);
+                health.recordSuccess(channel.name(), System.currentTimeMillis() - start);
                 log.info("短信已发出: channel={}, lane={}", channel.name(), n.domestic() ? "domestic" : "international");
-                return;
+                return channel.name();
             } catch (SmsChannelException e) {
+                health.recordFailure(channel.name(), System.currentTimeMillis() - start);
                 last = e;
-                log.warn("短信渠道失败,转下一渠道: channel={}, reason={}", channel.name(), e.getMessage());
+                allPermanent &= e.isPermanent();
+                log.warn("短信渠道失败,转下一渠道: channel={}, permanent={}, reason={}",
+                        channel.name(), e.isPermanent(), e.getMessage());
             }
         }
         throw new SmsChannelException("全部短信渠道失败(尝试 " + candidates.size() + " 个): "
-                + (last != null ? last.getMessage() : ""), last);
+                + (last != null ? last.getMessage() : ""), last, allPermanent);
     }
 
     /**

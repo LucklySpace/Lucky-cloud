@@ -10,6 +10,7 @@ export interface UserVO {
   username: string
   email: string
   nickname: string
+  departmentId?: number
   status: number
   createdAt?: string
   updatedAt?: string
@@ -37,6 +38,10 @@ export interface UserDetailVO {
   roles: RoleVO[]
   permissions: string[]
   menus: MenuTreeNode[]
+  organization: {
+    departmentId?: number
+    postIds: number[]
+  }
 }
 
 export interface UserCreate {
@@ -44,6 +49,8 @@ export interface UserCreate {
   email: string
   password: string
   nickname?: string
+  departmentId?: number
+  postIds: number[]
   status?: number
 }
 
@@ -52,6 +59,8 @@ export interface UserUpdate {
   username?: string
   email?: string
   nickname?: string
+  departmentId?: number
+  postIds: number[]
   status?: number
 }
 
@@ -76,7 +85,6 @@ export interface RoleUpsert {
   code?: string
   name: string
   permissions: string[]
-  status?: number
 }
 
 export interface MenuVO {

@@ -125,6 +125,8 @@ public class SystemAuthController {
                 new PermissionCatalogEntry("system:user", "系统用户"),
                 new PermissionCatalogEntry("system:role", "系统角色"),
                 new PermissionCatalogEntry("system:menu", "系统菜单"),
+                new PermissionCatalogEntry("system:organization", "组织架构"),
+                new PermissionCatalogEntry("system:dictionary", "数据字典"),
                 new PermissionCatalogEntry("system:config", "系统参数"),
                 new PermissionCatalogEntry("system:audit", "审计日志")
         );

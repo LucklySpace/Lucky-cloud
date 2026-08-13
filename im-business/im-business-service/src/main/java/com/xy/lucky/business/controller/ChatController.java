@@ -33,7 +33,7 @@ import java.util.concurrent.Executor;
 @Slf4j
 @Validated
 @RestController
-@RequestMapping({"/api/chat", "/api/{version}/chat"})
+@RequestMapping("/api/{version}/chat")
 @Tag(name = "chat", description = "用户会话")
 @RequiredArgsConstructor
 public class ChatController {

@@ -1,6 +1,6 @@
 package com.xy.lucky.logging.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.rpc.api.logging.vo.LogRecordVo;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

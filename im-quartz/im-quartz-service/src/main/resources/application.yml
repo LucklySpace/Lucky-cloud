@@ -42,7 +42,7 @@ spring:
         group: ${NACOS_CONFIG_GROUP:@nacos.config.group@}
         file-extension: ${NACOS_CONFIG_FILE_EXTENSION:@nacos.config.file-extension@}
         preference: ${NACOS_CONFIG_PREFERENCE:@nacos.config.preference@}
-  # 调度元数据(管理库 im-system:Quartz QRTZ_ 集群表 + 任务/日志表;DDL 见 deploy/sql/40-scheduler.sql)
+  # 调度元数据(管理库 im-system:Quartz QRTZ_ 集群表 + 任务/日志表;DDL 见 deploy/sql/40-system-scheduler.sql)
   datasource:
     driver-class-name: org.postgresql.Driver
     url: ${IM_SYSTEM_DB_URL:jdbc:postgresql://127.0.0.1:5432/im-system}

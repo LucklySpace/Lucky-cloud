@@ -20,7 +20,7 @@ import java.util.List;
  */
 @Slf4j
 @RestController
-@RequestMapping({"/api/session", "/api/{version}/ai/session"})
+@RequestMapping("/api/{version}/ai/session")
 @RequiredArgsConstructor
 @Tag(name = "session", description = "会话管理")
 public class SessionController {

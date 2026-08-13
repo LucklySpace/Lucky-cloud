@@ -1,6 +1,7 @@
 package com.xy.lucky.connect.message.process.impl;
 
 import com.xy.lucky.connect.channel.UserChannelMap;
+import com.xy.lucky.connect.message.EncodedDownlink;
 import com.xy.lucky.connect.message.process.MessageProcess;
 import com.xy.lucky.core.enums.IMDeviceType;
 import com.xy.lucky.core.enums.IMessageType;
@@ -67,6 +68,14 @@ class DownlinkProcessTest {
             return new IMessageWrap<Object>().setCode(expectedType().getCode()).setIds(ids);
         }
 
+        private EncodedDownlink readDownlink(EmbeddedChannel channel, IMessageWrap<?> expectedWrap) {
+            Object outbound = channel.readOutbound();
+            assertThat(outbound).isInstanceOf(EncodedDownlink.class);
+            EncodedDownlink downlink = (EncodedDownlink) outbound;
+            assertThat(downlink.wrap()).isSameAs(expectedWrap);
+            return downlink;
+        }
+
         // ---------- 场景 1：happy fan-out（无 targetDeviceGroup → 走 getChannelsByUser） ----------
 
         /**
@@ -85,11 +94,11 @@ class DownlinkProcessTest {
             process.dispose(msg);
 
             // 每个通道恰好收到一次，且就是这条消息（第二次 read 应为空 → 只推了一次）
-            assertThat((Object) u1a.readOutbound()).isSameAs(msg);
+            EncodedDownlink shared = readDownlink(u1a, msg);
             assertThat((Object) u1a.readOutbound()).isNull();
-            assertThat((Object) u1b.readOutbound()).isSameAs(msg);
+            assertThat(readDownlink(u1b, msg)).isSameAs(shared);
             assertThat((Object) u1b.readOutbound()).isNull();
-            assertThat((Object) u2a.readOutbound()).isSameAs(msg);
+            assertThat(readDownlink(u2a, msg)).isSameAs(shared);
             assertThat((Object) u2a.readOutbound()).isNull();
 
             // 解析器与参数：每个 id 各查一次「全设备通道」，绝不走「按槽推」
@@ -117,7 +126,7 @@ class DownlinkProcessTest {
             IMessageWrap<Object> msg = wrap(List.of("u1")).setTargetDeviceGroup("MOBILE");
             process.dispose(msg);
 
-            assertThat((Object) slot.readOutbound()).isSameAs(msg);
+            readDownlink(slot, msg);
             verify(userChannelMap).getChannelsByUserAndGroup("u1", IMDeviceType.DeviceGroup.MOBILE);
             verify(userChannelMap, never()).getChannelsByUser(any());
 
@@ -155,7 +164,7 @@ class DownlinkProcessTest {
             IMessageWrap<Object> msg = wrap(List.of("u1", "u2"));
             assertThatCode(() -> process.dispose(msg)).doesNotThrowAnyException();
 
-            assertThat((Object) u2a.readOutbound()).isSameAs(msg);
+            readDownlink(u2a, msg);
             verify(userChannelMap).getChannelsByUser("u1");
             verify(userChannelMap).getChannelsByUser("u2");
 
@@ -183,7 +192,7 @@ class DownlinkProcessTest {
             verify(notWritable, never()).writeAndFlush(any());
             verify(notWritable, never()).writeAndFlush(any(), any());
             // 可写兄弟照推
-            assertThat((Object) writable.readOutbound()).isSameAs(msg);
+            readDownlink(writable, msg);
 
             writable.finishAndReleaseAll();
         }
@@ -203,7 +212,7 @@ class DownlinkProcessTest {
 
             verify(inactive, never()).writeAndFlush(any());
             verify(inactive, never()).writeAndFlush(any(), any());
-            assertThat((Object) writable.readOutbound()).isSameAs(msg);
+            readDownlink(writable, msg);
 
             writable.finishAndReleaseAll();
         }
@@ -232,7 +241,7 @@ class DownlinkProcessTest {
             assertThatCode(() -> process.dispose(msg)).doesNotThrowAnyException();
 
             // 抛错前已处理的可写通道确实收到了推送
-            assertThat((Object) good.readOutbound()).isSameAs(msg);
+            readDownlink(good, msg);
 
             good.finishAndReleaseAll();
         }

@@ -12,6 +12,17 @@ spring:
       database: ${REDIS_DATABASE:0}
 lucky:
   im:
+    oss:
+      bucket-name: ${IM_OSS_BUCKET_NAME:box-im}
+      default-provider: default
+      providers:
+        default:
+          name: minio
+          endpoint: ${IM_OSS_ENDPOINT:http://127.0.0.1:9000}
+          region: ${IM_OSS_REGION:us-east-1}
+          access-key: ${IM_OSS_ACCESS_KEY:lucky}
+          secret-key: ${IM_OSS_SECRET_KEY:lucky_admin}
+          path-style-access: true
     platform:
       shortlink:
         domain: ${IM_PLATFORM_SHORTLINK_DOMAIN:http://127.0.0.1:8090}

@@ -11,13 +11,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.util.Arrays;
-
 /**
  * 慢请求监控切面
  * 用于监控Spring Web接口的执行时间，如果超过阈值则记录警告日志。
  * 同时在异常时记录详细错误日志。
- * 日志信息包括：请求URL、方法全限定名、参数、执行时间、异常信息等，以确保完整性。
+ * 请求参数可能包含密码、令牌或密钥，因此只记录接口标识和耗时。
  */
 @Aspect
 @Component
@@ -54,8 +52,6 @@ public class SlowRequestAspect {
         MethodSignature signature = (MethodSignature) joinPoint.getSignature();
         String className = signature.getDeclaringTypeName();
         String methodName = signature.getMethod().getName();
-        Object[] args = joinPoint.getArgs();
-
         // 构建日志前缀：请求URL + 方法全限定名
         String requestUrl = (request != null) ? request.getMethod() + " " + request.getRequestURI() : "Unknown URL";
         String fullMethodName = className + "." + methodName;
@@ -72,12 +68,8 @@ public class SlowRequestAspect {
 
             // 如果超过阈值，记录警告日志
             if (elapsedTime > threshold) {
-                log.warn("慢接口警告: URL=[{}], Method=[{}], Params=[{}], 执行时间: {}ms",
-                        requestUrl, fullMethodName, Arrays.toString(args), elapsedTime);
-            } else {
-                // 可选：记录正常执行的info日志（如果需要完整追踪所有请求，可启用）
-                log.info("接口执行: URL=[{}], Method=[{}], Params=[{}], 执行时间: {}ms",
-                        requestUrl, fullMethodName, Arrays.toString(args), elapsedTime);
+                log.warn("慢接口警告: URL=[{}], Method=[{}], 执行时间: {}ms",
+                        requestUrl, fullMethodName, elapsedTime);
             }
 
             return result;
@@ -86,8 +78,8 @@ public class SlowRequestAspect {
             long elapsedTime = System.currentTimeMillis() - startTime;
 
             // 记录错误日志，包括异常栈追踪
-            log.error("接口执行异常: URL=[{}], Method=[{}], Params=[{}], 执行时间: {}ms, 异常信息: {}",
-                    requestUrl, fullMethodName, Arrays.toString(args), elapsedTime, e.getMessage(), e);
+            log.error("接口执行异常: URL=[{}], Method=[{}], 执行时间: {}ms, 异常信息: {}",
+                    requestUrl, fullMethodName, elapsedTime, e.getMessage(), e);
 
             throw e;
         }

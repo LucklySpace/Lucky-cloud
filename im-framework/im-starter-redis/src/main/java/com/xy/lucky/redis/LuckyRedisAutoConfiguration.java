@@ -3,12 +3,14 @@ package com.xy.lucky.redis;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
-import org.springframework.boot.autoconfigure.cache.CacheAutoConfiguration;
+import org.springframework.boot.cache.autoconfigure.CacheAutoConfiguration;
+import org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
+import org.springframework.data.redis.connection.ReactiveRedisConnectionFactory;
+import org.springframework.data.redis.core.ReactiveRedisTemplate;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
@@ -23,17 +25,17 @@ import java.time.Duration;
  * <ul>
  *   <li>{@link RedisTemplate} — key=String, value=JSON(EVERYTHING typing)</li>
  *   <li>{@link StringRedisTemplate} — 纯字符串操作</li>
+ *   <li>{@link ReactiveRedisTemplate} — 响应式操作，类路径存在时条件装配</li>
  *   <li>{@link RedisCacheConfiguration} — Spring Cache 默认 TTL=1 天</li>
  *   <li>{@code @EnableCaching} — 自动开启缓存注解</li>
  * </ul>
  *
- * <p>本配置在 Spring Boot {@link RedisAutoConfiguration} 之前生效，
+ * <p>本配置在 Spring Boot {@link DataRedisAutoConfiguration} 之前生效，
  * 因此 Spring Boot 的默认 RedisTemplate/StringRedisTemplate 不会被创建。
  *
- * <p>模块若需额外 Bean（如 {@code ReactiveRedisTemplate}、{@code RedissonClient}），
- * 在模块内定义即可，本类的标准 Bean 通过 {@code @ConditionalOnMissingBean} 不会冲突。
+ * <p>Redisson 属于可选分布式对象能力，由 {@code im-redisson-spring-boot-starter} 独立提供。
  */
-@AutoConfiguration(before = {RedisAutoConfiguration.class, CacheAutoConfiguration.class})
+@AutoConfiguration(before = {DataRedisAutoConfiguration.class, CacheAutoConfiguration.class})
 @ConditionalOnClass(RedisTemplate.class)
 @EnableCaching
 public class LuckyRedisAutoConfiguration {
@@ -71,6 +73,14 @@ public class LuckyRedisAutoConfiguration {
     @ConditionalOnMissingBean(StringRedisTemplate.class)
     public StringRedisTemplate stringRedisTemplate(RedisConnectionFactory factory) {
         return new StringRedisTemplate(factory);
+    }
+
+    @Bean
+    @ConditionalOnClass(ReactiveRedisTemplate.class)
+    @ConditionalOnMissingBean(name = "reactiveRedisTemplate")
+    public ReactiveRedisTemplate<String, Object> reactiveRedisTemplate(
+            ReactiveRedisConnectionFactory factory) {
+        return new ReactiveRedisTemplate<>(factory, RedisSerializationFactory.reactiveSerializationContext());
     }
 
     /**

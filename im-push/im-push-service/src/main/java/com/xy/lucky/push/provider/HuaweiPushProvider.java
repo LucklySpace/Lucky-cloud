@@ -1,21 +1,24 @@
 package com.xy.lucky.push.provider;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.push.config.PushProperties;
 import com.xy.lucky.push.domain.PushDevicePo;
 import com.xy.lucky.push.domain.PushTaskPo;
 import com.xy.lucky.rpc.api.push.enums.PushChannel;
 import lombok.extern.slf4j.Slf4j;
-import okhttp3.FormBody;
-import okhttp3.MediaType;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.RequestBody;
-import okhttp3.Response;
+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
+import org.springframework.boot.http.client.HttpClientSettings;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.StringUtils;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,24 +29,28 @@ import java.util.concurrent.TimeUnit;
 @Component
 public class HuaweiPushProvider implements PushProvider {
 
-    private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
     private static final String SUCCESS_CODE = "80000000";
 
     private final PushProperties.Provider properties;
     private final PushPayloadFactory payloadFactory;
     private final ObjectMapper objectMapper;
-    private final OkHttpClient httpClient;
+    private final RestClient restClient;
 
     private volatile String accessToken;
     private volatile Instant accessTokenExpireAt;
 
-    public HuaweiPushProvider(PushProperties properties, PushPayloadFactory payloadFactory, ObjectMapper objectMapper) {
+    public HuaweiPushProvider(PushProperties properties,
+                              PushPayloadFactory payloadFactory,
+                              ObjectMapper objectMapper,
+                              RestClient.Builder restClientBuilder) {
         this.properties = properties.getHuawei();
         this.payloadFactory = payloadFactory;
         this.objectMapper = objectMapper;
-        this.httpClient = new OkHttpClient.Builder()
-                .connectTimeout(Math.max(1000, this.properties.getConnectTimeoutMs()), TimeUnit.MILLISECONDS)
-                .readTimeout(Math.max(1000, this.properties.getReadTimeoutMs()), TimeUnit.MILLISECONDS)
+        HttpClientSettings settings = HttpClientSettings.defaults()
+                .withConnectTimeout(Duration.ofMillis(Math.max(1000, this.properties.getConnectTimeoutMs())))
+                .withReadTimeout(Duration.ofMillis(Math.max(1000, this.properties.getReadTimeoutMs())));
+        this.restClient = restClientBuilder.clone()
+                .requestFactory(ClientHttpRequestFactoryBuilder.jdk().build(settings))
                 .build();
     }
 
@@ -71,28 +78,30 @@ public class HuaweiPushProvider implements PushProvider {
         }
         try {
             PushMessagePayload payload = payloadFactory.build(task, device);
-            Request request = new Request.Builder()
-                    .url(resolveSendEndpoint())
+            ResponseEntity<String> response;
+            try {
+                response = restClient.post()
+                    .uri(resolveSendEndpoint())
                     .header("Authorization", "Bearer " + accessToken())
-                    .post(RequestBody.create(objectMapper.writeValueAsString(buildRequestBody(device, payload)), JSON))
-                    .build();
-            try (Response response = httpClient.newCall(request).execute()) {
-                String body = response.body() == null ? "" : response.body().string();
-                if (!response.isSuccessful()) {
-                    return ProviderPushResult.failed("HUAWEI_HTTP_" + response.code(), body);
-                }
-                JsonNode root = objectMapper.readTree(body);
-                String code = root.path("code").asText();
-                String requestId = root.path("requestId").asText(null);
-                if (SUCCESS_CODE.equals(code)) {
-                    return ProviderPushResult.sent(requestId);
-                }
-                String message = root.path("msg").asText(body);
-                if (InvalidTokenClassifier.isHuaweiInvalidToken(code, message)) {
-                    return ProviderPushResult.invalidToken(code, message);
-                }
-                return ProviderPushResult.failed(code, message);
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(buildRequestBody(device, payload))
+                    .retrieve()
+                    .toEntity(String.class);
+            } catch (RestClientResponseException e) {
+                return ProviderPushResult.failed("HUAWEI_HTTP_" + e.getStatusCode().value(), e.getResponseBodyAsString());
             }
+            String body = response.getBody() == null ? "" : response.getBody();
+            JsonNode root = objectMapper.readTree(body);
+            String code = root.path("code").asText();
+            String requestId = root.path("requestId").asText(null);
+            if (SUCCESS_CODE.equals(code)) {
+                return ProviderPushResult.sent(requestId);
+            }
+            String message = root.path("msg").asText(body);
+            if (InvalidTokenClassifier.isHuaweiInvalidToken(code, message)) {
+                return ProviderPushResult.invalidToken(code, message);
+            }
+            return ProviderPushResult.failed(code, message);
         } catch (Exception e) {
             log.warn("华为推送失败: taskId={}, deviceId={}, err={}", task.getTaskId(), device.getDeviceId(), e.getMessage());
             return ProviderPushResult.failed("HUAWEI_ERROR", e.getMessage());
@@ -134,23 +143,27 @@ public class HuaweiPushProvider implements PushProvider {
             if (StringUtils.hasText(accessToken) && accessTokenExpireAt != null && accessTokenExpireAt.isAfter(now.plusSeconds(60))) {
                 return accessToken;
             }
-            RequestBody body = new FormBody.Builder()
-                    .add("grant_type", "client_credentials")
-                    .add("client_id", properties.getAppId())
-                    .add("client_secret", properties.getAppSecret())
-                    .build();
-            Request request = new Request.Builder().url(properties.getAuthTokenEndpoint()).post(body).build();
-            try (Response response = httpClient.newCall(request).execute()) {
-                String responseBody = response.body() == null ? "" : response.body().string();
-                if (!response.isSuccessful()) {
-                    throw new IllegalStateException("Huawei token http " + response.code() + ": " + responseBody);
-                }
-                JsonNode root = objectMapper.readTree(responseBody);
-                accessToken = root.path("access_token").asText();
-                long expiresIn = Math.max(300, root.path("expires_in").asLong(3600));
-                accessTokenExpireAt = Instant.now().plusSeconds(expiresIn);
-                return accessToken;
+            MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+            form.add("grant_type", "client_credentials");
+            form.add("client_id", properties.getAppId());
+            form.add("client_secret", properties.getAppSecret());
+            String responseBody;
+            try {
+                responseBody = restClient.post()
+                        .uri(properties.getAuthTokenEndpoint())
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .body(form)
+                        .retrieve()
+                        .body(String.class);
+            } catch (RestClientResponseException e) {
+                throw new IllegalStateException("Huawei token http " + e.getStatusCode().value()
+                        + ": " + e.getResponseBodyAsString(), e);
             }
+            JsonNode root = objectMapper.readTree(responseBody == null ? "" : responseBody);
+            accessToken = root.path("access_token").asText();
+            long expiresIn = Math.max(300, root.path("expires_in").asLong(3600));
+            accessTokenExpireAt = Instant.now().plusSeconds(expiresIn);
+            return accessToken;
         }
     }
 }

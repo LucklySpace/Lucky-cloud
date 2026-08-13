@@ -1,13 +1,14 @@
 package com.xy.lucky.lbs.map;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.RequiredArgsConstructor;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.Response;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
+import org.springframework.boot.http.client.HttpClientSettings;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -24,15 +25,25 @@ import java.util.List;
  * 响应 status!=1 视为服务商拒绝(infocode 进日志,便于配额/key 排障)。
  */
 @Component
-@RequiredArgsConstructor
 public class AmapMapProvider implements MapProvider {
 
     private final MapRuntimeConfig config;
-    private final ObjectMapper mapper = new ObjectMapper();
-    private final OkHttpClient client = new OkHttpClient.Builder()
-            .connectTimeout(Duration.ofSeconds(3))
-            .readTimeout(Duration.ofSeconds(5))
-            .build();
+    private final ObjectMapper mapper;
+    private final RestClient restClient;
+
+    public AmapMapProvider(MapRuntimeConfig config,
+                           ObjectMapper mapper,
+                           RestClient.Builder restClientBuilder) {
+        this.config = config;
+        this.mapper = mapper;
+        HttpClientSettings settings = HttpClientSettings.defaults()
+                .withConnectTimeout(Duration.ofSeconds(3))
+                .withReadTimeout(Duration.ofSeconds(5));
+        this.restClient = restClientBuilder.clone()
+                .baseUrl(config.amap().getEndpoint())
+                .requestFactory(ClientHttpRequestFactoryBuilder.jdk().build(settings))
+                .build();
+    }
 
     @Override
     public String name() {
@@ -82,22 +93,24 @@ public class AmapMapProvider implements MapProvider {
 
     @Override
     public byte[] staticMap(double lat, double lng, int zoom, int width, int height) throws MapProviderException {
-        String url = config.amap().getEndpoint() + "/v3/staticmap?location=" + lng + "," + lat
+        String url = "/v3/staticmap?location=" + lng + "," + lat
                 + "&zoom=" + zoom + "&size=" + width + "*" + height
                 + "&markers=mid,,A:" + lng + "," + lat
                 + "&key=" + config.amap().getKey();
-        Request request = new Request.Builder().url(url).build();
-        try (Response response = client.newCall(request).execute()) {
-            if (!response.isSuccessful() || response.body() == null) {
-                throw new MapProviderException("amap staticmap HTTP " + response.code());
+        try {
+            ResponseEntity<byte[]> response = restClient.get().uri(url).retrieve().toEntity(byte[].class);
+            byte[] bytes = response.getBody();
+            if (bytes == null) {
+                throw new MapProviderException("amap staticmap 响应为空");
             }
-            String contentType = response.header("Content-Type", "");
-            byte[] bytes = response.body().bytes();
             // 高德出错时返回 JSON(带 status/info),不能把错误 JSON 当图片下发
-            if (contentType != null && contentType.contains("json")) {
+            if (response.getHeaders().getContentType() != null
+                    && response.getHeaders().getContentType().isCompatibleWith(org.springframework.http.MediaType.APPLICATION_JSON)) {
                 throw new MapProviderException("amap staticmap 拒绝: " + new String(bytes, StandardCharsets.UTF_8));
             }
             return bytes;
+        } catch (RestClientResponseException e) {
+            throw new MapProviderException("amap staticmap HTTP " + e.getStatusCode().value(), e);
         } catch (MapProviderException e) {
             throw e;
         } catch (Exception e) {
@@ -137,17 +150,19 @@ public class AmapMapProvider implements MapProvider {
     }
 
     private JsonNode getJson(String pathAndQuery) throws MapProviderException {
-        Request request = new Request.Builder().url(config.amap().getEndpoint() + pathAndQuery).build();
-        try (Response response = client.newCall(request).execute()) {
-            if (!response.isSuccessful() || response.body() == null) {
-                throw new MapProviderException("amap HTTP " + response.code());
+        try {
+            String body = restClient.get().uri(pathAndQuery).retrieve().body(String.class);
+            if (body == null) {
+                throw new MapProviderException("amap 响应为空");
             }
-            JsonNode root = mapper.readTree(response.body().string());
+            JsonNode root = mapper.readTree(body);
             if (!"1".equals(root.path("status").asText())) {
                 throw new MapProviderException("amap 拒绝: " + root.path("infocode").asText()
                         + " " + root.path("info").asText());
             }
             return root;
+        } catch (RestClientResponseException e) {
+            throw new MapProviderException("amap HTTP " + e.getStatusCode().value(), e);
         } catch (MapProviderException e) {
             throw e;
         } catch (Exception e) {

@@ -1,7 +1,7 @@
 package com.xy.lucky.auth.domain.mapper;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.core.constants.NacosMetadataConstants;
 import org.mapstruct.Named;
 import org.springframework.stereotype.Component;

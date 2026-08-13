@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>功能 · Lucky IM</title>
+<meta name="description" content="Lucky IM 全部功能：富消息、群管理、音视频通话、翻译、断点续传、内容安全与可观测性。">
+<link rel="icon" type="image/png" href="assets/logo.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="features">
+
+<header class="nav">
+  <div class="container nav-inner">
+    <a class="nav-logo" href="index.html"><img src="assets/logo.png" alt="Lucky"><span data-i18n="brand.name">Lucky</span></a>
+    <nav class="nav-links">
+      <a href="index.html" data-i18n="nav.home">首页</a>
+      <a href="features.html" class="active" data-i18n="nav.features">功能</a>
+      <a href="download.html" data-i18n="nav.download">下载</a>
+      <a href="index.html#products" data-i18n="nav.github">开源仓库</a>
+    </nav>
+    <div class="nav-spacer"></div>
+    <button class="lang-switch" type="button">English</button>
+    <a class="nav-cta" href="download.html" data-i18n="nav.cta">立即下载</a>
+  </div>
+</header>
+
+<section class="hero" style="padding-bottom:0">
+  <div class="container">
+    <h1 data-i18n="features.head">全部功能</h1>
+    <p class="sub" data-i18n="features.sub">覆盖即时通讯的每个角落。</p>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+
+    <div class="fgroup reveal">
+      <h3 data-i18n="fg.msg">消息</h3>
+      <div class="feature-grid">
+        <div class="feature-card"><h3 data-i18n="fg.msg1.t">富消息类型</h3><p data-i18n="fg.msg1.d">文本、图片、视频、语音、文件、位置、表情包、名片、合并转发，样样俱全。</p></div>
+        <div class="feature-card"><h3 data-i18n="fg.msg2.t">消息操作</h3><p data-i18n="fg.msg2.d">撤回、引用回复、@提及、转发、正在输入提示、已读回执。</p></div>
+        <div class="feature-card"><h3 data-i18n="fg.msg3.t">可靠投递</h3><p data-i18n="fg.msg3.d">客户端乐观发送 + 失败重发；服务端 Outbox 事务外发 + 离线补偿，多端按序补齐。</p></div>
+        <div class="feature-card"><h3 data-i18n="fg.msg4.t">消息翻译</h3><p data-i18n="fg.msg4.d">16 条翻译线路（普通 / 专享 / AI 三档），长按消息即时翻译。</p></div>
+      </div>
+    </div>
+
+    <div class="fgroup reveal">
+      <h3 data-i18n="fg.group">群组与社交</h3>
+      <div class="feature-grid">
+        <div class="feature-card"><h3 data-i18n="fg.grp1.t">群管理</h3><p data-i18n="fg.grp1.d">角色、禁言、公告、加群审批、成员策略，管理动作实时同步全员。</p></div>
+        <div class="feature-card"><h3 data-i18n="fg.grp2.t">好友体系</h3><p data-i18n="fg.grp2.d">好友申请、备注、黑名单、名片分享，关系变更即刻生效。</p></div>
+        <div class="feature-card"><h3 data-i18n="fg.grp3.t">群操作灰条</h3><p data-i18n="fg.grp3.d">踢人、转让、禁言等群事件以系统灰条入流，微信同款体验。</p></div>
+      </div>
+    </div>
+
+    <div class="fgroup reveal">
+      <h3 data-i18n="fg.call">音视频</h3>
+      <div class="feature-grid">
+        <div class="feature-card"><h3 data-i18n="fg.call1.t">单聊 / 群聊通话</h3><p data-i18n="fg.call1.d">LiveKit 媒体引擎，权威状态机裁决，多端振铃与状态镜像。</p></div>
+        <div class="feature-card"><h3 data-i18n="fg.call2.t">通话记录</h3><p data-i18n="fg.call2.d">CDR 通话记录入会话流，未接 / 时长一目了然。</p></div>
+      </div>
+    </div>
+
+    <div class="fgroup reveal">
+      <h3 data-i18n="fg.media">文件与存储</h3>
+      <div class="feature-grid">
+        <div class="feature-card"><h3 data-i18n="fg.file1.t">断点续传</h3><p data-i18n="fg.file1.d">分片上传、秒传去重、下载续传，大文件不怕断网。</p></div>
+        <div class="feature-card"><h3 data-i18n="fg.file2.t">对象存储</h3><p data-i18n="fg.file2.d">S3 兼容对象存储，预签名直传，可选 CDN 加速与病毒扫描。</p></div>
+      </div>
+    </div>
+
+    <div class="fgroup reveal">
+      <h3 data-i18n="fg.platform">平台能力</h3>
+      <div class="feature-grid">
+        <div class="feature-card"><h3 data-i18n="fg.plat1.t">管理后台</h3><p data-i18n="fg.plat1.d">用户 / 群组 / 敏感词 / 风控 / 应用发布 / 国际化，运营全面掌控。</p></div>
+        <div class="feature-card"><h3 data-i18n="fg.plat2.t">开放与集成</h3><p data-i18n="fg.plat2.d">分布式任务调度、离线推送多厂商通道、短信多渠道路由。</p></div>
+        <div class="feature-card"><h3 data-i18n="fg.plat3.t">可观测性</h3><p data-i18n="fg.plat3.d">全链路 traceId、Prometheus 指标、集中日志与告警 Webhook。</p></div>
+      </div>
+    </div>
+
+    <div class="fgroup reveal">
+      <h3 data-i18n="fg.sec">安全</h3>
+      <div class="feature-grid">
+        <div class="feature-card"><h3 data-i18n="fg.sec1.t">内容安全</h3><p data-i18n="fg.sec1.d">敏感词 DFA 过滤、图片 NSFW 审核、逐条审计留痕。</p></div>
+        <div class="feature-card"><h3 data-i18n="fg.sec2.t">账号安全</h3><p data-i18n="fg.sec2.d">设备指纹、异地登录二次验证、令牌族轮换防重放。</p></div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<section class="section soft">
+  <div class="container">
+    <div class="cta reveal">
+      <h2 data-i18n="cta.h">现在就开始使用 Lucky</h2>
+      <p data-i18n="cta.p">免费、开源、可自部署。三分钟跑起你自己的 IM。</p>
+      <a class="btn btn-primary" href="download.html" data-i18n="cta.btn">下载客户端</a>
+    </div>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div>
+        <div class="footer-brand"><img src="assets/logo.png" alt=""><span data-i18n="brand.name">Lucky</span></div>
+        <p data-i18n="footer.desc">简单、可靠、可自部署的开源即时通讯套件。</p>
+      </div>
+      <div>
+        <h4 data-i18n="footer.product">产品</h4>
+        <ul>
+          <li><a href="features.html" data-i18n="nav.features">功能</a></li>
+          <li><a href="download.html" data-i18n="nav.download">下载</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4 data-i18n="footer.dev">开发者</h4>
+        <ul>
+          <li><a href="index.html#products">lucky-cloud</a></li>
+          <li><a href="index.html#products">lucky-client</a></li>
+          <li><a href="index.html#products">lucky-mobile</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4 data-i18n="footer.about">关于</h4>
+        <ul>
+          <li><a href="download.html" data-i18n="footer.deploy">部署指南</a></li>
+          <li><a href="features.html" data-i18n="footer.arch">架构文档</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span data-i18n="footer.copy">© 2026 Lucky IM · 开源即时通讯套件</span>
+    </div>
+  </div>
+</footer>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

@@ -24,22 +24,46 @@ deploy/deploy.sh
 
 PostgreSQL 首次创建数据卷时，会自动执行：
 
-按**文件名字母序**执行（数字前缀即执行序），业务与管理分开、每个业务域一个文件：
+按**文件名字母序**执行（数字前缀即执行序）。文件名统一为 `编号-库-域.sql`：`core` = 业务库 `im-core`（docker 的 `POSTGRES_DB`，initdb 默认连接），`system` = 管理库 `im-system`（文件内 `\connect` 切库，`\c` 只在该文件的 psql 会话内生效）。
+
+**业务库 `im-core`**（IM 运行时 `im_*` 表）：
 
 | 序 | 文件 | 内容 |
 | --- | --- | --- |
-| 00 | `00-common-functions.sql` | 公共函数（update_time 自动维护），必须先于建表/触发器 |
-| 10–20 | `1x` / `20-business-*.sql` | **业务**（im-core 库）：user / friend / group / session / message / notice / sticker / file / call / config / push |
-| 30 | `30-admin-rbac.sql` | **管理**：后台 RBAC —— ⚠ 建的是**独立库 `im-system`**（含 `CREATE DATABASE` + `\c` 切库） |
-| 31–39 | `3x-admin-*.sql` | **管理**（im-core 库）：dict（枚举字典）/ sensitive-word / risk（风控）/ app-release（应用发布）/ content-review（内容审核）/ i18n（国际化）/ meta |
-| 40 | `40-scheduler.sql` | **调度**（im-system 库）：im-quartz 分布式任务中心（Quartz 集群表 `qrtz_*` + 任务定义/日志），文件内 `\c "im-system"` 切库 |
-| 50 | `50-foreign-keys.sql` | 外键约束（所有表建完后统一施加，消除跨域文件的建表顺序依赖） |
-| 90–95 | `9x-seed-*.sql` | 种子数据：admin 配置（90）/ business 演示（91）/ 后台菜单——系统推送（92）、im-config（94）、quartz（95）/ push 默认文案模板（93，参考数据） |
+| 00 | `00-common-functions.sql` | 公共函数（update_time 自动维护），必须先于建表/触发器；im-system 侧由 `30-system-rbac.sql` 切库后自建同名函数 |
+| 10–22 | `1x` / `2x-core-*.sql` | 运行时业务域：user / friend / group / session / message / notice / sticker / file / call / config / push / translation / sms-log（短信发送记录，im-auth 落库） |
+| 31–39 | `3x-core-admin-*.sql` | 后台管理的**业务侧数据表**（仍在 im-core）：dict（枚举字典）/ sensitive-word / risk（风控）/ app-release（应用发布）/ content-review（内容审核）/ i18n（国际化）/ meta（leaf 号段 + schema 版本） |
+| 50 | `50-core-foreign-keys.sql` | 外键约束（所有表建完后统一施加，消除跨域文件的建表顺序依赖） |
 
-> **双库**：im-system 服务用两个数据源 —— 业务数据在 `im-core`（docker 的 `POSTGRES_DB`），后台 RBAC 在 `im-system`。`30-admin-rbac.sql` 负责创建后者；`40-scheduler.sql`（im-quartz 调度表）亦建在 `im-system`。
+**管理库 `im-system`**（后台 `sys_*` / 调度 `qrtz_*` 表；表前缀即库归属）：
 
-> `manual/`、`migration/` 为子目录，PostgreSQL **不自动执行**；手动运维脚本（如 `manual/clear-session-message.sql`）用 `psql -f` 单独调用。
-> 列注释统一格式：`业务含义[：码值][（单位…）]`；默认值/必填见 DDL 的 `DEFAULT` / `NOT NULL`。码值以 `31-admin-dict.sql` 的枚举字典为权威出处。
+| 序 | 文件 | 内容 |
+| --- | --- | --- |
+| 30 | `30-system-rbac.sql` | 后台 RBAC（管理员/角色/菜单/组织/岗位/字典/审计）—— 含 `CREATE DATABASE "im-system"` + `\connect` 切库，**管理库由此文件创建** |
+| 40 | `40-system-scheduler.sql` | im-quartz 分布式任务中心（Quartz 集群表 `qrtz_*` + 任务定义/日志） |
+
+**种子数据 `9x-seed-<库>-*.sql`**（幂等，可重复执行）：
+
+| 序 | 文件 | 库 | 内容 |
+| --- | --- | --- | --- |
+| 90 | `90-seed-core-admin-dict.sql` | im-core | 枚举字典 + 敏感词类型（各业务码值的权威出处，**必需**） |
+| 91 | `91-seed-core-demo.sql` | im-core | 演示账号/好友/会话（dev 演示数据，生产可跳过） |
+| 92 | `92-seed-system-admin-menus.sql` | im-system | 后台引导管理员（admin / admin123456，登录后改密）+ 角色 + 完整菜单（**必需**） |
+| 93 | `93-seed-core-push-template.sql` | im-core | 离线推送默认文案模板（参考数据） |
+| 94–96 | `9x-seed-system-menu-*.sql` | im-system | 增量后台菜单：im-config（94）/ quartz（95）/ logging（96） |
+| 97 | `97-seed-core-release-apps.sql` | im-core | Release API 标准客户端标识（desktop / mobile） |
+
+> **双库**：im-system 服务用两个数据源 —— 业务数据在 `im-core`，后台 RBAC 在 `im-system`。可选独立库不在本目录：im-ai 见 `im-ai/src/main/resources/sql/ddl.sql`（pgvector），im-lbs 见 `im-lbs/im-lbs-service/src/main/resources/sql/im_lbs_schema.sql`（默认落 im-core）；ClickHouse 日志表见 `clickhouse/im_logs.sql`（仅 `lucky.im.logging.store=clickhouse` 时使用）。
+
+> `manual/`、`migration/` 为子目录，PostgreSQL **不自动执行**：`migration/` 是**存量库**的无损增量脚本（内容均已折进上述基表，新库无需执行），`manual/` 是运维工具脚本（如 `clear-session-message.sql` 一键清消息链路数据），均用 `psql -f` 单独调用。
+> 列注释统一格式：`业务含义[：码值][（单位…）]`；默认值/必填见 DDL 的 `DEFAULT` / `NOT NULL`。码值以 `31-core-admin-dict.sql` 的枚举字典为权威出处。
+
+## 基础设施集群形态（deploy/cluster）
+
+单机 compose 之外，`deploy/cluster/` 提供各组件的集群部署（与单机**二选一**，端口默认错开可共存演练）：
+PostgreSQL 主从流复制、Redis 哨兵（可选 HAProxy 单端点，应用零改动）、Kafka 3 节点 KRaft（RF=3）、
+RabbitMQ 3 节点集群。每套自带 `.env.example` 与 `smoke.sh` 冒烟脚本；应用侧接线（`DB_HOST` /
+`REDIS_HOST` / `KAFKA_BOOTSTRAP_SERVERS` / `RABBITMQ_HOST`）与语义边界见 [cluster/README.md](cluster/README.md)。
 
 ## 常用命令
 

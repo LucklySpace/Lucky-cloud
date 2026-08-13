@@ -15,6 +15,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
+import java.util.UUID;
+
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -57,6 +59,8 @@ public class MuteReleaseHandler {
                 IMGroupMessage.builder()
                         .groupId(groupId)
                         .fromId(userId)
+                        // sendGroupMessage 强制客户端请求 ID 非空；解禁提示可合法重复，随机生成勿用确定性 ID
+                        .messageTempId("sys-" + UUID.randomUUID())
                         .messageType(IMessageType.GROUP_MESSAGE.getCode())
                         .messageContentType(IMessageContentType.TIP.getCode())
                         .messageTime(DateTimeUtils.getCurrentUTCTimestamp())

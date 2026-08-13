@@ -22,7 +22,7 @@ public class MobileAuthenticationToken extends AbstractAuthenticationToken {
     private Object credentials;
 
     public MobileAuthenticationToken(Object principal, Object credentials) {
-        super(null);
+        super((Collection<? extends GrantedAuthority>) null);
         this.principal = principal;
         this.credentials = credentials;
         setAuthenticated(false);

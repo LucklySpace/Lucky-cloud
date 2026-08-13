@@ -32,24 +32,6 @@ spring:
   #  servlet:
   #    multipart:
   #      max-file-size: 10MB
-  data:
-    redis:
-      redisson:
-        address: redis://${REDIS_HOST:127.0.0.1}:${REDIS_PORT:6379}
-      #      redisson:
-#        address: redisson-single.yml
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
-      username: ${REDIS_USERNAME:}
-      database: ${REDIS_DATABASE:0}      # 数据库索引（默认为0）
-      timeout: ${REDIS_TIMEOUT:1800000} # 连接超时时间（毫秒）
-      lettuce:
-        pool:
-          max-active: 20  # 连接池最大连接数
-          max-wait: -1    # 最大阻塞等待时间（负数表示无限制）
-          max-idle: 5     # 最大空闲连接数
-          min-idle: 0     # 最小空闲连接数
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}

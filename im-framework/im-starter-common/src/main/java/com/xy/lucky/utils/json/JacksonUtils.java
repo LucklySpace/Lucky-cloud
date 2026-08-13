@@ -2,20 +2,22 @@ package com.xy.lucky.utils.json;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
-import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.DefaultTyping;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
+import tools.jackson.databind.jsontype.PolymorphicTypeValidator;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.File;
-import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.LinkedHashMap;
 
@@ -25,9 +27,9 @@ import java.util.LinkedHashMap;
 @Slf4j
 public class JacksonUtils {
 
-    private static final ObjectMapper mapper = new ObjectMapper();
-    private static final ObjectMapper compatTypedMapper = new ObjectMapper();
-    private static final ObjectMapper legacyWrapperTypedMapper = new ObjectMapper();
+    private static final ObjectMapper mapper = createMapper(null, null);
+    private static final ObjectMapper compatTypedMapper = createMapper(DefaultTyping.NON_FINAL, JsonTypeInfo.As.PROPERTY);
+    private static final ObjectMapper legacyWrapperTypedMapper = createMapper(DefaultTyping.NON_FINAL_AND_RECORDS, null);
 
     // 时间日期格式
     private static final String DATE_FORMAT = "yyyy-MM-dd HH:mm:ss";
@@ -46,22 +48,6 @@ public class JacksonUtils {
             .allowIfSubType("java.math.")
             .allowIfSubTypeIsArray()
             .build();
-
-    static {
-        configureMapper(mapper);
-        configureMapper(compatTypedMapper);
-        configureMapper(legacyWrapperTypedMapper);
-
-        compatTypedMapper.activateDefaultTyping(
-                POLYMORPHIC_TYPE_VALIDATOR,
-                ObjectMapper.DefaultTyping.NON_FINAL,
-                JsonTypeInfo.As.PROPERTY
-        );
-        legacyWrapperTypedMapper.activateDefaultTyping(
-                POLYMORPHIC_TYPE_VALIDATOR,
-                ObjectMapper.DefaultTyping.EVERYTHING
-        );
-    }
 
     /**
      * ===========================以下是从JSON中获取对象====================================
@@ -200,7 +186,7 @@ public class JacksonUtils {
     public static String toJSONString(Object object) {
         try {
             return object instanceof String ? (String) object : mapper.writeValueAsString(object);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("对象转换为 JSON 字符串失败，对象：{}", object, e);
             return null;
         }
@@ -209,7 +195,7 @@ public class JacksonUtils {
     public static byte[] toByteArray(Object object) {
         try {
             return mapper.writeValueAsBytes(object);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("对象转换为字节数组失败，对象：{}", object, e);
             return null;
         }
@@ -218,7 +204,7 @@ public class JacksonUtils {
     public static void objectToFile(File file, Object object) {
         try {
             mapper.writeValue(file, object);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             log.error("对象写入文件失败，文件路径：{}，对象：{}", file.getPath(), object, e);
         }
     }
@@ -229,7 +215,7 @@ public class JacksonUtils {
     public static JsonNode parseJSONObject(String jsonString) {
         try {
             return mapper.readTree(jsonString);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("JSON 字符串解析为 JsonNode 失败，JSON 字符串：{}", jsonString, e);
             return null;
         }
@@ -242,7 +228,7 @@ public class JacksonUtils {
     public static String toJSONString(JsonNode jsonNode) {
         try {
             return mapper.writeValueAsString(jsonNode);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("JsonNode 转为 JSON 字符串失败，JsonNode：{}", jsonNode, e);
             return null;
         }
@@ -275,12 +261,23 @@ public class JacksonUtils {
         return jsonObject.has(key) ? jsonObject.get(key) : null;
     }
 
-    private static void configureMapper(ObjectMapper objectMapper) {
-        objectMapper.setSerializationInclusion(JsonInclude.Include.ALWAYS);
-        objectMapper.configure(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false);
-        objectMapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
-        objectMapper.setDateFormat(new SimpleDateFormat(DATE_FORMAT));
-        objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-        LuckyJacksonLongIdModule.register(objectMapper);
+    private static ObjectMapper createMapper(DefaultTyping defaultTyping, JsonTypeInfo.As inclusion) {
+        JsonMapper.Builder builder = JsonMapper.builder()
+                .changeDefaultPropertyInclusion(ignored ->
+                        JsonInclude.Value.construct(JsonInclude.Include.ALWAYS, JsonInclude.Include.ALWAYS))
+                .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+                .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
+                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .defaultDateFormat(new SimpleDateFormat(DATE_FORMAT))
+                .addModule(LuckyJacksonLongIdModule.create());
+
+        if (defaultTyping != null) {
+            if (inclusion == null) {
+                builder.activateDefaultTyping(POLYMORPHIC_TYPE_VALIDATOR, defaultTyping);
+            } else {
+                builder.activateDefaultTyping(POLYMORPHIC_TYPE_VALIDATOR, defaultTyping, inclusion);
+            }
+        }
+        return builder.build();
     }
 }

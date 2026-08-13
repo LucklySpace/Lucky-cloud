@@ -15,7 +15,7 @@ import java.util.List;
 @Slf4j
 @RestController
 @RequiredArgsConstructor
-@RequestMapping({"/api/translation-providers", "/api/{version}/translation-providers"})
+@RequestMapping("/api/{version}/translation-providers")
 @Tag(name = "translation-provider", description = "翻译供应商")
 public class TranslationProviderController {
 

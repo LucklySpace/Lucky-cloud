@@ -26,7 +26,7 @@ import java.util.List;
 @Slf4j
 @RestController
 @RequiredArgsConstructor
-@RequestMapping({"/api/lbs/map", "/api/{version}/lbs/map"})
+@RequestMapping("/api/{version}/lbs/map")
 @Tag(name = "map", description = "地图数据接口(逆地理/POI/静态图)")
 public class MapController {
 

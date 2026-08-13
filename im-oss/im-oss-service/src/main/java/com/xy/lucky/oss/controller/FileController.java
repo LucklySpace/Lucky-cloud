@@ -21,7 +21,7 @@ import org.springframework.web.multipart.MultipartFile;
 @Slf4j
 @Validated
 @RestController
-@RequestMapping({"/api/file", "/api/{version}/file"})
+@RequestMapping("/api/{version}/file")
 @Tag(name = "file", description = "文件管理（S3）")
 public class FileController {
 

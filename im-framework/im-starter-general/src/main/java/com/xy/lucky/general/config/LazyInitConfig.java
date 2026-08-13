@@ -5,10 +5,8 @@ import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
-import org.springframework.context.EnvironmentAware;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Lazy;
 import org.springframework.core.env.Environment;
 
 import java.util.ArrayList;
@@ -18,18 +16,10 @@ import java.util.regex.PatternSyntaxException;
 
 
 @Slf4j
-@Configuration
-@Lazy(value = false)
-public class LazyInitConfig implements EnvironmentAware {
+@Configuration(proxyBeanMethods = false)
+public class LazyInitConfig {
 
     private static final String DEFAULT_LAZY_INIT_KEY = "default";
-
-    private Environment environment;
-
-    @Override
-    public void setEnvironment(Environment environment) {
-        this.environment = environment;
-    }
 
     /**
      * Creates a BeanFactoryPostProcessor that selectively marks beans as lazy
@@ -38,7 +28,7 @@ public class LazyInitConfig implements EnvironmentAware {
      * @return BeanFactoryPostProcessor for lazy initialization control
      */
     @Bean
-    public BeanFactoryPostProcessor lazyBeanPostProcessor() {
+    public static BeanFactoryPostProcessor lazyBeanPostProcessor(Environment environment) {
         return new BeanFactoryPostProcessor() {
 
             private final List<Pattern> compiledPatterns = new ArrayList<>();

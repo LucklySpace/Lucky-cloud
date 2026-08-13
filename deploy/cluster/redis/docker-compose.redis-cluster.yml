@@ -1,0 +1,163 @@
+# ============================================================
+# Redis 哨兵高可用（1 主 + 2 从 + 3 哨兵，quorum=2）
+#
+# 与单机 deploy/docker/docker-compose.yml 的 redis 服务二选一。
+# 配置口径沿用 deploy/redis/redis.conf（appendonly / maxmemory / allkeys-lru）。
+#
+# 应用侧两种接法（全项目现用 spring.data.redis.host 单端点）：
+#   A. 保持单端点（零应用改动）：`--profile endpoint up` 额外启动 HAProxy，
+#      REDIS_HOST 指向 HAProxy（16379），它按 role:master 探测始终路由到当前主。
+#   B. 原生哨兵（应用改配置）：spring.data.redis.sentinel.master=mymaster,
+#      sentinel.nodes=sentinel-1:26379,...（Lettuce/Redisson 均支持），见 README。
+#
+# 启动：docker compose -f docker-compose.redis-cluster.yml --env-file .env up -d
+#       docker compose -f docker-compose.redis-cluster.yml --env-file .env --profile endpoint up -d
+# 验证：./smoke.sh（含可选故障切换演练 ./smoke.sh --failover）
+# ============================================================
+name: lucky-cluster-redis
+
+x-redis-base: &redis-base
+  image: redis:7-alpine
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "redis-cli -a $${REDIS_PASSWORD} ping | grep -q PONG"]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+  deploy:
+    resources:
+      limits:
+        memory: ${REDIS_MEMORY_LIMIT:-512M}
+
+x-sentinel-base: &sentinel-base
+  image: redis:7-alpine
+  restart: unless-stopped
+  # 哨兵会改写自身配置文件，模板经 sed 注入密码后拷到可写路径再启动
+  command:
+    - sh
+    - -c
+    - 'sed "s/__REDIS_PASSWORD__/$${REDIS_PASSWORD}/g" /etc/redis/sentinel.conf.template > /tmp/sentinel.conf && exec redis-sentinel /tmp/sentinel.conf'
+  healthcheck:
+    test: ["CMD-SHELL", "redis-cli -p 26379 ping | grep -q PONG"]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+  deploy:
+    resources:
+      limits:
+        memory: 128M
+
+services:
+  redis-master:
+    <<: *redis-base
+    container_name: lucky-redis-master
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?必填,见 .env.example}
+    # masterauth 也配在主上：故障切换后旧主降从需要向新主认证
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD}
+      --masterauth ${REDIS_PASSWORD}
+      --appendonly yes
+      --maxmemory ${REDIS_MAXMEMORY:-256mb}
+      --maxmemory-policy allkeys-lru
+      --save 900 1 --save 300 10 --save 60 10000
+      --replica-announce-ip redis-master
+    ports:
+      - "${REDIS_MASTER_BIND:-127.0.0.1}:${REDIS_MASTER_PORT:-16380}:6379"
+    volumes:
+      - redis_master_data:/data
+
+  redis-replica-1:
+    <<: *redis-base
+    container_name: lucky-redis-replica-1
+    depends_on: [redis-master]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?必填,见 .env.example}
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD}
+      --masterauth ${REDIS_PASSWORD}
+      --replicaof redis-master 6379
+      --replica-read-only yes
+      --appendonly yes
+      --maxmemory ${REDIS_MAXMEMORY:-256mb}
+      --maxmemory-policy allkeys-lru
+      --replica-announce-ip redis-replica-1
+    volumes:
+      - redis_replica1_data:/data
+
+  redis-replica-2:
+    <<: *redis-base
+    container_name: lucky-redis-replica-2
+    depends_on: [redis-master]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?必填,见 .env.example}
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD}
+      --masterauth ${REDIS_PASSWORD}
+      --replicaof redis-master 6379
+      --replica-read-only yes
+      --appendonly yes
+      --maxmemory ${REDIS_MAXMEMORY:-256mb}
+      --maxmemory-policy allkeys-lru
+      --replica-announce-ip redis-replica-2
+    volumes:
+      - redis_replica2_data:/data
+
+  sentinel-1:
+    <<: *sentinel-base
+    container_name: lucky-redis-sentinel-1
+    depends_on: [redis-master, redis-replica-1, redis-replica-2]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?必填,见 .env.example}
+    volumes:
+      - ./sentinel.conf.template:/etc/redis/sentinel.conf.template:ro
+    ports:
+      - "${SENTINEL_BIND:-127.0.0.1}:26379:26379"
+
+  sentinel-2:
+    <<: *sentinel-base
+    container_name: lucky-redis-sentinel-2
+    depends_on: [redis-master, redis-replica-1, redis-replica-2]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?必填,见 .env.example}
+    volumes:
+      - ./sentinel.conf.template:/etc/redis/sentinel.conf.template:ro
+    ports:
+      - "${SENTINEL_BIND:-127.0.0.1}:26380:26379"
+
+  sentinel-3:
+    <<: *sentinel-base
+    container_name: lucky-redis-sentinel-3
+    depends_on: [redis-master, redis-replica-1, redis-replica-2]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?必填,见 .env.example}
+    volumes:
+      - ./sentinel.conf.template:/etc/redis/sentinel.conf.template:ro
+    ports:
+      - "${SENTINEL_BIND:-127.0.0.1}:26381:26379"
+
+  # 可选：单端点接入（profile=endpoint）。按 role:master 探测，应用零改动。
+  haproxy:
+    image: haproxy:2.9-alpine
+    container_name: lucky-redis-endpoint
+    restart: unless-stopped
+    profiles: [endpoint]
+    depends_on: [redis-master, redis-replica-1, redis-replica-2]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?必填,见 .env.example}
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - "${REDIS_ENDPOINT_BIND:-127.0.0.1}:${REDIS_ENDPOINT_PORT:-16379}:6379"
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+volumes:
+  redis_master_data:
+  redis_replica1_data:
+  redis_replica2_data:

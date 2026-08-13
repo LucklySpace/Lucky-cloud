@@ -1,3 +1,13 @@
 # im-leaf local profile. Runtime business settings are loaded from Nacos im-leaf-local.yml.
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:lucky}
+      database: ${REDIS_DATABASE:0}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
+      timeout: ${REDIS_TIMEOUT:3s}
+
 logging:
   config: classpath:logback-plus.xml

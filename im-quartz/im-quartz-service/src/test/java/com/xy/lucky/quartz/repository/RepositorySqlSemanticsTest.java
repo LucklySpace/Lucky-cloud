@@ -8,8 +8,8 @@ import com.xy.lucky.rpc.api.quartz.enums.TaskStatus;
 import com.xy.lucky.rpc.api.quartz.enums.TriggerType;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
+import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.test.context.TestPropertySource;
 
 import java.time.LocalDateTime;
@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * </ul>
  */
 @DataJpaTest
-@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.ANY)
+@AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 // 用极简配置替换默认位置，绕开主 application.yml 的 nacos 导入与 Dubbo 配置中心（否则切片测试也会因连不上 nacos 而启动失败）
 @TestPropertySource(properties = "spring.config.location=classpath:/jpatest.yml")
 class RepositorySqlSemanticsTest {

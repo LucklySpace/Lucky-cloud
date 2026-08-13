@@ -16,6 +16,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -49,6 +50,7 @@ class DeviceChangeNotifierTest {
         // 默认 rabbitmq 传输：resolveDownlinkDestination 直接返回 brokerId
         when(messageBrokerPublisher.transport()).thenReturn("rabbitmq");
         notifier = new DeviceChangeNotifier(stringRedisTemplate, messageBrokerPublisher);
+        ReflectionTestUtils.setField(notifier, "deviceChangeNotifyEnabled", true);
     }
 
     private void givenRegistry(Map<String, IMRegisterUser.Driver> drivers, String userLevelBroker) {

@@ -1,8 +1,8 @@
 package com.xy.lucky.system.function.content.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.system.function.content.domain.ImSensitiveWordPo;
 import com.xy.lucky.system.function.content.domain.ImSensitiveWordTypePo;
 import com.xy.lucky.system.function.content.mapper.ImSensitiveWordAdminMapper;
@@ -176,7 +176,7 @@ public class SensitiveWordPublisher {
     private String serializeRule(PublishedRule rule) {
         try {
             return objectMapper.writeValueAsString(rule);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("序列化敏感词规则失败", e);
         }
     }
@@ -189,7 +189,7 @@ public class SensitiveWordPublisher {
                 if (StringUtils.hasText(word)) {
                     words.add(word);
                 }
-            } catch (JsonProcessingException malformed) {
+            } catch (JacksonException malformed) {
                 throw new IllegalStateException("解析已序列化敏感词规则失败", malformed);
             }
         }

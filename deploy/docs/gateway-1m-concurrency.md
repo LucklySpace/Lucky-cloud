@@ -109,9 +109,8 @@ JAVA_OPTS="\
 
 ## 5. 代码级增强（本次已落地并通过测试）
 
-1. ✅ **`GatewayLogFilter` 访问日志采样**：新增 `lucky.im.gateway.access-log.enabled`(默认 true) 与
-   `access-log.sample-rate`(默认 1.0，行为不变)。高 RPS/连接风暴下把 sample-rate 调到如 `0.01`，
-   采样未命中直接返回、**连 IP 解析都省**（IP 解析是该过滤器主要热路径开销）。
+1. ✅ **统一访问日志采样**：网关复用 Logging starter 的响应式链路，不再维护重复过滤器。通过
+   `lucky.im.logging.request-log-enabled` 与 `request-log-sample-rate` 控制采样；错误和慢请求始终记录。
 2. ✅ **`NettyServerConfig`**：`WebServerFactoryCustomizer` 显式设 `SO_BACKLOG`(默认 65535，可用
    `lucky.im.gateway.netty.so-backlog` 调)、`SO_REUSEADDR`、child `TCP_NODELAY`、`SO_KEEPALIVE`。
    SO_BACKLOG 最终生效值 = min(配置值, 内核 somaxconn)，故 §2 的 sysctl 仍需同步抬高。

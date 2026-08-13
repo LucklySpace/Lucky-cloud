@@ -32,7 +32,7 @@ import java.util.concurrent.Executor;
 @Slf4j
 @Validated
 @RestController
-@RequestMapping({"/api/device", "/api/{version}/device"})
+@RequestMapping("/api/{version}/device")
 @Tag(name = "device", description = "已登录设备")
 @RequiredArgsConstructor
 public class DeviceController {

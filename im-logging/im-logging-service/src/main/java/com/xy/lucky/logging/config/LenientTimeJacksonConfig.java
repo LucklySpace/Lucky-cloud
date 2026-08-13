@@ -1,13 +1,14 @@
 package com.xy.lucky.logging.config;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.databind.JsonDeserializer;
-import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.module.SimpleModule;
+import org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import java.io.IOException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -23,16 +24,20 @@ import java.time.ZoneId;
 public class LenientTimeJacksonConfig {
 
     @Bean
-    Jackson2ObjectMapperBuilderCustomizer lenientLocalDateTimeDeserializer() {
-        return builder -> builder.deserializerByType(LocalDateTime.class, new JsonDeserializer<>() {
+    JsonMapperBuilderCustomizer lenientLocalDateTimeDeserializer() {
+        return builder -> {
+            SimpleModule module = new SimpleModule("lucky-lenient-local-date-time");
+            module.addDeserializer(LocalDateTime.class, new ValueDeserializer<>() {
             @Override
-            public LocalDateTime deserialize(JsonParser p, DeserializationContext ctx) throws IOException {
+            public LocalDateTime deserialize(JsonParser p, DeserializationContext ctx) throws JacksonException {
                 if (p.currentToken() != null && p.currentToken().isNumeric()) {
                     return LocalDateTime.ofInstant(Instant.ofEpochMilli(p.getLongValue()), ZoneId.systemDefault());
                 }
                 String s = p.getValueAsString();
                 return (s == null || s.isBlank()) ? null : LocalDateTime.parse(s);
             }
-        });
+            });
+            builder.addModule(module);
+        };
     }
 }

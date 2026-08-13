@@ -45,19 +45,6 @@ spring:
     show-sql: false
     open-in-view: false
 
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
-      timeout: 2000
-      lettuce:
-        pool:
-          max-active: 512
-          max-idle: 128
-          min-idle: 32
-          max-wait: 2000ms
-
 generate:
   step: ${IM_LEAF_SEGMENT_STEP:20000}
   prefetchThreshold: ${IM_LEAF_PREFETCH_THRESHOLD:0.25}

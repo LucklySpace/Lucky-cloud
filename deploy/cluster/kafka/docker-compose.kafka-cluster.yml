@@ -1,0 +1,133 @@
+# ============================================================
+# Kafka 3 节点集群（KRaft，broker+controller 合并部署，RF=3 / min.insync=2）
+#
+# 与单机 deploy/docker/docker-compose.yml 的 kafka 服务二选一。
+# 镜像与 topic 清单沿用单机版（apache/kafka:3.9.1）；业务 topic 由 kafka-init
+# 以 RF=3 预创建，connect 下行 topic（含运行期 brokerId）依赖 auto-create，
+# default.replication.factor=3 保证自动建的也有副本。
+#
+# ⚠ KRaft 多节点必须固定同一 CLUSTER_ID（.env 提供）；换 ID 须先清空三个数据卷。
+#
+# 应用侧：KAFKA_BOOTSTRAP_SERVERS=127.0.0.1:19092,127.0.0.1:19192,127.0.0.1:19292
+#（容器内互访用 kafka-1:29092,kafka-2:29092,kafka-3:29092）
+#
+# 启动：docker compose -f docker-compose.kafka-cluster.yml --env-file .env up -d
+# 验证：./smoke.sh
+# ============================================================
+name: lucky-cluster-kafka
+
+x-kafka-base: &kafka-base
+  image: apache/kafka:3.9.1
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:29092 >/dev/null 2>&1"]
+    interval: 15s
+    timeout: 10s
+    retries: 10
+    start_period: 40s
+  deploy:
+    resources:
+      limits:
+        memory: ${KAFKA_MEMORY_LIMIT:-1G}
+
+x-kafka-env: &kafka-env
+  CLUSTER_ID: ${KAFKA_CLUSTER_ID:?必填,见 .env.example}
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,HOST:PLAINTEXT
+  KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+  KAFKA_LOG_DIRS: /var/lib/kafka/data
+  # 三副本口径：业务 topic 预创建 RF=3；auto-create 兜底也是 RF=3
+  KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  # connect 下行 topic 包含运行期 brokerId，须允许自动创建（同单机口径）
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+services:
+  kafka-1:
+    <<: *kafka-base
+    container_name: lucky-kafka-1
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 1
+      KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:9093,HOST://:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-1:29092,HOST://${KAFKA_HOST:-127.0.0.1}:${KAFKA_1_PORT:-19092}
+    ports:
+      - "${KAFKA_BIND:-127.0.0.1}:${KAFKA_1_PORT:-19092}:9092"
+    volumes:
+      - kafka1_data:/var/lib/kafka/data
+
+  kafka-2:
+    <<: *kafka-base
+    container_name: lucky-kafka-2
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 2
+      KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:9093,HOST://:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:29092,HOST://${KAFKA_HOST:-127.0.0.1}:${KAFKA_2_PORT:-19192}
+    ports:
+      - "${KAFKA_BIND:-127.0.0.1}:${KAFKA_2_PORT:-19192}:9092"
+    volumes:
+      - kafka2_data:/var/lib/kafka/data
+
+  kafka-3:
+    <<: *kafka-base
+    container_name: lucky-kafka-3
+    environment:
+      <<: *kafka-env
+      KAFKA_NODE_ID: 3
+      KAFKA_LISTENERS: PLAINTEXT://:29092,CONTROLLER://:9093,HOST://:9092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:29092,HOST://${KAFKA_HOST:-127.0.0.1}:${KAFKA_3_PORT:-19292}
+    ports:
+      - "${KAFKA_BIND:-127.0.0.1}:${KAFKA_3_PORT:-19292}:9092"
+    volumes:
+      - kafka3_data:/var/lib/kafka/data
+
+  kafka-init:
+    image: apache/kafka:3.9.1
+    container_name: lucky-kafka-cluster-init
+    restart: "no"
+    depends_on:
+      kafka-1:
+        condition: service_healthy
+      kafka-2:
+        condition: service_healthy
+      kafka-3:
+        condition: service_healthy
+    command:
+      - /bin/bash
+      - -lc
+      - |
+        set -euo pipefail
+        BOOTSTRAP="kafka-1:29092,kafka-2:29092,kafka-3:29092"
+
+        create_topic() {
+          local topic="$$1"
+          local partitions="$${2:-4}"
+          /opt/kafka/bin/kafka-topics.sh \
+            --bootstrap-server "$$BOOTSTRAP" \
+            --create \
+            --if-not-exists \
+            --topic "$$topic" \
+            --partitions "$$partitions" \
+            --replication-factor 3 \
+            --config min.insync.replicas=2
+        }
+
+        # 与单机 deploy/docker/docker-compose.yml 的 kafka-init 清单保持一致
+        create_topic im.message.upstream ${KAFKA_IM_MESSAGE_PARTITIONS:-16}
+        create_topic im.live.upstream ${KAFKA_IM_LIVE_PARTITIONS:-8}
+        create_topic im.message.mute.release ${KAFKA_IM_SUPPORT_PARTITIONS:-4}
+        create_topic im.push.offline ${KAFKA_IM_SUPPORT_PARTITIONS:-4}
+
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server "$$BOOTSTRAP" --describe
+
+volumes:
+  kafka1_data:
+  kafka2_data:
+  kafka3_data:

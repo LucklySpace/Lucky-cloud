@@ -1,7 +1,7 @@
 package com.xy.lucky.push.provider;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.push.config.PushProperties;
 import com.xy.lucky.push.domain.PushDevicePo;
 import com.xy.lucky.push.domain.PushTaskPo;
@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.web.client.RestClient;
 
 import java.io.IOException;
 import java.util.concurrent.TimeUnit;
@@ -42,9 +43,9 @@ class AdapterHttpPushProviderTest {
     private PushPayloadFactory payloadFactory;
     private VivoPushProvider provider;
 
-    /** 改完配置要重建 provider：OkHttpClient 与 endpoint 在构造期就定下了。 */
+    /** 改完配置要重建 provider：客户端超时配置在构造期确定。 */
     private void rebuild() {
-        provider = new VivoPushProvider(properties, payloadFactory, new ObjectMapper());
+        provider = new VivoPushProvider(properties, payloadFactory, RestClient.builder());
     }
 
     @BeforeEach

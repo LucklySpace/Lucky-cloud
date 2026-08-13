@@ -31,7 +31,7 @@ import java.util.List;
 @Slf4j
 @RestController
 @RequiredArgsConstructor
-@RequestMapping({"/api/lbs/share", "/api/{version}/lbs/share"})
+@RequestMapping("/api/{version}/lbs/share")
 @Tag(name = "location-share", description = "实时位置共享")
 public class LocationShareController {
 

@@ -25,6 +25,8 @@ export const CONSOLE_PERMISSIONS = [
   'system:user',
   'system:role',
   'system:menu',
+  'system:organization',
+  'system:dictionary',
   'system:config',
   'system:audit'
 ] as const

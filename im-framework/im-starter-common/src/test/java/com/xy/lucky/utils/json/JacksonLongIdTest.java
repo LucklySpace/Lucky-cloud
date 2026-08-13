@@ -1,6 +1,7 @@
 package com.xy.lucky.utils.json;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigInteger;
@@ -27,8 +28,9 @@ class JacksonLongIdTest {
 
     @Test
     void longIdModuleSerializesLongIdsAsString() throws Exception {
-        ObjectMapper mapper = new ObjectMapper();
-        LuckyJacksonLongIdModule.register(mapper);
+        ObjectMapper mapper = JsonMapper.builder()
+                .addModule(LuckyJacksonLongIdModule.create())
+                .build();
 
         String json = mapper.writeValueAsString(new LongIdPayload(
                 675372131139190800L,

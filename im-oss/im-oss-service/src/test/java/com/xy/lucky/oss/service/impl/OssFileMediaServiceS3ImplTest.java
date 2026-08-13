@@ -1,6 +1,7 @@
 package com.xy.lucky.oss.service.impl;
 
 import com.xy.lucky.oss.client.OssProperties;
+import com.xy.lucky.oss.client.ObjectUrlResolver;
 import com.xy.lucky.oss.domain.mapper.FileVoMapper;
 import com.xy.lucky.oss.domain.po.OssFileImagePo;
 import com.xy.lucky.oss.repository.OssFileImageRepository;
@@ -52,6 +53,8 @@ class OssFileMediaServiceS3ImplTest {
     private FileTypeDetector fileTypeDetector;
     @Mock
     private ImageContentReviewService imageContentReviewService;
+    @Mock
+    private ObjectUrlResolver objectUrlResolver;
 
     private OssFileMediaServiceS3Impl service;
 
@@ -70,6 +73,7 @@ class OssFileMediaServiceS3ImplTest {
         ReflectionTestUtils.setField(service, "executor", executor);
         ReflectionTestUtils.setField(service, "fileTypeDetector", fileTypeDetector);
         ReflectionTestUtils.setField(service, "imageContentReviewService", imageContentReviewService);
+        ReflectionTestUtils.setField(service, "objectUrlResolver", objectUrlResolver);
         ReflectionTestUtils.setField(service, "imageProcessingStrategyMap", Map.of());
     }
 
@@ -85,7 +89,8 @@ class OssFileMediaServiceS3ImplTest {
         when(ossUtils.getOrCreateBucketByAvatar()).thenReturn("avatar-bucket");
         when(ossFileImageRepository.save(any(OssFileImagePo.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(fileVoMapper.toVo(any(OssFileImagePo.class))).thenReturn(FileVo.builder().identifier(identifier).build());
-        when(ossUtils.getPresignedUrl(eq("avatar-bucket"), anyString(), anyInt())).thenReturn("https://oss.example.com/avatar.png");
+        when(objectUrlResolver.resolve(eq("avatar-bucket"), anyString(), anyInt()))
+                .thenReturn("https://oss.example.com/avatar.png");
 
         FileVo result = service.uploadAvatar(identifier, file);
 

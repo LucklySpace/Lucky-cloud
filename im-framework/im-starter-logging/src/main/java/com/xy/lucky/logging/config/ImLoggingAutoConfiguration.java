@@ -2,7 +2,7 @@ package com.xy.lucky.logging.config;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.LoggerContext;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.logging.appender.HttpLogAppender;
 import com.xy.lucky.logging.sender.AsyncLogSender;
 import com.xy.lucky.logging.trace.MdcExecutorBeanPostProcessor;

@@ -46,6 +46,8 @@ class LoginSecurityServiceImplTest {
     @SuppressWarnings("unchecked")
     void setUp() {
         properties = new LoginSecurityProperties();
+        properties.setVerifyNewDevice(true);
+        properties.setVerifyNewRegion(true);
         redis = mock(StringRedisTemplate.class);
         hashOps = mock(HashOperations.class);
         valueOps = mock(ValueOperations.class);

@@ -100,6 +100,8 @@ const LOCAL_MENU_TREE: MenuTreeNode[] = [
     leaf('后台账号', 'system/user/manage', 'system:user', 'system'),
     leaf('角色权限', 'system/role/manage', 'system:role', 'system'),
     leaf('菜单配置', 'system/menu/manage', 'system:menu', 'system'),
+    leaf('组织架构', 'system/organization/manage', 'system:organization', 'system'),
+    leaf('数据字典', 'system/dictionary/manage', 'system:dictionary', 'system'),
     leaf('系统参数', 'system/config/manage', 'system:config', 'system'),
     leaf('审计日志', 'system/audit/logs', 'system:audit', 'system')
   ])

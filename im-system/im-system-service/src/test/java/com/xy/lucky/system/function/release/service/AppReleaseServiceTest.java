@@ -1,6 +1,6 @@
 package com.xy.lucky.system.function.release.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.system.function.media.dto.StoredObject;
 import com.xy.lucky.system.function.media.service.OssStorageService;
 import com.xy.lucky.system.function.release.domain.ImAppPo;

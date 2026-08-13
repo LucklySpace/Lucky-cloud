@@ -28,7 +28,7 @@
         <!-- im-starter-dubbo -->
         <dependency>
             <groupId>com.xy.lucky</groupId>
-            <artifactId>im-starter-dubbo</artifactId>
+            <artifactId>im-starter-rpc</artifactId>
             <version>${project.version}</version>
         </dependency>
 

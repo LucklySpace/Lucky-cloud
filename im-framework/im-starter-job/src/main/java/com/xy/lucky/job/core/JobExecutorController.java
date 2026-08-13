@@ -21,13 +21,19 @@ import java.lang.reflect.Method;
 @Slf4j
 public class JobExecutorController {
 
+    private final JobRegistry jobRegistry;
+
+    public JobExecutorController(JobRegistry jobRegistry) {
+        this.jobRegistry = jobRegistry;
+    }
+
     @PostMapping("/run")
     public TriggerResponse run(@RequestBody TriggerRequest request) {
         if (request == null || request.getJobName() == null) {
             return TriggerResponse.fail("Invalid request");
         }
 
-        JobRegistry.JobHandler jobHandler = JobRegistry.getJobHandler(request.getJobName());
+        JobRegistry.JobHandler jobHandler = jobRegistry.getJobHandler(request.getJobName());
         if (jobHandler == null) {
             return TriggerResponse.fail("Job not found: " + request.getJobName());
         }

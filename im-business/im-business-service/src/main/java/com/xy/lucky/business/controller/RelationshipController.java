@@ -26,7 +26,7 @@ import java.util.concurrent.Executor;
 @Slf4j
 @Validated
 @RestController
-@RequestMapping({"/api/relationship", "/api/{version}/relationship"})
+@RequestMapping("/api/{version}/relationship")
 @Tag(name = "relationship", description = "用户关系")
 @RequiredArgsConstructor
 public class RelationshipController {

@@ -172,53 +172,8 @@ import { requiredRule } from '@/utils/form-rules'
 import { formatBytes, formatDateTime } from '@/utils/format'
 import { normalizePageResult } from '@/utils/pagination'
 import type { LookupOption } from '@/api'
-import type { EnumMap, TagType } from '@/views/im/im-field-maps'
-
-type Row = Record<string, any>
-
-export type CrudColumn = {
-  prop: string
-  label: string
-  width?: number
-  type?: 'text' | 'datetime' | 'bytes' | 'enum' | 'image' | 'switch' | 'user'
-  map?: EnumMap
-  /** type='switch' 时的切换回调；返回后本地乐观更新，失败自动回滚。 */
-  toggle?: (row: Row, value: boolean) => Promise<unknown>
-}
-
-export type CrudFormField = {
-  prop: string
-  label: string
-  type?: 'input' | 'number' | 'textarea' | 'select' | 'remote-select' | 'datetime' | 'switch' | 'image' | 'cron'
-  required?: boolean
-  options?: Array<{ label: string; value: string | number | boolean }>
-  optionLoader?: (keyword?: string) => Promise<LookupOption[]>
-  placeholder?: string
-  default?: string | number | boolean
-  disabledOnEdit?: boolean
-  /** 新增时隐藏（如后端自动生成的编码）。 */
-  hideOnCreate?: boolean
-  min?: number
-  max?: number
-}
-
-export type CrudForm = {
-  idProp?: string
-  fields: CrudFormField[]
-  save: (payload: Row) => Promise<unknown>
-  creatable?: boolean
-  editable?: boolean
-  createLabel?: string
-}
-
-export type CrudRowAction = {
-  key: string
-  label: string
-  confirm?: string
-  success?: boolean
-  reload?: boolean
-  handler: (row: Row) => Promise<unknown>
-}
+import type { TagType } from '@/views/im/im-field-maps'
+import type { CrudColumn, CrudForm, CrudRecord as Row, CrudRowAction } from '@/features/admin-crud/types'
 
 const props = withDefaults(
   defineProps<{

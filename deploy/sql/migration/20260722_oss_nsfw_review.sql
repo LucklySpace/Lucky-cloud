@@ -1,5 +1,5 @@
 -- OSS 图片 NSFW 审核字段迁移
--- 用于已有数据库；全新初始化已包含在 17-business-file.sql 与 im-database schema.sql。
+-- 用于已有数据库；全新初始化已包含在 17-core-file.sql 与 im-database schema.sql。
 
 ALTER TABLE "public"."im_oss_file_image"
     ADD COLUMN IF NOT EXISTS "review_status" varchar(32) COLLATE "pg_catalog"."default",

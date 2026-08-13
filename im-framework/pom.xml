@@ -11,27 +11,41 @@
     </parent>
 
     <artifactId>im-framework</artifactId>
-    <name>im-framework</name>
-    <description>im-framework</description>
+    <name>Lucky Cloud Framework</name>
+    <description>Lucky Cloud 可复用基础库与 Spring Boot 4 Starter 聚合工程</description>
 
     <packaging>pom</packaging>
 
     <modules>
-        <module>im-spring</module>
-        <module>im-starter-core</module>
+        <!-- 无容器依赖的基础库（历史 artifactId 保留，新增模块不得再以 starter 命名纯工具库）。 -->
         <module>im-starter-common</module>
+        <module>im-starter-core</module>
+        <module>im-starter-address</module>
+
+        <!-- Spring Boot 4 自动配置模块。 -->
         <module>im-starter-crypto</module>
         <module>im-starter-general</module>
-        <module>im-starter-dubbo</module>
         <module>im-starter-general-webflux</module>
-        <module>im-starter-address</module>
-        <module>im-starter-mq</module>
         <module>im-starter-logging</module>
         <module>im-starter-security</module>
         <module>im-starter-job</module>
         <module>im-starter-oss</module>
         <module>im-starter-redis</module>
+        <module>im-starter-redisson</module>
+        <module>im-starter-mybatis</module>
+        <module>im-starter-rpc</module>
         <module>im-starter-sensitive</module>
+        <module>im-starter-mq</module>
+        <module>im-starter-cloud</module>
+
+        <!-- 可选平台能力：按能力独立引入，均包含条件化自动配置或框架 SPI，不扫描业务包。 -->
+        <module>im-starter-distributed-transaction</module>
+        <module>im-starter-gray</module>
+        <module>im-starter-ai</module>
+        <module>im-starter-sharding</module>
+
+        <!-- 独立实验容器；不属于 Boot Starter，业务模块不得依赖。 -->
+        <module>im-spring</module>
     </modules>
 
     <build>

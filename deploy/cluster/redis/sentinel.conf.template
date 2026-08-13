@@ -1,0 +1,11 @@
+# 哨兵配置模板：__REDIS_PASSWORD__ 由 compose 启动命令 sed 注入后拷到可写路径。
+# docker 网络内按服务名互认，必须开 hostname 解析。
+port 26379
+sentinel resolve-hostnames yes
+sentinel announce-hostnames yes
+
+sentinel monitor mymaster redis-master 6379 2
+sentinel auth-pass mymaster __REDIS_PASSWORD__
+sentinel down-after-milliseconds mymaster 5000
+sentinel failover-timeout mymaster 15000
+sentinel parallel-syncs mymaster 1

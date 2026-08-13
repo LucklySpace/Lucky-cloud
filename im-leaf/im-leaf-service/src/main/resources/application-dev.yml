@@ -43,19 +43,6 @@ spring:
       ddl-auto: validate
     show-sql: false
     open-in-view: false
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
-      timeout: 2000
-      lettuce:
-        pool:
-          max-active: 256
-          max-idle: 64
-          min-idle: 16
-          max-wait: 2000ms
-
 generate:
   step: ${IM_LEAF_SEGMENT_STEP:10000}
   prefetchThreshold: ${IM_LEAF_PREFETCH_THRESHOLD:0.25}

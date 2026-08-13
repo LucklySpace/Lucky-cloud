@@ -1,29 +1,20 @@
 package com.xy.lucky.database.web.config;
 
 import com.baomidou.mybatisplus.core.handlers.MetaObjectHandler;
-import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
-import com.baomidou.mybatisplus.extension.plugins.inner.OptimisticLockerInnerInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.inner.InnerInterceptor;
 import com.xy.lucky.database.web.utils.DateTimeUtils;
 import org.apache.ibatis.reflection.MetaObject;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class MybatisPlusConfig implements MetaObjectHandler {
 
-    @Value("${lucky.im.database.sql-log.enabled:false}")
-    private boolean sqlLogEnabled;
-
     @Bean
-    public MybatisPlusInterceptor mybatisPlusInterceptor() {
-        MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
-        if (sqlLogEnabled) {
-            interceptor.addInnerInterceptor(new MybatisPlusSqlLogger());
-        }
-        // 乐观锁插件
-        interceptor.addInnerInterceptor(new OptimisticLockerInnerInterceptor());
-        return interceptor;
+    @ConditionalOnProperty(prefix = "lucky.im.database.sql-log", name = "enabled", havingValue = "true")
+    public InnerInterceptor mybatisPlusSqlLogger() {
+        return new MybatisPlusSqlLogger();
     }
 
     @Override

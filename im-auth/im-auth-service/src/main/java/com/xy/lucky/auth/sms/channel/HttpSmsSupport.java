@@ -37,14 +37,21 @@ public final class HttpSmsSupport {
                 .build();
     }
 
-    /** 发送请求并要求 2xx；非 2xx 时抛异常，消息含状态码与截断的响应体（不含凭证）。 */
+    /**
+     * 发送请求并要求 2xx；非 2xx 时抛异常，消息含状态码与截断的响应体（不含凭证）。
+     *
+     * <p>错误分类集中在此：4xx（除 429）意味着请求本身有问题（参数/模板/凭证），
+     * 重试不会自愈，标记 permanent；429/5xx/网络异常为暂时性，保持可重试。
+     */
     public static String expect2xx(HttpClient client, HttpRequest request, String channel)
             throws SmsChannelException {
         try {
             HttpResponse<String> response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() / 100 != 2) {
-                throw new SmsChannelException(channel + " HTTP " + response.statusCode()
-                        + ": " + truncate(response.body()));
+            int status = response.statusCode();
+            if (status / 100 != 2) {
+                boolean permanent = status / 100 == 4 && status != 429;
+                throw new SmsChannelException(channel + " HTTP " + status
+                        + ": " + truncate(response.body()), null, permanent);
             }
             return response.body();
         } catch (IOException | InterruptedException e) {

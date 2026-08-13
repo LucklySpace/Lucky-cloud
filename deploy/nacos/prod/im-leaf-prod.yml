@@ -31,14 +31,10 @@ spring:
     redis:
       host: redis-cluster
       port: 6379
-      password: ${REDIS_PASSWORD:}
-      timeout: 3000
-      lettuce:
-        pool:
-          max-active: 512
-          max-idle: 128
-          min-idle: 32
-          max-wait: 3000ms
+      password: ${REDIS_PASSWORD}
+      database: ${REDIS_DATABASE:0}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
+      timeout: ${REDIS_TIMEOUT:3s}
 
 generate:
   step: ${IM_LEAF_SEGMENT_STEP:20000}

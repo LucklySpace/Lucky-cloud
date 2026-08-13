@@ -129,10 +129,6 @@ function createHttpClient(): AxiosInstance {
       attachAbortController(requestConfig);
     }
     requestConfig.headers.set(REQUEST_ID_HEADER, randomUuid());
-    if (/^\d+$/.test(String(authStore.profile.userId))) {
-      requestConfig.headers.set("X-User-Id", String(authStore.profile.userId));
-    }
-
     if (authStore.token) {
       requestConfig.headers.set("Authorization", `Bearer ${authStore.token}`);
     }

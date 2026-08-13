@@ -1,6 +1,5 @@
 package com.xy.lucky.gateway.filter;
 
-import com.alibaba.nacos.common.utils.JacksonUtils;
 import com.xy.lucky.gateway.config.GatewayAuthProperties;
 import com.xy.lucky.gateway.utils.ResponseUtil;
 import com.xy.lucky.gateway.utils.SignUtils;
@@ -11,6 +10,7 @@ import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferUtils;
+import org.springframework.core.io.buffer.DataBufferLimitException;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
@@ -29,6 +29,7 @@ import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import tools.jackson.databind.ObjectMapper;
 
 @Slf4j
 @Component
@@ -39,6 +40,7 @@ public class ApiSignFilter implements GlobalFilter, Ordered {
 
     private final GatewayAuthProperties properties;
     private final ReactiveStringRedisTemplate reactiveStringRedisTemplate;
+    private final ObjectMapper objectMapper;
 
     @Override
     public int getOrder() {
@@ -60,7 +62,11 @@ public class ApiSignFilter implements GlobalFilter, Ordered {
                             : ResponseUtil.writeJson(exchange, HttpStatus.BAD_REQUEST, "SIGNATURE_INVALID"));
         }
 
-        return DataBufferUtils.join(request.getBody())
+        int maxBodyBytes = Math.max(1, config.getMaxBodyBytes());
+        if (request.getHeaders().getContentLength() > maxBodyBytes) {
+            return ResponseUtil.writeJson(exchange, HttpStatus.PAYLOAD_TOO_LARGE, "SIGNED_BODY_TOO_LARGE");
+        }
+        return DataBufferUtils.join(request.getBody(), maxBodyBytes)
                 .defaultIfEmpty(exchange.getResponse().bufferFactory().wrap(new byte[0]))
                 .flatMap(dataBuffer -> {
                     byte[] bodyBytes = new byte[dataBuffer.readableByteCount()];
@@ -80,7 +86,10 @@ public class ApiSignFilter implements GlobalFilter, Ordered {
                                 };
                                 return chain.filter(exchange.mutate().request(mutatedRequest).build());
                             });
-                });
+                })
+                .onErrorResume(DataBufferLimitException.class,
+                        error -> ResponseUtil.writeJson(exchange, HttpStatus.PAYLOAD_TOO_LARGE,
+                                "SIGNED_BODY_TOO_LARGE"));
     }
 
     private Mono<Boolean> validateSignature(ServerWebExchange exchange, String body) {
@@ -92,7 +101,7 @@ public class ApiSignFilter implements GlobalFilter, Ordered {
         }
         if (StringUtils.hasText(body) && isJsonRequest(request)) {
             try {
-                Map<?, ?> jsonMap = JacksonUtils.toObj(body, Map.class);
+                Map<?, ?> jsonMap = objectMapper.readValue(body, Map.class);
                 if (jsonMap != null) {
                     if (containsComplexValue(jsonMap)) {
                         log.warn("签名请求包含复杂 JSON 字段: event=gateway.sign action=validate status=failed path={} reason=complex_json_body",

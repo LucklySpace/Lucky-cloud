@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lucky — 简单可靠的开源即时通讯</title>
+<meta name="description" content="Lucky：私聊、群聊、音视频通话、消息翻译。桌面与移动全端覆盖，服务端完全自部署的开源即时通讯套件。">
+<link rel="icon" type="image/png" href="assets/logo.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="index">
+
+<header class="nav">
+  <div class="container nav-inner">
+    <a class="nav-logo" href="index.html"><img src="assets/logo.png" alt="Lucky"><span data-i18n="brand.name">Lucky</span></a>
+    <nav class="nav-links">
+      <a href="index.html" class="active" data-i18n="nav.home">首页</a>
+      <a href="features.html" data-i18n="nav.features">功能</a>
+      <a href="download.html" data-i18n="nav.download">下载</a>
+      <a href="index.html#products" data-i18n="nav.github">开源仓库</a>
+    </nav>
+    <div class="nav-spacer"></div>
+    <button class="lang-switch" type="button">English</button>
+    <a class="nav-cta" href="download.html" data-i18n="nav.cta">立即下载</a>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="container">
+    <h1><span data-i18n="hero.title.1">简单可靠的</span><br><em data-i18n="hero.title.em">开源即时通讯</em></h1>
+    <p class="sub" data-i18n="hero.sub">私聊、群聊、音视频通话、消息翻译——桌面与移动全端覆盖，服务端完全自部署，数据握在自己手里。</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="download.html" data-i18n="hero.download">免费下载</a>
+      <a class="btn btn-ghost" href="features.html" data-i18n="hero.explore">了解全部功能</a>
+    </div>
+  </div>
+  <div class="hero-visual">
+    <img class="desktop-shot" src="assets/mockup-desktop.svg" alt="Lucky Desktop">
+    <img class="mobile-shot" src="assets/mockup-mobile.svg" alt="Lucky Mobile">
+  </div>
+</section>
+
+<section class="section">
+  <div class="container stats reveal">
+    <div class="stat"><b>500K+</b><span data-i18n="stats.conn">单机长连接实测</span></div>
+    <div class="stat"><b>99.99%</b><span data-i18n="stats.msg">消息可达</span></div>
+    <div class="stat"><b>16</b><span data-i18n="stats.lang">翻译线路</span></div>
+    <div class="stat"><b>25</b><span data-i18n="stats.e2e">端到端可靠性断言</span></div>
+  </div>
+</section>
+
+<section class="section soft">
+  <div class="container">
+    <div class="section-head reveal">
+      <h2 data-i18n="feat.head">为什么选择 Lucky</h2>
+      <p data-i18n="feat.sub">从消息投递到音视频，每一环都按生产标准打磨。</p>
+    </div>
+    <div class="feature-grid">
+      <div class="feature-card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.1V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div>
+        <h3 data-i18n="feat.reliable.t">消息不丢不重</h3>
+        <p data-i18n="feat.reliable.d">上行确认门控 + 服务端 Outbox 补偿 + 离线消息按序补齐，多端历史一致。</p>
+      </div>
+      <div class="feature-card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg></div>
+        <h3 data-i18n="feat.call.t">音视频通话</h3>
+        <p data-i18n="feat.call.d">单聊 / 群聊通话，权威状态机防乱序，弱网自动重连，通话记录入会话流。</p>
+      </div>
+      <div class="feature-card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8l6 6"/><path d="M4 14l6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="M22 22l-5-10-5 10"/><path d="M14 18h6"/></svg></div>
+        <h3 data-i18n="feat.translate.t">消息即时翻译</h3>
+        <p data-i18n="feat.translate.d">16 条翻译线路三档分组，长按即译，跨语言聊天没有门槛。</p>
+      </div>
+      <div class="feature-card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+        <h3 data-i18n="feat.group.t">强大的群聊</h3>
+        <p data-i18n="feat.group.d">角色与禁言策略实时生效，公告 / @提及 / 群操作灰条，秒级同步到每一端。</p>
+      </div>
+      <div class="feature-card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></div>
+        <h3 data-i18n="feat.media.t">文件与媒体</h3>
+        <p data-i18n="feat.media.d">分片上传、断点续传、秒传去重，图片视频语音位置一应俱全。</p>
+      </div>
+      <div class="feature-card reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></div>
+        <h3 data-i18n="feat.secure.t">安全与合规</h3>
+        <p data-i18n="feat.secure.d">敏感词过滤、内容审核、风控封禁、设备指纹异地校验，全链路可配置。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="products">
+  <div class="container">
+    <div class="section-head reveal">
+      <h2 data-i18n="products.head">一套开源三端产品</h2>
+      <p data-i18n="products.sub">服务端、桌面端、移动端各自独立仓库，组合即完整 IM。</p>
+    </div>
+    <div class="product-grid">
+      <div class="product-card reveal">
+        <span class="tag" data-i18n="products.cloud.tag">服务端</span>
+        <h3>lucky-cloud</h3>
+        <div class="stack" data-i18n="products.cloud.stack">Java 21 · Spring Cloud · 微服务</div>
+        <p data-i18n="products.cloud.d">18+ 微服务模块：网关、长连接、消息、音视频、推送、翻译、任务调度与管理后台，Docker 一键起全套。</p>
+        <a class="link" href="features.html" data-i18n="products.link">了解更多</a>
+      </div>
+      <div class="product-card reveal">
+        <span class="tag" data-i18n="products.client.tag">桌面端</span>
+        <h3>lucky-client</h3>
+        <div class="stack" data-i18n="products.client.stack">Tauri · Vue 3 · Rust 内核</div>
+        <p data-i18n="products.client.d">原生级性能的桌面客户端：Rust 数据核 + SQLite 本地存储，WebSocket 原生内核休眠不掉线。</p>
+        <a class="link" href="download.html" data-i18n="products.link">了解更多</a>
+      </div>
+      <div class="product-card reveal">
+        <span class="tag" data-i18n="products.mobile.tag">移动端</span>
+        <h3>lucky-mobile</h3>
+        <div class="stack" data-i18n="products.mobile.stack">Flutter · Android / iOS</div>
+        <p data-i18n="products.mobile.d">一套代码双平台：乐观发送、离线补偿、语音消息、位置共享，体验对齐桌面端。</p>
+        <a class="link" href="download.html" data-i18n="products.link">了解更多</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section soft">
+  <div class="container">
+    <div class="split reveal">
+      <div>
+        <h3 data-i18n="split1.h">百万级长连接架构</h3>
+        <p data-i18n="split1.p">连接层以 Netty / Rust 双实现打底，单机 50 万长连接实测断开为零；网关、消息、推送全链路水平扩展。</p>
+        <ul>
+          <li data-i18n="split1.li1">单机 50 万满编长连接压测通过</li>
+          <li data-i18n="split1.li2">多端在线：路由定向投递，离线自动转推送</li>
+          <li data-i18n="split1.li3">金丝雀发布与灰度路由内建</li>
+        </ul>
+      </div>
+      <div class="split-media"><img src="assets/arch.svg" alt="Architecture"></div>
+    </div>
+    <div class="split reverse reveal">
+      <div>
+        <h3 data-i18n="split2.h">把数据握在自己手里</h3>
+        <p data-i18n="split2.p">全套服务端开源可自部署：PostgreSQL 双库隔离、对象存储、集群化脚本齐备，从单机到集群一路有路。</p>
+        <ul>
+          <li data-i18n="split2.li1">docker compose 一键起全套基础设施</li>
+          <li data-i18n="split2.li2">PG 主从 / Redis 哨兵 / Kafka 集群脚本内置</li>
+          <li data-i18n="split2.li3">Prometheus + Grafana 监控告警开箱即用</li>
+        </ul>
+      </div>
+      <div class="split-media"><img src="assets/mockup-desktop.svg" alt="Lucky Desktop"></div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="container">
+    <div class="cta reveal">
+      <h2 data-i18n="cta.h">现在就开始使用 Lucky</h2>
+      <p data-i18n="cta.p">免费、开源、可自部署。三分钟跑起你自己的 IM。</p>
+      <a class="btn btn-primary" href="download.html" data-i18n="cta.btn">下载客户端</a>
+    </div>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div>
+        <div class="footer-brand"><img src="assets/logo.png" alt=""><span data-i18n="brand.name">Lucky</span></div>
+        <p data-i18n="footer.desc">简单、可靠、可自部署的开源即时通讯套件。</p>
+      </div>
+      <div>
+        <h4 data-i18n="footer.product">产品</h4>
+        <ul>
+          <li><a href="features.html" data-i18n="nav.features">功能</a></li>
+          <li><a href="download.html" data-i18n="nav.download">下载</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4 data-i18n="footer.dev">开发者</h4>
+        <ul>
+          <li><a href="index.html#products">lucky-cloud</a></li>
+          <li><a href="index.html#products">lucky-client</a></li>
+          <li><a href="index.html#products">lucky-mobile</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4 data-i18n="footer.about">关于</h4>
+        <ul>
+          <li><a href="download.html" data-i18n="footer.deploy">部署指南</a></li>
+          <li><a href="features.html" data-i18n="footer.arch">架构文档</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span data-i18n="footer.copy">© 2026 Lucky IM · 开源即时通讯套件</span>
+    </div>
+  </div>
+</footer>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

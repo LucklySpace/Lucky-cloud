@@ -11,7 +11,7 @@ spring:
     name: im-analysis
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:${APP_PROFILES_ACTIVE:@app.profiles.active@}}
-    include: undertow  # 引用其他的yml文件
+    include: tomcat
   jackson:
     default-property-inclusion: non_null
   config:

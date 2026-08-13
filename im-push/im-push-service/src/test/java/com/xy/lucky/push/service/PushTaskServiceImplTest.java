@@ -2,7 +2,7 @@ package com.xy.lucky.push.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.push.config.PushProperties;
 import com.xy.lucky.push.converter.PushApiConverter;
 import com.xy.lucky.push.domain.PushAttemptPo;

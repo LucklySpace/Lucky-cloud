@@ -17,6 +17,7 @@ public class SysUserPo {
     private String email;
     private String passwordHash;
     private String nickname;
+    private Long departmentId;
     private Integer status;
     private Integer tokenVersion;
     private OffsetDateTime lastLoginAt;

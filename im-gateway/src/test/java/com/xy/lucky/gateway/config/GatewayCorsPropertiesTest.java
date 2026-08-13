@@ -83,7 +83,7 @@ class GatewayCorsPropertiesTest {
         assertThat(allowed.getResponse().getStatusCode()).isNull();
         assertThat(allowed.getResponse().getHeaders().getFirst(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
                 .isEqualTo("http://localhost:1420");
-        assertThat(allowed.getResponse().getHeaders().containsKey(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS))
+        assertThat(allowed.getResponse().getHeaders().containsHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_CREDENTIALS))
                 .isFalse();
 
         MockServerWebExchange rejected = MockServerWebExchange.from(MockServerHttpRequest
@@ -94,7 +94,7 @@ class GatewayCorsPropertiesTest {
         filter.filter(rejected, exchange -> exchange.getResponse().setComplete()).block();
 
         assertThat(rejected.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(rejected.getResponse().getHeaders().containsKey(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
+        assertThat(rejected.getResponse().getHeaders().containsHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN))
                 .isFalse();
     }
 }

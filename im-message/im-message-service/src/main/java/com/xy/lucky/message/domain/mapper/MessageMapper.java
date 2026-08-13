@@ -1,8 +1,8 @@
 package com.xy.lucky.message.domain.mapper;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.core.model.IMessage;
 import com.xy.lucky.core.model.IMGroupMessage;
 import com.xy.lucky.core.model.IMSingleMessage;
@@ -59,7 +59,7 @@ public interface MessageMapper {
         try {
             String json = OBJECT_MAPPER.writeValueAsString(obj);
             return OBJECT_MAPPER.readValue(json, IMessage.MessageBody.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return null;
         }
     }
@@ -72,7 +72,7 @@ public interface MessageMapper {
         try {
             String json = OBJECT_MAPPER.writeValueAsString(messageBody);
             return OBJECT_MAPPER.readTree(json);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return null;
         }
     }
@@ -84,7 +84,7 @@ public interface MessageMapper {
         }
         try {
             return OBJECT_MAPPER.readValue(OBJECT_MAPPER.writeValueAsString(map), Object.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return null;
         }
     }
@@ -97,7 +97,7 @@ public interface MessageMapper {
         try {
             return OBJECT_MAPPER.readValue(OBJECT_MAPPER.writeValueAsString(obj), new TypeReference<Map<String, Object>>() {
             });
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             return null;
         }
     }

@@ -18,6 +18,7 @@ public final class SystemAdminVo {
             @Schema(description = "用户名") String username,
             @Schema(description = "邮箱") String email,
             @Schema(description = "昵称") String nickname,
+            @Schema(description = "部门ID") Long departmentId,
             @Schema(description = "状态：1启用/0禁用") Integer status,
             @Schema(description = "令牌版本") Integer tokenVersion,
             @JsonFormat(pattern = OFFSET_DATE_TIME_PATTERN)

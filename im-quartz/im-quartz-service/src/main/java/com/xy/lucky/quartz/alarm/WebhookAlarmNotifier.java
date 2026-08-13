@@ -1,6 +1,6 @@
 package com.xy.lucky.quartz.alarm;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.quartz.domain.TaskInfoEntity;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;

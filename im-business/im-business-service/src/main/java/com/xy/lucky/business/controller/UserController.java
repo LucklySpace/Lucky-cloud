@@ -26,7 +26,7 @@ import java.util.concurrent.Executor;
 @Slf4j
 @Validated
 @RestController
-@RequestMapping({"/api/user", "/api/{version}/user"})
+@RequestMapping("/api/{version}/user")
 @Tag(name = "user", description = "用户")
 @RequiredArgsConstructor
 public class UserController {

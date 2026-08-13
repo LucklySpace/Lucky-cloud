@@ -1,6 +1,7 @@
 <template><ImAdminDataView :config="config" /></template>
 <script setup lang="ts">
-import ImAdminDataView, { type ImAdminPageConfig } from './components/ImAdminDataView.vue'
+import ImAdminDataView from './components/ImAdminDataView.vue'
+import type { ImAdminPageConfig } from '@/features/im/admin-data/types'
 import { imAdminApi, type AdminRecord } from '@/api'
 import {
   LIVEKIT_RECORDING_STATUS,

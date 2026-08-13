@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LeafSchemaContractTest {
 
     private static final List<Path> SQL_FILES = List.of(
-            Path.of("..", "..", "deploy", "sql", "39-admin-meta.sql").normalize(),
+            Path.of("..", "..", "deploy", "sql", "39-core-admin-meta.sql").normalize(),
             Path.of("..", "..", "im-database", "im-database-service", "src", "main", "resources", "sql", "schema.sql").normalize()
     );
 

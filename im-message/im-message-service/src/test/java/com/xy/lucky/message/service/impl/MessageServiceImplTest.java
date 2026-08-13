@@ -54,7 +54,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -156,6 +155,10 @@ class MessageServiceImplTest {
         when(sensitiveWordFilter.matchedWords("hello")).thenReturn(Set.of());
         when(singleSessionCache.get(1L, 2L)).thenReturn(session);
         when(messageDataRepository.findPrivateMessageBySenderRequest(1L, "req-1")).thenReturn(existing);
+        when(privateMessageIdBuffer.next()).thenReturn("501");
+        when(sessionSequenceAllocator.next(10L, false)).thenReturn(10L);
+        when(messageMapper.toImPrivateMessagePo(message)).thenReturn(new ImPrivateMessagePo());
+        when(messageDataRepository.createPrivateMessageIgnoreDuplicateRequest(any())).thenReturn(false);
 
         var result = messageService.sendSingleMessage(message);
 
@@ -163,7 +166,7 @@ class MessageServiceImplTest {
         assertThat(result.getMessage().getSequence()).isEqualTo(9L);
         assertThat(result.getMessage().getMessageTime())
                 .isEqualTo(messageTime.toInstant(ZoneOffset.UTC).toEpochMilli());
-        verify(messageDataRepository, never()).createPrivateMessageIgnoreDuplicateRequest(any());
+        verify(messageDataRepository).createPrivateMessageIgnoreDuplicateRequest(any());
         verify(messageLifecycleOrchestrator, never()).dispatch(any(), any(), any(), any(), any());
     }
 
@@ -240,7 +243,6 @@ class MessageServiceImplTest {
         when(blockSensitiveWordFilter.matchedWords("hello")).thenReturn(Set.of());
         when(sensitiveWordFilter.matchedWords("hello")).thenReturn(Set.of());
         when(singleSessionCache.get(1L, 2L)).thenReturn(session);
-        when(messageDataRepository.findPrivateMessageBySenderRequest(1L, "req-happy")).thenReturn(null);
         when(privateMessageIdBuffer.next()).thenReturn("500");
         when(sessionSequenceAllocator.next(10L, false)).thenReturn(7L);
         when(messageMapper.toImPrivateMessagePo(message)).thenReturn(new ImPrivateMessagePo());
@@ -273,7 +275,6 @@ class MessageServiceImplTest {
         when(messageDataRepository.findSessionByGroupId(30L)).thenReturn(session);
         when(messageDataRepository.listGroupMembers(30L))
                 .thenReturn(List.of(normalMember(30L, 1L), normalMember(30L, 2L), normalMember(30L, 3L)));
-        when(messageDataRepository.findGroupMessageBySenderRequest(1L, "greq-happy")).thenReturn(null);
         when(sessionSequenceAllocator.next(20L, true)).thenReturn(8L);
         when(messageMapper.toImGroupPo(message)).thenReturn(new ImGroupMessagePo());
         when(messageDataRepository.createGroupMessageIgnoreDuplicateRequest(any())).thenReturn(true);
@@ -372,7 +373,6 @@ class MessageServiceImplTest {
         when(sensitiveWordFilter.matchedWords("hello")).thenReturn(Set.of("hello"));
         when(sensitiveWordFilter.filter("hello")).thenReturn("*****");
         when(singleSessionCache.get(1L, 2L)).thenReturn(session);
-        when(messageDataRepository.findPrivateMessageBySenderRequest(1L, "req-mask")).thenReturn(null);
         when(sessionSequenceAllocator.next(10L, false)).thenReturn(3L);
         when(messageMapper.toImPrivateMessagePo(message)).thenReturn(new ImPrivateMessagePo());
         when(messageDataRepository.createPrivateMessageIgnoreDuplicateRequest(any())).thenReturn(true);
@@ -416,9 +416,9 @@ class MessageServiceImplTest {
         when(blockSensitiveWordFilter.matchedWords("hello")).thenReturn(Set.of());
         when(sensitiveWordFilter.matchedWords("hello")).thenReturn(Set.of());
         when(singleSessionCache.get(1L, 2L)).thenReturn(session);
-        // 首次幂等查询 → 未命中；建库因唯一冲突失败后再查 → 命中并发写入
+        // 建库因唯一冲突失败后回读 → 命中并发写入
         when(messageDataRepository.findPrivateMessageBySenderRequest(1L, "req-race"))
-                .thenReturn(null, raced);
+                .thenReturn(raced);
         when(sessionSequenceAllocator.next(10L, false)).thenReturn(5L);
         when(messageMapper.toImPrivateMessagePo(message)).thenReturn(new ImPrivateMessagePo());
         when(messageDataRepository.createPrivateMessageIgnoreDuplicateRequest(any())).thenReturn(false);
@@ -427,7 +427,7 @@ class MessageServiceImplTest {
 
         assertThat(result.getMessage().getMessageId()).isEqualTo("123");
         assertThat(result.getMessage().getSequence()).isEqualTo(42L);
-        verify(messageDataRepository, times(2)).findPrivateMessageBySenderRequest(1L, "req-race");
+        verify(messageDataRepository).findPrivateMessageBySenderRequest(1L, "req-race");
         verify(messageLifecycleOrchestrator, never()).dispatch(any(), any(), any(), any(), any());
     }
 
@@ -440,7 +440,7 @@ class MessageServiceImplTest {
         when(blockSensitiveWordFilter.matchedWords("hello")).thenReturn(Set.of());
         when(sensitiveWordFilter.matchedWords("hello")).thenReturn(Set.of());
         when(singleSessionCache.get(1L, 2L)).thenReturn(session);
-        // 两次幂等查询都未命中（default null）：保存失败且无并发写入 → 判定为真失败
+        // 保存失败且回读未命中（默认 null）→ 判定为真失败
         when(sessionSequenceAllocator.next(10L, false)).thenReturn(6L);
         when(messageMapper.toImPrivateMessagePo(message)).thenReturn(new ImPrivateMessagePo());
         when(messageDataRepository.createPrivateMessageIgnoreDuplicateRequest(any())).thenReturn(false);

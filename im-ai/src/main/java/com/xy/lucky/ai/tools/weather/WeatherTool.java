@@ -1,20 +1,19 @@
 package com.xy.lucky.ai.tools.weather;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.util.StringUtils;
-import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.util.UriComponentsBuilder;
 
 
 @Slf4j
 public class WeatherTool {
 
-    private static final String WEATHER_API_URL = "https://api.weatherapi.com/v1/forecast.json";
-    private final ObjectMapper objectMapper = new ObjectMapper();
-    private WebClient webClient;
+    private final WeatherHttpService weatherHttpService;
+
+    public WeatherTool(WeatherHttpService weatherHttpService) {
+        this.weatherHttpService = weatherHttpService;
+    }
 
 
     @Tool(description = "使用 api.weather 获取天的预报和天气情况.")
@@ -27,25 +26,14 @@ public class WeatherTool {
         }
         String location = this.preprocessLocation(city);
         int safeDays = Math.max(1, Math.min(days, 14));
-        if (webClient == null) {
-            webClient = WebClient.create();
-        }
-        String url = UriComponentsBuilder.fromHttpUrl(WEATHER_API_URL)
-                .queryParam("q", location)
-                .queryParam("days", safeDays)
-                .queryParam("key", System.getenv().getOrDefault("WEATHER_API_KEY", ""))
-                .toUriString();
-
-        log.info("url : {}", url);
         String result = "获取天气数据失败";
         try {
-            result = webClient.get()
-                    .uri(url)
-                    .retrieve()
-                    .bodyToMono(String.class)
-                    .block();
+            result = weatherHttpService.forecast(
+                    location,
+                    safeDays,
+                    System.getenv().getOrDefault("WEATHER_API_KEY", ""));
 
-            log.info("获取天气数据成功: {}", result);
+            log.debug("获取天气数据成功: location={} days={}", location, safeDays);
         } catch (Exception e) {
             log.error("获取天气数据失败: {}", e.getMessage(), e);
         }

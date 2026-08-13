@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Slf4j
 @Validated
 @RestController
-@RequestMapping({"/api/push/tasks", "/api/{version}/push/tasks"})
+@RequestMapping("/api/{version}/push/tasks")
 @Tag(name = "push-task", description = "推送任务")
 @RequiredArgsConstructor
 public class PushTaskController {

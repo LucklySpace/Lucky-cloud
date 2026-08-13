@@ -1,19 +1,12 @@
 spring:
   data:
     redis:
-      redisson:
-        address: redis://${REDIS_HOST:127.0.0.1}:${REDIS_PORT:6379}
       host: ${REDIS_HOST:127.0.0.1}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:lucky}
       database: 0
-      timeout: 1800000
-      lettuce:
-        pool:
-          max-active: 20
-          max-wait: -1
-          max-idle: 5
-          min-idle: 0
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
+      timeout: ${REDIS_TIMEOUT:3s}
   rabbitmq:
     host: ${RABBITMQ_HOST:127.0.0.1}
     port: ${RABBITMQ_PORT:5672}

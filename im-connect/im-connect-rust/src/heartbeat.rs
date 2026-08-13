@@ -71,10 +71,14 @@ impl HeartbeatWheel {
         self.tracked.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// 续期：重置到期 tick（原子 fetch_update——已 EXPIRED 不复活）。
-    pub async fn renew(self: &Arc<Self>, state: &TimeoutState) {
+    /// 续期：重置到期 tick 并把状态重放回新槽（原子 fetch_update——已 EXPIRED 不复活）。
+    ///
+    /// 必须重放：`run_loop` 只按槽位扫描，若不重放，状态残留在旧槽——
+    /// 旧槽到期时会被 remove 丢弃，连接将不再被追踪（永不超时，僵尸连接）。
+    /// 旧槽的残留副本会在旧 deadline 到期时被 remove 清出（有界，最多一个超时窗口）。
+    pub async fn renew(self: &Arc<Self>, state: &Arc<TimeoutState>) {
         let tick = self.current_tick() + self.timeout_ticks as u64;
-        let _ = state
+        let updated = state
             .deadline_tick
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
                 if cur == TimeoutState::EXPIRED {
@@ -83,6 +87,10 @@ impl HeartbeatWheel {
                     Some(tick as i64)
                 }
             });
+        if updated.is_ok() {
+            let mut slots = self.slots.lock().await;
+            slots.entry(tick).or_default().push(state.clone());
+        }
     }
 
     /// 连接正常关闭时注销。
@@ -119,7 +127,10 @@ impl HeartbeatWheel {
             if let Some(states) = due {
                 for state in states {
                     let deadline = state.deadline_tick.load(Ordering::Acquire);
-                    if deadline != TimeoutState::EXPIRED
+                    // 只有 deadline 精确等于当前 tick 才算到期：
+                    // renew 过（deadline 已被更新为未来值）的状态在此槽不 fire——
+                    // 它已被重放进新槽，由新槽负责后续到期判定。
+                    if deadline == tick as i64
                         && state
                             .deadline_tick
                             .compare_exchange(

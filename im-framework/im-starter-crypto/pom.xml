@@ -11,7 +11,7 @@
     </parent>
 
     <artifactId>im-starter-crypto</artifactId>
-    <name>im-starter-crypto</name>
+    <name>Lucky Crypto Starter</name>
     <description>接口加解密与签名验签模块 - 支持 AES/RSA/SM4 加密和 HMAC 签名</description>
 
     <dependencies>
@@ -38,18 +38,18 @@
         <!-- Spring Boot Web -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-web</artifactId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
 
         <!-- Spring Boot AOP -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-aop</artifactId>
+            <artifactId>spring-boot-starter-aspectj</artifactId>
         </dependency>
 
-        <!-- Jackson（通常由 spring-boot-starter-web 传递依赖） -->
+        <!-- Jackson 3：显式依赖，避免依赖 Web starter 的传递细节 -->
         <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
+            <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
 

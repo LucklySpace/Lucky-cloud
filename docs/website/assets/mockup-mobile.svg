@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 660" font-family="-apple-system,'PingFang SC','Segoe UI',sans-serif">
+  <defs>
+    <linearGradient id="mout" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#60a5fa"/>
+      <stop offset="1" stop-color="#3b82f6"/>
+    </linearGradient>
+    <clipPath id="scr"><rect x="12" y="12" width="296" height="636" rx="34"/></clipPath>
+  </defs>
+
+  <!-- 机身 -->
+  <rect x="0" y="0" width="320" height="660" rx="46" fill="#0f172a"/>
+  <rect x="6" y="6" width="308" height="648" rx="40" fill="#1e293b"/>
+
+  <g clip-path="url(#scr)">
+    <rect x="12" y="12" width="296" height="636" fill="#fbfcfe"/>
+
+    <!-- 状态栏 + 刘海 -->
+    <text x="34" y="40" font-size="13" font-weight="700" fill="#0f172a">9:41</text>
+    <rect x="126" y="22" width="68" height="22" rx="11" fill="#0f172a"/>
+    <g fill="#0f172a">
+      <rect x="242" y="30" width="3.4" height="7" rx="1.2"/><rect x="247.4" y="27.5" width="3.4" height="9.5" rx="1.2"/>
+      <rect x="252.8" y="25" width="3.4" height="12" rx="1.2"/><rect x="258.2" y="22.5" width="3.4" height="14.5" rx="1.2"/>
+      <rect x="268" y="25" width="22" height="12" rx="4" fill="none" stroke="#0f172a" stroke-width="1.6"/>
+      <rect x="270.5" y="27.5" width="13" height="7" rx="2"/>
+    </g>
+
+    <!-- 会话头部 -->
+    <rect x="12" y="52" width="296" height="52" fill="#ffffff"/>
+    <path d="M34 70 l-9 8 9 8" stroke="#0f172a" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="66" cy="78" r="17" fill="url(#mout)"/>
+    <text x="66" y="83" font-size="13" fill="#fff" text-anchor="middle" font-weight="700">L</text>
+    <rect x="92" y="66" width="86" height="11" rx="5.5" fill="#334155"/>
+    <rect x="92" y="84" width="52" height="8" rx="4" fill="#94a3b8"/>
+    <g stroke="#334155" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M252 70 a3 3 0 0 1 3-3 h3 l2.6 6 -3 2.2 a12 12 0 0 0 5.6 5.6 l2.2-3 6 2.6 v3 a3 3 0 0 1-3 3 c-9.5 0-17-7.6-17-17 z"/>
+      <rect x="282" y="69" width="15" height="12" rx="3"/>
+      <path d="M297 73 l7-3.5 v10 l-7-3.5"/>
+    </g>
+    <line x1="12" y1="104" x2="308" y2="104" stroke="#eef2f7"/>
+
+    <!-- 消息流 -->
+    <rect x="124" y="118" width="72" height="18" rx="9" fill="#eef2f7"/>
+    <rect x="140" y="124.5" width="40" height="5" rx="2.5" fill="#94a3b8"/>
+
+    <circle cx="42" cy="172" r="13" fill="#c7d2fe"/><text x="42" y="176.5" font-size="11" fill="#4f46e5" text-anchor="middle" font-weight="700">A</text>
+    <rect x="62" y="152" width="164" height="40" rx="13" fill="#ffffff" stroke="#e8edf3"/>
+    <rect x="77" y="168" width="110" height="8" rx="4" fill="#64748b"/>
+
+    <rect x="96" y="206" width="182" height="40" rx="13" fill="url(#mout)"/>
+    <rect x="112" y="222" width="122" height="8" rx="4" fill="#ffffff" opacity="0.92"/>
+
+    <!-- 图片消息 -->
+    <circle cx="42" cy="286" r="13" fill="#c7d2fe"/><text x="42" y="290.5" font-size="11" fill="#4f46e5" text-anchor="middle" font-weight="700">A</text>
+    <rect x="62" y="260" width="150" height="96" rx="13" fill="#e0f2fe"/>
+    <circle cx="98" cy="292" r="12" fill="#fde68a"/>
+    <path d="M62 332 l42-32 36 24 24-16 48 32 v3 a13 13 0 0 1-13 13 h-124 a13 13 0 0 1-13-13 z" fill="#7dd3fc"/>
+
+    <!-- 语音消息（我方） -->
+    <rect x="128" y="372" width="150" height="40" rx="13" fill="url(#mout)"/>
+    <g stroke="#ffffff" stroke-width="2.6" stroke-linecap="round">
+      <line x1="150" y1="387" x2="150" y2="397"/><line x1="159" y1="383" x2="159" y2="401"/>
+      <line x1="168" y1="389" x2="168" y2="395"/><line x1="177" y1="385" x2="177" y2="399"/>
+      <line x1="186" y1="388" x2="186" y2="396"/><line x1="195" y1="386" x2="195" y2="398"/>
+    </g>
+    <text x="248" y="396" font-size="11" fill="#ffffff" font-weight="600">0:08</text>
+
+    <!-- 位置共享卡片 -->
+    <circle cx="42" cy="470" r="13" fill="#fbcfe8"/><text x="42" y="474.5" font-size="11" fill="#db2777" text-anchor="middle" font-weight="700">M</text>
+    <rect x="62" y="428" width="176" height="84" rx="13" fill="#ffffff" stroke="#e8edf3"/>
+    <rect x="62" y="428" width="176" height="56" rx="13" fill="#dbeafe"/>
+    <rect x="62" y="470" width="176" height="14" fill="#dbeafe"/>
+    <path d="M92 444 l60 -8 M110 484 l40 -46 M62 460 l70 6 M170 438 l30 46" stroke="#bfdbfe" stroke-width="5" stroke-linecap="round"/>
+    <path d="M150 446 a10 10 0 0 1 10 10 c0 7.5-10 16-10 16 s-10-8.5-10-16 a10 10 0 0 1 10-10 z" fill="#2563eb"/>
+    <circle cx="150" cy="456" r="4" fill="#ffffff"/>
+    <rect x="76" y="492" width="96" height="8" rx="4" fill="#64748b"/>
+
+    <!-- 输入栏 -->
+    <rect x="12" y="560" width="296" height="56" fill="#ffffff"/>
+    <line x1="12" y1="560" x2="308" y2="560" stroke="#eef2f7"/>
+    <g stroke="#64748b" stroke-width="2" fill="none" stroke-linecap="round">
+      <circle cx="40" cy="588" r="9"/>
+      <path d="M36.5 590 a4.5 4.5 0 0 0 7 0"/>
+      <circle cx="37" cy="585.5" r="0.8" fill="#64748b"/><circle cx="43" cy="585.5" r="0.8" fill="#64748b"/>
+    </g>
+    <rect x="60" y="574" width="184" height="28" rx="14" fill="#f4f6f9"/>
+    <circle cx="276" cy="588" r="16" fill="url(#mout)"/>
+    <path d="M270 583 l13 5 -13 5 2.6-5 z" fill="#ffffff"/>
+
+    <!-- Home indicator -->
+    <rect x="122" y="634" width="76" height="5" rx="2.5" fill="#0f172a" opacity="0.85"/>
+  </g>
+</svg>

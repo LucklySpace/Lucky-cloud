@@ -11,10 +11,15 @@
     </parent>
 
     <artifactId>im-starter-general-webflux</artifactId>
-    <name>im-starter-general-webflux</name>
-    <description>im-starter-general-webflux</description>
+    <name>Lucky Reactive Web Starter</name>
+    <description>WebFlux、统一响应、国际化、API 版本和 OpenAPI 自动配置</description>
 
     <dependencies>
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-common</artifactId>
+        </dependency>
+
         <!--  lombok-->
         <dependency>
             <groupId>org.projectlombok</groupId>
@@ -24,6 +29,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webflux</artifactId>
+        </dependency>
+
+        <!-- Boot 4 将响应式 HTTP 客户端从服务端 WebFlux starter 中拆出。 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webclient</artifactId>
         </dependency>
 
         <!-- Actuator：统一暴露 /actuator/health（含 liveness/readiness 探针），供负载均衡与 k8s 探活 -->
@@ -41,19 +52,7 @@
         <!--引入AOP依赖-->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-aop</artifactId>
-        </dependency>
-
-        <!--引入Knife4j的官方start包,Spring Boot版本 > 3.0,开发者需要注意-->
-        <dependency>
-            <groupId>com.github.xiaoymin</groupId>
-            <artifactId>knife4j-openapi3-webflux-jakarta-spring-boot-starter</artifactId>
-            <exclusions>
-                <exclusion>
-                    <groupId>org.springdoc</groupId>
-                    <artifactId>springdoc-openapi-starter-webflux-ui</artifactId>
-                </exclusion>
-            </exclusions>
+            <artifactId>spring-boot-starter-aspectj</artifactId>
         </dependency>
 
         <dependency>
@@ -61,6 +60,12 @@
             <artifactId>springdoc-openapi-starter-webflux-ui</artifactId>
             <scope>compile</scope>
         </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
 </project>

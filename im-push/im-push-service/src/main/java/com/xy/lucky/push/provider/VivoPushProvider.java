@@ -1,9 +1,9 @@
 package com.xy.lucky.push.provider;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xy.lucky.push.config.PushProperties;
 import com.xy.lucky.rpc.api.push.enums.PushChannel;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
 
 /**
  * vivo 通道——经**自建适配器网关**投递，非厂商直连。
@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class VivoPushProvider extends AdapterHttpPushProvider {
-    public VivoPushProvider(PushProperties properties, PushPayloadFactory payloadFactory, ObjectMapper objectMapper) {
-        super(PushChannel.VIVO, properties.getVivo(), payloadFactory, objectMapper);
+    public VivoPushProvider(PushProperties properties, PushPayloadFactory payloadFactory, RestClient.Builder restClientBuilder) {
+        super(PushChannel.VIVO, properties.getVivo(), payloadFactory, restClientBuilder);
     }
 }

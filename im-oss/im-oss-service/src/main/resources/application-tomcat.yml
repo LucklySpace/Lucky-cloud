@@ -1,0 +1,13 @@
+server:
+  compression:
+    enabled: true
+    min-response-size: 2KB
+    mime-types: image/png,image/jpeg,image/jpg,text/html,application/javascript,text/css,application/octet-stream,application/json
+  tomcat:
+    threads:
+      max: 256
+      min-spare: 10
+    accept-count: 256
+    max-connections: 8192
+    max-http-form-post-size: -1
+    max-swallow-size: -1

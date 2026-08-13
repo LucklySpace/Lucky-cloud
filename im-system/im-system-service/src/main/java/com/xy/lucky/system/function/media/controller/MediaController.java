@@ -15,13 +15,13 @@ import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 后台媒体上传端点。前端 uploadImageFile 默认打到 {@code /api/media/image/upload}，
- * 同时兼容带版本前缀的 {@code /api/{version}/media/image/upload}。
+ * 版本化入口为 {@code /api/v1/media/image/upload}。
  * 走 AdminPermissionInterceptor（{@code /api/**} 需登录），无需额外权限点。
  */
 @Slf4j
 @RestController
 @RequiredArgsConstructor
-@RequestMapping({"/api/media", "/api/{version}/media"})
+@RequestMapping("/api/{version}/media")
 @Tag(name = "ImMediaUpload", description = "后台媒体上传（S3 兼容对象存储）")
 public class MediaController {
 

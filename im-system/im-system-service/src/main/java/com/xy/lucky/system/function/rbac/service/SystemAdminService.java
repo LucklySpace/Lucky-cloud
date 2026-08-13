@@ -3,9 +3,11 @@ package com.xy.lucky.system.function.rbac.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.system.framework.auth.AdminPasswordHashService;
+import com.xy.lucky.system.framework.auth.AdminSecurityContext;
+import com.xy.lucky.system.function.organization.service.SystemOrganizationService;
 import com.xy.lucky.system.function.rbac.convert.SystemAdminConvert;
 import com.xy.lucky.system.function.rbac.dto.AssignRolesRequest;
 import com.xy.lucky.system.function.rbac.dto.MenuTreeVo;
@@ -57,6 +59,7 @@ public class SystemAdminService {
     private final ObjectMapper objectMapper;
     private final AdminPasswordHashService passwordHashService;
     private final SystemAdminConvert systemAdminConvert;
+    private final SystemOrganizationService organizationService;
 
     public Page<SysUserPo> pageUsers(PageQuery query) {
         return userMapper.selectPage(new Page<>(query.current(), query.size()), userQuery(query));
@@ -121,7 +124,8 @@ public class SystemAdminService {
                 systemAdminConvert.toVo(user),
                 roles.stream().map(systemAdminConvert::toVo).toList(),
                 permissions,
-                menuTreeByPermissions(permissions)
+                menuTreeByPermissions(permissions),
+                organizationService.getUserAssignment(userId)
         );
     }
 
@@ -129,11 +133,17 @@ public class SystemAdminService {
     public SysUserPo saveUser(SysUserRequest request) {
         OffsetDateTime now = OffsetDateTime.now();
         SysUserPo po = request.id() == null ? new SysUserPo() : userMapper.selectById(request.id());
-        if (po == null) {
+        if (po == null || Integer.valueOf(1).equals(po.getDeleted())) {
             throw new IllegalArgumentException("用户不存在");
         }
-        po.setUsername(request.username());
-        po.setEmail(request.email());
+        String username = normalizeIdentifier(request.username());
+        String email = normalizeIdentifier(request.email());
+        validateUniqueUser(request.id(), username, email);
+        if (po.getId() != null && "admin".equals(po.getUsername()) && !"admin".equals(username)) {
+            throw new IllegalArgumentException("内置管理员用户名不能修改");
+        }
+        po.setUsername(username);
+        po.setEmail(email);
         if (po.getId() == null && !StringUtils.hasText(request.password())) {
             throw new IllegalArgumentException("新建用户必须设置密码");
         }
@@ -141,7 +151,7 @@ public class SystemAdminService {
             po.setPasswordHash(passwordHashService.encode(request.password()));
             po.setTokenVersion(po.getTokenVersion() == null ? 0 : po.getTokenVersion() + 1);
         }
-        po.setNickname(request.nickname());
+        po.setNickname(trim(request.nickname()));
         po.setStatus(request.status() == null ? 1 : request.status());
         po.setUpdatedAt(now);
         po.setDeleted(0);
@@ -152,18 +162,29 @@ public class SystemAdminService {
         } else {
             userMapper.updateById(po);
         }
+        if (request.postIds() != null) {
+            organizationService.assignUser(po.getId(), request.departmentId(), request.postIds());
+            po.setDepartmentId(request.departmentId());
+        }
         return po;
     }
 
     @Transactional(transactionManager = "systemTransactionManager")
     public boolean deleteUser(Long userId) {
         SysUserPo po = userMapper.selectById(userId);
-        if (po == null) {
+        if (po == null || Integer.valueOf(1).equals(po.getDeleted())) {
             return false;
+        }
+        if (Objects.equals(AdminSecurityContext.userId(), userId)) {
+            throw new IllegalArgumentException("不能删除当前登录用户");
+        }
+        if ("admin".equals(po.getUsername())) {
+            throw new IllegalArgumentException("内置管理员不能删除");
         }
         po.setDeleted(1);
         po.setUpdatedAt(OffsetDateTime.now());
         userMapper.updateById(po);
+        organizationService.clearUserAssignment(userId);
         return true;
     }
 
@@ -199,13 +220,21 @@ public class SystemAdminService {
     public SysRolePo saveRole(SysRoleRequest request) {
         OffsetDateTime now = OffsetDateTime.now();
         SysRolePo po = request.id() == null ? new SysRolePo() : roleMapper.selectById(request.id());
-        if (po == null) {
+        if (po == null || Integer.valueOf(1).equals(po.getDeleted())) {
             throw new IllegalArgumentException("角色不存在");
         }
-        po.setCode(request.code());
-        po.setName(request.name());
-        po.setPermissions(writePermissions(request.permissions()));
-        po.setBuiltIn(request.builtIn() == null ? 0 : request.builtIn());
+        String code = normalizeIdentifier(request.code());
+        validateUniqueRoleCode(request.id(), code);
+        if (po.getId() != null && Integer.valueOf(1).equals(po.getBuiltIn())
+                && !po.getCode().equalsIgnoreCase(code)) {
+            throw new IllegalArgumentException("内置角色编码不能修改");
+        }
+        po.setCode(code);
+        po.setName(trim(request.name()));
+        po.setPermissions(writePermissions(normalizePermissions(request.permissions())));
+        if (po.getId() == null) {
+            po.setBuiltIn(0);
+        }
         po.setDeleted(0);
         po.setUpdatedAt(now);
         if (po.getId() == null) {
@@ -220,8 +249,15 @@ public class SystemAdminService {
     @Transactional(transactionManager = "systemTransactionManager")
     public boolean deleteRole(Long roleId) {
         SysRolePo po = roleMapper.selectById(roleId);
-        if (po == null) {
+        if (po == null || Integer.valueOf(1).equals(po.getDeleted())) {
             return false;
+        }
+        if (Integer.valueOf(1).equals(po.getBuiltIn())) {
+            throw new IllegalArgumentException("内置角色不能删除");
+        }
+        if (userRoleMapper.selectCount(new LambdaQueryWrapper<SysUserRolePo>()
+                .eq(SysUserRolePo::getRoleId, roleId)) > 0) {
+            throw new IllegalArgumentException("角色已分配给用户，不能删除");
         }
         po.setDeleted(1);
         po.setUpdatedAt(OffsetDateTime.now());
@@ -231,15 +267,26 @@ public class SystemAdminService {
 
     @Transactional(transactionManager = "systemTransactionManager")
     public boolean assignRoles(AssignRolesRequest request) {
+        SysUserPo user = userMapper.selectById(request.userId());
+        if (user == null || Integer.valueOf(1).equals(user.getDeleted())) {
+            throw new IllegalArgumentException("系统用户不存在");
+        }
+        List<Long> roleIds = new ArrayList<>(new LinkedHashSet<>(request.roleIds()));
+        List<SysRolePo> roles = roleMapper.selectList(new LambdaQueryWrapper<SysRolePo>()
+                .eq(SysRolePo::getDeleted, 0)
+                .in(SysRolePo::getId, roleIds));
+        if (roles.size() != roleIds.size()) {
+            throw new IllegalArgumentException("角色不存在或已删除");
+        }
         userRoleMapper.delete(new LambdaQueryWrapper<SysUserRolePo>()
                 .eq(SysUserRolePo::getUserId, request.userId()));
         OffsetDateTime now = OffsetDateTime.now();
-        for (Long roleId : request.roleIds()) {
+        for (Long roleId : roleIds) {
             SysUserRolePo po = new SysUserRolePo();
             po.setUserId(request.userId());
             po.setRoleId(roleId);
             po.setCreatedAt(now);
-            po.setCreatedBy(request.createdBy());
+            po.setCreatedBy(AdminSecurityContext.userId());
             userRoleMapper.insert(po);
         }
         return true;
@@ -266,18 +313,19 @@ public class SystemAdminService {
     public SysMenuPo saveMenu(SysMenuRequest request) {
         OffsetDateTime now = OffsetDateTime.now();
         SysMenuPo po = request.id() == null ? new SysMenuPo() : menuMapper.selectById(request.id());
-        if (po == null) {
+        if (po == null || Integer.valueOf(1).equals(po.getDeleted())) {
             throw new IllegalArgumentException("菜单不存在");
         }
         validateMenuHierarchy(request);
+        validateUniqueMenuCode(request.id(), request.code());
         po.setParentId(request.parentId());
-        po.setCode(request.code());
-        po.setName(request.name());
-        po.setMenuType(request.menuType());
-        po.setPermission(request.permission());
-        po.setRoutePath(request.routePath());
-        po.setIcon(request.icon());
-        po.setGroupCode(request.groupCode());
+        po.setCode(trim(request.code()));
+        po.setName(trim(request.name()));
+        po.setMenuType(normalizeMenuType(request.menuType()));
+        po.setPermission(trim(request.permission()));
+        po.setRoutePath(trim(request.routePath()));
+        po.setIcon(trim(request.icon()));
+        po.setGroupCode(trim(request.groupCode()));
         po.setScope(StringUtils.hasText(request.scope()) ? request.scope() : "system");
         po.setSortOrder(request.sortOrder() == null ? 0 : request.sortOrder());
         po.setStatus(request.status() == null ? 1 : request.status());
@@ -348,8 +396,11 @@ public class SystemAdminService {
     @Transactional(transactionManager = "systemTransactionManager")
     public boolean deleteMenu(Long menuId) {
         SysMenuPo po = menuMapper.selectById(menuId);
-        if (po == null) {
+        if (po == null || Integer.valueOf(1).equals(po.getDeleted())) {
             return false;
+        }
+        if (hasActiveChildren(menuId)) {
+            throw new IllegalArgumentException("请先删除或迁移子菜单");
         }
         po.setDeleted(1);
         po.setUpdatedAt(OffsetDateTime.now());
@@ -427,6 +478,62 @@ public class SystemAdminService {
         } catch (Exception e) {
             throw new IllegalArgumentException("权限编码格式错误", e);
         }
+    }
+
+    private void validateUniqueUser(Long id, String username, String email) {
+        Long usernameCount = userMapper.selectCount(new LambdaQueryWrapper<SysUserPo>()
+                .eq(SysUserPo::getDeleted, 0)
+                .eq(SysUserPo::getUsername, username)
+                .ne(id != null, SysUserPo::getId, id));
+        if (usernameCount > 0) {
+            throw new IllegalArgumentException("用户名已存在");
+        }
+        Long emailCount = userMapper.selectCount(new LambdaQueryWrapper<SysUserPo>()
+                .eq(SysUserPo::getDeleted, 0)
+                .eq(SysUserPo::getEmail, email)
+                .ne(id != null, SysUserPo::getId, id));
+        if (emailCount > 0) {
+            throw new IllegalArgumentException("邮箱已存在");
+        }
+    }
+
+    private void validateUniqueRoleCode(Long id, String code) {
+        if (roleMapper.selectCount(new LambdaQueryWrapper<SysRolePo>()
+                .eq(SysRolePo::getDeleted, 0)
+                .eq(SysRolePo::getCode, code)
+                .ne(id != null, SysRolePo::getId, id)) > 0) {
+            throw new IllegalArgumentException("角色编码已存在");
+        }
+    }
+
+    private void validateUniqueMenuCode(Long id, String code) {
+        if (menuMapper.selectCount(new LambdaQueryWrapper<SysMenuPo>()
+                .eq(SysMenuPo::getDeleted, 0)
+                .eq(SysMenuPo::getCode, trim(code))
+                .ne(id != null, SysMenuPo::getId, id)) > 0) {
+            throw new IllegalArgumentException("菜单编码已存在");
+        }
+    }
+
+    private List<String> normalizePermissions(List<String> permissions) {
+        if (permissions == null) {
+            return List.of();
+        }
+        return permissions.stream()
+                .filter(StringUtils::hasText)
+                .map(String::trim)
+                .distinct()
+                .sorted()
+                .toList();
+    }
+
+    private String normalizeIdentifier(String value) {
+        String normalized = trim(value);
+        return normalized == null ? null : normalized.toLowerCase(Locale.ROOT);
+    }
+
+    private String trim(String value) {
+        return value == null ? null : value.trim();
     }
 
 }

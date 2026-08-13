@@ -1,6 +1,11 @@
 # @DataJpaTest 专用极简配置：绕开主 application.yml 的 nacos 配置导入与 Dubbo 配置中心
-# （切片测试只验仓储 SQL 语义，不需要也不能连 nacos/注册中心）。数据源由 @AutoConfigureTestDatabase 提供 H2。
+# （切片测试只验仓储 SQL 语义，不需要也不能连 nacos/注册中心）。显式 H2 数据源避免 Boot 4 测试替换逻辑关闭连接池。
 spring:
+  datasource:
+    url: jdbc:h2:mem:quartz-test;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=false
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
   cloud:
     nacos:
       config:
@@ -10,6 +15,3 @@ spring:
   jpa:
     hibernate:
       ddl-auto: create-drop
-    properties:
-      hibernate:
-        dialect: org.hibernate.dialect.H2Dialect

@@ -7,11 +7,21 @@ logging:
   config: classpath:logback-plus.xml
 
 spring:
+  # Spring AI Alibaba 2.0.0-M1.1 的自动配置清单包含一个未随制品发布的类；按类名排除该缺失配置，
+  # 其余 DashScope Chat/Embedding/Image 等自动配置保持启用。
+  autoconfigure:
+    exclude: com.alibaba.cloud.ai.autoconfigure.dashscope.DashScopeMultimodalEmbeddingAutoConfiguration
   application:
     name: im-ai
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:${APP_PROFILES_ACTIVE:@app.profiles.active@}}
-    include: undertow  # 引用其他的yml文件
+    include: tomcat
+  http:
+    serviceclient:
+      weather:
+        base-url: ${WEATHER_API_BASE_URL:https://api.weatherapi.com}
+        connect-timeout: ${WEATHER_API_CONNECT_TIMEOUT:3s}
+        read-timeout: ${WEATHER_API_READ_TIMEOUT:10s}
   jackson:
     default-property-inclusion: non_null
   config:

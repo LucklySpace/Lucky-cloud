@@ -1,7 +1,7 @@
 package com.xy.lucky.message.sensitive;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.sensitive.SensitiveWordRule;
 import com.xy.lucky.sensitive.SensitiveWordRuleProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;

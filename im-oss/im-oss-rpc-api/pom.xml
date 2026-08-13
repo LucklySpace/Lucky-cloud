@@ -28,7 +28,7 @@
         <!-- Dubbo -->
         <dependency>
             <groupId>com.xy.lucky</groupId>
-            <artifactId>im-starter-dubbo</artifactId>
+            <artifactId>im-starter-rpc</artifactId>
         </dependency>
 
         <!-- Swagger Annotations for OpenAPI -->
@@ -40,6 +40,12 @@
         <dependency>
             <groupId>net.coobird</groupId>
             <artifactId>thumbnailator</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
         </dependency>
     </dependencies>
 

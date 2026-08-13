@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>下载 · Lucky IM</title>
+<meta name="description" content="下载 Lucky IM：Windows / macOS / Linux 桌面端，Android / iOS 移动端，以及可自部署的服务端。">
+<link rel="icon" type="image/png" href="assets/logo.png">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body data-page="download">
+
+<header class="nav">
+  <div class="container nav-inner">
+    <a class="nav-logo" href="index.html"><img src="assets/logo.png" alt="Lucky"><span data-i18n="brand.name">Lucky</span></a>
+    <nav class="nav-links">
+      <a href="index.html" data-i18n="nav.home">首页</a>
+      <a href="features.html" data-i18n="nav.features">功能</a>
+      <a href="download.html" class="active" data-i18n="nav.download">下载</a>
+      <a href="index.html#products" data-i18n="nav.github">开源仓库</a>
+    </nav>
+    <div class="nav-spacer"></div>
+    <button class="lang-switch" type="button">English</button>
+    <a class="nav-cta" href="download.html" data-i18n="nav.cta">立即下载</a>
+  </div>
+</header>
+
+<section class="hero" style="padding-bottom:24px">
+  <div class="container">
+    <h1 data-i18n="dl.head">下载 Lucky</h1>
+    <p class="sub" data-i18n="dl.sub">选择你的平台，三分钟上手。</p>
+  </div>
+</section>
+
+<section class="section" style="padding-top:32px">
+  <div class="container">
+    <div class="dl-grid">
+      <div class="dl-card reveal">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg><span data-i18n="dl.desktop">桌面端</span></h3>
+        <div class="meta" data-i18n="dl.desktop.meta">Tauri 构建 · 安装包 &lt; 20MB</div>
+        <div class="dl-buttons">
+          <span class="dl-btn">Windows</span>
+          <span class="dl-btn">macOS</span>
+          <span class="dl-btn">Linux</span>
+        </div>
+        <div class="meta" style="margin-top:14px" data-i18n="dl.soon">构建产物即将上线</div>
+      </div>
+
+      <div class="dl-card reveal">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg><span data-i18n="dl.mobile">移动端</span></h3>
+        <div class="meta" data-i18n="dl.mobile.meta">Flutter 构建 · Android / iOS</div>
+        <div class="dl-buttons">
+          <span class="dl-btn">Android APK</span>
+          <span class="dl-btn">iOS</span>
+        </div>
+        <div class="meta" style="margin-top:14px" data-i18n="dl.soon">构建产物即将上线</div>
+      </div>
+
+      <div class="dl-card reveal" style="grid-column: 1 / -1">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg><span data-i18n="dl.server">服务端</span></h3>
+        <div class="meta" data-i18n="dl.server.meta">Docker Compose · 自部署</div>
+        <pre style="margin-top:18px;background:#0f172a;color:#e2e8f0;border-radius:12px;padding:18px 22px;font-size:13.5px;overflow-x:auto;line-height:1.9"><code># 起全套基础设施（PostgreSQL / Redis / Kafka / RabbitMQ / MinIO …）
+deploy/deploy.sh
+
+# 导入 Nacos 配置并启动微服务
+deploy/nacos/import-nacos-config-dev.sh
+docker compose -f deploy/docker/apps/docker-compose.apps.yml up -d</code></pre>
+      </div>
+    </div>
+    <p class="dl-note reveal" data-i18n="dl.note">桌面与移动安装包由应用发布中心分发；服务端源码与部署脚本见开源仓库。</p>
+  </div>
+</section>
+
+<footer class="footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div>
+        <div class="footer-brand"><img src="assets/logo.png" alt=""><span data-i18n="brand.name">Lucky</span></div>
+        <p data-i18n="footer.desc">简单、可靠、可自部署的开源即时通讯套件。</p>
+      </div>
+      <div>
+        <h4 data-i18n="footer.product">产品</h4>
+        <ul>
+          <li><a href="features.html" data-i18n="nav.features">功能</a></li>
+          <li><a href="download.html" data-i18n="nav.download">下载</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4 data-i18n="footer.dev">开发者</h4>
+        <ul>
+          <li><a href="index.html#products">lucky-cloud</a></li>
+          <li><a href="index.html#products">lucky-client</a></li>
+          <li><a href="index.html#products">lucky-mobile</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4 data-i18n="footer.about">关于</h4>
+        <ul>
+          <li><a href="download.html" data-i18n="footer.deploy">部署指南</a></li>
+          <li><a href="features.html" data-i18n="footer.arch">架构文档</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span data-i18n="footer.copy">© 2026 Lucky IM · 开源即时通讯套件</span>
+    </div>
+  </div>
+</footer>
+
+<script src="assets/site.js"></script>
+</body>
+</html>

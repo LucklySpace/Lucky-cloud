@@ -4,7 +4,6 @@ import com.xy.lucky.gateway.lb.GrayLoadBalancerConfig;
 import com.xy.lucky.gateway.lb.NacosWebsocketClusterChooseRule;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.cloud.client.discovery.EnableDiscoveryClient;
 import org.springframework.cloud.loadbalancer.annotation.LoadBalancerClient;
 import org.springframework.cloud.loadbalancer.annotation.LoadBalancerClients;
@@ -21,7 +20,7 @@ import org.springframework.cloud.loadbalancer.annotation.LoadBalancerClients;
         defaultConfiguration = {GrayLoadBalancerConfig.class},
         value = {@LoadBalancerClient(value = "im-connect", configuration = {NacosWebsocketClusterChooseRule.class})}
 )
-@SpringBootApplication(exclude = {DataSourceAutoConfiguration.class})
+@SpringBootApplication
 public class ImGatewayApplication {
 
     public static void main(String[] args) {

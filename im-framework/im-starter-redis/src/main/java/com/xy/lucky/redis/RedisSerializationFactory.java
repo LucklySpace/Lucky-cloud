@@ -4,16 +4,18 @@ import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import com.fasterxml.jackson.annotation.PropertyAccessor;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
-import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
-import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import com.fasterxml.jackson.module.paramnames.ParameterNamesModule;
-import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.DefaultTyping;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
+import tools.jackson.databind.jsontype.PolymorphicTypeValidator;
+import org.springframework.data.redis.serializer.GenericJacksonJsonRedisSerializer;
+import org.springframework.data.redis.serializer.RedisSerializationContext;
 import org.springframework.data.redis.serializer.RedisSerializer;
+import org.springframework.data.redis.serializer.StringRedisSerializer;
 
 /**
  * Redis 序列化工厂 — 全项目唯一的序列化配置入口
@@ -21,11 +23,10 @@ import org.springframework.data.redis.serializer.RedisSerializer;
  * <p>所有模块共享同一份 {@link ObjectMapper} 和 {@link RedisSerializer} 配置，
  * 确保跨服务 Redis 缓存兼容。核心决策：
  * <ul>
- *   <li>使用 {@code GenericJackson2JsonRedisSerializer}（而非 {@code Jackson2JsonRedisSerializer}），
+ *   <li>使用 Jackson 3 原生 {@code GenericJacksonJsonRedisSerializer}，
  *       因为前者内置 {@code @class} 类型元数据，反序列化时无需指定目标类型</li>
- *   <li>启用 {@code DefaultTyping.EVERYTHING}，确保 Record、final 类型等
- *       在序列化时保留完整类型信息，避免跨服务反序列化失败</li>
- *   <li>注册 JavaTime/Jdk8/ParameterNames 模块，支持 JSR-310 时间类型</li>
+ *   <li>启用受限的 {@code DefaultTyping.NON_FINAL_AND_RECORDS}，兼顾多态缓存与反序列化安全</li>
+ *   <li>Jackson 3 已原生集成 Java Time、JDK 8 与构造器参数支持，不再注册旧扩展模块</li>
  * </ul>
  *
  * <p>模块若需自定义 {@link org.springframework.data.redis.core.ReactiveRedisTemplate} 等 Bean，
@@ -55,7 +56,7 @@ public final class RedisSerializationFactory {
 
     private static final ObjectMapper REDIS_OBJECT_MAPPER = createRedisObjectMapper();
     private static final RedisSerializer<Object> VALUE_SERIALIZER =
-            new GenericJackson2JsonRedisSerializer(REDIS_OBJECT_MAPPER);
+            new GenericJacksonJsonRedisSerializer(REDIS_OBJECT_MAPPER);
 
     private RedisSerializationFactory() {
     }
@@ -72,32 +73,35 @@ public final class RedisSerializationFactory {
     /**
      * 返回全局共享的 Redis value 序列化器。
      *
-     * @return 配置好的 {@link GenericJackson2JsonRedisSerializer}
+     * @return 配置好的 {@link GenericJacksonJsonRedisSerializer}
      */
     public static RedisSerializer<Object> valueSerializer() {
         return VALUE_SERIALIZER;
     }
 
+    /** Reactive Redis 与阻塞式 RedisTemplate 共享完全相同的线格式。 */
+    public static RedisSerializationContext<String, Object> reactiveSerializationContext() {
+        StringRedisSerializer keySerializer = new StringRedisSerializer();
+        return RedisSerializationContext.<String, Object>newSerializationContext(keySerializer)
+                .value(VALUE_SERIALIZER)
+                .hashKey(keySerializer)
+                .hashValue(VALUE_SERIALIZER)
+                .build();
+    }
+
     private static ObjectMapper createRedisObjectMapper() {
-        ObjectMapper objectMapper = new ObjectMapper();
-
-        objectMapper.setSerializationInclusion(JsonInclude.Include.ALWAYS);
-        objectMapper.configure(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false);
-        objectMapper.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
-        objectMapper.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-
-        objectMapper.registerModule(new JavaTimeModule());
-        objectMapper.registerModule(new Jdk8Module());
-        objectMapper.registerModule(new ParameterNamesModule());
-
-        objectMapper.setVisibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.ANY);
-
-        objectMapper.activateDefaultTyping(
-                POLYMORPHIC_TYPE_VALIDATOR,
-                ObjectMapper.DefaultTyping.EVERYTHING,
-                JsonTypeInfo.As.PROPERTY
-        );
-
-        return objectMapper;
+        return JsonMapper.builder()
+                .changeDefaultPropertyInclusion(ignored ->
+                        JsonInclude.Value.construct(JsonInclude.Include.ALWAYS, JsonInclude.Include.ALWAYS))
+                .changeDefaultVisibility(visibility ->
+                        visibility.withVisibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.ANY))
+                .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+                .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
+                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .activateDefaultTyping(
+                        POLYMORPHIC_TYPE_VALIDATOR,
+                        DefaultTyping.NON_FINAL_AND_RECORDS,
+                        JsonTypeInfo.As.PROPERTY)
+                .build();
     }
 }

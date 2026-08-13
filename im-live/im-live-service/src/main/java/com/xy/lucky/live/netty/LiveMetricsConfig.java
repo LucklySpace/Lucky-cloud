@@ -11,6 +11,7 @@ import io.micrometer.core.instrument.binder.system.ProcessorMetrics;
 import io.micrometer.core.instrument.binder.system.UptimeMetrics;
 import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,8 +26,8 @@ import org.springframework.context.annotation.Configuration;
 public class LiveMetricsConfig {
 
     @Bean(destroyMethod = "close")
-    public PrometheusMeterRegistry liveMeterRegistry(CallSessionManager callSessionManager,
-                                                     CallRoomManager callRoomManager,
+    public PrometheusMeterRegistry liveMeterRegistry(ObjectProvider<CallSessionManager> callSessionManagers,
+                                                     ObjectProvider<CallRoomManager> callRoomManagers,
                                                      @Value("${spring.application.name:im-live}") String application) {
         PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
         registry.config().commonTags("application", application);
@@ -38,12 +39,20 @@ public class LiveMetricsConfig {
         new ProcessorMetrics().bindTo(registry);
         new UptimeMetrics().bindTo(registry);
 
-        Gauge.builder("im_live_call_sessions_active", callSessionManager,
-                        CallSessionManager::activeSessionCount)
+        Gauge.builder("im_live_call_sessions_active", callSessionManagers,
+                        provider -> activeSessionCount(provider.getIfAvailable()))
                 .description("当前活跃通话会话数（含振铃中）").register(registry);
-        Gauge.builder("im_live_call_rooms_active", callRoomManager,
-                        CallRoomManager::activeRoomCount)
+        Gauge.builder("im_live_call_rooms_active", callRoomManagers,
+                        provider -> activeRoomCount(provider.getIfAvailable()))
                 .description("当前活跃通话房间数").register(registry);
         return registry;
+    }
+
+    private static double activeSessionCount(CallSessionManager manager) {
+        return manager == null ? 0 : manager.activeSessionCount();
+    }
+
+    private static double activeRoomCount(CallRoomManager manager) {
+        return manager == null ? 0 : manager.activeRoomCount();
     }
 }

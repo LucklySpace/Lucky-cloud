@@ -45,6 +45,7 @@ public class AdminPermissionInterceptor implements HandlerInterceptor {
             required = AnnotatedElementUtils.findMergedAnnotation(method.getBeanType(), RequirePermission.class);
         }
         AdminSecurityContext.AdminPrincipal principal = resolvePrincipal(request);
+        permissionService.requireAuthenticated(principal.userId(), principal.tokenVersion());
         AdminSecurityContext.set(principal);
         request.setAttribute(START_NANOS, System.nanoTime());
         if (required != null) {

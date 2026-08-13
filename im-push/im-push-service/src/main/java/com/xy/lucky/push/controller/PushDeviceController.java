@@ -31,7 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Slf4j
 @Validated
 @RestController
-@RequestMapping({"/api/push/devices", "/api/{version}/push/devices"})
+@RequestMapping("/api/{version}/push/devices")
 @Tag(name = "push-device", description = "推送设备")
 @RequiredArgsConstructor
 public class PushDeviceController {

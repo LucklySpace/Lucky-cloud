@@ -1,5 +1,7 @@
 package com.xy.lucky.ai.advisor;
 
+import org.springframework.ai.chat.client.ChatClientRequest;
+import org.springframework.ai.chat.client.ChatClientResponse;
 import org.springframework.ai.chat.client.advisor.api.*;
 import org.springframework.core.Ordered;
 import org.springframework.retry.backoff.FixedBackOffPolicy;
@@ -13,7 +15,7 @@ import reactor.core.publisher.Flux;
  * 当调用失败时可按照配置的策略进行重试。
  * 支持最大重试次数和固定间隔重试策略。
  */
-public class RetryAdvisor implements CallAroundAdvisor, StreamAroundAdvisor, Ordered {
+public class RetryAdvisor implements CallAdvisor, StreamAdvisor, Ordered {
 
     /**
      * RetryTemplate 实例，负责执行重试逻辑
@@ -49,9 +51,9 @@ public class RetryAdvisor implements CallAroundAdvisor, StreamAroundAdvisor, Ord
      * @return AI 调用返回的响应对象，若调用失败则根据重试策略重试
      */
     @Override
-    public AdvisedResponse aroundCall(AdvisedRequest advisedRequest, CallAroundAdvisorChain chain) {
+    public ChatClientResponse adviseCall(ChatClientRequest request, CallAdvisorChain chain) {
         // 使用 retryTemplate 执行调用：Lambda 中实际执行调用链
-        return retryTemplate.execute(context -> chain.nextAroundCall(advisedRequest));
+        return retryTemplate.execute(context -> chain.nextCall(request));
     }
 
     /**
@@ -62,8 +64,8 @@ public class RetryAdvisor implements CallAroundAdvisor, StreamAroundAdvisor, Ord
      * @return AI 流式调用返回的响应 Flux，不进行重试
      */
     @Override
-    public Flux<AdvisedResponse> aroundStream(AdvisedRequest advisedRequest, StreamAroundAdvisorChain chain) {
-        return chain.nextAroundStream(advisedRequest);
+    public Flux<ChatClientResponse> adviseStream(ChatClientRequest request, StreamAdvisorChain chain) {
+        return chain.nextStream(request);
     }
 
     /**

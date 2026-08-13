@@ -33,7 +33,7 @@ import java.util.concurrent.Executor;
 @Slf4j
 @Validated
 @RestController
-@RequestMapping({"/api/group", "/api/{version}/group"})
+@RequestMapping("/api/{version}/group")
 @Tag(name = "group", description = "群聊")
 @RequiredArgsConstructor
 public class GroupController {

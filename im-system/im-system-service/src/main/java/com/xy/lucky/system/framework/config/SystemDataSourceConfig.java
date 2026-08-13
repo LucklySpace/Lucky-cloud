@@ -9,13 +9,12 @@ import com.zaxxer.hikari.HikariDataSource;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mybatis.spring.annotation.MapperScan;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
 import javax.sql.DataSource;
@@ -25,9 +24,10 @@ import javax.sql.DataSource;
         basePackages = {
                 "com.xy.lucky.system.function.rbac.mapper",
                 "com.xy.lucky.system.function.audit.mapper",
-                "com.xy.lucky.system.function.config.mapper"
+                "com.xy.lucky.system.function.config.mapper",
+                "com.xy.lucky.system.function.organization.mapper",
+                "com.xy.lucky.system.function.dictionary.mapper"
         },
-        sqlSessionFactoryRef = "systemSqlSessionFactory",
         sqlSessionTemplateRef = "systemSqlSessionTemplate"
 )
 public class SystemDataSourceConfig {
@@ -60,7 +60,6 @@ public class SystemDataSourceConfig {
         factoryBean.setPlugins(mybatisPlusInterceptor);
         factoryBean.setGlobalConfig(globalConfig(metaObjectHandler));
         factoryBean.setConfiguration(mybatisConfiguration());
-        factoryBean.setMapperLocations(new PathMatchingResourcePatternResolver().getResources("classpath*:mapper/system/**/*.xml"));
         return factoryBean.getObject();
     }
 

@@ -1,29 +1,32 @@
 package com.xy.lucky.oss.review;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import jakarta.annotation.PostConstruct;
+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
+import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.http.MediaType;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestClient;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class NsfwImageContentReviewService implements ImageContentReviewService {
 
     private final NsfwReviewProperties properties;
     private final NsfwReviewDecisionPolicy decisionPolicy;
-    private RestClient restClient;
+    private final RestClient restClient;
 
-    @PostConstruct
-    void init() {
-        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-        factory.setConnectTimeout(properties.getConnectTimeout());
-        factory.setReadTimeout(properties.getReadTimeout());
-        this.restClient = RestClient.builder().requestFactory(factory).build();
+    public NsfwImageContentReviewService(NsfwReviewProperties properties,
+                                         NsfwReviewDecisionPolicy decisionPolicy,
+                                         RestClient.Builder restClientBuilder) {
+        this.properties = properties;
+        this.decisionPolicy = decisionPolicy;
+        HttpClientSettings settings = HttpClientSettings.defaults()
+                .withConnectTimeout(properties.getConnectTimeout())
+                .withReadTimeout(properties.getReadTimeout());
+        this.restClient = restClientBuilder.clone()
+                .requestFactory(ClientHttpRequestFactoryBuilder.jdk().build(settings))
+                .build();
     }
 
     @Override

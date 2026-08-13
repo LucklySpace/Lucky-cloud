@@ -1,8 +1,8 @@
 package com.xy.lucky.system.function.config.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.system.function.config.domain.SysConfigPo;
 import com.xy.lucky.system.function.config.dto.SystemConfigVo;
 import com.xy.lucky.system.function.config.mapper.SysConfigMapper;
@@ -150,7 +150,7 @@ public class SystemConfigCacheService {
         }
     }
 
-    private void writeHash(String key, List<SysConfigPo> configs) throws JsonProcessingException {
+    private void writeHash(String key, List<SysConfigPo> configs) throws JacksonException {
         Map<String, CachedConfig> cached = toCachedMap(configs);
         if (cached.isEmpty()) {
             stringRedisTemplate.delete(key);

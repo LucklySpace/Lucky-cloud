@@ -14,7 +14,7 @@ import java.util.List;
  *
  * <p>正确性要点（改动前必读）：
  * <ul>
- *   <li>必须用 {@link StringRedisTemplate}：脚本数值入参走 value 序列化器，{@code GenericJackson2Json} 会把
+ *   <li>必须用 {@link StringRedisTemplate}：脚本数值入参走 value 序列化器，通用 Jackson JSON 会把
  *       {@code "500"} 加引号 → Lua {@code tonumber(ARGV[1])} 返回 nil、脚本早退空返回 → 永远拉不到也删不掉。</li>
  *   <li>拉取<b>非破坏性</b>：Redis 是 DB 不可用时的最后兜底；若 pull 先删、随后写 Outbox 前崩溃则永久丢失。
  *       记录只在客户端 ACK 后按 {@code messageId} 删除，ACK 前允许重复补投由 messageId 幂等吸收（at-least-once）。</li>

@@ -1,8 +1,8 @@
 # 🍀 Lucky-Cloud - 高性能即时通讯服务端
 
 [![Java](https://img.shields.io/badge/Java-21-orange.svg)](https://www.oracle.com/java/)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.9-green.svg)](https://spring.io/projects/spring-boot)
-[![Spring Cloud Alibaba](https://img.shields.io/badge/Spring%20Cloud%20Alibaba-2025.0.0.0-blue.svg)](https://github.com/alibaba/spring-cloud-alibaba)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.0.7-green.svg)](https://spring.io/projects/spring-boot)
+[![Spring Cloud Alibaba](https://img.shields.io/badge/Spring%20Cloud%20Alibaba-2025.1.0.0-blue.svg)](https://github.com/alibaba/spring-cloud-alibaba)
 [![Dubbo](https://img.shields.io/badge/Apache%20Dubbo-3.3.6-blueviolet.svg)](https://dubbo.apache.org/)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -10,7 +10,7 @@
 
 ## 📖 项目简介
 
-Lucky-Cloud 是一个基于 **Spring Cloud Alibaba + Spring Boot 3** 构建的高性能、高可用即时通讯服务端。
+Lucky-Cloud 是一个基于 **Spring Cloud Alibaba + Spring Boot 4** 构建的高性能、高可用即时通讯服务端。
 微服务架构设计，支持大规模长连接并发，提供完整的 IM 解决方案：可靠消息投递、音视频通话、定位与实时位置共享、
 文件传输、多渠道短信、灰度发布与管理后台。配套 [Tauri 桌面端](../lucky-client) 与 [Flutter 移动端](../lucky-mobile)，三端同源。
 
@@ -19,7 +19,7 @@ Lucky-Cloud 是一个基于 **Spring Cloud Alibaba + Spring Boot 3** 构建的�
 ### 🚀 技术架构
 
 - **Java 21**: 利用最新的Java特性，提供卓越的性能和安全性
-- **Spring Boot 3.5.9**: 原生支持JDK 21，优化容器化部署
+- **Spring Boot 4.0.7**: 基于 Spring Framework 7 与 Jackson 3，使用 JDK 21
 - **Spring Cloud Alibaba 2025**: 完整的微服务治理解决方案
 - **Mybatis Plus**: 基于Mybatis的ORM框架
 - **Apache Dubbo**: 微服务模块远程rpc调用
@@ -180,8 +180,8 @@ Lucky-Cloud 是一个基于 **Spring Cloud Alibaba + Spring Boot 3** 构建的�
 ### 后端技术
 
 - **Java 21**: 运行时环境
-- **Spring Boot 3.5.9**: 应用框架
-- **Spring Cloud Alibaba 2025.0.0.0**: 微服务框架
+- **Spring Boot 4.0.7**: 应用框架
+- **Spring Cloud Alibaba 2025.1.0.0**: 微服务框架
 - **Spring WebFlux**: 响应式Web框架
 - **MyBatis Plus**: 数据持久层框架
 - **Netty**: 服务端长连接网络框架

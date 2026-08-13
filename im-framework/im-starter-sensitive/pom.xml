@@ -3,17 +3,16 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>com.xy.lucky</groupId>
-    <artifactId>im-starter-sensitive</artifactId>
-    <name>im-starter-sensitive</name>
-    <description>敏感词过滤 Starter（DFA 引擎 + 词源 SPI + 自动装配，存储无关，通用可复用）</description>
-
     <parent>
         <groupId>com.xy.lucky</groupId>
         <artifactId>im-framework</artifactId>
         <version>${revision}</version>
         <relativePath>../pom.xml</relativePath>
     </parent>
+
+    <artifactId>im-starter-sensitive</artifactId>
+    <name>Lucky Sensitive Word Starter</name>
+    <description>敏感词 DFA 引擎、词源 SPI、热刷新与存储无关自动配置</description>
 
     <dependencies>
         <dependency>

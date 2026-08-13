@@ -1,7 +1,7 @@
 package com.xy.lucky.connect.loadtest;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.connect.domain.proto.IMessageProto;
 import com.xy.lucky.core.utils.JwtUtil;
 import io.netty.bootstrap.Bootstrap;

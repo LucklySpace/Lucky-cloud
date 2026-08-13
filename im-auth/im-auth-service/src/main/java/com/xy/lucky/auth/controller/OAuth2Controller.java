@@ -35,7 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Slf4j
 @RestController
 @RequiredArgsConstructor
-@RequestMapping({"/api/oauth2", "/api/{version}/oauth2"})
+@RequestMapping("/api/{version}/oauth2")
 @Tag(name = "OAuth2", description = "OAuth2.1 认证中心")
 public class OAuth2Controller {
 

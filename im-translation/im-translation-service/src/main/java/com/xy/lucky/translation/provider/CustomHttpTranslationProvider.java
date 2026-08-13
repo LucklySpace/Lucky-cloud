@@ -1,37 +1,39 @@
 package com.xy.lucky.translation.provider;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.rpc.api.translation.dto.TranslationProviderInfo;
 import com.xy.lucky.rpc.api.translation.enums.TranslationProviderType;
 import com.xy.lucky.translation.config.TranslationProperties;
-import okhttp3.MediaType;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.RequestBody;
-import okhttp3.Response;
+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
+import org.springframework.boot.http.client.HttpClientSettings;
+import org.springframework.http.MediaType;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
-import java.io.IOException;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 public class CustomHttpTranslationProvider implements TranslationProvider {
-
-    private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
 
     private final String code;
     private final TranslationProperties.Provider properties;
     private final ObjectMapper objectMapper;
-    private final OkHttpClient httpClient;
+    private final RestClient restClient;
 
-    public CustomHttpTranslationProvider(String code, TranslationProperties.Provider properties, ObjectMapper objectMapper) {
+    public CustomHttpTranslationProvider(
+            String code,
+            TranslationProperties.Provider properties,
+            ObjectMapper objectMapper,
+            RestClient.Builder restClientBuilder) {
         this.code = code;
         this.properties = properties;
         this.objectMapper = objectMapper;
-        this.httpClient = new OkHttpClient.Builder()
-                .connectTimeout(properties.getConnectTimeout().toMillis(), TimeUnit.MILLISECONDS)
-                .readTimeout(properties.getReadTimeout().toMillis(), TimeUnit.MILLISECONDS)
+        HttpClientSettings settings = HttpClientSettings.defaults()
+                .withConnectTimeout(properties.getConnectTimeout())
+                .withReadTimeout(properties.getReadTimeout());
+        this.restClient = restClientBuilder.clone()
+                .requestFactory(ClientHttpRequestFactoryBuilder.jdk().build(settings))
                 .build();
     }
 
@@ -63,26 +65,26 @@ public class CustomHttpTranslationProvider implements TranslationProvider {
                     "style", request.style(),
                     "providerCode", code
             );
-            Request.Builder builder = new Request.Builder()
-                    .url(properties.getEndpoint())
-                    .post(RequestBody.create(objectMapper.writeValueAsString(payload), JSON))
-                    .addHeader("Content-Type", "application/json");
-            if (StringUtils.hasText(properties.getApiKey())) {
-                builder.addHeader("Authorization", "Bearer " + properties.getApiKey());
-            }
-            properties.getHeaders().forEach(builder::addHeader);
-            try (Response response = httpClient.newCall(builder.build()).execute()) {
-                String body = response.body() == null ? "" : response.body().string();
-                if (!response.isSuccessful()) {
-                    throw new IllegalStateException("custom translation adapter failed: " + response.code());
+            String body = restClient.post()
+                    .uri(properties.getEndpoint())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .headers(headers -> {
+                        if (StringUtils.hasText(properties.getApiKey())) {
+                            headers.setBearerAuth(properties.getApiKey());
+                        }
+                        properties.getHeaders().forEach(headers::add);
+                    })
+                    .body(payload)
+                    .retrieve()
+                    .body(String.class);
+            String translated = readPath(objectMapper.readTree(body == null ? "" : body), properties.getResponsePath());
+            if (!StringUtils.hasText(translated)) {
+                throw new IllegalStateException("custom translation adapter response missing " + properties.getResponsePath());
                 }
-                String translated = readPath(objectMapper.readTree(body), properties.getResponsePath());
-                if (!StringUtils.hasText(translated)) {
-                    throw new IllegalStateException("custom translation adapter response missing " + properties.getResponsePath());
-                }
-                return new TranslationProviderResult(translated.trim(), properties.getModelName(), code);
-            }
-        } catch (IOException ex) {
+            return new TranslationProviderResult(translated.trim(), properties.getModelName(), code);
+        } catch (RestClientResponseException ex) {
+            throw new IllegalStateException("custom translation adapter failed: " + ex.getStatusCode(), ex);
+        } catch (Exception ex) {
             throw new IllegalStateException("custom translation adapter request failed: " + code, ex);
         }
     }

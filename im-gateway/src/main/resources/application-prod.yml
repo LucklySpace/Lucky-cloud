@@ -4,15 +4,6 @@ spring:
   threads:
     virtual:
       enabled: false  # 响应式(Reactor Netty)网关走事件循环，不需要虚拟线程；关闭避免多余线程与潜在 pinning 开销
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-      database: ${REDIS_DATABASE:0}      # 数据库索引（默认为0）
-      # 命令超时：原为 1800000ms(30分钟)过长——热路径(限流/黑名单)一旦 Redis 变慢会把请求长期挂起、占用资源。
-      # 收敛到 3s 快速失败；BlackListFilter 对 Redis 异常已 fail-open 放行，可用性优先。
-      timeout: ${REDIS_TIMEOUT:3000}
-
   cloud:
     # gateway 配置
     gateway:
@@ -47,6 +38,10 @@ lucky:
           - '/actuator/**'
         auth:
           enabled: true
+          # 系统后台使用独立管理员令牌，由 im-system 完成签名、状态、版本和 RBAC 校验。
+          delegated-paths:
+            - '/system/api/**'
+            - '/system/auth/**'
           check-blacklist-enabled: true
           replay-protection-enabled: true
         ip-guard:

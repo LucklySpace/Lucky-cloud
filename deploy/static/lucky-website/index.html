@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lucky Cloud 即时通讯平台</title>
+    <meta
+      name="description"
+      content="Lucky Cloud 是面向私有化部署的即时通讯平台，覆盖云端服务、移动端应用与桌面客户端。"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="./index.html" aria-label="Lucky Cloud 首页">
+        <span class="brand-mark">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z" />
+          </svg>
+        </span>
+        <span>Lucky Cloud</span>
+      </a>
+      <nav class="nav-links" aria-label="主导航">
+        <a href="./cloud.html">Lucky Cloud</a>
+        <a href="./mobile.html">Lucky Mobile</a>
+        <a href="./client.html">Lucky Client</a>
+        <a href="#features">能力</a>
+        <a href="./download.html">下载</a>
+      </nav>
+      <a class="header-action" href="./download.html">立即下载</a>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <h1>Lucky Cloud 即时通讯平台</h1>
+          <p>
+            面向私有云、移动端和桌面端的一体化 IM 方案，覆盖聊天、群组、音视频、文件传输、离线推送与后台治理。
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="./download.html">下载体验</a>
+            <a class="btn btn-secondary" href="#products">查看产品</a>
+          </div>
+          <div class="hero-points" aria-label="核心优势">
+            <span>私有化部署</span>
+            <span>多端同步</span>
+            <span>安全可控</span>
+          </div>
+        </div>
+        <div class="hero-media" aria-label="Lucky Cloud 产品界面预览">
+          <img src="./assets/lucky-cloud-hero.png" alt="Lucky Cloud 桌面端与移动端聊天界面预览" />
+        </div>
+      </section>
+
+      <section id="products" class="section">
+        <div class="section-heading">
+          <h2>选择适合你的产品</h2>
+          <p>同一套通讯能力，覆盖云端服务、移动应用和桌面客户端。</p>
+        </div>
+        <div class="product-grid">
+          <article class="product-card active">
+            <div class="product-icon cloud-icon"></div>
+            <h3>Lucky Cloud</h3>
+            <p>私有化部署的一体化服务端，提供消息、群组、推送、文件、音视频与后台能力。</p>
+            <a href="./cloud.html">了解 Lucky Cloud</a>
+          </article>
+          <article class="product-card">
+            <div class="product-icon mobile-icon"></div>
+            <h3>Lucky Mobile</h3>
+            <p>面向 iOS 与 Android 的移动端应用，支持聊天、语音、视频、文件和离线推送。</p>
+            <a href="./mobile.html">查看移动端</a>
+          </article>
+          <article class="product-card">
+            <div class="product-icon client-icon"></div>
+            <h3>Lucky Client</h3>
+            <p>桌面端客户端，适合高频办公沟通、文件协作、多窗口会话与系统通知。</p>
+            <a href="./client.html">查看桌面端</a>
+          </article>
+        </div>
+      </section>
+
+      <section id="features" class="section feature-band">
+        <div class="section-heading">
+          <h2>即时通讯核心能力</h2>
+          <p>围绕真实 IM 场景设计，能力聚焦，链路清晰。</p>
+        </div>
+        <div class="feature-grid">
+          <div class="feature-item">
+            <span class="line-icon chat"></span>
+            <h3>即时聊天</h3>
+            <p>私聊、群聊、已读、撤回、离线消息与消息审计。</p>
+          </div>
+          <div class="feature-item">
+            <span class="line-icon group"></span>
+            <h3>群组协作</h3>
+            <p>成员、管理员、公告、申请、禁言、策略与群日志。</p>
+          </div>
+          <div class="feature-item">
+            <span class="line-icon video"></span>
+            <h3>音视频通话</h3>
+            <p>适配 LiveKit，支持语音、视频、屏幕共享与网络质量调节。</p>
+          </div>
+          <div class="feature-item">
+            <span class="line-icon file"></span>
+            <h3>文件传输</h3>
+            <p>图片、语音、视频、文件与 OSS 存储治理。</p>
+          </div>
+          <div class="feature-item">
+            <span class="line-icon push"></span>
+            <h3>离线推送</h3>
+            <p>支持 APNs、FCM、华为、小米等推送通道。</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section platform-section">
+        <div class="section-heading">
+          <h2>多平台覆盖</h2>
+          <p>一次构建，覆盖移动端、桌面端、Web 与私有化服务端。</p>
+        </div>
+        <div class="platform-list">
+          <span>iOS</span>
+          <span>Android</span>
+          <span>Windows</span>
+          <span>macOS</span>
+          <span>Linux</span>
+          <span>Web</span>
+        </div>
+      </section>
+
+      <section class="section architecture">
+        <div>
+          <h2>轻量架构，安全可控</h2>
+          <p>
+            Lucky Cloud 可以按模块部署，也可以逐步扩展到集群架构。Nacos、Redis、PostgreSQL、Kafka、MinIO、LiveKit 等中间件按环境隔离配置，方便开发、测试与上线。
+          </p>
+          <ul class="check-list">
+            <li>配置集中管理，服务注册发现清晰</li>
+            <li>消息链路可观测，日志与追踪便于排查</li>
+            <li>网关统一入口，后台能力逐步闭环</li>
+          </ul>
+        </div>
+        <div class="architecture-map" aria-label="Lucky Cloud 架构示意">
+          <div class="map-cloud">Lucky Cloud</div>
+          <div class="map-row">
+            <span>Gateway</span>
+            <span>Auth</span>
+            <span>Business</span>
+            <span>Message</span>
+            <span>Connect</span>
+          </div>
+          <div class="map-row muted">
+            <span>PostgreSQL</span>
+            <span>Redis</span>
+            <span>Kafka</span>
+            <span>MinIO</span>
+            <span>LiveKit</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="download-cta">
+        <div>
+          <h2>立即体验 Lucky Cloud</h2>
+          <p>从服务端到移动端、桌面端，快速搭建属于你的 IM 平台。</p>
+        </div>
+        <a class="btn btn-primary" href="./download.html">进入下载中心</a>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div>
+        <a class="brand" href="./index.html">
+          <span class="brand-mark">
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+              <path d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z" />
+            </svg>
+          </span>
+          <span>Lucky Cloud</span>
+        </a>
+        <p>安全、稳定、可私有化部署的即时通讯平台。</p>
+      </div>
+      <div class="footer-links">
+        <a href="./cloud.html">云端</a>
+        <a href="./mobile.html">移动端</a>
+        <a href="./client.html">桌面端</a>
+        <a href="./download.html">下载</a>
+      </div>
+    </footer>
+  </body>
+</html>

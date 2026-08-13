@@ -15,7 +15,7 @@ import java.util.List;
 
 @Slf4j
 @RestController
-@RequestMapping({"/api/push/providers", "/api/{version}/push/providers"})
+@RequestMapping("/api/{version}/push/providers")
 @Tag(name = "push-provider", description = "推送通道")
 @RequiredArgsConstructor
 public class PushProviderController {

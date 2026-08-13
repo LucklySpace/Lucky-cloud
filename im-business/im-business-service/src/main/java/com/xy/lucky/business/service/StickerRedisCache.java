@@ -1,7 +1,7 @@
 package com.xy.lucky.business.service;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.business.api.vo.sticker.StickerPackVo;
 import com.xy.lucky.business.api.vo.sticker.StickerVo;
 import lombok.RequiredArgsConstructor;

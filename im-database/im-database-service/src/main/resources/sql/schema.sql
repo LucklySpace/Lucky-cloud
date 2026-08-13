@@ -2760,7 +2760,7 @@ COMMENT ON COLUMN "public"."im_oss_file_image"."review_time" IS '业务含义：
 
 -- ----------------------------
 -- Table structure for im_call_record（通话记录 CDR，每通一条）
--- 权威定义见 deploy/sql/18-business-call.sql；此处随分片引导脚本同步。
+-- 权威定义见 deploy/sql/18-core-call.sql；此处随分片引导脚本同步。
 -- ----------------------------
 DROP TABLE IF EXISTS "public"."im_call_record";
 CREATE TABLE "public"."im_call_record" (
@@ -2993,3 +2993,73 @@ COMMENT ON CONSTRAINT "fk_im_user_data_user" ON "public"."im_user_data" IS '业�
 -- ----------------------------
 ALTER TABLE "public"."im_user_device" ADD CONSTRAINT "fk_im_user_device_user" FOREIGN KEY ("user_id") REFERENCES "public"."im_user" ("user_id") ON DELETE NO ACTION ON UPDATE NO ACTION;
 COMMENT ON CONSTRAINT "fk_im_user_device_user" ON "public"."im_user_device" IS '业务含义：设备归属用户外键；取值范围：user_id 必须存在；单位：无；必填：是；默认值：无';
+
+-- ----------------------------
+-- Table structure for im_sms_send_log（短信发送记录；权威 DDL 见 deploy/sql/22-core-sms-log.sql）
+-- 审计表刻意不设外键(fail-open,落库不因 user 缺失受阻);随分片引导脚本同步。
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."im_sms_send_log";
+CREATE TABLE "public"."im_sms_send_log" (
+    "id"           bigserial    NOT NULL,
+    "task_id"      varchar(64)  COLLATE "pg_catalog"."default" NOT NULL,
+    "phone_hash"   varchar(64)  COLLATE "pg_catalog"."default" NOT NULL,
+    "phone_masked" varchar(20)  COLLATE "pg_catalog"."default" NOT NULL,
+    "country_code" varchar(8)   COLLATE "pg_catalog"."default",
+    "scene"        varchar(32)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'LOGIN',
+    "lane"         varchar(16)  COLLATE "pg_catalog"."default",
+    "channel"      varchar(32)  COLLATE "pg_catalog"."default",
+    "status"       varchar(16)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'ACCEPTED',
+    "attempts"     int4         NOT NULL DEFAULT 0,
+    "error_code"   varchar(64)  COLLATE "pg_catalog"."default",
+    "error_msg"    varchar(256) COLLATE "pg_catalog"."default",
+    "client_ip"    varchar(64)  COLLATE "pg_catalog"."default",
+    "device_id"    varchar(128) COLLATE "pg_catalog"."default",
+    "accepted_at"  timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "sent_at"      timestamp(3),
+    "shard_key"    int8         NOT NULL DEFAULT 0,
+    "creator"      varchar(64)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "create_time"  timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "updater"      varchar(64)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "update_time"  timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "deleted"      bool         NOT NULL DEFAULT false,
+    CONSTRAINT "pk_im_sms_send_log" PRIMARY KEY ("id")
+);
+CREATE UNIQUE INDEX "uk_im_sms_send_log_task" ON "public"."im_sms_send_log" ("task_id");
+CREATE INDEX "idx_im_sms_send_log_phone" ON "public"."im_sms_send_log" ("phone_hash", "create_time" DESC);
+CREATE INDEX "idx_im_sms_send_log_status" ON "public"."im_sms_send_log" ("status", "create_time" DESC);
+CREATE INDEX "idx_im_sms_send_log_channel" ON "public"."im_sms_send_log" ("channel", "create_time" DESC);
+CREATE INDEX "idx_im_sms_send_log_time" ON "public"."im_sms_send_log" ("create_time" DESC);
+
+-- ----------------------------
+-- Table structure for im_login_audit（登录审计；权威 DDL 见 deploy/sql/23-core-login-audit.sql）
+-- 审计表无外键(fail-open)；随分片引导脚本同步。
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."im_login_audit";
+CREATE TABLE "public"."im_login_audit" (
+    "id"             bigserial    NOT NULL,
+    "user_id"        int8,
+    "principal_hash" varchar(64)  COLLATE "pg_catalog"."default",
+    "auth_type"      varchar(16)  COLLATE "pg_catalog"."default",
+    "result"         varchar(16)  COLLATE "pg_catalog"."default" NOT NULL,
+    "fail_code"      varchar(32)  COLLATE "pg_catalog"."default",
+    "client_ip"      varchar(64)  COLLATE "pg_catalog"."default",
+    "region_id"      int4,
+    "device_key"     varchar(128) COLLATE "pg_catalog"."default",
+    "device_name"    varchar(128) COLLATE "pg_catalog"."default",
+    "device_type"    varchar(16)  COLLATE "pg_catalog"."default",
+    "risk_level"     varchar(16)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'LOW',
+    "anomalies"      varchar(256) COLLATE "pg_catalog"."default",
+    "login_time"     timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "shard_key"      int8         NOT NULL DEFAULT 0,
+    "creator"        varchar(64)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "create_time"    timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "updater"        varchar(64)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "update_time"    timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "deleted"        bool         NOT NULL DEFAULT false,
+    CONSTRAINT "pk_im_login_audit" PRIMARY KEY ("id")
+);
+CREATE INDEX "idx_im_login_audit_user" ON "public"."im_login_audit" ("user_id", "create_time" DESC);
+CREATE INDEX "idx_im_login_audit_ip" ON "public"."im_login_audit" ("client_ip", "create_time" DESC);
+CREATE INDEX "idx_im_login_audit_risk" ON "public"."im_login_audit" ("risk_level", "create_time" DESC);
+CREATE INDEX "idx_im_login_audit_result" ON "public"."im_login_audit" ("result", "create_time" DESC);
+CREATE INDEX "idx_im_login_audit_time" ON "public"."im_login_audit" ("create_time" DESC);

@@ -10,11 +10,10 @@
     </parent>
 
     <artifactId>im-starter-mq</artifactId>
-    <name>im-starter-mq</name>
-    <description>im-starter-mq</description>
+    <name>Lucky Messaging Starters</name>
+    <description>Kafka 与 RabbitMQ 技术 Starter 聚合模块</description>
     <packaging>pom</packaging>
     <modules>
-<!--        <module>im-mq-api</module>-->
         <module>im-starter-mq-kafka</module>
         <module>im-starter-mq-rabbit</module>
     </modules>

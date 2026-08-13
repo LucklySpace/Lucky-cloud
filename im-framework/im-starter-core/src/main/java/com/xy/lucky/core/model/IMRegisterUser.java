@@ -92,7 +92,7 @@ public class IMRegisterUser implements Serializable {
             /*
              * loginTime 必须是 String，不能是 Long。这张注册表被两套 Jackson 读写：
              *   · 写 + im-connect 内部读：JacksonUtil（DefaultTyping.EVERYTHING）
-             *   · im-message 读：Spring GenericJackson2JsonRedisSerializer
+             *   · im-message 读：Spring GenericJacksonJsonRedisSerializer（Jackson 3）
              * EVERYTHING 会把非 "natural type"（String/Boolean/Integer/Double 之外）包成
              * ["java.lang.Long", 123]；而 Spring 那套按具体字段类型读、不认这个包装 → 整表解析失败，
              * 连带消息路由一起挂。反过来若强行让写入不包装，EVERYTHING 自己又读不回来——

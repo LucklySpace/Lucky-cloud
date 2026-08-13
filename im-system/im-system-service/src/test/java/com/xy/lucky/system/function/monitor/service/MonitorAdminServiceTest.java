@@ -6,7 +6,7 @@ import com.alibaba.nacos.api.naming.NamingService;
 import com.alibaba.nacos.api.naming.pojo.Instance;
 import com.alibaba.nacos.api.naming.pojo.ListView;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.system.function.monitor.dto.ServiceInstanceEnabledRequest;
 import com.xy.lucky.system.function.monitor.dto.ServiceInstancePageQuery;
 import com.xy.lucky.system.function.monitor.dto.ServiceInstanceVo;

@@ -1,6 +1,6 @@
 package com.xy.lucky.message.api.json;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 兼容 HTTP 请求体：既支持 {@code { "message": {...} }} 包装格式，也支持直接传协议对象。

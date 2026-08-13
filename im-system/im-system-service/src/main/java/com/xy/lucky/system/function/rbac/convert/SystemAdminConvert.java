@@ -16,7 +16,6 @@ import java.util.List;
 @Mapper(componentModel = MappingConstants.ComponentModel.SPRING, unmappedTargetPolicy = ReportingPolicy.IGNORE)
 public interface SystemAdminConvert {
 
-    @Mapping(target = "email", expression = "java(SystemAdminMasking.email(source.getEmail()))")
     @Mapping(target = "lastLoginIp", expression = "java(SystemAdminMasking.ip(source.getLastLoginIp()))")
     SystemAdminVo.User toVo(SysUserPo source);
 

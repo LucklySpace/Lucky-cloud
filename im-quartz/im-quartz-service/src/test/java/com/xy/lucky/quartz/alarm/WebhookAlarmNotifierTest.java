@@ -1,6 +1,6 @@
 package com.xy.lucky.quartz.alarm;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.quartz.domain.TaskInfoEntity;
 import com.xy.lucky.rpc.api.quartz.enums.TriggerType;
 import org.junit.jupiter.api.Test;

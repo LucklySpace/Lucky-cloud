@@ -7,8 +7,8 @@
 --
 --   ⚠ 本文件跨两个库，请用**能同时连 im-core 与 im-system 的账号**（部署超管）一次执行：
 --        psql -h <host> -U <superuser> -f 20260809_message_switches_to_im_config.sql
---   文件内用 \c 在两库间切换；\c 会重连，故无法跨库 SELECT。已折进基表 deploy/sql/19-business-config.sql
---   （im_config 种子）与 92-seed / schema-system.sql（sys_config 已移除对应行），本文件供**已初始化**的库增量执行。
+--   文件内用 \c 在两库间切换；\c 会重连，故无法跨库 SELECT。已折进基表 deploy/sql/19-core-config.sql
+--   （im_config 种子）与 92-seed-system-admin-menus.sql（sys_config 已移除对应行），本文件供**已初始化**的库增量执行。
 --
 --   幂等：im_config 侧 INSERT ... WHERE NOT EXISTS；sys_config 侧 UPDATE ... WHERE deleted = 0。可重复执行。
 --   ⚠ 值保留：本迁移把 im_config 侧种子为**默认值**（cross-DB 无法读取 sys_config 现值）。若运维曾在后台
@@ -18,9 +18,29 @@
 -- ------------------------------------------------------------
 -- Part 1 / 业务库 im-core：把 8 个消息类开关灌入 im_config（默认值，幂等）
 -- ------------------------------------------------------------
-\c "im-core"
 
 BEGIN;
+
+-- 存量库可能只有旧版 im_config；必须先补齐表结构，再写入带 scope 的配置。
+-- 异常旧值按最小暴露原则收敛为 SERVER，避免配置被错误下发到客户端。
+ALTER TABLE "public"."im_config"
+    ADD COLUMN IF NOT EXISTS "scope" varchar(16) NOT NULL DEFAULT 'SERVER';
+ALTER TABLE "public"."im_config"
+    ALTER COLUMN "scope" SET DEFAULT 'SERVER';
+
+UPDATE "public"."im_config"
+SET "scope" = 'SERVER'
+WHERE "scope" IS NULL
+   OR "scope" NOT IN ('SERVER', 'CLIENT', 'BOTH');
+
+ALTER TABLE "public"."im_config"
+    ALTER COLUMN "scope" SET NOT NULL;
+
+ALTER TABLE "public"."im_config"
+    DROP CONSTRAINT IF EXISTS "ck_im_config_scope";
+ALTER TABLE "public"."im_config"
+    ADD CONSTRAINT "ck_im_config_scope"
+        CHECK ("scope" IN ('SERVER', 'CLIENT', 'BOTH'));
 
 INSERT INTO "public"."im_config" (config_key, config_name, config_value, value_type, scope, enabled, description)
 SELECT v.config_key, v.config_name, v.config_value, v.value_type, v.scope, true, v.description
@@ -53,7 +73,6 @@ COMMIT;
 --   （仅 8 个已迁移键；history-retention-days / send-rate-limit-per-minute / image.max-size-mb
 --    仍由服务端消费，保留不动）
 -- ------------------------------------------------------------
-\c "im-system"
 
 BEGIN;
 

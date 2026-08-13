@@ -200,7 +200,7 @@ services:
       - im-message
       - im-live
 
-  # 分布式任务调度中心(Quartz JDBC 集群;多副本横向扩即集群互备)。连 im-system 库(QRTZ_+任务表,见 40-scheduler.sql)
+  # 分布式任务调度中心(Quartz JDBC 集群;多副本横向扩即集群互备)。连 im-system 库(QRTZ_+任务表,见 40-system-scheduler.sql)
   im-quartz:
     <<: *app-common
     container_name: lucky-im-quartz

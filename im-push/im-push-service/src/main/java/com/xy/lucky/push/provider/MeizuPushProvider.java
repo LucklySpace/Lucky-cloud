@@ -1,9 +1,9 @@
 package com.xy.lucky.push.provider;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xy.lucky.push.config.PushProperties;
 import com.xy.lucky.rpc.api.push.enums.PushChannel;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
 
 /**
  * 魅族 通道——经**自建适配器网关**投递，非厂商直连。
@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class MeizuPushProvider extends AdapterHttpPushProvider {
-    public MeizuPushProvider(PushProperties properties, PushPayloadFactory payloadFactory, ObjectMapper objectMapper) {
-        super(PushChannel.MEIZU, properties.getMeizu(), payloadFactory, objectMapper);
+    public MeizuPushProvider(PushProperties properties, PushPayloadFactory payloadFactory, RestClient.Builder restClientBuilder) {
+        super(PushChannel.MEIZU, properties.getMeizu(), payloadFactory, restClientBuilder);
     }
 }

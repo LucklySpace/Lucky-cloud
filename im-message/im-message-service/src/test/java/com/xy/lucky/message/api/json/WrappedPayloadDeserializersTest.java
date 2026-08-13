@@ -1,6 +1,6 @@
 package com.xy.lucky.message.api.json;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.message.api.dto.MessageActionDto;
 import com.xy.lucky.message.api.dto.SingleMessageSendDto;
 import org.junit.jupiter.api.Test;

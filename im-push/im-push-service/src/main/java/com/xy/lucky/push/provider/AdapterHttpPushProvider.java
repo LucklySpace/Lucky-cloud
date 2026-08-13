@@ -1,21 +1,20 @@
 package com.xy.lucky.push.provider;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.xy.lucky.push.config.PushProperties;
 import com.xy.lucky.push.domain.PushDevicePo;
 import com.xy.lucky.push.domain.PushTaskPo;
 import com.xy.lucky.rpc.api.push.enums.PushChannel;
 import lombok.extern.slf4j.Slf4j;
-import okhttp3.MediaType;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.RequestBody;
-import okhttp3.Response;
+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
+import org.springframework.boot.http.client.HttpClientSettings;
+import org.springframework.http.MediaType;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 /**
  * 经**自建适配器网关**投递的通道（vivo / OPPO / 魅族 / 荣耀 / Web Push）。
@@ -57,28 +56,26 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 public abstract class AdapterHttpPushProvider implements PushProvider {
 
-    private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
-
     /** 适配器用来表达「这个 token 已经废了，别再推」的状态码。 */
     private static final int TOKEN_GONE = 410;
 
     private final PushChannel channel;
     private final PushProperties.Provider properties;
     private final PushPayloadFactory payloadFactory;
-    private final ObjectMapper objectMapper;
-    private final OkHttpClient httpClient;
+    private final RestClient restClient;
 
     protected AdapterHttpPushProvider(PushChannel channel,
                                       PushProperties.Provider properties,
                                       PushPayloadFactory payloadFactory,
-                                      ObjectMapper objectMapper) {
+                                      RestClient.Builder restClientBuilder) {
         this.channel = channel;
         this.properties = properties;
         this.payloadFactory = payloadFactory;
-        this.objectMapper = objectMapper;
-        this.httpClient = new OkHttpClient.Builder()
-                .connectTimeout(Math.max(1000, properties.getConnectTimeoutMs()), TimeUnit.MILLISECONDS)
-                .readTimeout(Math.max(1000, properties.getReadTimeoutMs()), TimeUnit.MILLISECONDS)
+        HttpClientSettings settings = HttpClientSettings.defaults()
+                .withConnectTimeout(Duration.ofMillis(Math.max(1000, properties.getConnectTimeoutMs())))
+                .withReadTimeout(Duration.ofMillis(Math.max(1000, properties.getReadTimeoutMs())));
+        this.restClient = restClientBuilder.clone()
+                .requestFactory(ClientHttpRequestFactoryBuilder.jdk().build(settings))
                 .build();
     }
 
@@ -109,23 +106,25 @@ public abstract class AdapterHttpPushProvider implements PushProvider {
         }
         try {
             PushMessagePayload payload = payloadFactory.build(task, device);
-            Request.Builder request = new Request.Builder()
-                    .url(properties.getEndpoint())
-                    .post(RequestBody.create(objectMapper.writeValueAsString(buildBody(device, payload)), JSON));
+            RestClient.RequestBodySpec request = restClient.post()
+                    .uri(properties.getEndpoint())
+                    .contentType(MediaType.APPLICATION_JSON);
             if (StringUtils.hasText(properties.getAuthorization())) {
                 request.header("Authorization", properties.getAuthorization());
             }
-            try (Response response = httpClient.newCall(request.build()).execute()) {
-                String body = response.body() == null ? "" : response.body().string();
-                if (response.isSuccessful()) {
-                    return ProviderPushResult.sent(null);
-                }
+            try {
+                request.body(buildBody(device, payload))
+                        .retrieve()
+                        .body(byte[].class);
+                return ProviderPushResult.sent(null);
+            } catch (RestClientResponseException e) {
+                String body = e.getResponseBodyAsString();
                 // 410 = 适配器告诉我们 token 已废。必须区别于普通失败：普通失败会重试，
                 // 而对一个已废的 token 重试是纯浪费，且掩盖了「该把设备下线」这件事。
-                if (response.code() == TOKEN_GONE) {
+                if (e.getStatusCode().value() == TOKEN_GONE) {
                     return ProviderPushResult.invalidToken(channel + "_TOKEN_GONE", body);
                 }
-                return ProviderPushResult.failed(channel + "_HTTP_" + response.code(), body);
+                return ProviderPushResult.failed(channel + "_HTTP_" + e.getStatusCode().value(), body);
             }
         } catch (Exception e) {
             log.warn("{} 适配器推送失败: taskId={}, deviceId={}, err={}",

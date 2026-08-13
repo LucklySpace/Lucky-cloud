@@ -33,7 +33,7 @@ import org.springframework.web.bind.annotation.*;
 @Slf4j
 @Validated
 @RestController
-@RequestMapping({"/api/message", "/api/{version}/message"})
+@RequestMapping("/api/{version}/message")
 @Tag(name = "message", description = "消息")
 @RequiredArgsConstructor
 public class MessageController {

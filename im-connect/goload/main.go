@@ -189,10 +189,14 @@ func readLoop(conn net.Conn) {
 			return
 		case 0x9: // ping -> pong
 			writeFrame(conn, 0xA, payload)
-		case 0x1, 0x2: // text/binary: 服务端数据，忽略
+		case 0x1, 0x2: // text/binary: 服务端数据
 			// 40w 实测教训：此处原有逐帧 [RECV] 调试打印，40 万连接时每秒上万次
 			// Printf+write 系统调用把压测机自己打瘫（sy 65%、TCP 缓冲堆积、爬坡失速），
 			// 且写往 tmpfs 会吃光内存盘。高频路径禁止逐帧输出。
+			// 仅打印非心跳响应帧（下行消息等，低频）以保留下行投递的可观测性。
+			if code := recvCode(payload); code != 0 && code != 207 {
+				fmt.Printf("[RECV] code=%d\n", code)
+			}
 		}
 	}
 }
@@ -301,6 +305,17 @@ func pbVarint(v uint64) []byte {
 	}
 	buf[i] = byte(v)
 	return buf[:i+1]
+}
+
+// recvCode 解析二进制帧首字段（code，field=1 varint）；失败返回 0。
+func recvCode(payload []byte) int64 {
+	if len(payload) < 2 {
+		return 0
+	}
+	if payload[0]>>3 != 1 { // 首字段必须是 code
+		return 0
+	}
+	return pbDecodeVarint(payload[1:])
 }
 
 func pbDecodeVarint(b []byte) int64 {

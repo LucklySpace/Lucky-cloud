@@ -1,0 +1,84 @@
+# ============================================================
+# RabbitMQ 3 节点集群（classic_config 对等发现，pause_minority 防脑裂）
+#
+# 与单机 deploy/docker/docker-compose.yml 的 rabbitmq 服务二选一。
+# 镜像沿用 rabbitmq:3.13-management-alpine。
+#
+# ⚠ 如实说明集群语义（勿高估）：
+#   - 集群提供【连接高可用 + 元数据同步 + 吞吐扩展】：任一节点可接受连接，
+#     队列/交换机/绑定元数据全簇可见。
+#   - 队列**内容**高可用取决于队列类型：本项目代码里声明的是 classic 队列
+#    （宿主节点宕机则该队列不可用直至节点恢复）。要内容级 HA 须应用侧把
+#     durable 队列声明为 quorum（x-queue-type=quorum；3.13 起 classic 镜像已废弃）。
+#     connect 的下行队列本就是 autoDelete/exclusive（节点级瞬态），不受影响。
+#
+# 应用侧：RABBITMQ_HOST 指任一节点（或前置 LB）；Spring 也可用
+#   spring.rabbitmq.addresses=127.0.0.1:15672 之外的 5672 三地址列表做客户端级容错。
+#
+# 启动：docker compose -f docker-compose.rabbitmq-cluster.yml --env-file .env up -d
+# 验证：./smoke.sh
+# ============================================================
+name: lucky-cluster-rabbitmq
+
+x-rmq-base: &rmq-base
+  image: rabbitmq:3.13-management-alpine
+  restart: unless-stopped
+  environment:
+    RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-lucky}
+    RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?必填,见 .env.example}
+    # 三节点必须同一 cookie 才能互认（官方镜像对 env 方式打 deprecation 告警，仍生效；
+    # 生产可改为挂载 /var/lib/rabbitmq/.erlang.cookie 文件，权限 600）
+    RABBITMQ_ERLANG_COOKIE: ${RABBITMQ_ERLANG_COOKIE:?必填,见 .env.example}
+  healthcheck:
+    test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+    interval: 15s
+    timeout: 10s
+    retries: 5
+    start_period: 30s
+  deploy:
+    resources:
+      limits:
+        memory: ${RABBITMQ_MEMORY_LIMIT:-512M}
+
+services:
+  rmq1:
+    <<: *rmq-base
+    container_name: lucky-rmq1
+    hostname: rmq1
+    ports:
+      - "${RABBITMQ_BIND:-127.0.0.1}:${RMQ1_AMQP_PORT:-15672}:5672"
+      - "${RABBITMQ_CONSOLE_BIND:-127.0.0.1}:${RMQ1_MGMT_PORT:-25672}:15672"
+    volumes:
+      - ./rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - rmq1_data:/var/lib/rabbitmq
+
+  rmq2:
+    <<: *rmq-base
+    container_name: lucky-rmq2
+    hostname: rmq2
+    depends_on:
+      rmq1:
+        condition: service_healthy
+    ports:
+      - "${RABBITMQ_BIND:-127.0.0.1}:${RMQ2_AMQP_PORT:-15673}:5672"
+    volumes:
+      - ./rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - rmq2_data:/var/lib/rabbitmq
+
+  rmq3:
+    <<: *rmq-base
+    container_name: lucky-rmq3
+    hostname: rmq3
+    depends_on:
+      rmq1:
+        condition: service_healthy
+    ports:
+      - "${RABBITMQ_BIND:-127.0.0.1}:${RMQ3_AMQP_PORT:-15674}:5672"
+    volumes:
+      - ./rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - rmq3_data:/var/lib/rabbitmq
+
+volumes:
+  rmq1_data:
+  rmq2_data:
+  rmq3_data:

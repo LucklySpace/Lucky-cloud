@@ -32,6 +32,11 @@ public class SmsCodeProperties {
     private RateLimit rateLimit = new RateLimit();
 
     /**
+     * 发送受理与异步投递配置
+     */
+    private Send send = new Send();
+
+    /**
      * 滑动验证码配置
      */
     private SliderCaptcha sliderCaptcha = new SliderCaptcha();
@@ -56,6 +61,42 @@ public class SmsCodeProperties {
 
         /** 触发封禁后的封禁时长，默认 10 分钟 */
         private Duration blockDuration = Duration.ofMinutes(10);
+
+        /** 同号重发最小间隔（服务端强制，前端倒计时之外的护栏），默认 60 秒 */
+        private Duration resendInterval = Duration.ofSeconds(60);
+
+        /** 单手机号日发送上限（短信成本护栏），默认 10 条/天 */
+        private int phoneDailyLimit = 10;
+
+        /**
+         * 全局日发送总量上限（短信成本「事故止血」阀，超出则暂停所有发送）。
+         * 默认 0 = 不启用；生产按预算/QPS 估算设定（如 100000）。
+         * 这是遭遇短信轰炸时防止账单失控的最后一道闸，独立于单号/IP/设备维度。
+         */
+        private int globalDailyLimit = 0;
+    }
+
+    /**
+     * 发送受理与异步投递策略：主链路只受理（限流 + 入队），
+     * 真正调渠道由后台投递线程完成，供应商抖动不拖累登录入口。
+     */
+    @Data
+    public static class Send {
+
+        /** 单任务最大投递轮数（每轮 = 整条渠道链 failover 一遍），默认 3 轮 */
+        private int maxAttempts = 3;
+
+        /** 投递轮间退避基数（指数递增：1x、2x、4x…），默认 5 秒 */
+        private Duration retryBackoff = Duration.ofSeconds(5);
+
+        /** 后台并发发送上限（保护渠道配额），默认 32 */
+        private int concurrency = 32;
+
+        /** 渠道连续失败多少次进入熔断，默认 5 次 */
+        private int breakerFailureThreshold = 5;
+
+        /** 熔断打开时长（到期后半开放行一次探测），默认 60 秒 */
+        private Duration breakerOpenDuration = Duration.ofSeconds(60);
     }
 
     /**

@@ -11,19 +11,30 @@
     </parent>
 
     <artifactId>im-starter-common</artifactId>
-    <name>im-starter-common</name>
-    <description>im-starter-common</description>
+    <name>Lucky Common Library</name>
+    <description>与 Spring 容器无关的通用工具和 Jackson 3 基础能力</description>
 
     <dependencies>
 
+        <!-- Jackson 3 继续复用 Jackson 注解包；显式声明源码直接使用的公开 API。 -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-annotations</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-core</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
 
         <dependency>
-            <groupId>ch.qos.logback</groupId>
-            <artifactId>logback-classic</artifactId>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
         </dependency>
 
         <dependency>

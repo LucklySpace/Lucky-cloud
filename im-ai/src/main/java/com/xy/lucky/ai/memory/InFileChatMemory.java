@@ -57,11 +57,8 @@ public class InFileChatMemory implements ChatMemory {
     }
 
     @Override
-    public List<Message> get(String conversationId, int lastN) {
-        List<Message> messageList = getOrCreateConversation(conversationId);
-        return messageList.stream()
-                .skip(Math.max(0, messageList.size() - lastN))  // 最后 N 条：跳过 总数-N 条消息
-                .toList();
+    public List<Message> get(String conversationId) {
+        return List.copyOf(getOrCreateConversation(conversationId));
     }
 
     @Override

@@ -84,6 +84,8 @@ export const useAuthStore = defineStore('auth', {
             'system:user',
             'system:role',
             'system:menu',
+            'system:organization',
+            'system:dictionary',
             'system:config',
             'system:audit'
           ]

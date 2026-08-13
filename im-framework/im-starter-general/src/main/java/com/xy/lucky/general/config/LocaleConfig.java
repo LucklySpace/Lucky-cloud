@@ -61,6 +61,7 @@ public class LocaleConfig {
      * 在生产环境中禁用重新加载以提高性能
      */
     @Bean
+    @ConditionalOnMissingBean(MessageSource.class)
     public MessageSource messageSource() {
         ResourceBundleMessageSource source = new ResourceBundleMessageSource();
         source.setBasename("i18n/messages");

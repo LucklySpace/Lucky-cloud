@@ -13,12 +13,10 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-import java.util.Arrays;
-
 /**
  * 慢接口日志切面
  * <p>
- * 监控接口执行时间，超过指定阈值则记录警告日志
+ * 监控接口执行时间，超过指定阈值则记录警告日志。请求参数不进入日志，避免泄露密码、令牌或密钥。
  */
 @Aspect
 @Component
@@ -52,48 +50,31 @@ public class SlowRequestAspect {
         if (result instanceof Mono<?> mono) {
             return mono.doOnError(e -> {
                         long elapsedTime = System.currentTimeMillis() - startTime;
-                        log.error("接口执行异常: URL=[{}], Method=[{}], Params=[{}], 执行时间: {}ms, 异常信息: {}",
-                                requestUrl, fullMethodName, Arrays.toString(args), elapsedTime, e.getMessage(), e);
+                        log.error("接口执行异常: URL=[{}], Method=[{}], 执行时间: {}ms, 异常信息: {}",
+                                requestUrl, fullMethodName, elapsedTime, e.getMessage(), e);
                     })
-                    .doFinally(signal -> {
-                        long elapsedTime = System.currentTimeMillis() - startTime;
-                        if (elapsedTime > threshold) {
-                            log.warn("慢接口警告: URL=[{}], Method=[{}], Params=[{}], 执行时间: {}ms",
-                                    requestUrl, fullMethodName, Arrays.toString(args), elapsedTime);
-                        } else {
-                            log.info("接口执行: URL=[{}], Method=[{}], Params=[{}], 执行时间: {}ms",
-                                    requestUrl, fullMethodName, Arrays.toString(args), elapsedTime);
-                        }
-                    });
+                    .doFinally(signal -> logIfSlow(requestUrl, fullMethodName, startTime));
         }
 
         if (result instanceof Flux<?> flux) {
             return flux.doOnError(e -> {
                         long elapsedTime = System.currentTimeMillis() - startTime;
-                        log.error("接口执行异常: URL=[{}], Method=[{}], Params=[{}], 执行时间: {}ms, 异常信息: {}",
-                                requestUrl, fullMethodName, Arrays.toString(args), elapsedTime, e.getMessage(), e);
+                        log.error("接口执行异常: URL=[{}], Method=[{}], 执行时间: {}ms, 异常信息: {}",
+                                requestUrl, fullMethodName, elapsedTime, e.getMessage(), e);
                     })
-                    .doFinally(signal -> {
-                        long elapsedTime = System.currentTimeMillis() - startTime;
-                        if (elapsedTime > threshold) {
-                            log.warn("慢接口警告: URL=[{}], Method=[{}], Params=[{}], 执行时间: {}ms",
-                                    requestUrl, fullMethodName, Arrays.toString(args), elapsedTime);
-                        } else {
-                            log.info("接口执行: URL=[{}], Method=[{}], Params=[{}], 执行时间: {}ms",
-                                    requestUrl, fullMethodName, Arrays.toString(args), elapsedTime);
-                        }
-                    });
+                    .doFinally(signal -> logIfSlow(requestUrl, fullMethodName, startTime));
         }
 
+        logIfSlow(requestUrl, fullMethodName, startTime);
+        return result;
+    }
+
+    private void logIfSlow(String requestUrl, String fullMethodName, long startTime) {
         long elapsedTime = System.currentTimeMillis() - startTime;
         if (elapsedTime > threshold) {
-            log.warn("慢接口警告: URL=[{}], Method=[{}], Params=[{}], 执行时间: {}ms",
-                    requestUrl, fullMethodName, Arrays.toString(args), elapsedTime);
-        } else {
-            log.info("接口执行: URL=[{}], Method=[{}], Params=[{}], 执行时间: {}ms",
-                    requestUrl, fullMethodName, Arrays.toString(args), elapsedTime);
+            log.warn("慢接口警告: URL=[{}], Method=[{}], 执行时间: {}ms",
+                    requestUrl, fullMethodName, elapsedTime);
         }
-        return result;
     }
 
     private String resolveRequestUrl(Object[] args) {

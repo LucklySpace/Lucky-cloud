@@ -3,7 +3,7 @@ package com.xy.lucky.system.function.config.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.system.framework.auth.AdminSecurityContext;
 import com.xy.lucky.system.function.config.domain.SysConfigPo;
 import com.xy.lucky.system.function.config.dto.SystemConfigQuery;

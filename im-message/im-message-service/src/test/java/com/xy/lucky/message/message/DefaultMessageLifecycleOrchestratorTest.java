@@ -556,7 +556,7 @@ class DefaultMessageLifecycleOrchestratorTest {
         // syncProperties 默认关
 
         ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
-                List.of("1"), java.util.Map.of(), "9001", 1000, new com.fasterxml.jackson.databind.util.RawValue("{\"m\":1}"));
+                List.of("1"), java.util.Map.of(), "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"));
 
         verify(deviceSyncStore, never()).storeBatch(any());
     }
@@ -571,7 +571,7 @@ class DefaultMessageLifecycleOrchestratorTest {
         ReflectionTestUtils.setField(orchestrator, "syncProperties", props);
 
         ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
-                List.of("1", "2"), java.util.Map.of(), "9001", 1000, new com.fasterxml.jackson.databind.util.RawValue("{\"m\":1}"));
+                List.of("1", "2"), java.util.Map.of(), "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"));
 
         var captor = ArgumentCaptor.forClass(List.class);
         verify(deviceSyncStore).storeBatch(captor.capture());
@@ -598,7 +598,7 @@ class DefaultMessageLifecycleOrchestratorTest {
         ReflectionTestUtils.setField(orchestrator, "syncProperties", props);
 
         ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
-                List.of("1"), java.util.Map.of(), "9001", 1000, new com.fasterxml.jackson.databind.util.RawValue("{\"m\":1}"));
+                List.of("1"), java.util.Map.of(), "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"));
 
         var captor = ArgumentCaptor.forClass(List.class);
         verify(deviceSyncStore).storeBatch(captor.capture());
@@ -621,7 +621,7 @@ class DefaultMessageLifecycleOrchestratorTest {
         ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
                 List.of("1"),
                 java.util.Map.of("1", java.util.Set.of(com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.MOBILE)),
-                "9001", 1000, new com.fasterxml.jackson.databind.util.RawValue("{\"m\":1}"));
+                "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"));
 
         var captor = ArgumentCaptor.forClass(List.class);
         verify(deviceSyncStore).storeBatch(captor.capture());
@@ -676,7 +676,7 @@ class DefaultMessageLifecycleOrchestratorTest {
 
             // 2) 离线时发一条 → 精确扇出：只落 MOBILE 队列，且 payload 烘入 targetDeviceGroup
             ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
-                    List.of(userId), java.util.Map.of(), "9001", 1000, new com.fasterxml.jackson.databind.util.RawValue("{\"m\":1}"));
+                    List.of(userId), java.util.Map.of(), "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"));
 
             var mobileQueue = deviceSyncStore.pull(userId, mobile, 10);
             assertThat(mobileQueue).hasSize(1);

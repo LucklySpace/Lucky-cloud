@@ -22,7 +22,7 @@ public class QrScanAuthenticationToken extends AbstractAuthenticationToken {
     private Object credentials;
 
     public QrScanAuthenticationToken(Object principal, Object credentials) {
-        super(null);
+        super((Collection<? extends GrantedAuthority>) null);
         this.principal = principal;
         this.credentials = credentials;
         setAuthenticated(false);
@@ -59,4 +59,3 @@ public class QrScanAuthenticationToken extends AbstractAuthenticationToken {
         credentials = null;
     }
 }
-

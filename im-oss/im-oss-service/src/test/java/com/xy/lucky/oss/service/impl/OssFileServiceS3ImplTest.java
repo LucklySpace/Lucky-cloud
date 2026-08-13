@@ -2,6 +2,7 @@ package com.xy.lucky.oss.service.impl;
 
 import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.oss.client.OssProperties;
+import com.xy.lucky.oss.client.ObjectUrlResolver;
 import com.xy.lucky.oss.domain.mapper.FileVoMapper;
 import com.xy.lucky.oss.domain.po.OssFilePo;
 import com.xy.lucky.oss.enums.BoolEnum;
@@ -61,6 +62,8 @@ class OssFileServiceS3ImplTest {
     private OssProperties ossProperties;
     @Mock
     private FileScanService fileScanService;
+    @Mock
+    private ObjectUrlResolver objectUrlResolver;
 
     private OssFileServiceS3Impl service;
 
@@ -74,6 +77,7 @@ class OssFileServiceS3ImplTest {
         ReflectionTestUtils.setField(service, "fileVoMapper", fileVoMapper);
         ReflectionTestUtils.setField(service, "ossProperties", ossProperties);
         ReflectionTestUtils.setField(service, "fileScanService", fileScanService);
+        ReflectionTestUtils.setField(service, "objectUrlResolver", objectUrlResolver);
     }
 
     @Test
@@ -154,7 +158,6 @@ class OssFileServiceS3ImplTest {
                 .thenReturn(new FileTypeDetector.DetectedFileType("image/gif", "gif", "image"));
         when(fileScanService.initialStatusForMerge()).thenReturn(ScanStatus.PASSED);
         when(fileVoMapper.toVo(po)).thenReturn(new FileVo());
-
         FileVo vo = service.mergeMultipartUpload(IDENTIFIER, OWNER);
 
         verify(ossUtils).setObjectContentType(BUCKET, OBJECT, "image/gif");
@@ -193,7 +196,7 @@ class OssFileServiceS3ImplTest {
         OssFilePo finished = finishedUpload();
         when(redisUtils.get(FILE_CACHE_KEY)).thenReturn(finished);
         when(ossProperties.getPresignedUrlExpiry()).thenReturn(3600);
-        when(ossUtils.getPresignedUrl(BUCKET, OBJECT, 3600)).thenReturn("http://presigned-get");
+        when(objectUrlResolver.resolve(BUCKET, OBJECT, 3600)).thenReturn("http://presigned-get");
         when(fileVoMapper.toVo(finished)).thenReturn(new FileVo());
 
         FileVo vo = service.mergeMultipartUpload(IDENTIFIER, OWNER);
@@ -231,7 +234,7 @@ class OssFileServiceS3ImplTest {
         when(redisUtils.get(FILE_CACHE_KEY)).thenReturn(finished);
         when(ossUtils.checkObjectExists(finished)).thenReturn(true);
         when(ossProperties.getPresignedUrlExpiry()).thenReturn(3600);
-        when(ossUtils.getPresignedUrl(BUCKET, OBJECT, 3600)).thenReturn("http://presigned-get");
+        when(objectUrlResolver.resolve(BUCKET, OBJECT, 3600)).thenReturn("http://presigned-get");
         when(fileVoMapper.toVo(finished)).thenReturn(new FileVo());
 
         FileVo vo = service.isExits(IDENTIFIER, OWNER);

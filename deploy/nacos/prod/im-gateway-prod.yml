@@ -6,13 +6,12 @@ spring:
       enabled: false
   data:
     redis:
-      redisson:
-        address: redis://redis-cluster:6379
       host: redis-cluster
       port: 6379
-      password: ${REDIS_PASSWORD:}
+      password: ${REDIS_PASSWORD}
       database: 0
-      timeout: 3000
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
+      timeout: ${REDIS_TIMEOUT:3s}
 
   cloud:
     gateway:
@@ -41,6 +40,10 @@ lucky:
           - '/actuator/**'
         auth:
           enabled: true
+          # 系统后台使用独立管理员令牌，由 im-system 完成签名、状态、版本和 RBAC 校验。
+          delegated-paths:
+            - '/system/api/**'
+            - '/system/auth/**'
           check-blacklist-enabled: true
           replay-protection-enabled: true
         ip-guard:

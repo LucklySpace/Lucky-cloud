@@ -6,4 +6,4 @@ com.xy.lucky.rpc.api.live
 com.xy.lucky.core.model
 # PO 的 message 字段为 Object；跨进程后 Jackson 可能以 ObjectNode/ArrayNode 承载树形节点。
 # 仅放行不可执行的数据节点包，避免 Dubbo 切换 STRICT 后被拒。
-com.fasterxml.jackson.databind.node
+tools.jackson.databind.node

@@ -1,6 +1,6 @@
 package com.xy.lucky.crypto.core.crypto.annotation.advice;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.crypto.CryptoProperties;
 import com.xy.lucky.crypto.core.crypto.annotation.Crypto;
 import com.xy.lucky.crypto.core.crypto.annotation.IgnoreCrypto;

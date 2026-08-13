@@ -1,38 +1,39 @@
 package com.xy.lucky.translation.provider;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.rpc.api.translation.dto.TranslationProviderInfo;
 import com.xy.lucky.rpc.api.translation.enums.TranslationProviderType;
 import com.xy.lucky.translation.config.TranslationProperties;
-import okhttp3.MediaType;
-import okhttp3.OkHttpClient;
-import okhttp3.Request;
-import okhttp3.RequestBody;
-import okhttp3.Response;
+import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
+import org.springframework.boot.http.client.HttpClientSettings;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
-import java.io.IOException;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 
 @Component
 public class OpenAiCompatibleTranslationProvider implements TranslationProvider {
 
-    private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
-
     private final ObjectMapper objectMapper;
     private final TranslationProperties.Provider properties;
-    private final OkHttpClient httpClient;
+    private final RestClient restClient;
 
-    public OpenAiCompatibleTranslationProvider(ObjectMapper objectMapper, TranslationProperties properties) {
+    public OpenAiCompatibleTranslationProvider(
+            ObjectMapper objectMapper,
+            TranslationProperties properties,
+            RestClient.Builder restClientBuilder) {
         this.objectMapper = objectMapper;
         this.properties = properties.getOpenaiCompatible();
-        this.httpClient = new OkHttpClient.Builder()
-                .connectTimeout(this.properties.getConnectTimeout().toMillis(), TimeUnit.MILLISECONDS)
-                .readTimeout(this.properties.getReadTimeout().toMillis(), TimeUnit.MILLISECONDS)
+        HttpClientSettings settings = HttpClientSettings.defaults()
+                .withConnectTimeout(this.properties.getConnectTimeout())
+                .withReadTimeout(this.properties.getReadTimeout());
+        this.restClient = restClientBuilder.clone()
+                .requestFactory(ClientHttpRequestFactoryBuilder.jdk().build(settings))
                 .build();
     }
 
@@ -68,25 +69,25 @@ public class OpenAiCompatibleTranslationProvider implements TranslationProvider 
                             Map.of("role", "user", "content", request.text())
                     )
             );
-            Request.Builder builder = new Request.Builder()
-                    .url(properties.getEndpoint())
-                    .post(RequestBody.create(objectMapper.writeValueAsString(payload), JSON))
-                    .addHeader("Authorization", "Bearer " + properties.getApiKey())
-                    .addHeader("Content-Type", "application/json");
-            properties.getHeaders().forEach(builder::addHeader);
-            try (Response response = httpClient.newCall(builder.build()).execute()) {
-                String body = response.body() == null ? "" : response.body().string();
-                if (!response.isSuccessful()) {
-                    throw new IllegalStateException("openai-compatible translate failed: " + response.code());
-                }
-                JsonNode root = objectMapper.readTree(body);
-                String text = root.path("choices").path(0).path("message").path("content").asText();
-                if (!StringUtils.hasText(text)) {
-                    throw new IllegalStateException("openai-compatible response missing choices[0].message.content");
-                }
-                return new TranslationProviderResult(text.trim(), properties.getModelName(), code());
+            String body = restClient.post()
+                    .uri(properties.getEndpoint())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .headers(headers -> {
+                        headers.setBearerAuth(properties.getApiKey());
+                        properties.getHeaders().forEach(headers::add);
+                    })
+                    .body(payload)
+                    .retrieve()
+                    .body(String.class);
+            JsonNode root = objectMapper.readTree(body == null ? "" : body);
+            String text = root.path("choices").path(0).path("message").path("content").asText();
+            if (!StringUtils.hasText(text)) {
+                throw new IllegalStateException("openai-compatible response missing choices[0].message.content");
             }
-        } catch (IOException ex) {
+            return new TranslationProviderResult(text.trim(), properties.getModelName(), code());
+        } catch (RestClientResponseException ex) {
+            throw new IllegalStateException("openai-compatible translate failed: " + ex.getStatusCode(), ex);
+        } catch (Exception ex) {
             throw new IllegalStateException("openai-compatible translate request failed", ex);
         }
     }

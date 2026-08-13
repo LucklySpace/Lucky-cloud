@@ -1,6 +1,6 @@
 package com.xy.lucky.message.sensitive;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.sensitive.SensitiveWordRule;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.SetOperations;

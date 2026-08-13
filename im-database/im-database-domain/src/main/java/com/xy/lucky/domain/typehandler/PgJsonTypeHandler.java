@@ -1,8 +1,8 @@
 package com.xy.lucky.domain.typehandler;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import org.apache.ibatis.type.BaseTypeHandler;
 import org.apache.ibatis.type.JdbcType;
 import org.apache.ibatis.type.MappedJdbcTypes;
@@ -55,7 +55,7 @@ public class PgJsonTypeHandler extends BaseTypeHandler<Object> {
         }
         try {
             return OBJECT_MAPPER.writeValueAsString(value);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new SQLException("Failed to serialize PostgreSQL json parameter", ex);
         }
     }
@@ -66,7 +66,7 @@ public class PgJsonTypeHandler extends BaseTypeHandler<Object> {
         }
         try {
             return OBJECT_MAPPER.readValue(value, OBJECT_TYPE);
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             throw new SQLException("Failed to deserialize PostgreSQL json column", ex);
         }
     }

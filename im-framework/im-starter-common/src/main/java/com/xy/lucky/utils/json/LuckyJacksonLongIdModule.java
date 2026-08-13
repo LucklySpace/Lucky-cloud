@@ -1,9 +1,8 @@
 package com.xy.lucky.utils.json;
 
-import com.fasterxml.jackson.databind.Module;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.module.SimpleModule;
-import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+import tools.jackson.databind.JacksonModule;
+import tools.jackson.databind.module.SimpleModule;
+import tools.jackson.databind.ser.std.ToStringSerializer;
 
 import java.math.BigInteger;
 
@@ -17,7 +16,7 @@ public final class LuckyJacksonLongIdModule {
     private LuckyJacksonLongIdModule() {
     }
 
-    public static Module create() {
+    public static JacksonModule create() {
         SimpleModule module = new SimpleModule(MODULE_NAME);
         module.addSerializer(Long.class, ToStringSerializer.instance);
         module.addSerializer(Long.TYPE, ToStringSerializer.instance);
@@ -25,7 +24,4 @@ public final class LuckyJacksonLongIdModule {
         return module;
     }
 
-    public static void register(ObjectMapper objectMapper) {
-        objectMapper.registerModule(create());
-    }
 }

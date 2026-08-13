@@ -30,7 +30,7 @@ import java.util.List;
 @Slf4j
 @Validated
 @RestController
-@RequestMapping({"/api/lang", "/api/{version}/lang"})
+@RequestMapping("/api/{version}/lang")
 @RequiredArgsConstructor
 @Tag(name = "language", description = "语言包管理")
 public class LanguageController {

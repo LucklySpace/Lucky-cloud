@@ -1,13 +1,10 @@
 package com.xy.lucky.auth;
 
-import com.github.xiaoymin.knife4j.spring.annotations.EnableKnife4j;
 import com.xy.lucky.auth.security.config.OAuth2Properties;
 import com.xy.lucky.auth.security.config.RSAKeyProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.EnableAspectJAutoProxy;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
@@ -21,18 +18,16 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  *
  * <p>配置说明：
  * <ul>
- *   <li>排除 {@link DataSourceAutoConfiguration} — 认证服务无直接数据库连接，通过 Dubbo RPC 访问数据层</li>
- *   <li>扫描根包 {@code com.xy.lucky} 以加载公共模块 Bean（security、crypto 等）</li>
+ *   <li>认证服务不引入 JDBC 自动配置 — 数据访问统一通过 Dubbo RPC 进入数据层</li>
+ *   <li>公共能力均通过 Spring Boot 自动配置加载，不扩大应用组件扫描边界</li>
  *   <li>{@code RSAKeyProperties} 和 {@code OAuth2Properties} 通过 {@code @EnableConfigurationProperties} 显式注册</li>
  * </ul>
  */
 @EnableAsync
 @EnableScheduling
-@EnableKnife4j
 @EnableAspectJAutoProxy(exposeProxy = true)
-@ComponentScan("com.xy.lucky")
 @EnableConfigurationProperties({RSAKeyProperties.class, OAuth2Properties.class})
-@SpringBootApplication(exclude = {DataSourceAutoConfiguration.class})
+@SpringBootApplication
 public class ImAuthApplication {
 
     public static void main(String[] args) {

@@ -1,21 +1,23 @@
 package com.xy.lucky.connect.utils;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
-import com.fasterxml.jackson.databind.jsontype.PolymorphicTypeValidator;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.DefaultTyping;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.cfg.DateTimeFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
+import tools.jackson.databind.jsontype.PolymorphicTypeValidator;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.xy.lucky.connect.config.LogConstant;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.File;
-import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.LinkedHashMap;
 
@@ -29,20 +31,20 @@ import java.util.LinkedHashMap;
 @Slf4j(topic = LogConstant.System)
 public final class JacksonUtil {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final ObjectMapper MAPPER;
 
     /**
      * 纯 JSON Mapper（不启用 default typing）。
      * 用于跨服务 MQ 载荷：与 im-message 侧的纯 JSON 解析约定一致，
      * 避免 EVERYTHING 类型化产生的 ["className",{...}] 无法被消费端反序列化。
      */
-    private static final ObjectMapper PLAIN_MAPPER = new ObjectMapper();
+    private static final ObjectMapper PLAIN_MAPPER;
 
     private static final String DATE_FORMAT = "yyyy-MM-dd HH:mm:ss";
 
     /**
      * 受限多态类型校验器：仅放行本项目与必要 JDK 基础类型，替代放行一切的 LaissezFaire，
-     * 阻断第三方 gadget 类反序列化 RCE 面，保持既有 EVERYTHING 线格式不变。
+     * 阻断第三方 gadget 类反序列化 RCE 面。
      */
     private static final PolymorphicTypeValidator POLYMORPHIC_TYPE_VALIDATOR = BasicPolymorphicTypeValidator.builder()
             .allowIfSubType("com.xy.lucky.")
@@ -55,27 +57,10 @@ public final class JacksonUtil {
             .build();
 
     static {
-        // 配置序列化选项
-        MAPPER.setSerializationInclusion(JsonInclude.Include.ALWAYS);
-        MAPPER.configure(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false);
-        MAPPER.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
-        MAPPER.setDateFormat(new SimpleDateFormat(DATE_FORMAT));
-
-        // 配置反序列化选项
-        MAPPER.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
-
-        // 启用多态类型处理（用于包含 @class 属性的 JSON），受限白名单阻断第三方 gadget 反序列化
-        MAPPER.activateDefaultTyping(
-                POLYMORPHIC_TYPE_VALIDATOR,
-                ObjectMapper.DefaultTyping.EVERYTHING
-        );
-
-        // 纯 JSON：仅序列化配置，不启用 default typing
-        PLAIN_MAPPER.setSerializationInclusion(JsonInclude.Include.NON_NULL);
-        PLAIN_MAPPER.configure(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS, false);
-        PLAIN_MAPPER.configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
-        PLAIN_MAPPER.setDateFormat(new SimpleDateFormat(DATE_FORMAT));
-        PLAIN_MAPPER.configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        MAPPER = baseMapperBuilder(JsonInclude.Include.ALWAYS)
+                .activateDefaultTyping(POLYMORPHIC_TYPE_VALIDATOR, DefaultTyping.NON_FINAL_AND_RECORDS)
+                .build();
+        PLAIN_MAPPER = baseMapperBuilder(JsonInclude.Include.NON_NULL).build();
 
         log.debug("JacksonUtil 初始化完成，日期格式: {}", DATE_FORMAT);
     }
@@ -89,7 +74,7 @@ public final class JacksonUtil {
         }
         try {
             return object instanceof String ? (String) object : PLAIN_MAPPER.writeValueAsString(object);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("对象转换为纯 JSON 字符串失败: event=json.serialize action=to-plain-string status=failed objectType={} reason={}",
                     typeName(object), e.getMessage(), e);
             return null;
@@ -115,7 +100,7 @@ public final class JacksonUtil {
         }
         try {
             return MAPPER.readValue(jsonString, clazz);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("JSON 解析失败: event=json.deserialize action=parse status=failed targetType={} payloadSize={} reason={}",
                     clazz.getName(), payloadSize(jsonString), e.getMessage(), e);
             return null;
@@ -133,7 +118,7 @@ public final class JacksonUtil {
         }
         try {
             return PLAIN_MAPPER.readValue(jsonString, clazz);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("纯 JSON 解析失败: event=json.deserialize action=parse-plain status=failed targetType={} payloadSize={} reason={}",
                     clazz.getName(), payloadSize(jsonString), e.getMessage(), e);
             return null;
@@ -151,7 +136,7 @@ public final class JacksonUtil {
         }
         try {
             return PLAIN_MAPPER.readValue(in, clazz);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             log.error("纯 JSON 流式解析失败: event=json.deserialize action=parse-plain-stream status=failed targetType={} reason={}",
                     clazz.getName(), e.getMessage(), e);
             return null;
@@ -161,7 +146,7 @@ public final class JacksonUtil {
     public static <T> T parseObject(File file, Class<T> clazz) {
         try {
             return MAPPER.readValue(file, clazz);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             log.error("从文件读取 JSON 失败: event=json.deserialize action=parse-file status=failed targetType={} file={} reason={}",
                     clazz.getName(), file.getPath(), e.getMessage(), e);
             return null;
@@ -171,7 +156,7 @@ public final class JacksonUtil {
     public static <T> T parseJSONArray(String jsonArray, TypeReference<T> reference) {
         try {
             return MAPPER.readValue(jsonArray, reference);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("JSON 数组解析失败: event=json.deserialize action=parse-array status=failed targetType={} payloadSize={} reason={}",
                     reference.getType(), payloadSize(jsonArray), e.getMessage(), e);
             return null;
@@ -224,7 +209,7 @@ public final class JacksonUtil {
         }
         try {
             return object instanceof String ? (String) object : MAPPER.writeValueAsString(object);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("对象转换为 JSON 字符串失败: event=json.serialize action=to-string status=failed objectType={} reason={}",
                     typeName(object), e.getMessage(), e);
             return null;
@@ -237,7 +222,7 @@ public final class JacksonUtil {
     public static byte[] toByteArray(Object object) {
         try {
             return MAPPER.writeValueAsBytes(object);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("对象转换为字节数组失败: event=json.serialize action=to-bytes status=failed objectType={} reason={}",
                     typeName(object), e.getMessage(), e);
             return null;
@@ -250,7 +235,7 @@ public final class JacksonUtil {
     public static void objectToFile(File file, Object object) {
         try {
             MAPPER.writeValue(file, object);
-        } catch (IOException e) {
+        } catch (JacksonException e) {
             log.error("对象写入文件失败: event=json.serialize action=write-file status=failed file={} objectType={} reason={}",
                     file.getPath(), typeName(object), e.getMessage(), e);
         }
@@ -264,7 +249,7 @@ public final class JacksonUtil {
     public static JsonNode parseJSONObject(String jsonString) {
         try {
             return MAPPER.readTree(jsonString);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("JSON 字符串解析为 JsonNode 失败: event=json.deserialize action=parse-tree status=failed payloadSize={} reason={}",
                     payloadSize(jsonString), e.getMessage(), e);
             return null;
@@ -284,7 +269,7 @@ public final class JacksonUtil {
     public static String toJSONString(JsonNode jsonNode) {
         try {
             return MAPPER.writeValueAsString(jsonNode);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             log.error("JsonNode 转为 JSON 字符串失败: event=json.serialize action=tree-to-string status=failed nodeType={} reason={}",
                     jsonNode == null ? null : jsonNode.getNodeType(), e.getMessage(), e);
             return null;
@@ -311,6 +296,15 @@ public final class JacksonUtil {
 
     private static String typeName(Object object) {
         return object == null ? "null" : object.getClass().getName();
+    }
+
+    private static JsonMapper.Builder baseMapperBuilder(JsonInclude.Include inclusion) {
+        return JsonMapper.builder()
+                .changeDefaultPropertyInclusion(ignored -> JsonInclude.Value.construct(inclusion, inclusion))
+                .disable(DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS)
+                .disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
+                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .defaultDateFormat(new SimpleDateFormat(DATE_FORMAT));
     }
 
     /**

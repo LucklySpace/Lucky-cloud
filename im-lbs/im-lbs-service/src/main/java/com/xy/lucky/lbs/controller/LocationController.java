@@ -27,7 +27,7 @@ import java.util.List;
  */
 @Slf4j
 @RestController
-@RequestMapping({"/api/lbs", "/api/{version}/lbs"})
+@RequestMapping("/api/{version}/lbs")
 @RequiredArgsConstructor
 @Tag(name = "location", description = "位置服务接口")
 public class LocationController {

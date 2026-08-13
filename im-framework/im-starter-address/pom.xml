@@ -10,8 +10,8 @@
     </parent>
 
     <artifactId>im-starter-address</artifactId>
-    <name>im-starter-address</name>
-    <description>im-starter-address</description>
+    <name>Lucky Address Library</name>
+    <description>基于 ip2region 的地址解析基础库</description>
 
     <dependencies>
         <!-- 通用工具类 -->

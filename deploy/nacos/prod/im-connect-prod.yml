@@ -1,8 +1,6 @@
 spring:
   data:
     redis:
-      redisson:
-        address: redis://redis-cluster:6379
       host: redis-cluster
       port: 6379
       password: ${REDIS_PASSWORD:}

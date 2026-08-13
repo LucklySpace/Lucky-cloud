@@ -1,12 +1,12 @@
 package com.xy.lucky.connect.utils;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.google.protobuf.*;
 import com.google.protobuf.util.JsonFormat;
 import com.google.protobuf.util.Values;
 
-import java.io.IOException;
 import java.util.*;
 
 /**
@@ -174,7 +174,7 @@ public final class ProtoJsonUtils {
             if (looksLikeJsonText(text)) {
                 try {
                     return MAPPER.readValue(text, Object.class);
-                } catch (IOException ignored) {
+                } catch (JacksonException ignored) {
                     // 解析失败 -> 继续下一个回退策略
                 }
             }
@@ -196,7 +196,7 @@ public final class ProtoJsonUtils {
                     }
                 }
                 return parsed;
-            } catch (IOException e) {
+            } catch (JacksonException e) {
                 // 解析失败 -> 继续
             }
         } catch (Exception ignored) {

@@ -16,7 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 却被<b>两套不同的 Jackson</b>读取：
  * <ul>
  *   <li>im-connect 自己（ChannelCleanupHelper / DeviceChangeNotifier）——EVERYTHING 型 mapper；</li>
- *   <li>im-message（getOnlineUser）——Spring {@code GenericJackson2JsonRedisSerializer}，按字段具体类型读。</li>
+ *   <li>im-message（getOnlineUser）——Spring {@code GenericJacksonJsonRedisSerializer}（Jackson 3），按字段具体类型读。</li>
  * </ul>
  *
  * <p>EVERYTHING 会把非 "natural type"（String/Boolean/Integer/Double 之外）包成

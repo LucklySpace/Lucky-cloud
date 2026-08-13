@@ -7,7 +7,7 @@ import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.DisposableBean;
-import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.ApplicationContextAware;
 import org.springframework.core.annotation.AnnotationUtils;
@@ -24,22 +24,22 @@ import java.util.concurrent.ConcurrentHashMap;
  * @author lucky
  */
 @Slf4j
-public class JobRegistry implements ApplicationContextAware, InitializingBean, DisposableBean {
+public class JobRegistry implements ApplicationContextAware, SmartInitializingSingleton, DisposableBean {
 
     /**
      * 任务处理器缓存
      * key: jobName
      * value: JobHandler
      */
-    private static final Map<String, JobHandler> JOB_HANDLER_MAP = new ConcurrentHashMap<>();
+    private final Map<String, JobHandler> jobHandlerMap = new ConcurrentHashMap<>();
     private ApplicationContext applicationContext;
 
-    public static JobHandler getJobHandler(String jobName) {
-        return JOB_HANDLER_MAP.get(jobName);
+    public JobHandler getJobHandler(String jobName) {
+        return jobHandlerMap.get(jobName);
     }
 
-    public static Map<String, JobHandler> getJobHandlerMap() {
-        return JOB_HANDLER_MAP;
+    public Map<String, JobHandler> getJobHandlerMap() {
+        return Map.copyOf(jobHandlerMap);
     }
 
     @Override
@@ -48,47 +48,39 @@ public class JobRegistry implements ApplicationContextAware, InitializingBean, D
     }
 
     @Override
-    public void afterPropertiesSet() throws Exception {
+    public void afterSingletonsInstantiated() {
         initJobHandler();
     }
 
     private void initJobHandler() {
-        String[] beanNames = applicationContext.getBeanNamesForType(Object.class);
+        String[] beanNames = applicationContext.getBeanNamesForType(Object.class, false, false);
         for (String beanName : beanNames) {
             Object bean = applicationContext.getBean(beanName);
-            Map<Method, LuckyJob> annotatedMethods = null;
-            try {
-                // 获取当前Bean的所有方法
-                Method[] methods = ReflectionUtils.getAllDeclaredMethods(bean.getClass());
-                for (Method method : methods) {
-                    LuckyJob luckyJob = AnnotationUtils.findAnnotation(method, LuckyJob.class);
-                    if (luckyJob != null) {
-                        String jobName = luckyJob.value();
-                        if (jobName == null || jobName.trim().length() == 0) {
-                            jobName = method.getName();
-                        }
-
-                        if (JOB_HANDLER_MAP.containsKey(jobName)) {
-                            throw new RuntimeException("lucky-job jobName[" + jobName + "] conflict.");
-                        }
-
-                        // 允许访问私有方法
-                        ReflectionUtils.makeAccessible(method);
-
-                        JobHandler handler = new JobHandler(bean, method, luckyJob);
-                        JOB_HANDLER_MAP.put(jobName, handler);
-                        log.info(">>>>>> lucky-job register jobName success: {}", jobName);
+            Method[] methods = ReflectionUtils.getAllDeclaredMethods(bean.getClass());
+            for (Method method : methods) {
+                LuckyJob luckyJob = AnnotationUtils.findAnnotation(method, LuckyJob.class);
+                if (luckyJob != null) {
+                    String jobName = luckyJob.value();
+                    if (jobName == null || jobName.isBlank()) {
+                        jobName = method.getName();
                     }
+
+                    // 允许访问私有方法
+                    ReflectionUtils.makeAccessible(method);
+                    JobHandler handler = new JobHandler(bean, method, luckyJob);
+                    JobHandler previous = jobHandlerMap.putIfAbsent(jobName, handler);
+                    if (previous != null) {
+                        throw new IllegalStateException("lucky-job jobName[" + jobName + "] conflict");
+                    }
+                    log.info(">>>>>> lucky-job register jobName success: {}", jobName);
                 }
-            } catch (Throwable ex) {
-                // ignore
             }
         }
     }
 
     @Override
     public void destroy() throws Exception {
-        JOB_HANDLER_MAP.clear();
+        jobHandlerMap.clear();
     }
 
     /**

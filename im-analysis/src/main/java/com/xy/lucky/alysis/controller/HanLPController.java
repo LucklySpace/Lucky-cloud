@@ -15,7 +15,7 @@ import java.util.List;
 
 
 @RestController
-@RequestMapping("/alysis")
+@RequestMapping("/api/{version}/analysis")
 @Tag(name = "alysis", description = "语义分析")
 public class HanLPController {
 

@@ -34,7 +34,7 @@ import java.util.Map;
 @Slf4j
 @Validated
 @RestController
-@RequestMapping("/api/logs")
+@RequestMapping("/api/{version}/logs")
 @RequiredArgsConstructor
 @Tag(name = "logging", description = "日志采集、管理与分析接口")
 public class LogController {

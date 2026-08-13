@@ -6,14 +6,12 @@ spring:
       enabled: false  # Reactor Netty 网关走事件循环，关闭虚拟线程避免多余开销
   data:
     redis:
-      redisson:
-        address: redis://${REDIS_HOST}:${REDIS_PORT}
       host: ${REDIS_HOST}
       port: ${REDIS_PORT}
       password: ${REDIS_PASSWORD}
-      #      username:
       database: 0      # 数据库索引（默认为0）
-      timeout: ${REDIS_TIMEOUT:3000} # 连接超时时间（毫秒）
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:2s}
+      timeout: ${REDIS_TIMEOUT:3s}
 
   cloud:
     # gateway 配置
@@ -134,6 +132,10 @@ lucky:
           - '/swagger-ui/**'
         auth:
           enabled: true
+          # 系统后台使用独立管理员令牌，由 im-system 完成签名、状态、版本和 RBAC 校验。
+          delegated-paths:
+            - '/system/api/**'
+            - '/system/auth/**'
           check-blacklist-enabled: true
           replay-protection-enabled: true
           swagger-tryout-bypass-enabled: ${IM_GATEWAY_SWAGGER_TRYOUT_BYPASS_ENABLED:true}

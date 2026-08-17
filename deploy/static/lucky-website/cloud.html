@@ -4,25 +4,45 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Lucky Cloud 云端服务</title>
+      <meta content="Lucky Cloud 云端服务：为私有化 IM 提供统一的认证、消息、连接、文件、推送、日志、后台与音视频能力。"
+            name="description"/>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="./index.html"><span class="brand-mark"><svg viewBox="0 0 32 32"><path d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z" /></svg></span><span>Lucky Cloud</span></a>
-      <nav class="nav-links"><a href="./cloud.html">Lucky Cloud</a><a href="./mobile.html">Lucky Mobile</a><a href="./client.html">Lucky Client</a><a href="./download.html">下载</a></nav>
-      <a class="header-action" href="./download.html">立即下载</a>
+  <header class="site-header" id="siteHeader">
+      <a aria-label="Lucky Cloud 首页" class="brand" href="./index.html">
+          <span class="brand-mark"><svg aria-hidden="true" viewBox="0 0 32 32"><path
+                  d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z"/></svg></span>
+          <span>Lucky Cloud</span>
+      </a>
+      <nav aria-label="主导航" class="nav-links" id="navLinks">
+          <a href="./cloud.html">云端服务</a>
+          <a href="./mobile.html">移动端</a>
+          <a href="./client.html">桌面端</a>
+          <a href="./download.html">下载</a>
+      </nav>
+      <div class="header-right">
+          <a class="header-action" href="./download.html">立即体验</a>
+          <button aria-expanded="false" aria-label="切换菜单" class="nav-toggle" id="navToggle"><span></span></button>
+      </div>
     </header>
+
     <main class="sub-page">
       <section class="sub-hero">
-        <h1>Lucky Cloud 云端服务</h1>
-        <p>为私有化 IM 提供统一的认证、消息、连接、文件、推送、日志、后台与音视频能力。</p>
+          <span class="kicker reveal">CLOUD · 云端服务</span>
+          <h1 class="reveal" style="--d: 80ms">Lucky Cloud <span class="grad-text">云端服务</span></h1>
+          <p class="reveal" style="--d: 140ms">为私有化 IM
+              提供统一的认证、消息、连接、文件、推送、日志、后台与音视频能力，一套内核支撑全端。</p>
       </section>
+
       <section class="section split-layout">
-        <div>
-          <h2>面向生产部署</h2>
-          <p>服务拆分清晰，支持网关统一入口、Nacos 配置、Kafka 消息链路、Redis 缓存与 PostgreSQL 持久化。</p>
+          <div class="reveal">
+              <span class="kicker">面向生产部署</span>
+              <h2>服务拆分清晰，<span class="grad-text">生产可用</span></h2>
+              <p>支持网关统一入口、Nacos 配置中心、Kafka 消息链路、Redis 缓存与 PostgreSQL
+                  持久化，按模块部署，也可扩展到集群架构。</p>
         </div>
-        <div class="info-list">
+          <div class="info-list reveal" style="--d: 120ms">
           <span>权限与用户体系</span>
           <span>群组与关系链</span>
           <span>消息与离线推送</span>
@@ -30,6 +50,48 @@
           <span>日志与链路排查</span>
         </div>
       </section>
+
+        <section class="section" style="padding-top: 0;">
+            <div class="section-heading">
+                <span class="kicker reveal">SERVICES</span>
+                <h2 class="reveal" style="--d: 80ms">按需组合的<span class="grad-text">服务模块</span></h2>
+            </div>
+            <div class="product-detail-grid">
+                <article class="reveal"><h2>认证与网关</h2>
+                    <p>统一登录、令牌校验、限流熔断与灰度发布，网关作为唯一入口。</p></article>
+                <article class="reveal" style="--d: 100ms"><h2>消息与连接</h2>
+                    <p>长连接管理、上下行路由、离线补齐与端到端可靠投递。</p></article>
+                <article class="reveal" style="--d: 200ms"><h2>文件与推送</h2>
+                    <p>OSS 分片上传、内容安全审核，多厂商离线推送通道。</p></article>
+            </div>
+        </section>
+
+        <section class="download-cta">
+            <div class="download-cta-inner">
+                <div><h2>把 IM 能力<span class="grad-text">跑在你自己的云上</span></h2>
+                    <p>从服务端开始，逐步接入移动端与桌面端。</p></div>
+                <a class="btn btn-primary" href="./download.html">进入下载中心
+                    <svg fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4"
+                         viewBox="0 0 24 24" width="16">
+                        <path d="M5 12h14M13 6l6 6-6 6"/>
+                    </svg>
+                </a>
+            </div>
+        </section>
     </main>
+
+  <footer class="site-footer">
+      <div class="footer-inner">
+          <div>
+              <a class="brand" href="./index.html"><span class="brand-mark"><svg aria-hidden="true" viewBox="0 0 32 32"><path
+                      d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z"/></svg></span><span>Lucky Cloud</span></a>
+              <p>安全、稳定、可私有化部署的即时通讯平台。</p>
+          </div>
+          <div class="footer-links"><a href="./cloud.html">云端</a><a href="./mobile.html">移动端</a><a
+                  href="./client.html">桌面端</a><a href="./download.html">下载</a></div>
+      </div>
+      <div class="footer-bottom">© 2026 Lucky Cloud · Private IM Platform</div>
+  </footer>
+  <script src="./main.js"></script>
   </body>
 </html>

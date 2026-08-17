@@ -3,20 +3,7 @@ package com.xy.lucky.message.service.impl;
 import com.xy.lucky.core.enums.IMessageContentType;
 import com.xy.lucky.core.enums.IMessageReadStatus;
 import com.xy.lucky.core.enums.IMessageType;
-import com.xy.lucky.core.model.IMGroupAction;
-import com.xy.lucky.core.model.IMGroupMessage;
-import com.xy.lucky.core.model.IMSingleMessage;
-import com.xy.lucky.core.model.IMOnlineDevice;
-import com.xy.lucky.core.model.IMessage;
-import com.xy.lucky.core.model.IMessageAction;
-import com.xy.lucky.message.group.GroupMemberPolicyGuard;
-import com.xy.lucky.message.relationship.RelationshipGuard;
-import com.xy.lucky.message.sensitive.BlockSensitiveWordFilter;
-import com.xy.lucky.message.sensitive.SensitiveHitAudit;
-import com.xy.lucky.message.sensitive.SensitiveWordHitRecorder;
-import com.xy.lucky.utils.json.JacksonUtils;
-import com.xy.lucky.message.user.UserStateGuard;
-import com.xy.lucky.sensitive.SensitiveWordFilter;
+import com.xy.lucky.core.model.*;
 import com.xy.lucky.domain.po.*;
 import com.xy.lucky.domain.support.ImChatViewSupport;
 import com.xy.lucky.domain.support.SessionMessageHead;
@@ -31,15 +18,25 @@ import com.xy.lucky.message.config.SystemRuntimeConfigReader;
 import com.xy.lucky.message.domain.mapper.MessageMapper;
 import com.xy.lucky.message.exception.GroupException;
 import com.xy.lucky.message.exception.MessageException;
+import com.xy.lucky.message.group.GroupMemberPolicyGuard;
 import com.xy.lucky.message.message.ChatViewAsyncUpdater;
 import com.xy.lucky.message.message.ChatViewCoalescer;
 import com.xy.lucky.message.message.MessageLifecycleOrchestrator;
+import com.xy.lucky.message.relationship.RelationshipGuard;
+import com.xy.lucky.message.repository.MessageDataRepository;
+import com.xy.lucky.message.risk.MessageRiskFeatures;
+import com.xy.lucky.message.risk.MessageRiskGuard;
+import com.xy.lucky.message.sensitive.BlockSensitiveWordFilter;
+import com.xy.lucky.message.sensitive.SensitiveHitAudit;
+import com.xy.lucky.message.sensitive.SensitiveWordHitRecorder;
 import com.xy.lucky.message.sequence.PrivateMessageIdBuffer;
 import com.xy.lucky.message.sequence.SessionSequenceAllocator;
-import com.xy.lucky.message.repository.MessageDataRepository;
 import com.xy.lucky.message.service.MessageService;
 import com.xy.lucky.message.service.MuteService;
 import com.xy.lucky.message.service.support.SingleSessionCache;
+import com.xy.lucky.message.user.UserStateGuard;
+import com.xy.lucky.sensitive.SensitiveWordFilter;
+import com.xy.lucky.utils.json.JacksonUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -47,15 +44,9 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
-import java.time.ZoneOffset;
 import java.time.LocalDateTime;
-import java.util.Collection;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
+import java.time.ZoneOffset;
+import java.util.*;
 
 /**
  * 消息服务实现。
@@ -101,6 +92,7 @@ public class MessageServiceImpl implements MessageService {
     private final UserStateGuard userStateGuard;
     private final GroupMemberPolicyGuard groupMemberPolicyGuard;
     private final RelationshipGuard relationshipGuard;
+    private final MessageRiskGuard messageRiskGuard;
     private final SingleSessionCache singleSessionCache;
     private final PrivateMessageIdBuffer privateMessageIdBuffer;
     private final ChatViewAsyncUpdater chatViewAsyncUpdater;
@@ -120,9 +112,13 @@ public class MessageServiceImpl implements MessageService {
 
         Long fromUserId = parseRequiredLong(singleMessageDto.getFromId(), "fromId");
         Long toUserId = parseRequiredLong(singleMessageDto.getToId(), "toId");
-        ImSessionPo session = resolveOrCreateSingleSession(fromUserId, toUserId);
-
         ensureClientRequestId(singleMessageDto);
+        messageRiskGuard.check(
+                "message:" + fromUserId + ':' + singleMessageDto.getMessageTempId(),
+                fromUserId,
+                String.valueOf(toUserId),
+                MessageRiskFeatures.extract(singleMessageDto, "SINGLE", 1));
+        ImSessionPo session = resolveOrCreateSingleSession(fromUserId, toUserId);
         // 热路径不做幂等预查：createXxxIgnoreDuplicateRequest 本身即原子去重
         // （archive 开=INSERT..ON CONFLICT；archive 关=Redis SET NX），下面「插入失败→回读」的
         // 兜底分支已完整覆盖重复请求。预查在正常首发路径上纯属多花 1 次往返；代价仅是重复请求会
@@ -139,6 +135,12 @@ public class MessageServiceImpl implements MessageService {
                 fillSingleMessageFromExisting(singleMessageDto, existingMessage);
                 log.info("并发命中单聊发送幂等: event=message.send action=idempotent scene=single status=raced-hit fromId={} requestId={} messageId={} sessionId={}",
                         fromUserId, singleMessageDto.getMessageTempId(), existingMessage.getMessageId(), existingMessage.getSessionId());
+                // 幂等命中仍要 dispatch：客户端重发多因「首发已落库但下行/ACK 未达」，此处若直接返回，
+                // 收件方将永远收不到这条消息（首发的 dispatch 可能根本没执行到）。链路本就 at-least-once，
+                // 重复下行由客户端按 messageId 去重吸收；视图回写首发已做，不重做。
+                messageLifecycleOrchestrator.dispatch(singleMessageDto.getMessageType(), singleMessageDto,
+                        List.of(singleMessageDto.getFromId(), singleMessageDto.getToId()),
+                        singleMessageDto.getMessageId(), String.valueOf(existingMessage.getSessionId()));
                 return new SingleMessageSendVo(singleMessageDto);
             }
             throw new MessageException(ResultCode.MSG_OPERATION_FAILED, "单聊消息保存失败");
@@ -172,13 +174,27 @@ public class MessageServiceImpl implements MessageService {
 
         Long groupId = parseRequiredLong(groupMessageDto.getGroupId(), "groupId");
         Long fromUserId = parseRequiredLong(groupMessageDto.getFromId(), "fromId");
+        ensureClientRequestId(groupMessageDto);
         ImSessionPo session = resolveOrCreateGroupSession(groupId);
         List<Long> memberIds = loadNormalGroupMemberIds(groupId);
         if (CollectionUtils.isEmpty(memberIds)) {
             throw new GroupException(ResultCode.MSG_GROUP_NOT_FOUND, "群组不存在或无有效成员");
         }
+        // 成员闸：发送者必须是该群正常成员，否则退群/被踢/从未入群者仍能向群里投递（fromId 由 connect 侧注入，
+        // 但 groupId 是客户端任填的）。不为系统类消息放行：im-business 内部以用户身份发的群消息（建群/入群/邀请
+        // TIP、禁言解除 TIP）fromId 都是当时仍在群内的成员，而退群/踢人走的是 GROUP_OPERATION(sendGroupAction)
+        // 通道、不经此处，故此闸对既有服务端调用零误伤；放行 TIP 反而会给客户端伪造 contentType 绕闸的口子。
+        if (!memberIds.contains(fromUserId)) {
+            throw new GroupException(ResultCode.MSG_GROUP_FORBIDDEN, "您不是该群成员，无法发送消息");
+        }
+        // 风控放在成员加载之后：recipientCount 传真实成员数，让「群规模」特征参与频控/评分
+        messageRiskGuard.check(
+                "message:" + fromUserId + ':' + groupMessageDto.getMessageTempId(),
+                fromUserId,
+                "group:" + groupId,
+                MessageRiskFeatures.extract(groupMessageDto, "GROUP", memberIds.size()));
 
-        ensureClientRequestId(groupMessageDto);
+        List<String> targetUserIds = memberIds.stream().map(String::valueOf).distinct().toList();
         // 同单聊：删除热路径幂等预查，去重由下方 createGroupMessageIgnoreDuplicateRequest 原子完成 + 失败回读兜底。
         prepareMessage(groupMessageDto);
         ImGroupMessagePo messagePo = messageMapper.toImGroupPo(groupMessageDto);
@@ -192,13 +208,16 @@ public class MessageServiceImpl implements MessageService {
                 fillGroupMessageFromExisting(groupMessageDto, racedMessage);
                 log.info("并发命中群聊发送幂等: event=message.send action=idempotent scene=group status=raced-hit fromId={} requestId={} messageId={} sessionId={}",
                         fromUserId, groupMessageDto.getMessageTempId(), racedMessage.getMessageId(), racedMessage.getSessionId());
+                // 幂等命中仍要 dispatch（同单聊）：首发可能落库后未下行即中断，链路 at-least-once、客户端按 messageId 去重
+                groupMessageDto.setToList(targetUserIds);
+                messageLifecycleOrchestrator.dispatch(groupMessageDto.getMessageType(), groupMessageDto, targetUserIds,
+                        groupMessageDto.getMessageId(), String.valueOf(racedMessage.getSessionId()));
                 return new GroupMessageSendVo(groupMessageDto);
             }
             throw new GroupException(ResultCode.MSG_GROUP_OPERATION_FAILED, "群聊消息保存失败");
         }
 
         groupMessageDto.setSequence(messagePo.getSequence());
-        List<String> targetUserIds = memberIds.stream().map(String::valueOf).distinct().toList();
         groupMessageDto.setToList(targetUserIds);
         final Long groupViewSessionId = session.getSessionId();
         final SessionMessageHead groupHead = SessionMessageHead.fromGroup(messagePo);
@@ -706,7 +725,12 @@ public class MessageServiceImpl implements MessageService {
                 .setGroupId(groupId)
                 .setSessionStatus(SESSION_STATUS_NORMAL);
         if (!messageDataRepository.createSession(created)) {
-            throw new GroupException(ResultCode.MSG_GROUP_OPERATION_FAILED, "创建群聊会话失败");
+            // 对齐单聊：并发首发时另一请求可能已建成同群会话（唯一冲突致 create=false），回读兜底而非直接失败
+            ImSessionPo raced = messageDataRepository.findSessionByGroupId(groupId);
+            if (raced == null) {
+                throw new GroupException(ResultCode.MSG_GROUP_OPERATION_FAILED, "创建群聊会话失败");
+            }
+            return raced;
         }
         return created;
     }

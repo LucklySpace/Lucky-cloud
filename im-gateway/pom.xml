@@ -81,6 +81,12 @@
             <artifactId>lombok</artifactId>
         </dependency>
 
+        <!-- 进程内 token 鉴权缓存（短 TTL），削减热路径重复验签与 Redis 撤销校验 -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
+
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>

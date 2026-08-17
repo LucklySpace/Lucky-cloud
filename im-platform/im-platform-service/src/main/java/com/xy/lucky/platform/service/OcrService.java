@@ -2,6 +2,7 @@ package com.xy.lucky.platform.service;
 
 import com.xy.lucky.platform.config.PaddleOcrProperties;
 import com.xy.lucky.platform.domain.vo.OcrResponseVo;
+import com.xy.lucky.resilience.ResilientCallExecutor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.reactive.ReactorClientHttpConnector;
@@ -24,6 +25,7 @@ import java.util.Objects;
 public class OcrService {
 
     private final PaddleOcrProperties props;
+    private final ResilientCallExecutor resilientCallExecutor;
 
     /**
      * OCR 专用 WebClient
@@ -37,8 +39,11 @@ public class OcrService {
      */
     private final WebClient downloadClient;
 
-    public OcrService(PaddleOcrProperties props, WebClient.Builder webClientBuilder) {
+    public OcrService(PaddleOcrProperties props,
+                      ResilientCallExecutor resilientCallExecutor,
+                      WebClient.Builder webClientBuilder) {
         this.props = props;
+        this.resilientCallExecutor = resilientCallExecutor;
         long timeout = Math.max(2000, props.getTimeoutMillis());
         HttpClient httpClient = HttpClient.create()
                 .responseTimeout(Duration.ofMillis(timeout));
@@ -106,14 +111,26 @@ public class OcrService {
         String url = buildPredictUrl();
         Map<String, Object> payload = Map.of("images", images);
 
-        return ocrClient.post()
-                .uri(url)
-                .contentType(MediaType.APPLICATION_JSON)
-                .accept(MediaType.APPLICATION_JSON)
-                .bodyValue(payload)
-                .retrieve()
-                .bodyToMono(OcrResponseVo.class)
-                .block(requestTimeout());
+        try {
+            return resilientCallExecutor.execute("platform-paddle-ocr", () -> {
+                OcrResponseVo response = ocrClient.post()
+                        .uri(url)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON)
+                        .bodyValue(payload)
+                        .retrieve()
+                        .bodyToMono(OcrResponseVo.class)
+                        .block(requestTimeout());
+                if (response == null) {
+                    throw new IllegalStateException("PaddleOCR returned an empty response");
+                }
+                return response;
+            });
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("PaddleOCR call failed", e);
+        }
     }
 
     /**

@@ -1,7 +1,6 @@
 package com.xy.lucky.business.service.impl;
 
 import com.xy.lucky.business.api.dto.group.*;
-import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.business.api.vo.common.BooleanResultVo;
 import com.xy.lucky.business.api.vo.group.*;
 import com.xy.lucky.business.common.LockExecutor;
@@ -9,11 +8,13 @@ import com.xy.lucky.business.config.BusinessRpcClients;
 import com.xy.lucky.business.config.SystemRuntimeConfigReader;
 import com.xy.lucky.business.domain.mapper.GroupMapper;
 import com.xy.lucky.business.exception.GroupException;
-import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
-import com.xy.lucky.business.repository.group.GroupDomainRepository;
 import com.xy.lucky.business.notification.NotificationCenter;
 import com.xy.lucky.business.notification.NotificationEvent;
 import com.xy.lucky.business.notification.NotificationEventType;
+import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
+import com.xy.lucky.business.repository.group.GroupDomainRepository;
+import com.xy.lucky.business.risk.BusinessRiskGuard;
+import com.xy.lucky.business.service.GroupMemberPolicyEvictor;
 import com.xy.lucky.business.service.GroupService;
 import com.xy.lucky.business.service.GroupViewAssembler;
 import com.xy.lucky.business.service.MuteService;
@@ -22,14 +23,10 @@ import com.xy.lucky.core.model.IMGroupAction;
 import com.xy.lucky.core.model.IMGroupMessage;
 import com.xy.lucky.core.model.IMSingleMessage;
 import com.xy.lucky.core.model.IMessage;
-import com.xy.lucky.domain.po.ImFriendshipPo;
-import com.xy.lucky.domain.po.ImGroupExtPo;
-import com.xy.lucky.domain.po.ImGroupInviteRequestPo;
-import com.xy.lucky.domain.po.ImGroupMemberPo;
-import com.xy.lucky.domain.po.ImGroupNoticePo;
-import com.xy.lucky.domain.po.ImGroupPo;
-import com.xy.lucky.domain.po.ImUserDataPo;
+import com.xy.lucky.domain.po.*;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.rpc.api.oss.vo.FileVo;
+import com.xy.lucky.rpc.api.risk.enums.RiskScene;
 import com.xy.lucky.utils.id.IdUtils;
 import com.xy.lucky.utils.image.GroupHeadImageUtils;
 import com.xy.lucky.utils.time.DateTimeUtils;
@@ -44,24 +41,14 @@ import java.io.FileInputStream;
 import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * 群组服务实现
@@ -81,6 +68,13 @@ public class GroupServiceImpl implements GroupService {
     private static final short SWITCH_OFF = 0;
     private static final String CONFIG_GROUP_MAX_MEMBERS = "im.group.max-members";
     private static final int DEFAULT_GROUP_MAX_MEMBERS = 500;
+    /** 群状态 -1=已删除（见 ImGroupPo.groupStatus）。 */
+    private static final short GROUP_STATUS_DELETED = -1;
+    /**
+     * 「入群申请」行的申请理由标记：申请单表没有 inviter/type 列，无法区分「他人邀请我」与「我申请入群」，
+     * 现以 sendJoinApprovalRequest 固定写入的理由做最小区分（见 {@link #isJoinApplication}）。
+     */
+    private static final String JOIN_APPLY_REASON = "入群申请";
 
     /** 分布式锁前缀 */
     private static final String LOCK_PREFIX = "lock:group:";
@@ -119,6 +113,8 @@ public class GroupServiceImpl implements GroupService {
 
     private final GroupMapper groupMapper;
     private final SystemRuntimeConfigReader systemRuntimeConfigReader;
+    private final BusinessRiskGuard businessRiskGuard;
+    private final GroupMemberPolicyEvictor groupMemberPolicyEvictor;
 
     /**
      * 获取群成员列表
@@ -181,6 +177,7 @@ public class GroupServiceImpl implements GroupService {
                 sendGroupOperationWithTarget(dto.getGroupId(), IMessageContentType.LEAVE_GROUP,
                         dto.getUserId(), dto.getUserId(), "退出群聊");
                 muteService.unmuteUserInGroup(String.valueOf(dto.getGroupId()), String.valueOf(dto.getUserId()));
+                groupMemberPolicyEvictor.evictMember(dto.getGroupId(), dto.getUserId());
                 refreshGroupMemberCount(dto.getGroupId());
                 generateGroupAvatar(dto.getGroupId());
                 // 剩余成员由上面的可靠 1005 LEAVE_GROUP 就地更新，无需再发 903 广播（单轨）
@@ -206,6 +203,11 @@ public class GroupServiceImpl implements GroupService {
         if (CollectionUtils.isEmpty(inviteMemberIds)) {
             throw new GroupException(ResultCode.PARAM_ERROR, "至少需要一个被邀请人");
         }
+        businessRiskGuard.check(
+                RiskScene.GROUP_CREATE,
+                dto.getUserId(),
+                null,
+                Map.of("memberCount", String.valueOf(inviteMemberIds.size())));
         ensureCreateGroupCapacity(inviteMemberIds.size() + 1);
 
         Long groupId = businessRpcClients.getBizIdService().nextGroupId();
@@ -526,6 +528,11 @@ public class GroupServiceImpl implements GroupService {
      */
     private String inviteToGroup(GroupInviteMembersDto dto) {
         Long groupId = dto.getGroupId();
+        businessRiskGuard.check(
+                RiskScene.GROUP_INVITE,
+                dto.getUserId(),
+                "group:" + groupId,
+                Map.of("memberCount", String.valueOf(dto.getMemberIds().size())));
 
         // 按群加锁（非按邀请人）：existingIds/pendingApplicantIds 快照与后续直接入群写入必须在同一临界区，
         // 否则两个不同邀请人并发拉同一新人时锁不互斥，会撞 (group_id,user_id) 唯一索引偶发邀请失败。
@@ -619,8 +626,13 @@ public class GroupServiceImpl implements GroupService {
         if (Optional.ofNullable(groupDomainRepository.countGroupMembers(groupId)).orElse(0L) < 10) {
             generateGroupAvatar(groupId);
         }
+        // 邀请人 + 全部新成员一次批量取资料，替代每人 2 次 findUser
+        List<Long> userIds = new ArrayList<>(inviteeIds);
+        userIds.add(inviterId);
+        Map<Long, ImUserDataPo> userMap = getUserMap(userIds);
+        String inviterName = displayName(userMap.get(inviterId), inviterId);
         for (Long inviteeId : inviteeIds) {
-            sendJoinNotification(groupId, inviterId, inviteeId);
+            sendJoinNotification(groupId, inviterId, inviterName, displayName(userMap.get(inviteeId), inviteeId));
         }
         notifyGroupMembers(groupId, NotificationEventType.GROUP_MEMBERS_ADDED, inviterId, null,
                 Map.of("memberIds", inviteeIds));
@@ -635,6 +647,7 @@ public class GroupServiceImpl implements GroupService {
     private String processDirectJoin(Long groupId, Long userId, Long inviterId) {
         String lockKey = LOCK_PREFIX + "join:" + groupId + ":" + userId;
         return lockExecutor.execute(lockKey, () -> {
+            requireActiveGroup(groupId); // 群已解散/不存在时不得再写入成员行（否则产生无主成员）
             return Optional.ofNullable(groupDomainRepository.findGroupMember(groupId, userId))
                     .filter(this::isNormalMember)
                     .map(m -> "用户已加入群聊")
@@ -859,6 +872,7 @@ public class GroupServiceImpl implements GroupService {
             return "群申请已处理";
         }
         validateInviteRequestNotExpired(request);
+        requireActiveGroup(request.getGroupId());
         validateInviteApprovalPermission(request, dto);
 
         if (IMApproveStatus.REJECTED.getCode().equals(dto.getApproveStatus())) {
@@ -928,14 +942,18 @@ public class GroupServiceImpl implements GroupService {
      * 批量发送邀请消息
      */
     private void sendBatchInviteMessages(Long inviterId, List<ImGroupInviteRequestPo> requests, ImGroupPo group) {
-        ImUserDataPo inviterInfo = groupDomainRepository.findUser(inviterId);
-        String inviterName = inviterInfo != null ? inviterInfo.getNickname() : String.valueOf(inviterId);
+        // 邀请人 + 全部被邀请人一次批量取资料，替代 N+1 次 findUser
+        List<Long> userIds = new ArrayList<>();
+        userIds.add(inviterId);
+        requests.stream().map(ImGroupInviteRequestPo::getApplyUserId).filter(Objects::nonNull).forEach(userIds::add);
+        Map<Long, ImUserDataPo> userMap = getUserMap(userIds);
+        String inviterName = displayName(userMap.get(inviterId), inviterId);
         for (ImGroupInviteRequestPo request : requests) {
             Long inviteeId = request.getApplyUserId();
             if (inviteeId == null || Objects.equals(inviterId, inviteeId)) {
                 continue;
             }
-            ImUserDataPo inviteeInfo = groupDomainRepository.findUser(inviteeId);
+            ImUserDataPo inviteeInfo = userMap.get(inviteeId);
             // 被邀请人尚未入群，无法走群扇出：以 401 INVITE_TO_GROUP 单聊消息投递，
             // 消息体即客户端邀请气泡所需的完整 GroupInviteMessageBody，端到端驱动同意/拒绝审批。
             IMessage.GroupInviteMessageBody body = new IMessage.GroupInviteMessageBody()
@@ -946,7 +964,7 @@ public class GroupServiceImpl implements GroupService {
                     .setInviterId(String.valueOf(inviterId))
                     .setInviterName(inviterName)
                     .setUserId(String.valueOf(inviteeId))
-                    .setUserName(inviteeInfo != null ? inviteeInfo.getNickname() : String.valueOf(inviteeId))
+                    .setUserName(displayName(inviteeInfo, inviteeId))
                     .setApproveStatus(IMApproveStatus.PENDING.getCode());
             IMSingleMessage message = IMSingleMessage.builder()
                     .toId(String.valueOf(inviteeId))
@@ -966,17 +984,42 @@ public class GroupServiceImpl implements GroupService {
      * 发送入群通知
      */
     private void sendJoinNotification(Long groupId, Long inviterId, Long userId) {
-        ImUserDataPo invitee = groupDomainRepository.findUser(userId);
-        ImUserDataPo inviter = groupDomainRepository.findUser(inviterId);
-        String message = "\"" + (inviter != null ? inviter.getNickname() : inviterId) + "\" 邀请 \"" +
-                (invitee != null ? invitee.getNickname() : userId) + "\" 加入群聊";
+        Map<Long, ImUserDataPo> userMap = getUserMap(Stream.of(inviterId, userId).filter(Objects::nonNull).distinct().toList());
+        sendJoinNotification(groupId, inviterId,
+                displayName(userMap.get(inviterId), inviterId), displayName(userMap.get(userId), userId));
+    }
+
+    /** 已解析好展示名的版本：批量加人时由调用方一次取齐资料，避免逐人回源。 */
+    private void sendJoinNotification(Long groupId, Long inviterId, String inviterName, String inviteeName) {
+        String message = "\"" + inviterName + "\" 邀请 \"" + inviteeName + "\" 加入群聊";
         groupDomainRepository.sendGroupMessage(buildTipMessage(groupId, inviterId, message));
+    }
+
+    /** 昵称兜底为 userId 字符串（资料缺失/未查到时）。 */
+    private static String displayName(ImUserDataPo user, Long userId) {
+        return user != null && StringUtils.hasText(user.getNickname()) ? user.getNickname() : String.valueOf(userId);
     }
 
     /**
      * 发送入群审批请求给管理员
      */
     private void sendJoinApprovalRequest(Long groupId, Long inviterId, Long inviteeId, ImGroupPo group) {
+        // 按 (群,申请人) 加锁：判重与建行同一临界区，并发重复点击不会写出两条 pending
+        String lockKey = LOCK_PREFIX + "join-apply:" + groupId + ":" + inviteeId;
+        lockExecutor.execute(lockKey, () -> doSendJoinApprovalRequest(groupId, inviterId, inviteeId, group));
+    }
+
+    private void doSendJoinApprovalRequest(Long groupId, Long inviterId, Long inviteeId, ImGroupPo group) {
+        // 幂等：同一 (群,申请人) 已有待处理申请则复用，不重复建行、不重复打扰管理员
+        boolean alreadyPending = groupDomainRepository
+                .listInviteRequests(groupId, IMApproveStatus.PENDING.getCode().shortValue())
+                .stream()
+                .anyMatch(r -> Objects.equals(r.getApplyUserId(), inviteeId));
+        if (alreadyPending) {
+            log.info("入群申请命中幂等: event=business.group action=join-apply status=idempotent groupId={} userId={}",
+                    groupId, inviteeId);
+            return;
+        }
         List<ImGroupMemberPo> members = groupDomainRepository.listGroupMembers(groupId);
         if (CollectionUtils.isEmpty(members)) {
             return;
@@ -999,7 +1042,7 @@ public class GroupServiceImpl implements GroupService {
 
         ImUserDataPo inviterInfo = groupDomainRepository.findUser(inviterId);
         ImGroupInviteRequestPo request = buildInviteRequest(groupId, inviteeId,
-                group != null ? group.getOwnerId() : inviterId, "入群申请", LocalDateTime.now(ZoneOffset.UTC).plusDays(7));
+                group != null ? group.getOwnerId() : inviterId, JOIN_APPLY_REASON, LocalDateTime.now(ZoneOffset.UTC).plusDays(7));
         if (!Boolean.TRUE.equals(groupDomainRepository.createInviteRequest(request))) {
             throw new GroupException(ResultCode.GROUP_OPERATION_FAILED, "入群审批请求创建失败");
         }
@@ -1098,8 +1141,9 @@ public class GroupServiceImpl implements GroupService {
             refreshGroupMemberCount(dto.getGroupId());
             generateGroupAvatar(dto.getGroupId());
 
-            // 清除该成员在群组中的禁言状态
+            // 清除该成员在群组中的禁言状态与成员策略快照
             muteService.unmuteUserInGroup(String.valueOf(dto.getGroupId()), String.valueOf(dto.getTargetUserId()));
+            groupMemberPolicyEvictor.evictMember(dto.getGroupId(), dto.getTargetUserId());
 
             // 发送群操作消息
             sendGroupOperationWithTarget(dto.getGroupId(), IMessageContentType.KICK_FROM_GROUP,
@@ -1429,6 +1473,9 @@ public class GroupServiceImpl implements GroupService {
             }
             groupDomainRepository.removeGroupMembersByGroup(dto.getGroupId());
             muteService.unmuteAllInGroup(String.valueOf(dto.getGroupId()));
+            groupMemberPolicyEvictor.evictGroup(dto.getGroupId(),
+                    members.stream().map(ImGroupMemberPo::getUserId).toList());
+            rejectPendingInviteRequestsOnDismiss(dto.getGroupId(), dto.getUserId());
             Optional.ofNullable(groupDomainRepository.listGroupNotices(dto.getGroupId()))
                     .orElseGet(Collections::emptyList)
                     .forEach(notice -> groupDomainRepository.removeGroupNotice(notice.getId()));
@@ -1503,13 +1550,52 @@ public class GroupServiceImpl implements GroupService {
     }
 
     /**
-     * 校验群申请审批权限：被邀请人可处理自己的邀请；群主/管理员可处理入群申请。
+     * 校验群申请审批权限：被邀请人可处理自己的<b>邀请</b>；群主/管理员可处理<b>入群申请</b>。
+     * 入群申请的申请人本人不得自批（否则「需审批」形同虚设）。
      */
     private void validateInviteApprovalPermission(ImGroupInviteRequestPo request, GroupInviteDto dto) {
-        if (Objects.equals(request.getApplyUserId(), dto.getUserId())) {
+        if (Objects.equals(request.getApplyUserId(), dto.getUserId()) && !isJoinApplication(request)) {
             return;
         }
         validateAdminPermission(request.getGroupId(), dto.getUserId());
+    }
+
+    /**
+     * 该申请单是否「入群申请」（而非「他人邀请」）。表无 inviter/type 列，以固定申请理由做最小区分：
+     * 邀请人若恰好把邀请语写成同一文本会退化为需管理员审批（失败关闭，不会放宽权限）。
+     */
+    private static boolean isJoinApplication(ImGroupInviteRequestPo request) {
+        return JOIN_APPLY_REASON.equals(request.getApplyReason());
+    }
+
+    /** 群必须存在且未解散（软删后查不到；group_status=-1 亦视为已删除）。 */
+    private ImGroupPo requireActiveGroup(Long groupId) {
+        ImGroupPo group = groupDomainRepository.queryGroup(groupId);
+        if (group == null || (group.getGroupStatus() != null && group.getGroupStatus() == GROUP_STATUS_DELETED)) {
+            throw new GroupException(ResultCode.GROUP_NOT_FOUND, "群不存在或已解散");
+        }
+        return group;
+    }
+
+    /** 群解散：一次性拒绝该群全部待处理申请，并逐个通知申请人（申请单不能永远悬着）。 */
+    private void rejectPendingInviteRequestsOnDismiss(Long groupId, Long operatorId) {
+        try {
+            List<ImGroupInviteRequestPo> pending = Optional.ofNullable(
+                            groupDomainRepository.listInviteRequests(groupId, IMApproveStatus.PENDING.getCode().shortValue()))
+                    .orElseGet(Collections::emptyList);
+            if (pending.isEmpty()) {
+                return;
+            }
+            int affected = groupDomainRepository.modifyPendingInviteRequestsByGroup(
+                    groupId, IMApproveStatus.REJECTED.getCode().shortValue(), operatorId);
+            pending.forEach(req -> notifyGroupInviteHandled(req, operatorId, IMApproveStatus.REJECTED.getCode()));
+            log.info("群解散批量拒绝待处理申请: event=business.group action=dismiss-reject-pending status=success groupId={} pending={} affected={}",
+                    groupId, pending.size(), affected);
+        } catch (Exception e) {
+            // 申请单清理是解散的附属动作：失败只告警，不阻断解散（悬置申请后续审批会被 requireActiveGroup 拦下）
+            log.warn("群解散批量拒绝待处理申请失败: event=business.group action=dismiss-reject-pending status=degraded groupId={} reason={}",
+                    groupId, e.getMessage());
+        }
     }
 
     /**

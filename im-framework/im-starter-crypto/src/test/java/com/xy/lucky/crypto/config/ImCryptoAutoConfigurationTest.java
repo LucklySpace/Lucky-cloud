@@ -1,13 +1,18 @@
 package com.xy.lucky.crypto.config;
 
 import com.xy.lucky.crypto.CryptoProperties;
+import com.xy.lucky.crypto.core.crypto.core.CryptoExecutor;
 import com.xy.lucky.crypto.core.crypto.domain.CryptoMode;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 
-import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.*;
 
 class ImCryptoAutoConfigurationTest {
+
+    private final WebApplicationContextRunner contextRunner = new WebApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(ImCryptoAutoConfiguration.class));
 
     private static CryptoProperties props() {
         return new CryptoProperties();
@@ -74,5 +79,27 @@ class ImCryptoAutoConfigurationTest {
 
         assertThatCode(() -> new ImCryptoAutoConfiguration(properties).validateProperties())
                 .doesNotThrowAnyException();
+    }
+
+    /**
+     * HTTP 传输加密关闭时，业务侧仍可使用底层 AES 引擎保护落盘/入队敏感数据。
+     */
+    @Test
+    void disabledHttpCryptoStillProvidesWorkingAesExecutor() {
+        contextRunner.withPropertyValues(
+                        "lucky.im.security.enabled=true",
+                        "lucky.im.security.crypto.enabled=false",
+                        "lucky.im.security.crypto.aes-key=0123456789abcdef0123456789abcdef",
+                        "lucky.im.security.sign.enabled=false"
+                )
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(CryptoExecutor.class);
+
+                    CryptoExecutor executor = context.getBean(CryptoExecutor.class);
+                    String cipher = executor.encrypt("13800138000", CryptoMode.AES);
+                    assertThat(cipher).isNotEqualTo("13800138000");
+                    assertThat(executor.decrypt(cipher, CryptoMode.AES)).isEqualTo("13800138000");
+                });
     }
 }

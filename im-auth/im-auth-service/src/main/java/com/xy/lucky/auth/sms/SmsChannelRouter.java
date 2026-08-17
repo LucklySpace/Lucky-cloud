@@ -2,6 +2,9 @@ package com.xy.lucky.auth.sms;
 
 import com.xy.lucky.auth.sms.SmsChannel.SmsChannelException;
 import com.xy.lucky.auth.sms.SmsChannel.SmsRequest;
+import com.xy.lucky.resilience.ResilientCallExecutor;
+import io.github.resilience4j.bulkhead.BulkheadFullException;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -32,12 +35,14 @@ import java.util.stream.Collectors;
 public class SmsChannelRouter {
 
     private final SmsRuntimeConfig config;
-    private final SmsChannelHealth health;
+    private final ResilientCallExecutor resilientCallExecutor;
     private final Map<String, SmsChannel> channelsByName;
 
-    public SmsChannelRouter(SmsRuntimeConfig config, SmsChannelHealth health, List<SmsChannel> channels) {
+    public SmsChannelRouter(SmsRuntimeConfig config,
+                            ResilientCallExecutor resilientCallExecutor,
+                            List<SmsChannel> channels) {
         this.config = config;
-        this.health = health;
+        this.resilientCallExecutor = resilientCallExecutor;
         this.channelsByName = channels.stream().collect(Collectors.toMap(
                 SmsChannel::name, Function.identity(), (a, b) -> a, LinkedHashMap::new));
     }
@@ -54,10 +59,10 @@ public class SmsChannelRouter {
     }
 
     /**
-     * 发送验证码（带故障转移 + 熔断跳过）。
+     * 发送验证码（带故障转移、隔离舱与熔断跳过）。
      *
-     * <p>熔断中的渠道直接跳过（半开探测由 {@link SmsChannelHealth} 放行）；若配置齐全的
-     * 渠道全部处于熔断，抛暂时性异常交由后台投递退避重试——半开探测会在打开时长后自动恢复。
+     * <p>熔断中的渠道直接跳过；若配置齐全的渠道全部处于熔断或隔离舱已满，抛暂时性异常
+     * 交由后台投递退避重试。半开探测及指标由 Resilience4j 统一管理。
      *
      * @return 成功发出的渠道名（供审计记录「哪个渠道发的」）
      * @throws SmsChannelException 无可用渠道或全部渠道失败；{@code isPermanent()} 为 true
@@ -89,33 +94,38 @@ public class SmsChannelRouter {
                     + ", 链=" + chain + "),请在 im-system 后台或 yml 配置渠道凭证");
         }
 
-        List<SmsChannel> candidates = configured.stream()
-                .filter(channel -> health.allowRequest(channel.name()))
-                .toList();
-        if (candidates.isEmpty()) {
-            throw new SmsChannelException("全部短信渠道处于熔断(泳道="
-                    + (n.domestic() ? "domestic" : "international") + "),等待半开探测恢复");
-        }
-
         SmsChannelException last = null;
         boolean allPermanent = true;
-        for (SmsChannel channel : candidates) {
-            long start = System.currentTimeMillis();
+        for (SmsChannel channel : configured) {
             try {
-                channel.send(request);
-                health.recordSuccess(channel.name(), System.currentTimeMillis() - start);
+                resilientCallExecutor.execute(resilienceName(channel), () -> {
+                    channel.send(request);
+                    return null;
+                });
                 log.info("短信已发出: channel={}, lane={}", channel.name(), n.domestic() ? "domestic" : "international");
                 return channel.name();
             } catch (SmsChannelException e) {
-                health.recordFailure(channel.name(), System.currentTimeMillis() - start);
                 last = e;
                 allPermanent &= e.isPermanent();
                 log.warn("短信渠道失败,转下一渠道: channel={}, permanent={}, reason={}",
                         channel.name(), e.isPermanent(), e.getMessage());
+            } catch (CallNotPermittedException | BulkheadFullException e) {
+                last = new SmsChannelException(channel.name() + " 暂时不可用: " + e.getClass().getSimpleName(), e);
+                allPermanent = false;
+                log.warn("短信渠道被韧性策略拒绝,转下一渠道: channel={}, reason={}",
+                        channel.name(), e.getClass().getSimpleName());
+            } catch (Exception e) {
+                last = new SmsChannelException(channel.name() + " 调用异常: " + e.getMessage(), e);
+                allPermanent = false;
+                log.warn("短信渠道未预期异常,转下一渠道: channel={}, reason={}", channel.name(), e.getMessage());
             }
         }
-        throw new SmsChannelException("全部短信渠道失败(尝试 " + candidates.size() + " 个): "
+        throw new SmsChannelException("全部短信渠道失败(尝试 " + configured.size() + " 个): "
                 + (last != null ? last.getMessage() : ""), last, allPermanent);
+    }
+
+    private static String resilienceName(SmsChannel channel) {
+        return "sms-" + channel.name();
     }
 
     /**

@@ -8,8 +8,10 @@ package com.xy.lucky.auth.service;
  */
 public interface LoginSecurityService {
 
-    /** 触发二次验证的原因。 */
-    enum Reason {NEW_DEVICE, NEW_REGION}
+    /**
+     * 将外部风控决策收敛为现有短信二次验证流程，不另造票据协议。
+     */
+    Assessment challenge(LoginContext context, Reason reason);
 
     /**
      * 登录环境快照（认证通过后由登录主链路构造）。
@@ -41,6 +43,9 @@ public interface LoginSecurityService {
      * 评估本次登录风险。放行时（含首次登录建档、开关关闭、未绑手机号降级）由实现负责记录画像。
      */
     Assessment assess(LoginContext context);
+
+    /** 触发二次验证的原因。 */
+    enum Reason {NEW_DEVICE, NEW_REGION, RISK_CONTROL}
 
     /** 按票据向绑定手机发送验证码（客户端不接触明文手机号）。 */
     boolean sendVerifySms(String ticket);

@@ -1,13 +1,15 @@
 package com.xy.lucky.crypto.config;
 
 import com.xy.lucky.crypto.CryptoProperties;
-import com.xy.lucky.crypto.core.crypto.domain.CryptoMode;
 import com.xy.lucky.crypto.core.crypto.annotation.advice.DecryptRequestBodyAdvice;
 import com.xy.lucky.crypto.core.crypto.annotation.advice.EncryptResponseBodyAdvice;
+import com.xy.lucky.crypto.core.crypto.core.CryptoAlgorithm;
 import com.xy.lucky.crypto.core.crypto.core.CryptoExecutor;
 import com.xy.lucky.crypto.core.crypto.core.impl.AesAlgorithm;
 import com.xy.lucky.crypto.core.crypto.core.impl.RsaAlgorithm;
+import com.xy.lucky.crypto.core.crypto.domain.CryptoMode;
 import com.xy.lucky.crypto.core.sign.annotation.aspect.SignatureAspect;
+import com.xy.lucky.crypto.core.sign.core.SignatureAlgorithm;
 import com.xy.lucky.crypto.core.sign.core.impl.HmacSha256Signature;
 import com.xy.lucky.crypto.core.sign.core.impl.HmacSha512Signature;
 import com.xy.lucky.crypto.exception.CryptoExceptionHandler;
@@ -19,6 +21,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+
+import java.util.List;
 
 /**
  * 加解密模块自动配置类
@@ -97,7 +101,7 @@ public class ImCryptoAutoConfiguration {
                 log.info("✓ 加解密排除路径: {}", crypto.getExcludePaths());
             }
         } else {
-            log.info("○ 加解密功能未启用");
+            log.info("○ HTTP 传输加解密未启用，底层算法引擎仍可供业务使用");
         }
 
         // 签名配置检查
@@ -132,9 +136,8 @@ public class ImCryptoAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "lucky.im.security.crypto", name = "enabled", havingValue = "true", matchIfMissing = true)
-    public CryptoExecutor cryptoExecutor() {
-        return new CryptoExecutor(java.util.Collections.emptyList());
+    public CryptoExecutor cryptoExecutor(List<CryptoAlgorithm> algorithms) {
+        return new CryptoExecutor(algorithms);
     }
 
     /**
@@ -142,7 +145,6 @@ public class ImCryptoAutoConfiguration {
      */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "lucky.im.security.crypto", name = "enabled", havingValue = "true", matchIfMissing = true)
     public AesAlgorithm aesAlgorithm() {
         return new AesAlgorithm();
     }
@@ -201,8 +203,8 @@ public class ImCryptoAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     @ConditionalOnProperty(prefix = "lucky.im.security.sign", name = "enabled", havingValue = "true", matchIfMissing = true)
-    public SignatureAspect signatureAspect() {
-        return new SignatureAspect(java.util.Collections.emptyList());
+    public SignatureAspect signatureAspect(List<SignatureAlgorithm> algorithms) {
+        return new SignatureAspect(algorithms);
     }
 
     @Bean

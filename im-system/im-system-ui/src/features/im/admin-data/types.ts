@@ -26,13 +26,13 @@ export interface ColumnDef {
 export interface FormField {
   prop: string
   label: string
-  type?: 'input' | 'number' | 'textarea' | 'select' | 'remote-select' | 'datetime' | 'switch' | 'cron'
+  type?: 'input' | 'number' | 'textarea' | 'select' | 'remote-select' | 'tag-list' | 'datetime' | 'switch' | 'cron' | 'risk-conditions'
   required?: boolean
   placeholder?: string
   options?: SelectOption[]
   optionLoader?: (keyword?: string) => Promise<SelectOption[]>
   disabledOnEdit?: boolean
-  default?: string | number | boolean
+  default?: unknown
   min?: number
   max?: number
   span?: 12 | 24
@@ -53,6 +53,7 @@ export interface RowAction {
   form?: FormField[]
   formTitle?: string
   prefill?: (row: AdminRecord) => AdminRecord
+  visible?: (row: AdminRecord) => boolean
   handler: (row: AdminRecord, payload?: AdminRecord) => Promise<unknown>
 }
 

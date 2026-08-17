@@ -64,6 +64,16 @@
             <groupId>com.xy.lucky</groupId>
             <artifactId>im-database-rpc-api</artifactId>
         </dependency>
+        <!-- 风控决策引擎 RPC：新呼叫（START）的 CALL_START 频控 / LIMIT_CALL 处罚 -->
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-risk-rpc-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-risk</artifactId>
+            <version>${revision}</version>
+        </dependency>
         <!-- 通话记录消息自持落库：Leaf 发号（消息ID/会话ID/会话视图ID），与 im-message 同源，序号不冲突 -->
         <dependency>
             <groupId>com.xy.lucky</groupId>

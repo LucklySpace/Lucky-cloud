@@ -86,12 +86,12 @@ lucky:
     security:
       enabled: true
       crypto:
-        # dev 本地联调关闭传输加密：AES 需注入 IM_AUTH_AES_KEY 且要求客户端同套加解密，本地用明文更省事。
-        # 生产默认开启（见 application-prod.yml，密钥经环境变量注入）；一旦开启而无有效 aes-key，将在启动时 fail-fast。
+        # 仅关闭基于 @Crypto 的 HTTP 传输加密；短信 Outbox 仍使用底层 AES 引擎加密手机号。
         enabled: false
         default-encrypt: AES
         default-decrypt: AES
-        aes-key: ${IM_AUTH_AES_KEY:}
+        # dev-only 默认值只用于开发环境，生产环境必须由密钥管理系统注入。
+        aes-key: ${IM_AUTH_AES_KEY:dev-only-auth-aes-key-32-bytes!!}
         exclude-paths:
           - '/swagger-ui.html'
           - '/doc.html'
@@ -134,6 +134,9 @@ lucky:
         secret: ${IM_AUTH_JWT_SECRET:}
         ignore:
           - '/api/v1/auth/login'
+          # 登录二次验证两步(发码/校验)发生在签发令牌之前,请求方尚无 token;Ant 模式 /login 不覆盖 /login/verify,须单列
+          - '/api/v1/auth/login/verify/sms'
+          - '/api/v1/auth/login/verify'
           - '/api/v1/auth/encrypt'
           - '/api/v1/auth/publickey'
           - '/api/v1/auth/qrcode'
@@ -152,6 +155,11 @@ lucky:
           - '/swagger-ui/**'
           - '/favicon.ico'
           - '/.well-known/**'
+
+    # 可信反向代理(IP/CIDR 逗号列表):仅当 remoteAddr 命中时才采信 X-Real-IP / X-Forwarded-For(自右向左首个非可信跳),
+    # 否则客户端 IP 恒取 TCP 对端;默认空=不信任任何转发头。dev 默认信任私网网段,便于本地 nginx/网关联调。
+    auth:
+      trusted-proxies: ${IM_AUTH_TRUSTED_PROXIES:127.0.0.1/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
 
     # 短信多渠道:国内链 aliyun→tencent,国际链 twilio→vonage,按序故障转移;
     # 凭证经 env 注入,渠道与路由亦可由 im-system 后台(系统参数 sms.channels)热管理覆盖。

@@ -76,6 +76,13 @@ const LOCAL_MENU_TREE: MenuTreeNode[] = [
     leaf('Bucket 统计', 'im/oss/buckets', 'im:oss', 'file')
   ]),
   group('风控中心', 'risk', 'Key', [
+    leaf('举报案件', 'im/risk/cases', 'im:risk', 'risk'),
+    leaf('举报记录', 'im/risk/reports', 'im:risk', 'risk'),
+    leaf('处罚申诉', 'im/risk/appeals', 'im:risk', 'risk'),
+    leaf('决策事件', 'im/risk/events', 'im:risk', 'risk'),
+    leaf('特征规则', 'im/risk/features', 'im:risk', 'risk'),
+    leaf('风险画像', 'im/risk/profiles', 'im:risk', 'risk'),
+    leaf('分级处罚', 'im/risk/punishments', 'im:risk', 'risk'),
     leaf('登录风控', 'im/risk/login', 'im:risk', 'risk'),
     leaf('反刷规则', 'im/risk/rate-limit', 'im:risk', 'risk'),
     leaf('设备管理', 'im/security/devices', 'im:security', 'risk'),

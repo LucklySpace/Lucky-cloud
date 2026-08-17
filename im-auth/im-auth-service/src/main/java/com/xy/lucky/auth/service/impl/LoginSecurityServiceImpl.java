@@ -1,9 +1,6 @@
 package com.xy.lucky.auth.service.impl;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
 import com.xy.lucky.auth.config.LoginSecurityProperties;
 import com.xy.lucky.auth.repository.AuthAccountRepository;
 import com.xy.lucky.auth.service.LoginSecurityService;
@@ -17,6 +14,9 @@ import org.springframework.core.task.TaskExecutor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
 import java.util.Comparator;
@@ -111,10 +111,20 @@ public class LoginSecurityServiceImpl implements LoginSecurityService {
         return !regions.isEmpty() && !regions.containsKey(String.valueOf(ctx.regionId()));
     }
 
-    /** 生成挑战：未绑手机号时降级放行（记录 + 告警），不把用户锁在门外。 */
-    private Assessment challenge(LoginContext ctx, Reason reason) {
+    /**
+     * 生成挑战。未绑手机号时：{@link Reason#NEW_DEVICE}/{@link Reason#NEW_REGION} 属画像增强项，降级放行（记录 + 告警），
+     * 不把用户锁在门外；{@link Reason#RISK_CONTROL} 是风控明确要求拦截，无法完成挑战即拒绝
+     * （与 sms/scan 分支对风控挑战的处置一致：{@code AUTH_RATE_LIMITED}），否则风控挑战对未绑手机的账号形同虚设。
+     */
+    @Override
+    public Assessment challenge(LoginContext ctx, Reason reason) {
         String mobile = resolveMobile(ctx.userId());
         if (!StringUtils.hasText(mobile)) {
+            if (reason == Reason.RISK_CONTROL) {
+                log.warn("风控挑战但账号未绑定手机号，拒绝登录: event=auth.login action=challenge status=rejected reason={} userId={} ip={}",
+                        reason, ctx.userId(), ctx.clientIp());
+                throw new AuthenticationFailException(ResultCode.AUTH_RATE_LIMITED);
+            }
             log.warn("触发{}验证但账号未绑定手机号，降级放行: userId={}, ip={}", reason, ctx.userId(), ctx.clientIp());
             recordLogin(ctx);
             return Assessment.PASS;

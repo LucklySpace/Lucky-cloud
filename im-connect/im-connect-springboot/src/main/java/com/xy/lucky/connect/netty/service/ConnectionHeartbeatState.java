@@ -3,7 +3,7 @@ package com.xy.lucky.connect.netty.service;
 /** 每连接只保留一份心跳热路径数据，避免每轮心跳重复编码 Redis key、解析 JWT 和重复验签。 */
 public final class ConnectionHeartbeatState {
 
-    private final byte[] routeKey;
+    private final RouteHeartbeatKeys routeKeys;
     private volatile long tokenExpiresAtMillis;
 
     /**
@@ -14,13 +14,19 @@ public final class ConnectionHeartbeatState {
     private volatile String trustedTokenUserId;
     private volatile long lastFullValidationAtMillis;
 
-    public ConnectionHeartbeatState(byte[] routeKey, long tokenExpiresAtMillis) {
-        this.routeKey = routeKey;
+    /**
+     * 本连接登录写入路由时的时刻（epoch 毫秒；0=尚未登录）。心跳发现 Hash 侧路由字段缺失时，
+     * 回填 driver 用它而非「回填时刻」，设备列表里的登录时间不因回填漂移。
+     */
+    private volatile long loginAtMillis;
+
+    public ConnectionHeartbeatState(RouteHeartbeatKeys routeKeys, long tokenExpiresAtMillis) {
+        this.routeKeys = routeKeys;
         this.tokenExpiresAtMillis = tokenExpiresAtMillis;
     }
 
-    public byte[] routeKey() {
-        return routeKey;
+    public RouteHeartbeatKeys routeKeys() {
+        return routeKeys;
     }
 
     public long tokenExpiresAtMillis() {
@@ -41,6 +47,14 @@ public final class ConnectionHeartbeatState {
 
     public long lastFullValidationAtMillis() {
         return lastFullValidationAtMillis;
+    }
+
+    public long loginAtMillis() {
+        return loginAtMillis;
+    }
+
+    public void loginAtMillis(long value) {
+        loginAtMillis = value;
     }
 
     /** 全量验签通过后登记可信缓存：后续同 token 在复验窗口内且未过期即走廉价路径。 */

@@ -21,6 +21,12 @@
             <artifactId>im-starter-logging</artifactId>
         </dependency>
 
+        <!-- 跨服务 Redis 键常量单一来源（RedisKeys） -->
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-core</artifactId>
+        </dependency>
+
         <!-- 通用模块（WebFlux） -->
         <dependency>
             <groupId>com.xy.lucky</groupId>
@@ -114,11 +120,19 @@
             <groupId>com.xy.lucky</groupId>
             <artifactId>im-starter-cloud</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-resilience4j</artifactId>
+        </dependency>
 
         <!-- 引入actuator进行服务监控 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
         </dependency>
 
         <!-- 邮件发送 -->

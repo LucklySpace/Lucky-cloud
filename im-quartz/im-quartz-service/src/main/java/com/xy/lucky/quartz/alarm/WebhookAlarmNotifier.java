@@ -2,6 +2,7 @@ package com.xy.lucky.quartz.alarm;
 
 import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.quartz.domain.TaskInfoEntity;
+import com.xy.lucky.resilience.ResilientCallExecutor;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -40,12 +41,16 @@ public class WebhookAlarmNotifier implements AlarmNotifier {
 
     private final AlarmProperties properties;
     private final ObjectMapper objectMapper;
+    private final ResilientCallExecutor resilientCallExecutor;
     private final HttpClient httpClient;
     private final ExecutorService dispatchPool;
 
-    public WebhookAlarmNotifier(AlarmProperties properties, ObjectMapper objectMapper) {
+    public WebhookAlarmNotifier(AlarmProperties properties,
+                                ObjectMapper objectMapper,
+                                ResilientCallExecutor resilientCallExecutor) {
         this.properties = properties;
         this.objectMapper = objectMapper;
+        this.resilientCallExecutor = resilientCallExecutor;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(Math.max(200, properties.getTimeoutMs())))
                 .build();
@@ -95,19 +100,25 @@ public class WebhookAlarmNotifier implements AlarmNotifier {
 
     private void post(String json) {
         try {
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(properties.getWebhookUrl()))
-                    .timeout(Duration.ofMillis(Math.max(200, properties.getTimeoutMs())))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(json))
-                    .build();
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
-            if (response.statusCode() / 100 != 2) {
-                log.warn("告警 webhook 返回非 2xx: status={}, body={}", response.statusCode(),
-                        truncate(response.body()));
-            }
+            resilientCallExecutor.execute("quartz-alarm-webhook", () -> {
+                postOnce(json);
+                return null;
+            });
         } catch (Exception e) {
-            log.warn("告警 webhook 投递失败: {}", e.getMessage());
+            log.warn("告警 webhook 投递失败: reason={}", e.getClass().getSimpleName());
+        }
+    }
+
+    private void postOnce(String json) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(properties.getWebhookUrl()))
+                .timeout(Duration.ofMillis(Math.max(200, properties.getTimeoutMs())))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .build();
+        HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() / 100 != 2) {
+            throw new IllegalStateException("webhook returned HTTP " + response.statusCode());
         }
     }
 

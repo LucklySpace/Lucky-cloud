@@ -1,5 +1,6 @@
 package com.xy.lucky.auth.service.impl;
 
+import com.xy.lucky.core.constants.RedisKeys;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -21,7 +22,7 @@ import java.util.Map;
 public class ClientConfigProvider {
 
     /** 与 im-system {@code ImConfigCacheService.CLIENT_CONFIG_HASH} 同键（跨服务裸串契约）。 */
-    private static final String CLIENT_CONFIG_HASH = "im:config:client";
+    private static final String CLIENT_CONFIG_HASH = RedisKeys.Config.CLIENT;
 
     private final StringRedisTemplate stringRedisTemplate;
 

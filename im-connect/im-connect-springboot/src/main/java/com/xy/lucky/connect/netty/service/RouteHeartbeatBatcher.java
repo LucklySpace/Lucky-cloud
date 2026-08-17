@@ -2,13 +2,17 @@ package com.xy.lucky.connect.netty.service;
 
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.config.properties.NettyProperties;
+import com.xy.lucky.core.enums.RouteWriteMode;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -28,17 +32,31 @@ public class RouteHeartbeatBatcher {
 
     private final StringRedisTemplate redisTemplate;
     private final NettyProperties properties;
-    private final ArrayBlockingQueue<byte[]> queue;
+    private final ArrayBlockingQueue<RouteHeartbeatKeys> queue;
     private final AtomicBoolean running = new AtomicBoolean();
+
+    @Value("${lucky.im.route.write-mode:STRING_ONLY}")
+    private RouteWriteMode writeMode = RouteWriteMode.STRING_ONLY;
+
     private final AtomicLong accepted = new AtomicLong();
     private final AtomicLong rejected = new AtomicLong();
     private final AtomicLong refreshed = new AtomicLong();
     private final AtomicLong failedBatches = new AtomicLong();
+    private final AtomicLong backfillRequested = new AtomicLong();
+    /** Hash 侧续期发现字段缺失时的回填入口；测试可为 null（不回填）。 */
+    private final RouteBackfiller backfiller;
     private volatile Thread worker;
 
     public RouteHeartbeatBatcher(StringRedisTemplate redisTemplate, NettyProperties properties) {
+        this(redisTemplate, properties, null);
+    }
+
+    @Autowired
+    public RouteHeartbeatBatcher(StringRedisTemplate redisTemplate, NettyProperties properties,
+                                 RouteBackfiller backfiller) {
         this.redisTemplate = redisTemplate;
         this.properties = properties;
+        this.backfiller = backfiller;
         this.queue = new ArrayBlockingQueue<>(Math.max(1, properties.getHeartbeatRefreshQueueCapacity()));
     }
 
@@ -53,11 +71,11 @@ public class RouteHeartbeatBatcher {
     }
 
     /** Netty EventLoop 调用；该方法绝不等待 Redis 或队列空间。 */
-    public boolean refresh(byte[] routeKey) {
-        if (routeKey == null || !running.get()) {
+    public boolean refresh(RouteHeartbeatKeys routeKeys) {
+        if (routeKeys == null || !running.get()) {
             return false;
         }
-        if (queue.offer(routeKey)) {
+        if (queue.offer(routeKeys)) {
             accepted.incrementAndGet();
             return true;
         }
@@ -71,10 +89,10 @@ public class RouteHeartbeatBatcher {
     private void runLoop() {
         int batchSize = Math.max(1, properties.getHeartbeatRefreshBatchSize());
         long flushMillis = Math.max(1L, properties.getHeartbeatRefreshFlushIntervalMs());
-        List<byte[]> batch = new ArrayList<>(batchSize);
+        List<RouteHeartbeatKeys> batch = new ArrayList<>(batchSize);
         while (running.get() || !queue.isEmpty()) {
             try {
-                byte[] first = queue.poll(flushMillis, TimeUnit.MILLISECONDS);
+                RouteHeartbeatKeys first = queue.poll(flushMillis, TimeUnit.MILLISECONDS);
                 if (first == null) {
                     continue;
                 }
@@ -97,7 +115,7 @@ public class RouteHeartbeatBatcher {
      * 从首条消息开始给队列一个完整聚合窗口。旧逻辑首条到达后立刻 drain，在均匀心跳下经常只取到
      * 一条，退化为一次心跳一次 pipeline；这里持续等待到批次满或窗口到期。
      */
-    private void collectUntilDeadline(List<byte[]> batch, int batchSize, long flushMillis)
+    private void collectUntilDeadline(List<RouteHeartbeatKeys> batch, int batchSize, long flushMillis)
             throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(flushMillis);
         while (batch.size() < batchSize) {
@@ -109,7 +127,7 @@ public class RouteHeartbeatBatcher {
             if (remaining <= 0L) {
                 return;
             }
-            byte[] next = queue.poll(remaining, TimeUnit.NANOSECONDS);
+            RouteHeartbeatKeys next = queue.poll(remaining, TimeUnit.NANOSECONDS);
             if (next == null) {
                 return;
             }
@@ -117,19 +135,30 @@ public class RouteHeartbeatBatcher {
         }
     }
 
-    void flushBatch(List<byte[]> batch) {
+    void flushBatch(List<RouteHeartbeatKeys> batch) {
         if (batch.isEmpty()) {
             return;
         }
         long ttlSeconds = Math.max(1L, properties.getRouteTtlSeconds());
+        // 按 write-mode 续期：旧 String 键走 EXPIRE，新 Hash 桶字段走 HEXPIRE（Redis 7.4）。双写时两者都续。
+        boolean renewString = writeMode.writesString();
+        boolean renewHash = writeMode.writesHash();
         try {
-            redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
-                for (byte[] key : batch) {
-                    connection.keyCommands().expire(key, ttlSeconds);
+            List<Object> results = redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
+                for (RouteHeartbeatKeys keys : batch) {
+                    if (renewString) {
+                        connection.keyCommands().expire(keys.legacyKey(), ttlSeconds);
+                    }
+                    if (renewHash) {
+                        connection.hashCommands().hExpire(keys.bucketKey(), ttlSeconds, keys.field());
+                    }
                 }
                 return null;
             });
             refreshed.addAndGet(batch.size());
+            if (renewHash) {
+                requestBackfillForMissingFields(batch, results, renewString);
+            }
         } catch (RuntimeException failure) {
             long total = failedBatches.incrementAndGet();
             if (total <= 10 || total % 1000 == 0) {
@@ -137,6 +166,34 @@ public class RouteHeartbeatBatcher {
                         batch.size(), total, failure.getMessage());
             }
         }
+    }
+
+    /**
+     * 按 pipeline 结果逐条对位：{@code HEXPIRE} 对不存在的字段返回 {@code -2}（连接仍在线而 Hash 侧无路由，
+     * 典型是 write-mode 切到含 Hash 档位之前登录的存量连接）→ 交给 {@link RouteBackfiller} 从本节点连接重建补写。
+     * 结果长度对不上（mock/驱动差异）时保守跳过，绝不误回填。
+     */
+    private void requestBackfillForMissingFields(List<RouteHeartbeatKeys> batch, List<Object> results, boolean renewString) {
+        if (backfiller == null || results == null) {
+            return;
+        }
+        int perEntry = renewString ? 2 : 1;
+        if (results.size() < batch.size() * perEntry) {
+            return;
+        }
+        for (int i = 0; i < batch.size(); i++) {
+            Object hashResult = results.get(i * perEntry + (perEntry - 1));
+            if (isFieldMissing(hashResult)) {
+                backfillRequested.incrementAndGet();
+                backfiller.backfillAsync(new String(batch.get(i).field(), StandardCharsets.UTF_8));
+            }
+        }
+    }
+
+    /** HEXPIRE 单字段返回 {@code [-2]}=字段不存在；驱动可能给 List 或裸数字，两种都认。 */
+    private static boolean isFieldMissing(Object hashResult) {
+        Object first = hashResult instanceof List<?> list && !list.isEmpty() ? list.get(0) : hashResult;
+        return first instanceof Number n && n.longValue() == -2L;
     }
 
     @PreDestroy
@@ -171,5 +228,10 @@ public class RouteHeartbeatBatcher {
 
     public long getFailedBatches() {
         return failedBatches.get();
+    }
+
+    /** 心跳发现 Hash 侧路由字段缺失而触发回填的次数（监控/诊断）。 */
+    public long getBackfillRequested() {
+        return backfillRequested.get();
     }
 }

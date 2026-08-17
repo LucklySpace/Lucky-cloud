@@ -5,18 +5,10 @@ import com.xy.lucky.crypto.core.crypto.domain.CryptoMode;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Range;
-import org.springframework.data.redis.connection.stream.Consumer;
-import org.springframework.data.redis.connection.stream.MapRecord;
-import org.springframework.data.redis.connection.stream.PendingMessage;
-import org.springframework.data.redis.connection.stream.PendingMessages;
-import org.springframework.data.redis.connection.stream.ReadOffset;
-import org.springframework.data.redis.connection.stream.RecordId;
-import org.springframework.data.redis.connection.stream.StreamOffset;
-import org.springframework.data.redis.connection.stream.StreamReadOptions;
-import org.springframework.data.redis.connection.stream.StreamRecords;
+import org.springframework.data.redis.connection.stream.*;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
@@ -29,13 +21,6 @@ import java.util.UUID;
 /**
  * 短信发送 Outbox（Redis Stream）：主链路只「受理」，发送动作由后台投递完成。
  *
- * <p>文章级同步调供应商的问题在生产是真实的：供应商 RT 抖动直接放大登录入口延迟、
- * 失败重试占满请求线程。受理/投递分离后，主链路 RT 与供应商解耦，失败由后台按边界重试。
- *
- * <p><b>为什么是 Redis Stream 而不是 MySQL Outbox / MQ</b>——注意上下文：im-auth 无本地库，
- * Redis 是其既有主存储；Stream + 消费组天然支持多实例竞争消费与 pending 认领（进程崩溃后
- * 未 ACK 的任务可被回收重投），可靠性语义正是 Outbox 要的那件事，且不引入新基建。
- *
  * <p><b>投递语义</b>：至少一次。发送成功与 ACK 之间进程崩溃会产生小概率重复短信——
  * 分布式发送不存在严格 exactly-once，重复一条验证码短信业务无害（码本身幂等），刻意不为
  * 此加协调开销。任务里手机号经 AES 加密（{@link CryptoExecutor}），验证码<b>不入队</b>：
@@ -43,6 +28,7 @@ import java.util.UUID;
  */
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class SmsSendOutbox {
 
     static final String STREAM_KEY = "im:auth:sms:outbox";
@@ -63,13 +49,6 @@ public class SmsSendOutbox {
     private final CryptoExecutor cryptoExecutor;
     private final MeterRegistry meterRegistry;
 
-    public SmsSendOutbox(StringRedisTemplate redisTemplate,
-                         CryptoExecutor cryptoExecutor,
-                         ObjectProvider<MeterRegistry> meterRegistry) {
-        this.redisTemplate = redisTemplate;
-        this.cryptoExecutor = cryptoExecutor;
-        this.meterRegistry = meterRegistry.getIfAvailable();
-    }
 
     @PostConstruct
     void init() {

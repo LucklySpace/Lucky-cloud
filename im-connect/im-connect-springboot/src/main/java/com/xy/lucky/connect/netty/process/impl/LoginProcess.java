@@ -4,16 +4,19 @@ package com.xy.lucky.connect.netty.process.impl;
 import com.xy.lucky.connect.channel.UserChannelMap;
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.config.properties.NettyProperties;
+import com.xy.lucky.connect.netty.AuthHandler;
 import com.xy.lucky.connect.netty.process.WebsocketProcess;
 import com.xy.lucky.connect.netty.service.ChannelCleanupHelper;
+import com.xy.lucky.connect.netty.service.ConnectionHeartbeatState;
 import com.xy.lucky.connect.netty.service.DeviceChangeNotifier;
-import com.xy.lucky.connect.redis.UserRouteLock;
-import com.xy.lucky.connect.utils.JacksonUtil;
+import com.xy.lucky.connect.redis.UserRouteStore;
 import com.xy.lucky.connect.utils.MessageUtils;
 import com.xy.lucky.core.constants.IMConstant;
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.core.enums.IMDeviceType;
 import com.xy.lucky.core.enums.IMessageType;
-import com.xy.lucky.core.model.IMRegisterUser;
+import com.xy.lucky.core.enums.SyncSlotsStoreMode;
+import com.xy.lucky.core.model.IMRouteValue;
 import com.xy.lucky.core.model.IMessageWrap;
 import com.xy.lucky.core.utils.StringUtils;
 import io.netty.channel.ChannelHandlerContext;
@@ -22,16 +25,15 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
-
-import static com.xy.lucky.core.constants.IMConstant.USER_CACHE_PREFIX;
 
 @Slf4j(topic = LogConstant.Login)
 @Component
@@ -45,14 +47,40 @@ public class LoginProcess implements WebsocketProcess {
     private static final String ACTIVE_USERS_PREFIX = "im:active:users:";
 
     // 「用户用过的设备槽」持久集合（供 im-message per-device 同步精确扇出）。长期保留、每次登录刷新。
-    private static final String KNOWN_SLOTS_PREFIX = "im:sync:slots:";
+    private static final String KNOWN_SLOTS_PREFIX = RedisKeys.Sync.KNOWN_SLOTS_PREFIX;
     private static final Duration KNOWN_SLOTS_TTL = Duration.ofDays(30);
+
+    /**
+     * 分桶「已知设备槽」原子并集 + 字段级 TTL：KEYS[1]=桶键；ARGV[1]=field(uid)；ARGV[2]=组名；ARGV[3]=ttlMillis。
+     * value 是逗号连接的组名集；加组是<b>幂等并集</b>（Redis 单线程执行本脚本天然原子，多端并发登录各加各组不丢）。
+     * {@code HSET} 会清字段既有 TTL，故每次登录都重设（对齐旧 SET 的每登录 EXPIRE 刷新）。
+     */
+    private static final DefaultRedisScript<Long> SLOTS_UNION_PEXPIRE = new DefaultRedisScript<>("""
+            local cur = redis.call('HGET', KEYS[1], ARGV[1])
+            if cur == false then cur = '' end
+            local found = false
+            for tok in string.gmatch(cur, '[^,]+') do
+              if tok == ARGV[2] then found = true; break end
+            end
+            if not found then
+              if cur == '' then cur = ARGV[2] else cur = cur .. ',' .. ARGV[2] end
+              redis.call('HSET', KEYS[1], ARGV[1], cur)
+            end
+            redis.call('HPEXPIRE', KEYS[1], tonumber(ARGV[3]), 'FIELDS', 1, ARGV[1])
+            return 1
+            """, Long.class);
 
     @Value("${brokerId}")
     private String brokerId;
 
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
+
+    /**
+     * 已知设备槽存储档位（旧 SET / 新 Hash 分桶）。默认 SET_ONLY = 零变化。须与 im-message 侧同名配置一致。
+     */
+    @Value("${lucky.im.sync.slots.store-mode:SET_ONLY}")
+    private SyncSlotsStoreMode slotsStoreMode = SyncSlotsStoreMode.SET_ONLY;
 
     @Autowired
     private UserChannelMap userChannelMap;
@@ -67,7 +95,7 @@ public class LoginProcess implements WebsocketProcess {
     private DeviceChangeNotifier deviceChangeNotifier;
 
     @Autowired
-    private UserRouteLock userRouteLock;
+    private UserRouteStore userRouteStore;
 
 
     /**
@@ -84,7 +112,6 @@ public class LoginProcess implements WebsocketProcess {
             return;
         }
         String userId = ctx.channel().attr(USER_ATTR).get();
-        String token = sendInfo.getToken();
         IMDeviceType imDeviceType = resolveDeviceType(ctx, sendInfo);
 
         log.debug("开始处理用户登录: event=connect.login action=bind status=start userId={} deviceType={} deviceGroup={} channelId={}",
@@ -100,7 +127,7 @@ public class LoginProcess implements WebsocketProcess {
         }
 
         // 2. 更新 Redis 全局注册信息（支持多端在线状态同步）
-        updateRedisRegistration(userId, token, imDeviceType, sendInfo.getRequestId());
+        updateRedisRegistration(ctx, userId, imDeviceType);
 
         // 2.1 记录「用过的设备槽」到持久集合：离线用户不在在线注册表里，per-device 同步据此只扇出到用户真有的槽，
         //     避免每条离线消息都扇到全部 3 槽（群聊写放大）。与登录主链路解耦、吞异常。
@@ -140,35 +167,20 @@ public class LoginProcess implements WebsocketProcess {
     }
 
     /**
-     * 同步更新 Redis 注册信息
+     * 同步更新 Redis 注册信息：本端 driver 经 {@link UserRouteStore#upsertDrivers} 合并写入（读→改→CAS，
+     * 旧线格式回退解析、不可解析显式覆盖），灰度期由 write-mode 决定写旧 String 键 / 新 Hash 桶 / 双写。
+     * <p>登录时刻同时记到连接的心跳状态上：心跳发现 Hash 侧路由字段缺失时据此原样回填 driver（见 RouteBackfiller）。
      */
-    private void updateRedisRegistration(String userId, String token, IMDeviceType deviceType, String requestId) {
-        String routeKey = USER_CACHE_PREFIX + userId;
-        long ttlSeconds = Math.max(1L, nettyProperties.getRouteTtlSeconds());
-
-        // per-user 锁串行化「GET→改 drivers→SET」：多端并发登录（尤其跨节点）不再互相覆盖丢 driver。
-        userRouteLock.runExclusive(userId, () -> {
-            // 使用 Optional 简化获取与初始化逻辑
-            IMRegisterUser registerUser = Optional.ofNullable(stringRedisTemplate.opsForValue().get(routeKey))
-                    .map(json -> JacksonUtil.parseObject(json, IMRegisterUser.class))
-                    .orElseGet(() -> new IMRegisterUser().setUserId(userId).setDrivers(new HashMap<>()));
-
-            if (registerUser.getDrivers() == null) {
-                registerUser.setDrivers(new HashMap<>());
-            }
-
-            // 更新用户全局信息与当前设备驱动信息。
-            // brokerId 必须记在 driver 上：用户级 brokerId 是单值，后登录端会覆盖先登录端，
-            // 跨节点多端只会保留最后一个 → 其余端收不到实时消息。路由取 allBrokerIds() 的并集。
-            registerUser.setToken(token)
-                    .setBrokerId(brokerId)
-                    .getDrivers()
-                    .put(deviceType.getGroup().name(),
-                            new IMRegisterUser.Driver(requestId, deviceType.getType(), brokerId,
-                                    String.valueOf(System.currentTimeMillis())));
-
-            stringRedisTemplate.opsForValue().set(routeKey, JacksonUtil.toJSONString(registerUser), java.time.Duration.ofSeconds(ttlSeconds));
-        });
+    private void updateRedisRegistration(ChannelHandlerContext ctx, String userId, IMDeviceType deviceType) {
+        long ttlMillis = Math.max(1L, nettyProperties.getRouteTtlSeconds()) * 1000L;
+        long loginAt = System.currentTimeMillis();
+        ConnectionHeartbeatState state = ctx.channel().attr(AuthHandler.HEARTBEAT_STATE_ATTR).get();
+        if (state != null) {
+            state.loginAtMillis(loginAt);
+        }
+        userRouteStore.upsertDrivers(userId, brokerId,
+                Map.of(deviceType.getGroup().name(), new IMRouteValue.Driver(deviceType.getType(), brokerId, String.valueOf(loginAt))),
+                ttlMillis);
     }
 
     /**
@@ -178,9 +190,17 @@ public class LoginProcess implements WebsocketProcess {
      */
     private void recordKnownDeviceSlot(String userId, IMDeviceType.DeviceGroup group) {
         try {
-            String key = KNOWN_SLOTS_PREFIX + userId;
-            stringRedisTemplate.opsForSet().add(key, group.name());
-            stringRedisTemplate.expire(key, KNOWN_SLOTS_TTL);
+            if (slotsStoreMode.writesLegacy()) {
+                String key = KNOWN_SLOTS_PREFIX + userId;
+                stringRedisTemplate.opsForSet().add(key, group.name());
+                stringRedisTemplate.expire(key, KNOWN_SLOTS_TTL);
+            }
+            if (slotsStoreMode.writesHash()) {
+                // 分桶：原子并集入桶 + 字段级 TTL（详见 SLOTS_UNION_PEXPIRE / RedisKeys.Sync.knownSlotsBucketKey）
+                stringRedisTemplate.execute(SLOTS_UNION_PEXPIRE,
+                        Collections.singletonList(RedisKeys.Sync.knownSlotsBucketKey(userId)),
+                        userId, group.name(), Long.toString(KNOWN_SLOTS_TTL.toMillis()));
+            }
         } catch (Exception e) {
             log.warn("记录已知设备槽失败: event=connect.login action=record-device-slot status=degraded userId={} deviceGroup={} reason={}",
                     userId, group, e.getMessage(), e);

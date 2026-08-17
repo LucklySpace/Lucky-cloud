@@ -1,9 +1,16 @@
 <template>
   <div class="admin-layout">
-    <AdminSidebar />
+    <AdminSidebar :mobile-open="mobileNavigationOpen" @navigate="closeMobileNavigation" />
+    <button
+      v-if="mobileNavigationOpen"
+      type="button"
+      class="admin-navigation-mask"
+      aria-label="关闭导航"
+      @click="closeMobileNavigation"
+    />
 
     <div class="admin-main">
-      <AdminHeader @user-command="onUserCommand" />
+      <AdminHeader @toggle-navigation="toggleNavigation" @user-command="onUserCommand" />
 
       <main class="admin-content" :class="{ 'admin-content--with-tabs': showTabsBar }">
         <AdminPageTabs
@@ -35,7 +42,8 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useRouter } from 'vue-router'
 import { appConfig } from '@/config/app'
 import AdminHeader from '@/layouts/components/AdminHeader.vue'
@@ -45,10 +53,13 @@ import AdminSidebar from '@/layouts/components/AdminSidebar.vue'
 import ChangePasswordDialog from '@/layouts/components/ChangePasswordDialog.vue'
 import { usePageSwitchAnim } from '@/composables/usePageSwitchAnim'
 import { useVisitedTabs } from '@/composables/useVisitedTabs'
+import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { useRouteStore } from '@/stores/route'
 
 const router = useRouter()
+const route = useRoute()
+const appStore = useAppStore()
 const authStore = useAuthStore()
 const routeStore = useRouteStore()
 
@@ -73,19 +84,44 @@ const { pageSwitchClass } = usePageSwitchAnim(activeTabKey)
 
 const changePasswordVisible = ref(false)
 const changePasswordDialogRef = ref<InstanceType<typeof ChangePasswordDialog>>()
+const mobileNavigationOpen = ref(false)
+let mobileMediaQuery: MediaQueryList | undefined
 
 onMounted(() => {
+  mobileMediaQuery = window.matchMedia('(max-width: 768px)')
+  mobileMediaQuery.addEventListener('change', handleMobileMediaChange)
   if (authStore.isAuthenticated && !appConfig.enableMockAuth) {
-    void authStore.refreshProfile()
+    void authStore.refreshProfile().catch(() => undefined)
   }
   document.addEventListener('click', hideTabContextMenu)
   document.addEventListener('scroll', hideTabContextMenu, true)
 })
 
 onUnmounted(() => {
+  mobileMediaQuery?.removeEventListener('change', handleMobileMediaChange)
   document.removeEventListener('click', hideTabContextMenu)
   document.removeEventListener('scroll', hideTabContextMenu, true)
 })
+
+watch(() => route.fullPath, () => closeMobileNavigation())
+
+function toggleNavigation() {
+  if (mobileMediaQuery?.matches) {
+    mobileNavigationOpen.value = !mobileNavigationOpen.value
+    return
+  }
+  appStore.toggleSidebar()
+}
+
+function closeMobileNavigation() {
+  mobileNavigationOpen.value = false
+}
+
+function handleMobileMediaChange(event: MediaQueryListEvent) {
+  if (!event.matches) {
+    closeMobileNavigation()
+  }
+}
 
 function onUserCommand(command: string) {
   if (command === 'change-password') {
@@ -109,6 +145,8 @@ function onUserCommand(command: string) {
   overflow: hidden;
 }
 
+.admin-navigation-mask { display: none; }
+
 .admin-main {
   display: flex;
   flex: 1;
@@ -125,5 +163,20 @@ function onUserCommand(command: string) {
   padding: var(--app-content-padding);
   overflow: hidden;
   background: var(--app-bg);
+}
+
+@media (max-width: 768px) {
+  .admin-navigation-mask {
+    position: fixed;
+    z-index: 1090;
+    inset: 0;
+    display: block;
+    padding: 0;
+    border: 0;
+    background: rgba(15, 23, 42, 0.42);
+    backdrop-filter: blur(1px);
+  }
+
+  .admin-content { padding: 0; }
 }
 </style>

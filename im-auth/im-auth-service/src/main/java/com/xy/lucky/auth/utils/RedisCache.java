@@ -1,6 +1,5 @@
 package com.xy.lucky.auth.utils;
 
-import jakarta.annotation.Resource;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -37,6 +36,22 @@ public final class RedisCache {
             return redisTemplate.hasKey(key);
         } catch (Exception e) {
             log.error("Redis hasKey 失败: key={}", key, e);
+            return false;
+        }
+    }
+
+    /**
+     * 判断 Hash 字段是否存在（HEXISTS）。用于路由表迁到 Hash 分桶后的在线判定。
+     *
+     * @param key   Hash 键
+     * @param field 字段
+     * @return 存在返回 true，不存在或异常返回 false
+     */
+    public boolean hExists(String key, String field) {
+        try {
+            return Boolean.TRUE.equals(redisTemplate.opsForHash().hasKey(key, field));
+        } catch (Exception e) {
+            log.error("Redis hExists 失败: key={}, field={}", key, field, e);
             return false;
         }
     }

@@ -129,6 +129,45 @@ export interface ServiceHealth {
   instances: ServiceInstanceInfo[]
 }
 
+export interface RiskSnapshot {
+  version: number
+  loadedAtEpochMillis: number
+  rateRuleCount: number
+  featureRuleCount: number
+  ipRuleCount: number
+  profileCount: number
+  punishmentCount: number
+}
+
+export interface RiskDashboard {
+  decisionTotal: number
+  interceptedTotal: number
+  interceptionRate: number
+  pendingCaseTotal: number
+  pendingAppealTotal: number
+  decisionP95Micros: number
+  trend: Array<{ bucket: string; allowed: number; reviewed: number; rejected: number }>
+  scenes: Array<{ scene: string; total: number; intercepted: number }>
+  generatedAt: string
+}
+
+function withRiskTags(data: AdminRecord) {
+  const value = data.riskTags
+  if (typeof value !== 'string') return data
+  return { ...data, riskTags: value.split(',').map((item) => item.trim()).filter(Boolean) }
+}
+
+function withEditableRiskTags(data: AdminRecord) {
+  const value = data.riskTags
+  return Array.isArray(value) ? { ...data, riskTags: value.join(',') } : data
+}
+
+async function riskTagPage(url: string, data: AdminQuery) {
+  const result = await page(url, data)
+  const records = result.records.map(withEditableRiskTags)
+  return { ...result, records, list: records }
+}
+
 export interface ServiceInstanceKey {
   service: string
   host: string
@@ -285,6 +324,11 @@ export const imAdminApi = {
     roomBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/livekit/rooms/batch-delete', ids)
   },
   risk: {
+    dashboard: () => get<RiskDashboard>('/api/v1/im-admin/risk/dashboard'),
+    events: (data: AdminQuery) => page('/api/v1/im-admin/risk/events/page', data),
+    snapshot: () => get<RiskSnapshot>('/api/v1/im-admin/risk/runtime/snapshot'),
+    reload: () => post<RiskSnapshot>('/api/v1/im-admin/risk/runtime/reload', {}),
+    simulate: (data: AdminRecord) => post('/api/v1/im-admin/risk/simulate', data),
     loginRules: (data: AdminQuery) => page('/api/v1/im-admin/risk/login-rules/page', data),
     loginRuleSave: (data: AdminRecord) => save('/api/v1/im-admin/risk/login-rules', data),
     loginRuleRemove: (id: string | number) => remove(`/api/v1/im-admin/risk/login-rules/${id}`),
@@ -300,7 +344,20 @@ export const imAdminApi = {
     userBans: (data: AdminQuery) => page('/api/v1/im-admin/risk/user-bans/page', data),
     userBanSave: (data: AdminRecord) => save('/api/v1/im-admin/risk/user-bans', data),
     userBanRemove: (id: string | number) => remove(`/api/v1/im-admin/risk/user-bans/${id}`),
-    userBanBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/risk/user-bans/batch-delete', ids)
+    userBanBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/risk/user-bans/batch-delete', ids),
+    profiles: (data: AdminQuery) => riskTagPage('/api/v1/im-admin/risk/profiles/page', data),
+    associations: (data: AdminQuery) => page('/api/v1/im-admin/risk/associations/page', data),
+    profileSave: (data: AdminRecord) => save('/api/v1/im-admin/risk/profiles', withRiskTags(data)),
+    featureRules: (data: AdminQuery) => riskTagPage('/api/v1/im-admin/risk/feature-rules/page', data),
+    featureRuleSave: (data: AdminRecord) => save('/api/v1/im-admin/risk/feature-rules', withRiskTags(data)),
+    punishments: (data: AdminQuery) => page('/api/v1/im-admin/risk/punishments/page', data),
+    punishmentSave: (data: AdminRecord) => save('/api/v1/im-admin/risk/punishments', data),
+    cases: (data: AdminQuery) => page('/api/v1/im-admin/risk/cases/page', data),
+    caseHandle: (data: AdminRecord) => save('/api/v1/im-admin/risk/cases/handle', data),
+    reports: (data: AdminQuery) => page('/api/v1/im-admin/risk/reports/page', data),
+    evidence: (reportId: string | number) => get(`/api/v1/im-admin/risk/reports/${reportId}/evidence`),
+    appeals: (data: AdminQuery) => page('/api/v1/im-admin/risk/appeals/page', data),
+    appealReview: (data: AdminRecord) => save('/api/v1/im-admin/risk/appeals/review', data)
   },
   review: {
     tasks: (data: AdminQuery) => page('/api/v1/im-admin/review/tasks/page', data),

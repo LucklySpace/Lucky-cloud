@@ -6,25 +6,36 @@ import com.alibaba.nacos.api.naming.NamingService;
 import com.alibaba.nacos.api.naming.pojo.Instance;
 import com.alibaba.nacos.api.naming.pojo.ListView;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.system.function.monitor.dto.ServiceInstanceEnabledRequest;
 import com.xy.lucky.system.function.monitor.dto.ServiceInstancePageQuery;
 import com.xy.lucky.system.function.monitor.dto.ServiceInstanceVo;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 class MonitorAdminServiceTest {
+
+    @Test
+    void servicesShouldDegradeWhenNacosIsDisabled() {
+        MonitorAdminService service = new MonitorAdminService(Optional.empty(), Optional.empty(), new ObjectMapper());
+
+        assertThat(service.services()).isEmpty();
+        assertThat(service.overview().serviceCount()).isZero();
+        assertThatThrownBy(() -> service.setEnabled(
+                new ServiceInstanceEnabledRequest("im-connect", "127.0.0.1", 18082, false)))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Nacos 注册中心未启用");
+    }
 
     @Test
     void servicesShouldUseShortCacheToAvoidNacosStorm() throws Exception {
@@ -90,7 +101,7 @@ class MonitorAdminServiceTest {
     private MonitorAdminService nacosBackedService(NamingService namingService) {
         NacosServiceManager manager = mock(NacosServiceManager.class);
         when(manager.getNamingService()).thenReturn(namingService);
-        return new MonitorAdminService(manager, new NacosDiscoveryProperties(), new ObjectMapper());
+        return new MonitorAdminService(Optional.of(manager), Optional.of(new NacosDiscoveryProperties()), new ObjectMapper());
     }
 
     private ListView<String> listView(String... services) {

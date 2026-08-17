@@ -1,0 +1,2 @@
+com.xy.lucky.risk.autoconfigure.RiskDecisionAutoConfiguration
+com.xy.lucky.risk.autoconfigure.RiskDecisionDisabledAutoConfiguration

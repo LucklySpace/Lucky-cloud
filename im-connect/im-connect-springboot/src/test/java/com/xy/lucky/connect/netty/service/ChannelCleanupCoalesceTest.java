@@ -8,12 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executor;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -37,7 +32,7 @@ class ChannelCleanupCoalesceTest {
         };
         UserRouteStore store = mock(UserRouteStore.class);
         // 让清理逻辑在读到空注册表时立刻返回，把测试聚焦在合并语义上
-        when(store.get(org.mockito.ArgumentMatchers.anyString())).thenAnswer(invocation -> {
+        when(store.readForUpdate(org.mockito.ArgumentMatchers.anyString())).thenAnswer(invocation -> {
             onCleanup.run();
             return null;
         });

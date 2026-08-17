@@ -10,6 +10,29 @@ management:
       probes:
         enabled: true
 
+# 第三方推送出口：厂商维度独立熔断并限制并发。发送属于非幂等写，不启用进程内自动重试；
+# 失败由 push_task 持久化任务与设备级去重机制补偿。
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 80
+        slow-call-duration-threshold: 4s
+        permitted-number-of-calls-in-half-open-state: 2
+        wait-duration-in-open-state: 60s
+        automatic-transition-from-open-to-half-open-enabled: false
+        # 单个外部厂商故障不应将 im-push 实例摘出注册中心。
+        register-health-indicator: false
+  bulkhead:
+    configs:
+      default:
+        max-concurrent-calls: ${IM_PUSH_PROVIDER_MAX_CONCURRENT_CALLS:16}
+        max-wait-duration: 0
+
 server:
   http2:
     enabled: true
@@ -52,6 +75,12 @@ spring:
           initial-interval: ${IM_PUSH_RABBIT_RETRY_INITIAL_INTERVAL:1000}
           multiplier: ${IM_PUSH_RABBIT_RETRY_MULTIPLIER:2}
           max-interval: ${IM_PUSH_RABBIT_RETRY_MAX_INTERVAL:10000}
+  # kafka 传输下离线推送消费端所需（仅在 lucky.im.mq.type=kafka 时真正建立消费）。
+  # 键/值默认 String 反序列化，与 im-connect/im-live/im-message 一致。
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    consumer:
+      auto-offset-reset: latest
   cloud:
     sentinel:
       eager: true
@@ -137,6 +166,10 @@ dubbo:
 
 lucky:
   im:
+    mq:
+      # kafka(default) / rabbitmq —— 与 im-message/im-connect 同一开关 LUCKY_IM_MQ_TYPE，
+      # 决定离线推送走 KafkaOfflinePushEventListener 还是 OfflinePushEventListener（Rabbit），二选一
+      type: ${LUCKY_IM_MQ_TYPE:kafka}
     push:
       enabled: ${IM_PUSH_ENABLED:false}
       token-ttl-days: ${IM_PUSH_TOKEN_TTL_DAYS:45}
@@ -152,6 +185,11 @@ lucky:
       # 空缺省（对齐 im-auth 的密钥惯例）：推送启用且开启加密时必须注入，否则启动即失败
       token-crypto-key: ${IM_PUSH_TOKEN_CRYPTO_KEY:}
       token-crypto-prefix: ${IM_PUSH_TOKEN_CRYPTO_PREFIX:enc:v1:}
+      kafka:
+        # topic 必须与 im-message DefaultOfflinePushService 的 offline-topic 同值（共用 env IM_PUSH_KAFKA_OFFLINE_TOPIC），否则消息无人消费
+        offline-topic: ${IM_PUSH_KAFKA_OFFLINE_TOPIC:im.push.offline}
+        consumer-group: ${IM_PUSH_KAFKA_CONSUMER_GROUP:im-push}
+        concurrency: ${IM_PUSH_KAFKA_CONCURRENCY:2}
       rabbit:
         offline-queue: ${IM_PUSH_RABBIT_OFFLINE_QUEUE:im.push.offline.queue}
         offline-routing-key: ${IM_PUSH_RABBIT_OFFLINE_ROUTING_KEY:IM-PUSH-OFFLINE}

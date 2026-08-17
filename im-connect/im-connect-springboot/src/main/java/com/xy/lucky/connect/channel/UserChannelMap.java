@@ -2,7 +2,7 @@ package com.xy.lucky.connect.channel;
 
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.config.properties.NettyProperties;
-import com.xy.lucky.connect.domain.IMUserChannel;
+import com.xy.lucky.connect.domain.UserChannel;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMDeviceType;
 import com.xy.lucky.core.enums.IMessageType;
@@ -13,11 +13,7 @@ import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.List;
-import java.util.Objects;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
 
@@ -35,7 +31,7 @@ public class UserChannelMap {
     private static final AttributeKey<String> DEVICE_ATTR = AttributeKey.valueOf(IMConstant.IM_DEVICE_TYPE);
 
     // 用户 -> 多设备映射
-    private final ConcurrentHashMap<String, IMUserChannel> userChannels = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, UserChannel> userChannels = new ConcurrentHashMap<>();
     private final LongAdder totalConnections = new LongAdder();
 
     @Resource
@@ -59,7 +55,12 @@ public class UserChannelMap {
             log.debug("尝试绑定用户通道: userId={}, group={}, type={}", userId, group, dt.getType());
         }
 
-        // 1. 在 Channel 上打标签，便于后续清理和诊断
+        // 1. 在 Channel 上打标签，便于后续清理和诊断。
+        //    同一 channel 重复登录换了设备分组/用户：标签一旦改写，closeFuture/removeByChannel 只会按新标签清理，
+        //    旧槽里的引用就成了死引用（该组永远"在线"、真正的新连接被误踢）。故改写前先按旧标签把它移出旧槽。
+        if (isRebinding(ch, userId, group)) {
+            removeByChannel(ch);
+        }
         ch.attr(USER_ATTR).set(userId);
         ch.attr(DEVICE_ATTR).set(dt.getType());
 
@@ -72,7 +73,7 @@ public class UserChannelMap {
         //    杜绝“新连接被写入已被移除的 IMUserChannel（孤儿）导致用户误判离线”的竞态。
         userChannels.compute(userId, (k, im) -> {
             if (im == null) {
-                im = new IMUserChannel();
+                im = new UserChannel();
             }
             int before = im.size();
 
@@ -115,12 +116,23 @@ public class UserChannelMap {
     private record KickTarget(Channel channel, IMDeviceType.DeviceGroup group, String reason) {
     }
 
+    /** channel 已绑定过且这次登录换了用户或设备分组（同组重登不算，put 会原地覆盖）。 */
+    private static boolean isRebinding(Channel ch, String userId, IMDeviceType.DeviceGroup group) {
+        String previousUser = ch.attr(USER_ATTR).get();
+        String previousType = ch.attr(DEVICE_ATTR).get();
+        if (previousUser == null || previousType == null) {
+            return false;
+        }
+        return !previousUser.equals(userId)
+                || IMDeviceType.getDeviceGroupOrDefault(previousType, IMDeviceType.DeviceGroup.WEB) != group;
+    }
+
     /**
      * 获取用户在特定设备分组上的 Channel
      */
     public Channel getChannel(String userId, IMDeviceType deviceType) {
         if (userId == null || deviceType == null) return null;
-        IMUserChannel im = userChannels.get(userId);
+        UserChannel im = userChannels.get(userId);
         if (im == null) return null;
         return im.get(deviceType.getGroup());
     }
@@ -130,7 +142,7 @@ public class UserChannelMap {
      */
     public Collection<Channel> getChannelsByUser(String userId) {
         if (userId == null) return Collections.emptyList();
-        IMUserChannel im = userChannels.get(userId);
+        UserChannel im = userChannels.get(userId);
         if (im == null) return Collections.emptyList();
 
         return im.snapshot();
@@ -142,7 +154,7 @@ public class UserChannelMap {
      */
     public Collection<Channel> getChannelsByUserAndGroup(String userId, IMDeviceType.DeviceGroup group) {
         if (userId == null || group == null) return Collections.emptyList();
-        IMUserChannel im = userChannels.get(userId);
+        UserChannel im = userChannels.get(userId);
         if (im == null) return Collections.emptyList();
         Channel channel = im.get(group);
         return channel == null ? Collections.emptyList() : List.of(channel);

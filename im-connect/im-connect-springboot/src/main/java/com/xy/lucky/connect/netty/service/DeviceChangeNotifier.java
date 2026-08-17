@@ -1,15 +1,16 @@
 package com.xy.lucky.connect.netty.service;
 
+import com.xy.lucky.connect.mq.MessageBrokerPublisher;
+import com.xy.lucky.connect.redis.RouteValueCodec;
+import com.xy.lucky.connect.redis.UserRouteStore;
+import com.xy.lucky.connect.utils.JacksonUtil;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMessageType;
-import com.xy.lucky.core.model.IMRegisterUser;
+import com.xy.lucky.core.model.IMRouteValue;
 import com.xy.lucky.core.model.IMessageWrap;
-import com.xy.lucky.connect.mq.MessageBrokerPublisher;
-import com.xy.lucky.connect.utils.JacksonUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -33,7 +34,7 @@ import java.util.*;
 @RequiredArgsConstructor
 public class DeviceChangeNotifier {
 
-    private final StringRedisTemplate stringRedisTemplate;
+    private final UserRouteStore userRouteStore;
     private final MessageBrokerPublisher messageBrokerPublisher;
 
     @Value("${lucky.im.connect.kafka.downlink-topic-prefix:im.connect.downlink.}")
@@ -117,14 +118,14 @@ public class DeviceChangeNotifier {
     /**
      * 取该用户当前所有在线 broker。
      *
-     * <p>必须用 {@link IMRegisterUser#allBrokerIds()} 而非用户级 {@code brokerId}：
+     * <p>必须用 {@link IMRouteValue#allBrokerIds()} 而非用户级 {@code brokerId}：
      * 后者是单值、会被后登录端覆盖，多端分连不同节点时只能通知到最后登录的那个。
+     * 读取经 {@link UserRouteStore#readRoute}，灰度期按 read-mode 走 Hash 桶 / 旧 String 键 / 回退。
      */
     private Set<String> loadBrokers(String userId) {
-        String json = stringRedisTemplate.opsForValue().get(IMConstant.USER_CACHE_PREFIX + userId);
-        return Optional.ofNullable(json)
-                .map(value -> JacksonUtil.parseObject(value, IMRegisterUser.class))
-                .map(IMRegisterUser::allBrokerIds)
+        // 经 RouteValueCodec：旧线格式（IMRegisterUser）回退解析，不至于把灰度期存量在线用户当成无 broker
+        return RouteValueCodec.decode(userRouteStore.readRoute(userId))
+                .map(IMRouteValue::allBrokerIds)
                 .orElseGet(Set::of);
     }
 }

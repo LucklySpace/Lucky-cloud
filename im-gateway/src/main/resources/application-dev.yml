@@ -129,6 +129,9 @@ lucky:
             - '/system/api/**'
             - '/system/auth/**'
           check-blacklist-enabled: true
+          # 进程内 token 鉴权缓存：命中即跳过验签+黑名单+版本校验(防重放仍每请求)。代价=撤销延迟≤TTL 生效；置 false 恢复即时失效。
+          token-cache-enabled: ${IM_GATEWAY_TOKEN_CACHE_ENABLED:true}
+          token-cache-ttl-seconds: ${IM_GATEWAY_TOKEN_CACHE_TTL_SECONDS:10}
           replay-protection-enabled: true
           swagger-tryout-bypass-enabled: ${IM_GATEWAY_SWAGGER_TRYOUT_BYPASS_ENABLED:true}
           swagger-tryout-user-id: ${IM_GATEWAY_SWAGGER_TRYOUT_USER_ID:1001}

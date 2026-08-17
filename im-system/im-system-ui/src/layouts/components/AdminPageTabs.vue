@@ -217,4 +217,31 @@ const { t } = useI18n()
     transition: none;
   }
 }
+
+@media (max-width: 768px) {
+  .admin-tabs-bar {
+    height: 38px;
+    padding: 0 8px;
+    border-right: 0;
+    border-left: 0;
+    border-radius: 0;
+  }
+
+  .admin-page-tabs,
+  .admin-page-tabs :deep(.el-tabs__header),
+  .admin-page-tabs :deep(.el-tabs__item) {
+    height: 38px;
+    line-height: 38px;
+    --el-tabs-header-height: 38px;
+  }
+
+  .admin-page-tabs :deep(.el-tabs__item) {
+    max-width: 132px;
+    margin-right: 2px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .admin-page-tabs__label { max-width: 96px; }
+}
 </style>

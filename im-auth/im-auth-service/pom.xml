@@ -13,6 +13,16 @@
 
     <dependencies>
 
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-risk-rpc-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-risk</artifactId>
+            <version>${revision}</version>
+        </dependency>
+
         <!-- 登录热路径：令牌版本本地短缓存 -->
         <dependency>
             <groupId>com.github.ben-manes.caffeine</groupId>
@@ -129,6 +139,16 @@
         <dependency>
             <groupId>com.xy.lucky</groupId>
             <artifactId>im-starter-cloud</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-resilience4j</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-rpc</artifactId>
         </dependency>
 
         <!--openFeign-->

@@ -64,6 +64,10 @@ spring:
         file-extension: ${NACOS_CONFIG_FILE_EXTENSION:@nacos.config.file-extension@}
         preference: ${NACOS_CONFIG_PREFERENCE:@nacos.config.preference@}
   rabbitmq:
+    # 发布确认基线（profile 可覆盖但不得缺失）：下行 outbox 状态机依赖 publisher confirm/return 推进，
+    # 缺失即 publishConfirmed 永不回调 → 全部按超时重试。correlated=按 CorrelationData 逐条确认。
+    publisher-confirm-type: correlated
+    publisher-returns: true
     listener:
       simple:
         concurrency: ${IM_MESSAGE_RABBIT_CONCURRENCY:4}
@@ -81,15 +85,22 @@ spring:
     producer:
       acks: all
       retries: 3
+      # 下发吞吐：攒批 + lz4，一次 broker 往返带多条下行消息，摊薄 acks=all 的确认成本。
+      # linger=0(默认)时每条近实时单发，高扇出/大群下行会让 producer 成为瓶颈。代价是至多 +linger 延迟。
+      batch-size: ${IM_MESSAGE_KAFKA_BATCH_SIZE:65536}
+      buffer-memory: ${IM_MESSAGE_KAFKA_BUFFER_MEMORY:134217728}
+      compression-type: ${IM_MESSAGE_KAFKA_COMPRESSION:lz4}
       properties:
         enable.idempotence: true
         max.in.flight.requests.per.connection: 5
+        linger.ms: ${IM_MESSAGE_KAFKA_LINGER_MS:5}
     consumer:
       auto-offset-reset: latest
 
 thread-pool:
   io-max-size: 200
   message-push-queue-capacity: 20000
+  outbox-confirm-queue-capacity: 20000   # Broker 发布确认回调池队列（不再在 Kafka producer/Rabbit 确认线程上做 RPC）
   scheduled-size: 4
 
 dubbo: # dubbo
@@ -180,7 +191,11 @@ lucky:
       kafka:
         upstream-topic: ${IM_MESSAGE_KAFKA_UPSTREAM_TOPIC:im.message.upstream}
         consumer-group: ${IM_MESSAGE_KAFKA_CONSUMER_GROUP:im-message}
-        concurrency: ${IM_MESSAGE_KAFKA_CONCURRENCY:4}
+        # 上行消费并发 = 处理+下发吞吐的主闸：每线程做 校验→关系闸→会话→下发，实测 concurrency=4 时
+        # 单实例约 1.7k msg/s、concurrency=16 时约 3.2k msg/s(1.8×，本地 10 核共享机;专用机/独立 DB 更高)。
+        # 上限=上行 topic 分区数(建议按分区数设，本环境 16)。8 为兼顾 DB 负载的稳妥默认，DB 充裕可 env 调到 16。
+        # 保序：分区内有序，会话按分区亲和，故 concurrency≤分区数时同会话仍单线程有序。
+        concurrency: ${IM_MESSAGE_KAFKA_CONCURRENCY:8}
         confirm-timeout-ms: ${IM_MESSAGE_KAFKA_CONFIRM_TIMEOUT_MS:5000}
         mute-release-topic: ${IM_MESSAGE_KAFKA_MUTE_RELEASE_TOPIC:im.message.mute.release}
         mute-release-group: ${IM_MESSAGE_KAFKA_MUTE_RELEASE_GROUP:im-message}
@@ -188,6 +203,20 @@ lucky:
         # 上行分区数：必须与 connect 侧 lucky.im.message.upstream.partition-count 逐字一致，
         # 否则 connect 会发往未绑定的 IM-MESSAGE.{p}，消息被 Broker 丢弃。取 256 的因子（与表分片同轴）。
         partition-count: 64
+      route-cache:
+        # 下行路由进程内短 TTL 缓存（RouteRegistryReader）。默认关：开启前提=连接侧 route-miss 负反馈已具备
+        # （活节点但用户不在 → 回 NO_ROUTE），否则 TTL 窗口内命中陈旧路由的消息会被静默丢弃。见 RouteRegistryCacheProperties。
+        enabled: ${IM_MESSAGE_ROUTE_CACHE_ENABLED:false}
+        ttl-ms: 1500
+        max-size: 200000
+      routing:
+        # HRW-first 下行路由：会合哈希本地预测用户所在 connect 节点，稳态免读 im:user:{uid}。
+        # 默认全关 = 零装配、零行为变化。灰度顺序：先开 shadow-enabled 采集命中率(不改投递)，达标后再开 fast-path-enabled。
+        hrw:
+          shadow-enabled: ${IM_MESSAGE_HRW_SHADOW_ENABLED:false}       # 影子对账：并行比对 HRW 预测 vs Redis 权威路由，仅打点(指标 im_message_hrw_shadow_total{outcome})
+          fast-path-enabled: ${IM_MESSAGE_HRW_FAST_PATH_ENABLED:false} # 快路径：先投预测节点(Phase 2，尚未接入投递)
+          refresh-interval-ms: ${IM_MESSAGE_HRW_REFRESH_INTERVAL_MS:5000}  # 连接节点快照刷新间隔(按 broker 周期读，非每消息)
+          connect-service-id: ${IM_MESSAGE_HRW_CONNECT_SERVICE_ID:im-connect}
       partition:
         # 开启后分区队列由 UpstreamPartitionCoordinator 按 HRW 归属独占消费（每分区恰好一个实例），
         # 配合 consumer-concurrency=1 才能把 connect 侧的会话内顺序传导到消费端。

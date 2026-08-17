@@ -1,6 +1,7 @@
 package com.xy.lucky.system.function.group.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.system.function.group.domain.ImGroupMemberPolicyPo;
 import com.xy.lucky.system.function.group.mapper.ImGroupMemberPolicyAdminMapper;
 import lombok.RequiredArgsConstructor;
@@ -29,9 +30,9 @@ import java.util.Map;
 public class GroupMemberPolicyPublisher {
 
     /** 成员策略键前缀：{@code im:group:policy:{groupId}:{userId}}。 */
-    public static final String KEY_PREFIX = "im:group:policy:";
+    public static final String KEY_PREFIX = RedisKeys.GroupPolicy.PREFIX;
     /** 「有任意成员策略的群」索引集合；消费端据此跳过无策略群的逐条查询。 */
-    public static final String INDEX_KEY = "im:group:policy:index";
+    public static final String INDEX_KEY = RedisKeys.GroupPolicy.INDEX;
 
     private final ImGroupMemberPolicyAdminMapper policyMapper;
     private final StringRedisTemplate stringRedisTemplate;

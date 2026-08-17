@@ -1,7 +1,10 @@
 package com.xy.lucky.message.utils;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.redis.core.HashOperations;
+import org.springframework.data.redis.core.RedisOperations;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.SessionCallback;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -133,6 +136,32 @@ public class RedisUtil {
             return Collections.emptyMap();
         }
         return redisTemplate.opsForHash().entries(key);
+    }
+
+    /**
+     * 一次 pipeline 批量 HGET：对 {@code hashKeys[i]} 的 {@code fields[i]} 各发一条 HGET，<b>单次往返</b>拿回全部结果，
+     * 顺序与入参一致（不存在的字段对应 null）。用于路由分桶批读（下行群聊/活跃会话对多个在线用户按各自 bucket 取路由），
+     * 替代逐条 HGET 的 N 次往返，与旧 MGET 单次往返的成本对齐。
+     *
+     * @param hashKeys 每条 HGET 的 Hash 键（如各用户所属 bucket 键）
+     * @param fields   每条 HGET 的字段（与 hashKeys 一一对应，如各用户 uid）
+     * @return 值列表（顺序与入参一致，经 hashValue 反序列化器处理）
+     */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public List<Object> hgetPipelined(List<String> hashKeys, List<String> fields) {
+        if (hashKeys == null || hashKeys.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return redisTemplate.executePipelined(new SessionCallback<Object>() {
+            @Override
+            public Object execute(RedisOperations operations) {
+                HashOperations hashOps = operations.opsForHash();
+                for (int i = 0; i < hashKeys.size(); i++) {
+                    hashOps.get(hashKeys.get(i), fields.get(i));
+                }
+                return null;
+            }
+        });
     }
 
     /**

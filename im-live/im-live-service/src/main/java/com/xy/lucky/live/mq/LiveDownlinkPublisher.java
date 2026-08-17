@@ -1,12 +1,14 @@
 package com.xy.lucky.live.mq;
 
-import com.xy.lucky.core.constants.IMConstant;
-import com.xy.lucky.core.model.IMRegisterUser;
+import com.xy.lucky.core.constants.RouteKeys;
+import com.xy.lucky.core.enums.RouteReadMode;
+import com.xy.lucky.core.model.IMRouteValue;
 import com.xy.lucky.core.model.IMessageWrap;
 import com.xy.lucky.utils.json.JacksonUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -18,8 +20,9 @@ import java.util.Set;
  *
  * <p>与 im-message 的在线推送同一套机制、同一交换机（{@code IM-SERVER}）：
  * <ol>
- *   <li>读 connect 写入 Redis 的在线注册表（{@code im:user:<userId>} → {@link IMRegisterUser}），
- *       取该用户当前全部在线端所在的 broker（{@link IMRegisterUser#allBrokerIds()}）；</li>
+ *   <li>读 connect 写入 Redis 的在线注册表（灰度期为 Hash 桶 {@code im:route:{bucket}} 的 uid 字段，
+ *       旧为 {@code im:user:<userId>} → {@link IMRouteValue}），取该用户当前全部在线端所在的 broker
+ *       （{@link IMRouteValue#allBrokerIds()}）；</li>
  *   <li>按 {@code IMessageWrap{code,data,ids}} 组一份纯 JSON，向每个 broker 的 per-broker 队列
  *       （routingKey=brokerId）发布，connect 侧按 code 分发到对应 process 再落到用户 channel。</li>
  * </ol>
@@ -33,7 +36,16 @@ import java.util.Set;
 public class LiveDownlinkPublisher {
 
     private final LiveBrokerPublisher liveBrokerPublisher;
-    private final StringRedisTemplate stringRedisTemplate;
+    /**
+     * 用 {@code RedisTemplate<String,Object>}（GenericJackson 序列化器）而非 StringRedisTemplate 读注册表：
+     * connect 以类型化 WRAPPER_ARRAY 写入，读回必须经该序列化器还原成中间对象、再交 {@link JacksonUtils} 的 Object
+     * 重载还原——这与 im-message 读路径一致。若用 StringRedisTemplate 拿裸串走 {@code parseObject(String,..)} 会解析失败
+     * （String 重载不认 WRAPPER_ARRAY）。
+     */
+    private final RedisTemplate<String, Object> redisTemplate;
+
+    @Value("${lucky.im.route.read-mode:STRING_ONLY}")
+    private RouteReadMode readMode = RouteReadMode.STRING_ONLY;
 
     /**
      * 把一帧控制消息下发给单个用户的全部在线端。
@@ -83,19 +95,33 @@ public class LiveDownlinkPublisher {
         return delivered;
     }
 
-    /** 读在线注册表，取该用户全部在线端的 broker 集合；不在线/脏数据返回空集。 */
+    /**
+     * 读在线注册表，取该用户全部在线端的 broker 集合；不在线/脏数据返回空集。灰度期按 read-mode 走 Hash 桶 / 旧 String 键 / 回退。
+     */
     private Set<String> onlineBrokersOf(String userId) {
         try {
-            String json = stringRedisTemplate.opsForValue().get(IMConstant.USER_CACHE_PREFIX + userId);
-            if (!StringUtils.hasText(json)) {
-                return Set.of();
-            }
-            IMRegisterUser registerUser = JacksonUtils.parseObject(json, IMRegisterUser.class);
-            return registerUser == null ? Set.of() : registerUser.allBrokerIds();
+            IMRouteValue routeValue = readRouteValue(userId);
+            return routeValue == null ? Set.of() : routeValue.allBrokerIds();
         } catch (Exception e) {
             log.warn("读取在线注册表失败: event=call.downlink action=route-read status=degraded userId={} reason={}",
                     userId, e.getMessage(), e);
             return Set.of();
         }
+    }
+
+    /**
+     * 读路由值：{@code HASH_FIRST} 先读 Hash 桶字段、miss 回退旧 String 键；{@code STRING_ONLY} 只读旧键。
+     */
+    private IMRouteValue readRouteValue(String userId) {
+        Object raw = null;
+        if (readMode.readsHash()) {
+            raw = redisTemplate.opsForHash().get(RouteKeys.bucketKey(userId), userId);
+            if (raw == null && readMode.fallbackToString()) {
+                raw = redisTemplate.opsForValue().get(RouteKeys.legacyStringKey(userId));
+            }
+        } else {
+            raw = redisTemplate.opsForValue().get(RouteKeys.legacyStringKey(userId));
+        }
+        return raw == null ? null : JacksonUtils.parseObject(raw, IMRouteValue.class);
     }
 }

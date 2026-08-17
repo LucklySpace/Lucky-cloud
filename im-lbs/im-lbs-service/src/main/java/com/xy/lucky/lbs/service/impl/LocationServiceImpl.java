@@ -12,11 +12,13 @@ import com.xy.lucky.lbs.mapper.LocationHistoryMapper;
 import com.xy.lucky.lbs.service.LocationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.geo.*;
+import org.springframework.data.geo.Distance;
+import org.springframework.data.geo.GeoResult;
+import org.springframework.data.geo.GeoResults;
+import org.springframework.data.geo.Point;
 import org.springframework.data.redis.connection.RedisGeoCommands;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.domain.geo.GeoReference;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
@@ -46,6 +48,7 @@ public class LocationServiceImpl implements LocationService {
     private final StringRedisTemplate redisTemplate;
     private final LocationHistoryMapper locationHistoryMapper;
     private final LocationConverter converter;
+    private final LocationHistoryWriter locationHistoryWriter;
 
     /**
      * 更新用户位置
@@ -81,28 +84,8 @@ public class LocationServiceImpl implements LocationService {
         // 4. 更新活跃时间戳用于清理任务
         redisTemplate.opsForZSet().add(USER_LAST_ACTIVE_KEY, userId, System.currentTimeMillis());
 
-        // 5. 异步持久化到 PostGIS，用于历史轨迹查询或降级兜底
-        saveToHistoryAsync(userId, dto, geoHash.toBase32());
-    }
-
-    /**
-     * 异步保存位置历史
-     *
-     * @param userId  用户ID
-     * @param dto     位置信息
-     * @param geohash GeoHash值
-     */
-    @Async
-    public void saveToHistoryAsync(String userId, LocationUpdateDto dto, String geohash) {
-        try {
-            LocationHistoryPo history = converter.toPo(dto);
-            history.setUserId(userId);
-            history.setGeohash(geohash);
-            history.setCreateTime(LocalDateTime.now());
-            locationHistoryMapper.insert(history);
-        } catch (Exception e) {
-            log.error("保存用户位置历史失败 user {}", userId, e);
-        }
+        // 5. 异步持久化到 PostGIS，用于历史轨迹查询或降级兜底（经独立 Bean，@Async 才真正生效）
+        locationHistoryWriter.write(userId, dto, geoHash.toBase32());
     }
 
     /**
@@ -149,7 +132,10 @@ public class LocationServiceImpl implements LocationService {
                 GeoResults<RedisGeoCommands.GeoLocation<String>> results = redisTemplate.opsForGeo().search(
                         key,
                         GeoReference.fromCoordinate(center),
-                        new Distance(dto.getRadius(), Metrics.KILOMETERS), // 使用公里作为单位
+                        // radius 语义为「米」(见 NearbySearchDto/LocationVo 注释),与 DB 兜底路径的
+                        // ST_DWithin(::geography, radiusMeters) 保持同一口径。故 Redis 侧显式按 METERS 传入,
+                        // 返回的 distance 亦以米为单位,与兜底 ST_Distance(::geography)(米)一致。
+                        new Distance(dto.getRadius(), RedisGeoCommands.DistanceUnit.METERS),
                         RedisGeoCommands.GeoSearchCommandArgs.newGeoSearchArgs()
                                 .limit(dto.getLimit())
                                 .includeDistance()
@@ -194,10 +180,17 @@ public class LocationServiceImpl implements LocationService {
     public List<LocationVo> searchNearbyFallback(String userId, NearbySearchDto dto, Throwable t) {
         log.error("Redis 搜索失败，降级查询数据库 user {}", userId, t);
 
+        // user_id 是 bigint：用字符串做 eq 会触发 "bigint = character varying" 报错，须先转 Long
+        Long numericUserId;
+        try {
+            numericUserId = Long.valueOf(userId.trim());
+        } catch (NumberFormatException e) {
+            return Collections.emptyList();
+        }
         // 获取用户最新位置
         LocationHistoryPo lastLoc = locationHistoryMapper.selectOne(
                 new QueryWrapper<LocationHistoryPo>()
-                        .eq("user_id", userId)
+                        .eq("user_id", numericUserId)
                         .orderByDesc("create_time")
                         .last("LIMIT 1")
         );

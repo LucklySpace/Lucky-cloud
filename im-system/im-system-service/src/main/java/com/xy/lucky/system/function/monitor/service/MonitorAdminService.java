@@ -7,30 +7,21 @@ import com.alibaba.nacos.api.naming.NamingService;
 import com.alibaba.nacos.api.naming.pojo.Instance;
 import com.alibaba.nacos.api.naming.pojo.ListView;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import com.xy.lucky.system.function.monitor.dto.MonitorOverviewVo;
-import com.xy.lucky.system.function.monitor.dto.ServiceInstanceEnabledRequest;
-import com.xy.lucky.system.function.monitor.dto.ServiceInstanceKeyRequest;
-import com.xy.lucky.system.function.monitor.dto.ServiceInstancePageQuery;
-import com.xy.lucky.system.function.monitor.dto.ServiceHealthVo;
-import com.xy.lucky.system.function.monitor.dto.ServiceInstanceVo;
+import com.xy.lucky.system.function.monitor.dto.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -48,8 +39,8 @@ public class MonitorAdminService {
     private static final String STATUS_UP = "UP";
     private static final String STATUS_DOWN = "DOWN";
 
-    private final NacosServiceManager nacosServiceManager;
-    private final NacosDiscoveryProperties nacosDiscoveryProperties;
+    private final Optional<NacosServiceManager> nacosServiceManager;
+    private final Optional<NacosDiscoveryProperties> nacosDiscoveryProperties;
     private final ObjectMapper objectMapper;
 
     private final HttpClient httpClient = HttpClient.newBuilder()
@@ -195,6 +186,9 @@ public class MonitorAdminService {
     }
 
     private List<String> serviceNames() {
+        if (nacosServiceManager.isEmpty()) {
+            return List.of();
+        }
         try {
             List<String> names = new ArrayList<>();
             int pageNo = 1;
@@ -217,6 +211,9 @@ public class MonitorAdminService {
     }
 
     private List<Instance> instancesOf(String name) {
+        if (nacosServiceManager.isEmpty()) {
+            return List.of();
+        }
         try {
             List<Instance> instances = namingService().getAllInstances(name, groupName(), false);
             return instances == null ? List.of() : instances;
@@ -263,6 +260,9 @@ public class MonitorAdminService {
     }
 
     private Instance requireInstance(String service, String host, int port) {
+        if (nacosServiceManager.isEmpty()) {
+            throw new IllegalStateException("Nacos 注册中心未启用，无法修改服务实例");
+        }
         return instancesOf(service).stream()
                 .filter(instance -> Objects.equals(instance.getIp(), host) && instance.getPort() == port)
                 .findFirst()
@@ -282,7 +282,9 @@ public class MonitorAdminService {
     }
 
     private NamingService namingService() {
-        return nacosServiceManager.getNamingService();
+        return nacosServiceManager
+                .orElseThrow(() -> new IllegalStateException("Nacos 注册中心未启用"))
+                .getNamingService();
     }
 
     private void invalidateCache() {
@@ -291,8 +293,9 @@ public class MonitorAdminService {
     }
 
     private String groupName() {
-        return StringUtils.hasText(nacosDiscoveryProperties.getGroup())
-                ? nacosDiscoveryProperties.getGroup()
+        String group = nacosDiscoveryProperties.map(NacosDiscoveryProperties::getGroup).orElse(null);
+        return StringUtils.hasText(group)
+                ? group
                 : "DEFAULT_GROUP";
     }
 

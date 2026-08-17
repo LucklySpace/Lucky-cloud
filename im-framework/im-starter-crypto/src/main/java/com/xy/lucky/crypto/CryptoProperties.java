@@ -77,7 +77,8 @@ public class CryptoProperties {
     @Data
     public static class Crypto {
         /**
-         * 是否启用加解密功能
+         * 是否启用基于 {@code @Crypto} 的 HTTP 请求/响应加解密。
+         * 底层算法引擎不受此开关影响，可用于 Outbox 等业务数据保护。
          */
         private boolean enabled = true;
 

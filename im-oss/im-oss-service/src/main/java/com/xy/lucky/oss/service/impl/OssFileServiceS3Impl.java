@@ -1,8 +1,8 @@
 package com.xy.lucky.oss.service.impl;
 
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.oss.client.ObjectUrlResolver;
 import com.xy.lucky.oss.client.OssProperties;
-import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.oss.domain.OssFileUploadProgress;
 import com.xy.lucky.oss.domain.mapper.FileVoMapper;
 import com.xy.lucky.oss.domain.po.OssFilePo;
@@ -11,6 +11,7 @@ import com.xy.lucky.oss.enums.ScanStatus;
 import com.xy.lucky.oss.enums.StorageBucketEnum;
 import com.xy.lucky.oss.exception.FileException;
 import com.xy.lucky.oss.repository.OssFileRepository;
+import com.xy.lucky.oss.risk.FileUploadRiskGuard;
 import com.xy.lucky.oss.scan.FileScanService;
 import com.xy.lucky.oss.service.OssFileService;
 import com.xy.lucky.oss.util.FileTypeDetector;
@@ -27,6 +28,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import org.springframework.util.unit.DataSize;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
@@ -61,6 +63,8 @@ public class OssFileServiceS3Impl implements OssFileService {
     private static final long S3_MIN_PART_SIZE_BYTES = 5L * 1024 * 1024;
     /** 合并后类型探测读取的头部字节数（足以覆盖魔数，无需完整文件）。 */
     private static final int CONTENT_SNIFF_BYTES = 64 * 1024;
+    /** 分片上传声明大小上限兜底值（5GB），正常由 {@code lucky.im.oss.max-multipart-size} 配置。 */
+    private static final long DEFAULT_MAX_MULTIPART_BYTES = 5L * 1024 * 1024 * 1024;
 
     @Resource
     private OssUtils ossUtils;
@@ -85,6 +89,9 @@ public class OssFileServiceS3Impl implements OssFileService {
 
     @Resource
     private FileScanService fileScanService;
+
+    @Resource
+    private FileUploadRiskGuard fileUploadRiskGuard;
 
     @Override
     public FileUploadProgressVo getMultipartUploadProgress(String identifier, String ownerId) {
@@ -119,6 +126,8 @@ public class OssFileServiceS3Impl implements OssFileService {
         validateInitInput(reqOssFilePo);
         requireOwner(ownerId);
         reqOssFilePo.setOwnerId(ownerId);
+        // 受理入口风控：FILE_UPLOAD 频控 / LIMIT_UPLOAD 处罚在此生效（故障熔断放行，见 FileUploadRiskGuard）
+        fileUploadRiskGuard.check(ownerId, reqOssFilePo.getContentType(), reqOssFilePo.getFileSize());
         String identifier = reqOssFilePo.getIdentifier();
         log.info("初始化文件上传 - owner:{}, identifier:{}, fileName:{}", ownerId, identifier, reqOssFilePo.getFileName());
         if (!tryLockUpload(ownerId, identifier)) {
@@ -142,6 +151,9 @@ public class OssFileServiceS3Impl implements OssFileService {
 
             reqOssFilePo.setUploadId(result.getUploadId());
             reqOssFilePo.setIsFinish(BoolEnum.NO);
+            // 初始化阶段不进入扫描状态机（扫描关闭时 initialStatusForMerge 为 PASSED，若此处写 PENDING 会永远无人推进）；
+            // 未完成会话的不可消费性由 isFinish 门控保证，scanStatus 统一在合并时落定
+            reqOssFilePo.setScanStatus(null);
             reqOssFilePo.setCreateTime(LocalDateTime.now());
             saveOssFileToRedis(reqOssFilePo);
             if (!tryPersist(reqOssFilePo)) {
@@ -239,12 +251,21 @@ public class OssFileServiceS3Impl implements OssFileService {
     public FileVo uploadFile(String identifier, MultipartFile file, String ownerId) {
         validateUploadInput(identifier, file);
         requireOwner(ownerId);
+        // 受理入口风控：FILE_UPLOAD 频控 / LIMIT_UPLOAD 处罚在此生效（故障熔断放行，见 FileUploadRiskGuard）
+        fileUploadRiskGuard.check(ownerId, file.getContentType(), file.getSize());
         String originalFilename = file.getOriginalFilename();
         log.info("[文件上传] 开始上传文件 owner:{}, 文件名: {}, 文件大小: {}", ownerId, originalFilename, file.getSize());
 
         OssFilePo existing = findExisting(ownerId, identifier);
         if (Objects.nonNull(existing)) {
-            return buildFileVo(existing);
+            if (BoolEnum.YES.equals(existing.getIsFinish())) {
+                // 快路径仅对已完成合并的记录生效
+                return buildFileVo(existing);
+            }
+            // 同 identifier 尚有未完成的分片会话：直传已持有完整且经 md5 校验的内容，
+            // 直接取代该会话（中止并清理其记录），继续走正常上传，避免把未完成记录当成功返回
+            log.info("[文件上传] 取代未完成的分片会话 owner:{}, identifier:{}", ownerId, identifier);
+            cleanupExpiredUpload(existing, "superseded-by-direct-upload");
         }
 
         FileTypeDetector.DetectedFileType detectedFileType = fileTypeDetector.detect(file);
@@ -294,7 +315,8 @@ public class OssFileServiceS3Impl implements OssFileService {
             return ResponseEntity.badRequest().build();
         }
         OssFilePo ossFilePo = findExisting(ownerId, identifier);
-        if (ossFilePo == null || !ossUtils.checkObjectExists(ossFilePo)) {
+        // 未完成合并（未经内容校验）的会话不是可下载文件，即便对象已 PUT 也视为不存在
+        if (ossFilePo == null || !BoolEnum.YES.equals(ossFilePo.getIsFinish()) || !ossUtils.checkObjectExists(ossFilePo)) {
             return ResponseEntity.notFound().build();
         }
         if (!isServable(ossFilePo)) {
@@ -311,8 +333,8 @@ public class OssFileServiceS3Impl implements OssFileService {
 
     private FileVo buildFileVo(OssFilePo entity) {
         FileVo vo = fileVoMapper.toVo(entity);
-        // 仅在扫描通过（可服务）时下发下载地址，扫描态一并透出供客户端轮询
-        if (isServable(entity)) {
+        // 仅在已完成合并且扫描通过（可服务）时下发下载地址，扫描态一并透出供客户端轮询
+        if (BoolEnum.YES.equals(entity.getIsFinish()) && isServable(entity)) {
             vo.setPath(objectUrlResolver.resolve(entity.getBucketName(), entity.getObjectKey(), ossProperties.getPresignedUrlExpiry()));
         }
         return vo;
@@ -325,6 +347,12 @@ public class OssFileServiceS3Impl implements OssFileService {
      */
     private boolean isServable(OssFilePo ossFilePo) {
         return ossFilePo != null && ScanStatus.isServable(ossFilePo.getScanStatus());
+    }
+
+    /** 分片上传声明大小上限（字节），配置缺省时回退 5GB。 */
+    private long maxMultipartSizeBytes() {
+        DataSize configured = ossProperties.getMaxMultipartSize();
+        return configured == null || configured.toBytes() <= 0 ? DEFAULT_MAX_MULTIPART_BYTES : configured.toBytes();
     }
 
     private void requireOwner(String ownerId) {
@@ -374,8 +402,13 @@ public class OssFileServiceS3Impl implements OssFileService {
                     "分片数量超过对象存储上限（最多 " + S3_MAX_PART_COUNT + " 片）- partNum:" + partNum);
         }
         Long fileSize = reqOssFilePo.getFileSize();
-        if (fileSize != null && fileSize <= 0) {
+        if (fileSize == null || fileSize <= 0) {
             throw new FileException(ResultCode.PARAM_ERROR, "文件大小必须大于0");
+        }
+        long maxSize = maxMultipartSizeBytes();
+        if (fileSize > maxSize) {
+            throw new FileException(ResultCode.PARAM_ERROR,
+                    "文件大小超过上限 - fileSize:" + fileSize + ", max:" + maxSize);
         }
         Long partSize = reqOssFilePo.getPartSize();
         if (partSize != null && partSize <= 0) {

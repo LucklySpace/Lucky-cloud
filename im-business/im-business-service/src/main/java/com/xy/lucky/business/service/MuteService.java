@@ -1,5 +1,6 @@
 package com.xy.lucky.business.service;
 
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.utils.time.DateTimeUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.RedisCallback;
@@ -7,12 +8,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
+import java.util.*;
 
 /**
  * 禁言服务
@@ -20,7 +16,7 @@ import java.util.Set;
 @Service
 @RequiredArgsConstructor
 public class MuteService {
-    private static final String PREFIX = "im:mute:";
+    private static final String PREFIX = RedisKeys.Mute.PREFIX;
     private static final long PERMANENT_SECONDS = 315360000L;
 
     private final StringRedisTemplate stringRedisTemplate;

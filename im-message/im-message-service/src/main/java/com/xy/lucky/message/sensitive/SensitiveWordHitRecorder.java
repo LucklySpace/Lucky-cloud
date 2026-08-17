@@ -1,5 +1,6 @@
 package com.xy.lucky.message.sensitive;
 
+import com.xy.lucky.core.constants.RedisKeys;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.data.redis.core.RedisCallback;
@@ -7,17 +8,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import java.util.*;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -33,9 +25,9 @@ import java.util.concurrent.atomic.AtomicLong;
 @Component
 public class SensitiveWordHitRecorder implements SmartLifecycle {
 
-    public static final String HIT_COUNT_KEY = "im:sensitive:hits";
+    public static final String HIT_COUNT_KEY = RedisKeys.Sensitive.HITS;
     /** 命中审计留痕列表键（最近 N 条，LPUSH 新在前）。 */
-    public static final String AUDIT_KEY = "im:sensitive:audit";
+    public static final String AUDIT_KEY = RedisKeys.Sensitive.AUDIT;
     private static final long FLUSH_INTERVAL_SECONDS = 5L;
     private static final byte[] HIT_COUNT_KEY_BYTES = HIT_COUNT_KEY.getBytes(StandardCharsets.UTF_8);
     private static final byte[] AUDIT_KEY_BYTES = AUDIT_KEY.getBytes(StandardCharsets.UTF_8);

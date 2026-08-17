@@ -1,14 +1,15 @@
 package com.xy.lucky.gateway.lb;
 
 import com.xy.lucky.core.constants.NacosMetadataConstants;
+import com.xy.lucky.core.constants.RouteKeys;
+import com.xy.lucky.core.enums.RouteReadMode;
+import com.xy.lucky.core.model.IMRouteValue;
+import com.xy.lucky.utils.json.JacksonUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cloud.client.ServiceInstance;
-import org.springframework.cloud.client.loadbalancer.DefaultResponse;
-import org.springframework.cloud.client.loadbalancer.EmptyResponse;
-import org.springframework.cloud.client.loadbalancer.Request;
-import org.springframework.cloud.client.loadbalancer.RequestDataContext;
-import org.springframework.cloud.client.loadbalancer.Response;
+import org.springframework.cloud.client.loadbalancer.*;
 import org.springframework.cloud.loadbalancer.core.NoopServiceInstanceListSupplier;
 import org.springframework.cloud.loadbalancer.core.ReactorServiceInstanceLoadBalancer;
 import org.springframework.cloud.loadbalancer.core.ServiceInstanceListSupplier;
@@ -19,7 +20,6 @@ import reactor.core.publisher.Mono;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -39,9 +39,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Slf4j
 public class NacosWebsocketClusterChooseRule implements ReactorServiceInstanceLoadBalancer {
 
-    // 用户前缀
-    private static final String IM_USER_PREFIX = "im:user:";
-
     // 机器码
     private static final String IM_BROKER = NacosMetadataConstants.BROKER_ID;
 
@@ -54,6 +51,12 @@ public class NacosWebsocketClusterChooseRule implements ReactorServiceInstanceLo
     private final ObjectProvider<ServiceInstanceListSupplier> serviceInstanceListSupplierProvider;
 
     private final ReactiveRedisTemplate<String, Object> reactiveRedisTemplate;
+
+    /**
+     * 路由表读模式：灰度期决定亲和查询走 Hash 桶还是旧 String 键。默认旧行为、绑定失败也回落安全默认。
+     */
+    @Value("${lucky.im.route.read-mode:STRING_ONLY}")
+    private RouteReadMode routeReadMode = RouteReadMode.STRING_ONLY;
 
     public NacosWebsocketClusterChooseRule(ObjectProvider<ServiceInstanceListSupplier> serviceInstanceListSupplierProvider, ReactiveRedisTemplate<String, Object> reactiveRedisTemplate) {
         this.serviceInstanceListSupplierProvider = serviceInstanceListSupplierProvider;
@@ -124,18 +127,42 @@ public class NacosWebsocketClusterChooseRule implements ReactorServiceInstanceLo
     }
 
     /**
-     * 异步从 Redis 获取用户绑定的 brokerId
+     * 异步从 Redis 获取用户当前所在的一个 brokerId（新连接亲和到用户已在的节点）。
+     *
+     * <p>灰度期按 read-mode 读 Hash 桶 {@code im:route:{bucket}} 的 uid 字段（miss 回退旧 String 键）或旧 {@code im:user:{uid}}。
+     * 路由值经统一 {@link JacksonUtils} 还原为 {@link IMRouteValue}——<b>修正旧实现的隐性失效</b>：注册表以类型化
+     * WRAPPER_ARRAY 写入，反序列化得到的是 {@code List} 而非 {@code LinkedHashMap}，旧的
+     * {@code instanceof LinkedHashMap} 恒为 false、亲和早已退化为轮询。取用户级 brokerId，缺失则取任一在线端 broker。
      */
     private Mono<String> getUserBroker(String uid) {
-        return reactiveRedisTemplate.opsForValue().get(IM_USER_PREFIX + uid)
-                .map(userObj -> {
-                    if (userObj instanceof LinkedHashMap<?, ?> map) {
-                        Object bId = map.get(IM_BROKER);
-                        return bId != null ? bId.toString() : "";
-                    }
-                    return "";
-                })
-                .defaultIfEmpty("");
+        Mono<Object> raw;
+        if (routeReadMode.readsHash()) {
+            Mono<Object> hash = reactiveRedisTemplate.opsForHash().get(RouteKeys.bucketKey(uid), uid);
+            raw = routeReadMode.fallbackToString()
+                    ? hash.switchIfEmpty(reactiveRedisTemplate.opsForValue().get(RouteKeys.legacyStringKey(uid)))
+                    : hash;
+        } else {
+            raw = reactiveRedisTemplate.opsForValue().get(RouteKeys.legacyStringKey(uid));
+        }
+        return raw.map(this::brokerOf).defaultIfEmpty("");
+    }
+
+    /**
+     * 把注册表原始载荷还原为 {@link IMRouteValue} 并取一个 broker；脏数据/解析失败返回空串（触发最少连接兜底）。
+     */
+    private String brokerOf(Object routeObj) {
+        try {
+            IMRouteValue routeValue = JacksonUtils.parseObject(routeObj, IMRouteValue.class);
+            if (routeValue == null) {
+                return "";
+            }
+            if (StringUtils.hasText(routeValue.getBrokerId())) {
+                return routeValue.getBrokerId();
+            }
+            return routeValue.allBrokerIds().stream().findFirst().orElse("");
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private String extractQueryParam(String query, String param) {

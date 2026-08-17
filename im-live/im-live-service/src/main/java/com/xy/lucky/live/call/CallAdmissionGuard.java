@@ -1,10 +1,11 @@
 package com.xy.lucky.live.call;
 
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.domain.po.ImFriendBlacklistPo;
 import com.xy.lucky.domain.po.ImFriendshipPo;
+import com.xy.lucky.live.util.LiveIds;
 import com.xy.lucky.rpc.api.database.friend.ImFriendBlacklistDubboService;
 import com.xy.lucky.rpc.api.database.friend.ImFriendshipDubboService;
-import com.xy.lucky.live.util.LiveIds;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -26,9 +27,9 @@ import org.springframework.util.StringUtils;
 public class CallAdmissionGuard {
 
     /** 与 im-system UserStatusPublisher / im-message UserStateGuard 约定一致。 */
-    private static final String DISABLED_KEY = "im:user:disabled";
+    private static final String DISABLED_KEY = RedisKeys.User.DISABLED;
     /** 与 im-message MuteService 键口径逐字一致（含 hash-tag）。 */
-    private static final String MUTE_PREFIX = "im:mute:";
+    private static final String MUTE_PREFIX = RedisKeys.Mute.PREFIX;
 
     private final StringRedisTemplate stringRedisTemplate;
 

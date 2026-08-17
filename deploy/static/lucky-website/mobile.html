@@ -4,24 +4,86 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Lucky Mobile 移动端</title>
+      <meta content="Lucky Mobile 移动端：面向 iOS 与 Android，覆盖聊天、群组、语音视频、表情、文件、离线推送与消息翻译。"
+            name="description"/>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="./index.html"><span class="brand-mark"><svg viewBox="0 0 32 32"><path d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z" /></svg></span><span>Lucky Cloud</span></a>
-      <nav class="nav-links"><a href="./cloud.html">Lucky Cloud</a><a href="./mobile.html">Lucky Mobile</a><a href="./client.html">Lucky Client</a><a href="./download.html">下载</a></nav>
-      <a class="header-action" href="./download.html">立即下载</a>
+  <header class="site-header" id="siteHeader">
+      <a aria-label="Lucky Cloud 首页" class="brand" href="./index.html">
+          <span class="brand-mark"><svg aria-hidden="true" viewBox="0 0 32 32"><path
+                  d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z"/></svg></span>
+          <span>Lucky Cloud</span>
+      </a>
+      <nav aria-label="主导航" class="nav-links" id="navLinks">
+          <a href="./cloud.html">云端服务</a>
+          <a href="./mobile.html">移动端</a>
+          <a href="./client.html">桌面端</a>
+          <a href="./download.html">下载</a>
+      </nav>
+      <div class="header-right">
+          <a class="header-action" href="./download.html">立即体验</a>
+          <button aria-expanded="false" aria-label="切换菜单" class="nav-toggle" id="navToggle"><span></span></button>
+      </div>
     </header>
+
     <main class="sub-page">
       <section class="sub-hero">
-        <h1>Lucky Mobile 移动端</h1>
-        <p>面向 iOS 与 Android，覆盖聊天、群组、语音视频、表情、文件、离线推送与消息翻译。</p>
+          <span class="kicker reveal">MOBILE · iOS & Android</span>
+          <h1 class="reveal" style="--d: 80ms">Lucky Mobile <span class="grad-text">移动端</span></h1>
+          <p class="reveal" style="--d: 140ms">面向 iOS 与
+              Android，覆盖聊天、群组、语音视频、表情、文件、离线推送与消息翻译，随身高频沟通更流畅。</p>
       </section>
+
       <section class="section product-detail-grid">
-        <article><h2>高频沟通</h2><p>私聊、群聊、语音、图片、文件和表情包体验保持轻量流畅。</p></article>
-        <article><h2>弱网适配</h2><p>音视频通话根据网络质量动态调节，保障移动场景稳定性。</p></article>
-        <article><h2>推送通道</h2><p>支持国内外主流推送平台，覆盖 APNs、FCM 与厂商推送。</p></article>
+          <article class="reveal"><h2>高频沟通</h2>
+              <p>私聊、群聊、语音、图片、文件与表情包体验保持轻量流畅。</p></article>
+          <article class="reveal" style="--d: 100ms"><h2>弱网适配</h2>
+              <p>音视频通话根据网络质量动态调节，保障移动场景稳定性。</p></article>
+          <article class="reveal" style="--d: 200ms"><h2>推送通道</h2>
+              <p>支持国内外主流推送平台，覆盖 APNs、FCM 与厂商推送。</p></article>
+      </section>
+
+        <section class="section split-layout" style="padding-top: 0;">
+            <div class="reveal">
+                <span class="kicker">随身体验</span>
+                <h2>为移动场景<span class="grad-text">深度打磨</span></h2>
+                <p>乐观发送与失败重发、多账号数据隔离、消息翻译、位置共享与实时定位，细节处保证移动端可靠与顺手。</p>
+            </div>
+            <div class="info-list reveal" style="--d: 120ms">
+                <span>乐观发送与失败重发</span>
+                <span>多账号数据隔离</span>
+                <span>消息翻译与表情</span>
+                <span>位置消息与实时共享</span>
+            </div>
+        </section>
+
+        <section class="download-cta">
+            <div class="download-cta-inner">
+                <div><h2>把沟通<span class="grad-text">装进口袋</span></h2>
+                    <p>iOS 与 Android 双端安装包，正式发布地址可接入 im-system 发布模块。</p></div>
+                <a class="btn btn-primary" href="./download.html">获取移动端
+                    <svg fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4"
+                         viewBox="0 0 24 24" width="16">
+                        <path d="M5 12h14M13 6l6 6-6 6"/>
+                    </svg>
+                </a>
+            </div>
       </section>
     </main>
+
+  <footer class="site-footer">
+      <div class="footer-inner">
+          <div>
+              <a class="brand" href="./index.html"><span class="brand-mark"><svg aria-hidden="true" viewBox="0 0 32 32"><path
+                      d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z"/></svg></span><span>Lucky Cloud</span></a>
+              <p>安全、稳定、可私有化部署的即时通讯平台。</p>
+          </div>
+          <div class="footer-links"><a href="./cloud.html">云端</a><a href="./mobile.html">移动端</a><a
+                  href="./client.html">桌面端</a><a href="./download.html">下载</a></div>
+      </div>
+      <div class="footer-bottom">© 2026 Lucky Cloud · Private IM Platform</div>
+  </footer>
+  <script src="./main.js"></script>
   </body>
 </html>

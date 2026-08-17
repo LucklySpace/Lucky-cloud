@@ -58,6 +58,22 @@ public class GatewayAuthProperties {
         private boolean checkBlacklistEnabled = true;
 
         /**
+         * 进程内 token 鉴权缓存：命中即跳过验签 + 黑名单 + 版本校验（防重放 nonce 仍每请求校验），
+         * 削减高频热路径的重复验签与 Redis 读放大。代价=撤销延迟：登出/改密/强制下线/封禁在网关
+         * 最长延迟 {@code tokenCacheTtlSeconds} 生效（有上限、可关）。缓存条目还受令牌真实 exp 约束，
+         * 绝不把已过期令牌判为有效。仅缓存「校验通过」的正结果。
+         */
+        private boolean tokenCacheEnabled = true;
+        /**
+         * 缓存 TTL（秒）：撤销延迟窗口上限。默认 10 秒。
+         */
+        private long tokenCacheTtlSeconds = 10;
+        /**
+         * 缓存最大条目数（LRU 驱逐），约等于 TTL 窗口内活跃令牌数上限。
+         */
+        private long tokenCacheMaxSize = 100_000;
+
+        /**
          * 令牌版本校验（对接 Redis）：与 im-auth 的版本递增批量失效对齐——改密码/强制全端登出后，
          * 版本落后的旧令牌应在网关这个强制点即时被拒，而非通行至自然过期。
          */

@@ -1,6 +1,9 @@
 package com.xy.lucky.quartz.alarm;
 
 import tools.jackson.databind.ObjectMapper;
+import com.xy.lucky.resilience.ResilientCallExecutor;
+import io.github.resilience4j.bulkhead.BulkheadRegistry;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import com.xy.lucky.quartz.domain.TaskInfoEntity;
 import com.xy.lucky.rpc.api.quartz.enums.TriggerType;
 import org.junit.jupiter.api.Test;
@@ -25,7 +28,8 @@ class WebhookAlarmNotifierTest {
         AlarmProperties props = new AlarmProperties();
         props.setEnabled(enabled);
         props.setWebhookUrl(url);
-        return new WebhookAlarmNotifier(props, new ObjectMapper());
+        return new WebhookAlarmNotifier(props, new ObjectMapper(), new ResilientCallExecutor(
+                CircuitBreakerRegistry.ofDefaults(), BulkheadRegistry.ofDefaults()));
     }
 
     private TaskInfoEntity sampleTask() {

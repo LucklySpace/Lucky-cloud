@@ -1,5 +1,6 @@
 package com.xy.lucky.system.function.content.service;
 
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.system.function.content.domain.ImSensitiveWordPo;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -12,7 +13,7 @@ import java.util.List;
 @Component
 public class SensitiveWordHitStats {
 
-    private static final String HIT_COUNT_KEY = "im:sensitive:hits";
+    private static final String HIT_COUNT_KEY = RedisKeys.Sensitive.HITS;
 
     private final StringRedisTemplate redisTemplate;
 

@@ -26,6 +26,11 @@
             <artifactId>im-quartz-rpc-api</artifactId>
             <version>${revision}</version>
         </dependency>
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-risk-rpc-api</artifactId>
+            <version>${revision}</version>
+        </dependency>
         <!-- 日志/链路追踪管理:经 Dubbo 调 im-logging(LogQueryDubboService) -->
         <dependency>
             <groupId>com.xy.lucky</groupId>

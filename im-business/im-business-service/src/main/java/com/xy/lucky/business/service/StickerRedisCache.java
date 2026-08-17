@@ -1,21 +1,18 @@
 package com.xy.lucky.business.service;
 
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.ObjectMapper;
 import com.xy.lucky.business.api.vo.sticker.StickerPackVo;
 import com.xy.lucky.business.api.vo.sticker.StickerVo;
+import com.xy.lucky.core.constants.RedisKeys;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.CollectionUtils;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /**
  * 表情「使用端」读缓存（Redis 快照）。
@@ -32,11 +29,11 @@ import java.util.Map;
 public class StickerRedisCache {
 
     /** 单个表情：im:sticker:item:{id} -> StickerVo JSON */
-    public static final String ITEM_KEY_PREFIX = "im:sticker:item:";
+    public static final String ITEM_KEY_PREFIX = RedisKeys.Sticker.ITEM_PREFIX;
     /** 包内表情列表：im:sticker:packItems:{packId} -> List&lt;StickerVo&gt; JSON */
-    public static final String PACK_ITEMS_KEY_PREFIX = "im:sticker:packItems:";
+    public static final String PACK_ITEMS_KEY_PREFIX = RedisKeys.Sticker.PACK_ITEMS_PREFIX;
     /** 全部表情包列表：im:sticker:packs -> List&lt;StickerPackVo&gt; JSON */
-    public static final String PACKS_KEY = "im:sticker:packs";
+    public static final String PACKS_KEY = RedisKeys.Sticker.PACKS;
 
     private static final Duration TTL = Duration.ofHours(24);
 

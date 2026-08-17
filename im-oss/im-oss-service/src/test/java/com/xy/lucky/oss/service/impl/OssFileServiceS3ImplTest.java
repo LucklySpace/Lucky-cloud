@@ -1,16 +1,18 @@
 package com.xy.lucky.oss.service.impl;
 
 import com.xy.lucky.general.response.domain.ResultCode;
-import com.xy.lucky.oss.client.OssProperties;
 import com.xy.lucky.oss.client.ObjectUrlResolver;
+import com.xy.lucky.oss.client.OssProperties;
 import com.xy.lucky.oss.domain.mapper.FileVoMapper;
 import com.xy.lucky.oss.domain.po.OssFilePo;
 import com.xy.lucky.oss.enums.BoolEnum;
 import com.xy.lucky.oss.enums.ScanStatus;
 import com.xy.lucky.oss.exception.FileException;
 import com.xy.lucky.oss.repository.OssFileRepository;
+import com.xy.lucky.oss.risk.FileUploadRiskGuard;
 import com.xy.lucky.oss.scan.FileScanService;
 import com.xy.lucky.oss.util.FileTypeDetector;
+import com.xy.lucky.oss.util.MD5Utils;
 import com.xy.lucky.oss.util.OssUtils;
 import com.xy.lucky.oss.util.RedisUtils;
 import com.xy.lucky.rpc.api.oss.vo.FileVo;
@@ -19,6 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
@@ -26,14 +30,8 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class OssFileServiceS3ImplTest {
@@ -64,6 +62,8 @@ class OssFileServiceS3ImplTest {
     private FileScanService fileScanService;
     @Mock
     private ObjectUrlResolver objectUrlResolver;
+    @Mock
+    private FileUploadRiskGuard fileUploadRiskGuard;
 
     private OssFileServiceS3Impl service;
 
@@ -78,6 +78,7 @@ class OssFileServiceS3ImplTest {
         ReflectionTestUtils.setField(service, "ossProperties", ossProperties);
         ReflectionTestUtils.setField(service, "fileScanService", fileScanService);
         ReflectionTestUtils.setField(service, "objectUrlResolver", objectUrlResolver);
+        ReflectionTestUtils.setField(service, "fileUploadRiskGuard", fileUploadRiskGuard);
     }
 
     @Test
@@ -110,6 +111,8 @@ class OssFileServiceS3ImplTest {
                 .identifier(IDENTIFIER)
                 .fileName("evil.html")
                 .contentType("text/html")
+                .fileSize(12L * 1024 * 1024)
+                .partSize(6L * 1024 * 1024)
                 .partNum(2)
                 .build();
 
@@ -252,6 +255,117 @@ class OssFileServiceS3ImplTest {
         verify(ossUtils, never()).checkObjectExists(any());
     }
 
+    // ---------- isFinish 门控 ----------
+
+    @Test
+    void downloadShouldReturnNotFoundForUnfinishedUploadEvenIfObjectExists() {
+        OssFilePo pending = pendingUpload();
+        when(redisUtils.get(FILE_CACHE_KEY)).thenReturn(pending);
+
+        ResponseEntity<?> resp = service.downloadFile(IDENTIFIER, null, OWNER);
+
+        assertThat(resp.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        // 未完成合并的会话不触达对象存在性检查，更不下载
+        verify(ossUtils, never()).checkObjectExists(any());
+        verify(ossUtils, never()).download(any(), any());
+    }
+
+    @Test
+    void uploadFastPathShouldNotReplayUnfinishedSessionButSupersedeIt() throws Exception {
+        byte[] gif = {'G', 'I', 'F', '8', '9', 'a'};
+        org.springframework.mock.web.MockMultipartFile file =
+                new org.springframework.mock.web.MockMultipartFile("file", "a.gif", "image/gif", gif);
+        String md5 = MD5Utils.getMD5(file);
+        OssFilePo pending = pendingUpload();
+        pending.setIdentifier(md5);
+        when(redisUtils.get("im:oss:file:u1:" + md5)).thenReturn(pending);
+        when(fileTypeDetector.detect(any(org.springframework.web.multipart.MultipartFile.class)))
+                .thenReturn(new FileTypeDetector.DetectedFileType("image/gif", "gif", "image"));
+        when(ossUtils.getOrCreateBucketByCode("image")).thenReturn(BUCKET);
+        when(ossUtils.nextObjectNameToken()).thenReturn("NEWTOKEN");
+        when(ossUtils.generatePath()).thenReturn("2026/08/16/");
+        when(ossUtils.getObjectName("2026/08/16/", "NEWTOKEN.gif")).thenReturn("2026/08/16/NEWTOKEN.gif");
+        when(fileScanService.initialStatusForMerge()).thenReturn(ScanStatus.PASSED);
+        when(fileVoMapper.toVo(any(OssFilePo.class))).thenReturn(new FileVo());
+        when(ossProperties.getPresignedUrlExpiry()).thenReturn(3600);
+        when(objectUrlResolver.resolve(eq(BUCKET), eq("2026/08/16/NEWTOKEN.gif"), eq(3600))).thenReturn("http://new");
+
+        FileVo vo = service.uploadFile(md5, file, OWNER);
+
+        // 未完成会话被取代：中止旧会话 + 删旧记录，随后走正常上传并下发新对象地址
+        verify(ossUtils).abortMultipartUpload(pending);
+        verify(ossFileRepository).deleteByOwnerIdAndIdentifier(OWNER, md5);
+        verify(ossUtils).uploadFile(eq(BUCKET), eq("2026/08/16/NEWTOKEN.gif"), any(), eq("image/gif"), eq((long) gif.length));
+        assertThat(vo.getPath()).isEqualTo("http://new");
+    }
+
+    @Test
+    void buildFileVoShouldWithholdPathForUnfinishedRecord() {
+        // 已完成快路径复用 buildFileVo：即便 scanStatus 可服务，未完成合并的记录也不得下发地址
+        OssFilePo pending = pendingUpload();
+        pending.setScanStatus(ScanStatus.PASSED.name());
+        FileVo vo = new FileVo();
+        when(fileVoMapper.toVo(pending)).thenReturn(vo);
+
+        FileVo built = ReflectionTestUtils.invokeMethod(service, "buildFileVo", pending);
+
+        assertThat(built.getPath()).isNull();
+        verify(objectUrlResolver, never()).resolve(anyString(), anyString(), anyInt());
+    }
+
+    @Test
+    void initShouldClearScanStatusAndLeaveScanStateToMerge() {
+        OssFilePo req = OssFilePo.builder()
+                .identifier(IDENTIFIER)
+                .fileName("a.gif")
+                .contentType("image/gif")
+                .fileSize(1024L)
+                .partNum(1)
+                .scanStatus(ScanStatus.PASSED.name()) // 客户端伪造
+                .build();
+        when(redisUtils.setIfAbsent(eq(UPLOAD_LOCK_KEY), eq("1"), eq(60L))).thenReturn(true);
+        when(fileTypeDetector.resolveDeclaredMimeType("image/gif", "a.gif")).thenReturn("image/gif");
+        when(fileTypeDetector.resolveExtensionByMimeType("image/gif")).thenReturn("gif");
+        when(ossUtils.initUpload(req)).thenReturn(com.xy.lucky.rpc.api.oss.vo.FileChunkVo.builder().uploadId("U1").build());
+        when(ossProperties.getMaxMultipartSize()).thenReturn(null);
+
+        service.initMultiPartUpload(req, OWNER);
+
+        // 初始化不进入扫描状态机（扫描关闭时 PENDING 无人推进），不可消费性由 isFinish=NO 门控
+        assertThat(req.getScanStatus()).isNull();
+        assertThat(req.getIsFinish()).isEqualTo(BoolEnum.NO);
+    }
+
+    // ---------- fileSize 必填与上限 ----------
+
+    @Test
+    void initShouldRejectMissingFileSize() {
+        OssFilePo req = OssFilePo.builder()
+                .identifier(IDENTIFIER)
+                .fileName("a.gif")
+                .partNum(1)
+                .build();
+
+        assertThatThrownBy(() -> service.initMultiPartUpload(req, OWNER)).isInstanceOf(FileException.class);
+        verify(ossUtils, never()).initUpload(any());
+    }
+
+    @Test
+    void initShouldRejectFileSizeAboveConfiguredMax() {
+        OssFilePo req = OssFilePo.builder()
+                .identifier(IDENTIFIER)
+                .fileName("huge.bin")
+                .fileSize(11L * 1024 * 1024)
+                .partSize(10L * 1024 * 1024)
+                .partNum(2)
+                .build();
+        when(ossProperties.getMaxMultipartSize()).thenReturn(org.springframework.util.unit.DataSize.ofMegabytes(10));
+
+        assertThatThrownBy(() -> service.initMultiPartUpload(req, OWNER)).isInstanceOf(FileException.class);
+        verify(redisUtils, never()).setIfAbsent(anyString(), any(), anyLong());
+        verify(ossUtils, never()).initMultiPartUpload(any());
+    }
+
     @Test
     void initShouldRejectPartNumExceedingObjectStorageLimit() {
         OssFilePo req = OssFilePo.builder()
@@ -271,6 +385,7 @@ class OssFileServiceS3ImplTest {
         OssFilePo req = OssFilePo.builder()
                 .identifier(IDENTIFIER)
                 .fileName("big.zip")
+                .fileSize(2L * 1024 * 1024)
                 .partNum(2)
                 .partSize(1024L * 1024) // 1MiB < 5MiB
                 .build();

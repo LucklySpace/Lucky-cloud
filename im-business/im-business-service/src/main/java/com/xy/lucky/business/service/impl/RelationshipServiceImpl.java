@@ -1,7 +1,6 @@
 package com.xy.lucky.business.service.impl;
 
 import com.xy.lucky.business.api.dto.relationship.*;
-import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.business.api.vo.common.BooleanResultVo;
 import com.xy.lucky.business.api.vo.relationship.*;
 import com.xy.lucky.business.common.LockExecutor;
@@ -9,33 +8,27 @@ import com.xy.lucky.business.config.BusinessRpcClients;
 import com.xy.lucky.business.domain.mapper.RelationshipMapper;
 import com.xy.lucky.business.domain.mapper.UserMapper;
 import com.xy.lucky.business.exception.MessageException;
-import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
 import com.xy.lucky.business.notification.NotificationCenter;
 import com.xy.lucky.business.notification.NotificationEvent;
 import com.xy.lucky.business.notification.NotificationEventType;
+import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
+import com.xy.lucky.business.risk.BusinessRiskGuard;
 import com.xy.lucky.business.service.GroupViewAssembler;
 import com.xy.lucky.business.service.RelationshipService;
 import com.xy.lucky.core.enums.IMBlackSource;
-import com.xy.lucky.domain.po.ImFriendBlacklistPo;
-import com.xy.lucky.domain.po.ImFriendshipPo;
-import com.xy.lucky.domain.po.ImFriendshipRequestPo;
-import com.xy.lucky.domain.po.ImGroupPo;
-import com.xy.lucky.domain.po.ImUserDataPo;
+import com.xy.lucky.domain.po.*;
+import com.xy.lucky.general.response.domain.ResultCode;
+import com.xy.lucky.rpc.api.risk.enums.RiskScene;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.dubbo.rpc.RpcException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -53,6 +46,7 @@ public class RelationshipServiceImpl implements RelationshipService {
     private final FriendshipRelationRepository friendshipRelationRepository;
     private final NotificationCenter notificationCenter;
     private final BusinessRpcClients businessRpcClients;
+    private final BusinessRiskGuard businessRiskGuard;
 
     @Override
     public ContactsListVo contacts(Long userId, Long sequence) {
@@ -161,6 +155,11 @@ public class RelationshipServiceImpl implements RelationshipService {
         if (Objects.equals(request.getFromId(), request.getToId())) {
             throw new MessageException(ResultCode.RELATION_ADD_SELF, "不能添加自己为好友");
         }
+        businessRiskGuard.check(
+                RiskScene.FRIEND_REQUEST,
+                request.getFromId(),
+                String.valueOf(request.getToId()),
+                Map.of());
         String lockKey = LOCK_PREFIX + "add:" + request.getFromId() + ":" + request.getToId();
         return lockExecutor.execute(lockKey, () -> {
             if (friendshipRelationRepository.findUserData(request.getToId()) == null) {
@@ -222,9 +221,8 @@ public class RelationshipServiceImpl implements RelationshipService {
             }
 
             if (status == 1) {
-                if (friendshipRelationRepository.findFriendship(friendshipRequest.getUserId(), friendshipRequest.getTargetId()) == null) {
-                    createBidirectionalFriendship(friendshipRequest.getUserId(), friendshipRequest.getTargetId());
-                }
+                // 两向各自判存补建（幂等）：上次审批若只成功写了一向，重试可补齐另一向而非跳过
+                createBidirectionalFriendship(friendshipRequest.getUserId(), friendshipRequest.getTargetId());
             }
             if (!friendshipRelationRepository.modifyFriendshipRequestStatus(request.getId(), status)) {
                 throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "好友请求状态更新失败");
@@ -423,29 +421,65 @@ public class RelationshipServiceImpl implements RelationshipService {
         }
     }
 
+    /**
+     * 建立双向好友关系（幂等）：两向各自判存、缺哪向补哪向。
+     *
+     * <p>两条插入跨 Dubbo 无本地事务：第二向失败（返回 false 或 RPC 异常）时补偿删除<b>本次</b>新建的第一向，
+     * 避免留下单向半成品；已存在的一向不动。
+     */
     private void createBidirectionalFriendship(Long userId, Long friendId) {
+        boolean forwardExists = friendshipRelationRepository.findFriendship(userId, friendId) != null;
+        boolean backwardExists = friendshipRelationRepository.findFriendship(friendId, userId) != null;
+        if (forwardExists && backwardExists) {
+            return;
+        }
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        ImFriendshipPo a = new ImFriendshipPo()
+        boolean forwardCreated = false;
+        if (!forwardExists) {
+            if (!friendshipRelationRepository.createFriendship(newFriendship(userId, friendId, now))) {
+                throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "创建好友关系失败");
+            }
+            forwardCreated = true;
+        }
+        if (backwardExists) {
+            return;
+        }
+        boolean backwardCreated;
+        try {
+            backwardCreated = friendshipRelationRepository.createFriendship(newFriendship(friendId, userId, now));
+        } catch (RpcException e) {
+            compensateForwardFriendship(forwardCreated, userId, friendId, e.getMessage());
+            throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "创建双向好友关系失败");
+        }
+        if (!backwardCreated) {
+            compensateForwardFriendship(forwardCreated, userId, friendId, "insert returned false");
+            throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "创建双向好友关系失败");
+        }
+    }
+
+    private ImFriendshipPo newFriendship(Long userId, Long friendId, LocalDateTime now) {
+        return new ImFriendshipPo()
                 .setId(businessRpcClients.getBizIdService().nextFriendshipId())
                 .setUserId(userId)
                 .setFriendId(friendId)
                 .setRelationStatus((short) 1)
                 .setFriendSinceTime(now);
-        ImFriendshipPo b = new ImFriendshipPo()
-                .setId(businessRpcClients.getBizIdService().nextFriendshipId())
-                .setUserId(friendId)
-                .setFriendId(userId)
-                .setRelationStatus((short) 1)
-                .setFriendSinceTime(now);
-        boolean firstCreated = friendshipRelationRepository.createFriendship(a);
-        if (!firstCreated) {
-            throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "创建好友关系失败");
+    }
+
+    /** 第二向失败的补偿：只回滚本次新建的第一向；补偿自身失败仅告警（幂等重试可自愈）。 */
+    private void compensateForwardFriendship(boolean forwardCreated, Long userId, Long friendId, String reason) {
+        if (!forwardCreated) {
+            return;
         }
-        boolean secondCreated = friendshipRelationRepository.createFriendship(b);
-        if (!secondCreated) {
+        try {
             friendshipRelationRepository.removeFriendship(userId, friendId);
-            throw new MessageException(ResultCode.RELATION_OPERATION_FAILED, "创建双向好友关系失败");
+        } catch (Exception e) {
+            log.warn("好友关系补偿删除失败: event=business.relationship action=compensate-friendship status=failed userId={} friendId={} reason={}",
+                    userId, friendId, e.getMessage());
+            return;
         }
+        log.warn("好友关系第二向写入失败已补偿: event=business.relationship action=compensate-friendship status=success userId={} friendId={} reason={}",
+                userId, friendId, reason);
     }
 
     private void notifyFriendRequestCreated(ImFriendshipRequestPo request) {

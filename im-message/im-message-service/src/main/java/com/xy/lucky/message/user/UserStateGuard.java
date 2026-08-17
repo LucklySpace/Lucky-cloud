@@ -1,5 +1,6 @@
 package com.xy.lucky.message.user;
 
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.message.exception.MessageException;
 import lombok.RequiredArgsConstructor;
@@ -25,7 +26,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public class UserStateGuard {
 
     /** 与 im-system UserStatusPublisher 约定一致。 */
-    private static final String DISABLED_KEY = "im:user:disabled";
+    private static final String DISABLED_KEY = RedisKeys.User.DISABLED;
     /** 本地快照刷新间隔（ms）；禁用变更的可见延迟上限。 */
     private static final long REFRESH_TTL_MS = 10_000L;
 

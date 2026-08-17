@@ -1,22 +1,26 @@
 package com.xy.lucky.push.config;
 
 import com.xy.lucky.core.constants.IMConstant;
-import org.springframework.amqp.core.Binding;
-import org.springframework.amqp.core.BindingBuilder;
-import org.springframework.amqp.core.DirectExchange;
-import org.springframework.amqp.core.Queue;
-import org.springframework.amqp.core.QueueBuilder;
+import org.springframework.amqp.core.*;
 import org.springframework.amqp.rabbit.annotation.EnableRabbit;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.util.HashMap;
 import java.util.Map;
 
+/**
+ * Rabbit 离线推送拓扑（交换机 + 队列 + DLQ），仅在 {@code lucky.im.mq.type=rabbitmq} 时声明。
+ *
+ * <p>与发布方 {@code RabbitMessageBrokerPublisher} 门控对称：kafka 模式下不声明任何 Rabbit 资源，
+ * im-push 也无需连接 RabbitMQ，离线推送改由 {@code KafkaOfflinePushEventListener} 消费。</p>
+ */
 @Configuration
 @EnableRabbit
+@ConditionalOnProperty(prefix = "lucky.im.mq", name = "type", havingValue = "rabbitmq")
 public class PushRabbitTopologyConfig {
 
     @Value("${lucky.im.push.rabbit.offline-queue:" + PushRabbitConstants.OFFLINE_QUEUE + "}")

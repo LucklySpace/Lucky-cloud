@@ -107,6 +107,10 @@
             <groupId>com.xy.lucky</groupId>
             <artifactId>im-starter-cloud</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-resilience4j</artifactId>
+        </dependency>
 
         <!-- Test -->
         <dependency>

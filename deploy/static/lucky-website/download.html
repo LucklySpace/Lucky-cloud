@@ -4,24 +4,98 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Lucky Cloud 下载中心</title>
+      <meta content="Lucky Cloud 下载中心：统一管理服务端、移动端与桌面端安装包。" name="description"/>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="./index.html"><span class="brand-mark"><svg viewBox="0 0 32 32"><path d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z" /></svg></span><span>Lucky Cloud</span></a>
-      <nav class="nav-links"><a href="./cloud.html">Lucky Cloud</a><a href="./mobile.html">Lucky Mobile</a><a href="./client.html">Lucky Client</a><a href="./download.html">下载</a></nav>
-      <a class="header-action" href="./download.html">立即下载</a>
+  <header class="site-header" id="siteHeader">
+      <a aria-label="Lucky Cloud 首页" class="brand" href="./index.html">
+          <span class="brand-mark"><svg aria-hidden="true" viewBox="0 0 32 32"><path
+                  d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z"/></svg></span>
+          <span>Lucky Cloud</span>
+      </a>
+      <nav aria-label="主导航" class="nav-links" id="navLinks">
+          <a href="./cloud.html">云端服务</a>
+          <a href="./mobile.html">移动端</a>
+          <a href="./client.html">桌面端</a>
+          <a href="./download.html">下载</a>
+      </nav>
+      <div class="header-right">
+          <a class="header-action" href="./download.html">立即体验</a>
+          <button aria-expanded="false" aria-label="切换菜单" class="nav-toggle" id="navToggle"><span></span></button>
+      </div>
     </header>
+
     <main class="sub-page">
       <section class="sub-hero">
-        <h1>Lucky Cloud 下载中心</h1>
-        <p>统一管理服务端、移动端与桌面端安装包。正式发布地址可以后续接入 im-system 应用发布模块。</p>
+          <span class="kicker reveal">DOWNLOAD · 下载中心</span>
+          <h1 class="reveal" style="--d: 80ms">Lucky Cloud <span class="grad-text">下载中心</span></h1>
+          <p class="reveal" style="--d: 140ms">统一管理服务端、移动端与桌面端安装包。正式发布地址可后续接入 im-system
+              应用发布模块。</p>
       </section>
+
       <section class="section download-grid">
-        <article><h2>服务端</h2><p>Docker Compose、Kubernetes 与裸机部署包。</p><a class="btn btn-secondary" href="#">准备中</a></article>
-        <article><h2>移动端</h2><p>iOS TestFlight、Android APK 与商店发布包。</p><a class="btn btn-secondary" href="#">准备中</a></article>
-        <article><h2>桌面端</h2><p>Windows exe、macOS dmg、Linux AppImage。</p><a class="btn btn-secondary" href="#">准备中</a></article>
+          <article class="reveal">
+              <span class="badge">Server</span>
+              <h2>服务端</h2>
+              <p>私有化部署的一体化服务端。</p>
+              <ul class="os-list">
+                  <li>Docker Compose</li>
+                  <li>Kubernetes</li>
+                  <li>裸机部署包</li>
+              </ul>
+              <a class="btn btn-secondary" href="#">准备中</a>
+          </article>
+          <article class="reveal" style="--d: 100ms">
+              <span class="badge">Mobile</span>
+              <h2>移动端</h2>
+              <p>iOS 与 Android 双端应用。</p>
+              <ul class="os-list">
+                  <li>iOS TestFlight</li>
+                  <li>Android APK</li>
+                  <li>应用商店发布包</li>
+              </ul>
+              <a class="btn btn-secondary" href="#">准备中</a>
+          </article>
+          <article class="reveal" style="--d: 200ms">
+              <span class="badge">Desktop</span>
+              <h2>桌面端</h2>
+              <p>Windows、macOS 与 Linux 客户端。</p>
+              <ul class="os-list">
+                  <li>Windows exe</li>
+                  <li>macOS dmg</li>
+                  <li>Linux AppImage</li>
+              </ul>
+              <a class="btn btn-secondary" href="#">准备中</a>
+          </article>
+      </section>
+
+        <section class="download-cta">
+            <div class="download-cta-inner">
+                <div><h2>准备好<span class="grad-text">开始了吗</span>？</h2>
+                    <p>先从云端服务开始，逐步接入移动端与桌面端。</p></div>
+                <a class="btn btn-primary" href="./cloud.html">了解云端服务
+                    <svg fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4"
+                         viewBox="0 0 24 24" width="16">
+                        <path d="M5 12h14M13 6l6 6-6 6"/>
+                    </svg>
+                </a>
+            </div>
       </section>
     </main>
+
+  <footer class="site-footer">
+      <div class="footer-inner">
+          <div>
+              <a class="brand" href="./index.html"><span class="brand-mark"><svg aria-hidden="true" viewBox="0 0 32 32"><path
+                      d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z"/></svg></span><span>Lucky Cloud</span></a>
+              <p>安全、稳定、可私有化部署的即时通讯平台。</p>
+          </div>
+          <div class="footer-links"><a href="./cloud.html">云端</a><a href="./mobile.html">移动端</a><a
+                  href="./client.html">桌面端</a><a href="./download.html">下载</a></div>
+      </div>
+      <div class="footer-bottom">© 2026 Lucky Cloud · Private IM Platform</div>
+  </footer>
+  <script src="./main.js"></script>
   </body>
 </html>

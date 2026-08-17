@@ -5,49 +5,37 @@ import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMOnlineDevice;
 import com.xy.lucky.core.model.IMRegisterUser;
 import com.xy.lucky.domain.po.ImOutboxPo;
+import com.xy.lucky.message.config.RouteRegistryCacheProperties;
 import com.xy.lucky.message.message.dispatch.MessageDispatchTask;
 import com.xy.lucky.message.message.monitor.MessageMetricsRecorder;
 import com.xy.lucky.message.message.offline.OfflineMessageRecord;
-import com.xy.lucky.message.message.offline.PendingOfflineMessage;
 import com.xy.lucky.message.message.offline.OfflineMessageService;
+import com.xy.lucky.message.message.offline.PendingOfflineMessage;
 import com.xy.lucky.message.message.outbox.OutboxRecordService;
 import com.xy.lucky.message.mq.BrokerPublishResult;
 import com.xy.lucky.message.mq.MessageBrokerPublisher;
 import com.xy.lucky.message.push.OfflinePushTrigger;
+import com.xy.lucky.message.routing.HrwShadowComparator;
 import com.xy.lucky.message.utils.RedisUtil;
-import org.junit.jupiter.api.BeforeEach;
+import com.xy.lucky.utils.json.JacksonUtils;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Arrays;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
+import java.util.*;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.ArrayList;
-
-import org.mockito.ArgumentCaptor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.atLeastOnce;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class DefaultMessageLifecycleOrchestratorTest {
@@ -65,6 +53,7 @@ class DefaultMessageLifecycleOrchestratorTest {
     @Mock
     private OfflinePushTrigger offlinePushTrigger;
     private DefaultMessageLifecycleOrchestrator orchestrator;
+    private RouteRegistryReader routeRegistryReader;
     private ExecutorService messagePushExecutor;
     private ScheduledExecutorService scheduledExecutor;
 
@@ -72,15 +61,20 @@ class DefaultMessageLifecycleOrchestratorTest {
     void setUp() {
         messagePushExecutor = Executors.newSingleThreadExecutor();
         scheduledExecutor = Executors.newSingleThreadScheduledExecutor();
+        // 缓存关闭：读取器直穿 mock Redis，保留「每次读打到 mock」的既有断言语义（缓存命中逻辑另在 RouteRegistryReaderTest 覆盖）
+        RouteRegistryCacheProperties routeCacheProps = new RouteRegistryCacheProperties();
+        routeCacheProps.setEnabled(false);
+        routeRegistryReader = new RouteRegistryReader(redisUtil, routeCacheProps);
         orchestrator = new DefaultMessageLifecycleOrchestrator(
-                redisUtil,
                 messageBrokerPublisher,
                 offlineMessageService,
                 outboxRecordService,
                 messageMetricsRecorder,
                 messagePushExecutor,
                 scheduledExecutor,
-                offlinePushTrigger
+                Runnable::run,
+                offlinePushTrigger,
+                routeRegistryReader
         );
         ReflectionTestUtils.setField(orchestrator, "workerSize", 4);
         ReflectionTestUtils.setField(orchestrator, "queueCapacity", 100);
@@ -116,6 +110,25 @@ class DefaultMessageLifecycleOrchestratorTest {
                 .contains("\"data\":{\"k\":\"v\"}")
                 .contains("\"ids\":[\"u2\"]");
         assertThat(queuedTasks()).hasSize(1);
+    }
+
+    /**
+     * Phase 1 影子对账钩子:装配比对器时,resolveRoutingPlan 对每个目标用户按其权威 broker 集合调用一次
+     * record(在线用户带 broker 集,离线用户带空集);且比对不改变原有投递(离线仍入库)。
+     */
+    @Test
+    void dispatchInvokesShadowComparatorPerUserWhenPresent() {
+        HrwShadowComparator comparator = mock(HrwShadowComparator.class);
+        ReflectionTestUtils.setField(orchestrator, "hrwShadowComparator", comparator);
+        IMRegisterUser onlineUser = new IMRegisterUser().setUserId("u1").setBrokerId("broker-1");
+        when(redisUtil.batchGet(any())).thenReturn(Arrays.asList(onlineUser, null));
+
+        orchestrator.dispatch(1, Map.of("k", "v"), List.of("u1", "u2"), "100", "5000");
+
+        verify(comparator).record("u1", java.util.Set.of("broker-1"));
+        verify(comparator).record("u2", java.util.Set.of());
+        // 对账为纯打点:离线用户 u2 仍照常入离线库,投递行为不变
+        verify(offlineMessageService).storeBatch(any());
     }
 
     /**
@@ -312,10 +325,73 @@ class DefaultMessageLifecycleOrchestratorTest {
 
         orchestrator.onConfirm(dispatchTask(), BrokerPublishResult.unroutable("NO_ROUTE"), null);
 
-        verify(outboxRecordService).markDlx(eq(1L), eq(5000L), eq(1), eq("NO_ROUTE"));
-        verify(offlineMessageService, atLeastOnce()).store(any(), any());
+        // 先离线落库、后置 DLX：顺序颠倒会在落库失败时丢消息
+        InOrder inOrder = inOrder(offlineMessageService, outboxRecordService);
+        inOrder.verify(offlineMessageService).storeBatch(anyList());
+        inOrder.verify(outboxRecordService).markDlx(eq(1L), eq(5000L), eq(1), eq("NO_ROUTE"));
         verify(outboxRecordService, never()).markPendingForRetry(anyLong(), anyLong(), anyInt(), anyLong(), anyString());
         verify(outboxRecordService, never()).markSent(anyLong(), anyLong(), anyInt());
+    }
+
+    /** 离线兜底落库抛异常时不得置 DLX 终态：outbox 记录保持 PENDING 供 recoverPendingOutbox 补投，不丢消息。 */
+    @Test
+    void offlineFallbackStoreFailureKeepsOutboxRecoverable() {
+        ReflectionTestUtils.setField(orchestrator, "maxRetry", 3);
+        doThrow(new IllegalStateException("redis down")).when(offlineMessageService).storeBatch(anyList());
+
+        orchestrator.onConfirm(dispatchTask(), BrokerPublishResult.unroutable("NO_ROUTE"), null);
+
+        verify(outboxRecordService, never()).markDlx(anyLong(), anyLong(), anyInt(), anyString());
+        verify(offlinePushTrigger, never()).onOffline(any(), any(), any(), any());
+    }
+
+    /**
+     * 群消息单 broker 任务的信封是 ids=[u1..uN]；重试耗尽转离线时必须逐用户重建 ids=[userId] 的载荷，
+     * 否则各用户回放时都拿到全量 ids、投递侧再按 ids 扇出 → N² 回放。
+     */
+    @Test
+    void retryExhaustedSplitsMultiUserPayloadPerUserBeforeOfflineStore() {
+        ReflectionTestUtils.setField(orchestrator, "maxRetry", 0);
+        String payload = JacksonUtils.toJSONString(new com.xy.lucky.core.model.IMessageWrap<Object>()
+                .setCode(IMessageType.GROUP_MESSAGE.getCode())
+                .setData(Map.of("k", "v"))
+                .setIds(List.of("u1", "u2", "u3")));
+        MessageDispatchTask task = dispatchTask().toBuilder().userIds(List.of("u1", "u2", "u3")).payload(payload).build();
+
+        orchestrator.onConfirm(task, BrokerPublishResult.retryableFailure("queue full"), null);
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<PendingOfflineMessage>> captor = ArgumentCaptor.forClass(List.class);
+        InOrder inOrder = inOrder(offlineMessageService, outboxRecordService);
+        inOrder.verify(offlineMessageService).storeBatch(captor.capture());
+        inOrder.verify(outboxRecordService).markDlx(eq(1L), eq(5000L), eq(1), eq("queue full"));
+        List<PendingOfflineMessage> items = captor.getValue();
+        assertThat(items).extracting(PendingOfflineMessage::userId).containsExactly("u1", "u2", "u3");
+        for (PendingOfflineMessage item : items) {
+            assertThat(item.record().messageId()).isNull(); // "m1" 非数字 → 防御性 null，与既有 storeOfflineMessage 口径一致
+            assertThat(item.record().payload())
+                    .contains("\"ids\":[\"" + item.userId() + "\"]")
+                    .contains("\"data\":{\"k\":\"v\"}")
+                    .doesNotContain("\"u" + (item.userId().equals("u1") ? "2" : "1") + "\"");
+        }
+    }
+
+    /**
+     * NO_ROUTE 反馈路由已陈旧（缓存指向失效/换过的节点）：编排器必须失效该用户的进程内路由缓存，
+     * 下一条即回 Redis 取新路由，避免在 TTL 窗口内持续误投旧节点。
+     */
+    @Test
+    void unroutableInvalidatesCachedRouteForTargetUsers() {
+        RouteRegistryReader mockReader = org.mockito.Mockito.mock(RouteRegistryReader.class);
+        DefaultMessageLifecycleOrchestrator local = new DefaultMessageLifecycleOrchestrator(
+                messageBrokerPublisher, offlineMessageService, outboxRecordService,
+                messageMetricsRecorder, messagePushExecutor, scheduledExecutor,
+                Runnable::run, offlinePushTrigger, mockReader);
+        ReflectionTestUtils.setField(local, "maxRetry", 3);
+
+        local.onConfirm(dispatchTask(), BrokerPublishResult.unroutable("NO_ROUTE"), null);
+
+        verify(mockReader).invalidate("u1");
     }
 
     @Test
@@ -546,47 +622,50 @@ class DefaultMessageLifecycleOrchestratorTest {
                 .build();
     }
 
-    // ==================== P2 per-device 双写扇出（默认关=零变化） ====================
+    // ==================== per-device 去双写 + 精准扣槽（每用户 per-device XOR per-user） ====================
 
     @Test
-    void fanOutIsNoOpWhenPerDeviceDisabled() {
+    void routeWritesPerUserNotDeviceWhenPerDeviceDisabled() {
         var deviceSyncStore = org.mockito.Mockito.mock(
                 com.xy.lucky.message.message.offline.DeviceSyncStore.class);
         ReflectionTestUtils.setField(orchestrator, "deviceSyncStore", deviceSyncStore);
-        // syncProperties 默认关
+        // syncProperties 默认关 → 退化为纯 per-user，行为零变化
 
-        ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
-                List.of("1"), java.util.Map.of(), "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"));
+        ReflectionTestUtils.invokeMethod(orchestrator, "routeOfflineTargets",
+                List.of("1"), List.of("1"), java.util.Map.of(),
+                "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"), Map.of("m", 1));
 
         verify(deviceSyncStore, never()).storeBatch(any());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<PendingOfflineMessage>> captor = ArgumentCaptor.forClass(List.class);
+        verify(offlineMessageService).storeBatch(captor.capture());
+        assertThat(captor.getValue()).hasSize(1);
+        verify(offlinePushTrigger).onOffline(eq(List.of("1")), eq(1000), any(), eq("9001"));
     }
 
     @Test
-    void fanOutFansEachUserToAllThreeSlotsWithTargetGroupBakedWhenEnabled() {
+    void unknownSlotUsersProduceNoDeviceFanOut() {
         var deviceSyncStore = org.mockito.Mockito.mock(
                 com.xy.lucky.message.message.offline.DeviceSyncStore.class);
         var props = new com.xy.lucky.message.config.MessageSyncProperties();
         props.getPerDevice().setEnabled(true);
+        // knownSlots 默认返回 null（两用户从未登录）→ 不再回退全 3 组，落 per-user（守卫「删全组回退」）
         ReflectionTestUtils.setField(orchestrator, "deviceSyncStore", deviceSyncStore);
         ReflectionTestUtils.setField(orchestrator, "syncProperties", props);
 
-        ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
-                List.of("1", "2"), java.util.Map.of(), "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"));
+        ReflectionTestUtils.invokeMethod(orchestrator, "routeOfflineTargets",
+                List.of("1", "2"), List.of("1", "2"), java.util.Map.of(),
+                "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"), Map.of("m", 1));
 
-        var captor = ArgumentCaptor.forClass(List.class);
-        verify(deviceSyncStore).storeBatch(captor.capture());
-        List<?> items = captor.getValue();
-        // 2 收件人 × 3 设备槽（MOBILE/DESKTOP/WEB）= 6 项
-        assertThat(items).hasSize(6);
-        // 每项 payload 已烘入对应设备槽（targetDeviceGroup），供 replayForDevice「按槽推」
-        for (Object it : items) {
-            var item = (com.xy.lucky.message.message.offline.DeviceSyncStore.DeviceSyncItem) it;
-            assertThat(item.record().payload()).contains("\"targetDeviceGroup\":\"" + item.group().name() + "\"");
-        }
+        verify(deviceSyncStore, never()).storeBatch(any());
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<PendingOfflineMessage>> captor = ArgumentCaptor.forClass(List.class);
+        verify(offlineMessageService).storeBatch(captor.capture());
+        assertThat(captor.getValue()).hasSize(2);
     }
 
     @Test
-    void fanOutOnlyToKnownSlotsWhenPresent() {
+    void knownSlotUserFansOnlyKnownSlotsAndSkipsPerUser() {
         var deviceSyncStore = org.mockito.Mockito.mock(
                 com.xy.lucky.message.message.offline.DeviceSyncStore.class);
         var props = new com.xy.lucky.message.config.MessageSyncProperties();
@@ -597,12 +676,20 @@ class DefaultMessageLifecycleOrchestratorTest {
         ReflectionTestUtils.setField(orchestrator, "deviceSyncStore", deviceSyncStore);
         ReflectionTestUtils.setField(orchestrator, "syncProperties", props);
 
-        ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
-                List.of("1"), java.util.Map.of(), "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"));
+        ReflectionTestUtils.invokeMethod(orchestrator, "routeOfflineTargets",
+                List.of("1"), List.of("1"), java.util.Map.of(),
+                "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"), Map.of("m", 1));
 
         var captor = ArgumentCaptor.forClass(List.class);
         verify(deviceSyncStore).storeBatch(captor.capture());
         assertThat(captor.getValue()).hasSize(1);
+        var item = (com.xy.lucky.message.message.offline.DeviceSyncStore.DeviceSyncItem) captor.getValue().getFirst();
+        assertThat(item.group()).isEqualTo(com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.MOBILE);
+        assertThat(item.record().payload()).contains("\"targetDeviceGroup\":\"MOBILE\"");
+        // 关键：known-slot 用户不再双写 per-user
+        verify(offlineMessageService, never()).storeBatch(any());
+        // 完全离线仍要 PUSH 唤醒
+        verify(offlinePushTrigger).onOffline(eq(List.of("1")), eq(1000), any(), eq("9001"));
     }
 
     @Test
@@ -611,23 +698,76 @@ class DefaultMessageLifecycleOrchestratorTest {
                 com.xy.lucky.message.message.offline.DeviceSyncStore.class);
         var props = new com.xy.lucky.message.config.MessageSyncProperties();
         props.getPerDevice().setEnabled(true);
-        // 用户 "1" 有 MOBILE+DESKTOP，其中 MOBILE 此刻在线 → 只给离线的 DESKTOP 入队（在线槽已实时推达，不重复入队）
+        // 用户 "1" 有 MOBILE+DESKTOP，其中 MOBILE 此刻在线（部分在线→不在 offlineUsers）→ 只给离线的 DESKTOP 入队
         when(deviceSyncStore.knownSlots("1")).thenReturn(java.util.EnumSet.of(
                 com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.MOBILE,
                 com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.DESKTOP));
         ReflectionTestUtils.setField(orchestrator, "deviceSyncStore", deviceSyncStore);
         ReflectionTestUtils.setField(orchestrator, "syncProperties", props);
 
-        ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
-                List.of("1"),
+        ReflectionTestUtils.invokeMethod(orchestrator, "routeOfflineTargets",
+                List.of("1"), List.of(),
                 java.util.Map.of("1", java.util.Set.of(com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.MOBILE)),
-                "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"));
+                "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"), Map.of("m", 1));
 
         var captor = ArgumentCaptor.forClass(List.class);
         verify(deviceSyncStore).storeBatch(captor.capture());
         assertThat(captor.getValue()).hasSize(1);
         var item = (com.xy.lucky.message.message.offline.DeviceSyncStore.DeviceSyncItem) captor.getValue().getFirst();
         assertThat(item.group()).isEqualTo(com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.DESKTOP);
+        // 部分在线 → 既不双写 per-user、也不 PUSH 唤醒
+        verify(offlineMessageService, never()).storeBatch(any());
+        verify(offlinePushTrigger, never()).onOffline(any(), any(), any(), any());
+    }
+
+    @Test
+    void partiallyOnlineUnknownSlotUserStoresNothing() {
+        var deviceSyncStore = org.mockito.Mockito.mock(
+                com.xy.lucky.message.message.offline.DeviceSyncStore.class);
+        var props = new com.xy.lucky.message.config.MessageSyncProperties();
+        props.getPerDevice().setEnabled(true);
+        // 无已知槽 + 部分在线（不在 offlineUsers）→ 在线端已实时收，离线端未知不投（best-effort）
+        ReflectionTestUtils.setField(orchestrator, "deviceSyncStore", deviceSyncStore);
+        ReflectionTestUtils.setField(orchestrator, "syncProperties", props);
+
+        ReflectionTestUtils.invokeMethod(orchestrator, "routeOfflineTargets",
+                List.of("1"), List.of(),
+                java.util.Map.of("1", java.util.Set.of(com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.MOBILE)),
+                "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"), Map.of("m", 1));
+
+        verify(deviceSyncStore, never()).storeBatch(any());
+        verify(offlineMessageService, never()).storeBatch(any());
+        verify(offlinePushTrigger, never()).onOffline(any(), any(), any(), any());
+    }
+
+    @Test
+    void replayOfflineMessagesAlsoDrainsOnlineDeviceSlotsAsSafetyNet() {
+        var deviceSyncStore = org.mockito.Mockito.mock(
+                com.xy.lucky.message.message.offline.DeviceSyncStore.class);
+        var props = new com.xy.lucky.message.config.MessageSyncProperties();
+        props.getPerDevice().setEnabled(true);
+        ReflectionTestUtils.setField(orchestrator, "deviceSyncStore", deviceSyncStore);
+        ReflectionTestUtils.setField(orchestrator, "syncProperties", props);
+        // per-user 库空
+        lenient().when(offlineMessageService.pull(eq("u1"), anyInt())).thenReturn(List.of());
+        // 该用户在线端为 MOBILE（drivers key = DeviceGroup 名）
+        var user = new IMRegisterUser().setUserId("u1").setBrokerId("broker-1")
+                .setDrivers(java.util.Map.of("MOBILE",
+                        new IMRegisterUser.Driver("dev", "android", "broker-1", "0")));
+        when(redisUtil.get(IMConstant.USER_CACHE_PREFIX + "u1")).thenReturn(user);
+        // per-device MOBILE 槽有 1 条待补
+        when(deviceSyncStore.pull(eq("u1"),
+                eq(com.xy.lucky.core.enums.IMDeviceType.DeviceGroup.MOBILE), anyInt()))
+                .thenReturn(List.of(OfflineMessageRecord.builder()
+                        .messageId(9001L).messageType(1000)
+                        .payload("{\"targetDeviceGroup\":\"MOBILE\"}").build()));
+
+        // 客户端漏传 deviceType，只调 per-user 补投入口 → 安全网仍按在线设备组排空 per-device 槽
+        orchestrator.replayOfflineMessages("u1");
+
+        List<MessageDispatchTask> tasks = queuedTasks();
+        assertThat(tasks).hasSize(1);
+        assertThat(tasks.getFirst().payload()).contains("\"targetDeviceGroup\":\"MOBILE\"");
     }
 
     @Test
@@ -674,14 +814,16 @@ class DefaultMessageLifecycleOrchestratorTest {
             // 1) 该用户只用过 MOBILE（im-connect 登录会写这个集合）
             template.opsForSet().add("im:sync:slots:" + userId, "MOBILE");
 
-            // 2) 离线时发一条 → 精确扇出：只落 MOBILE 队列，且 payload 烘入 targetDeviceGroup
-            ReflectionTestUtils.invokeMethod(orchestrator, "fanOutToDeviceSyncStore",
-                    List.of(userId), java.util.Map.of(), "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"));
+            // 2) 离线时发一条 → 精确扇出：只落 MOBILE 队列，且 payload 烘入 targetDeviceGroup；known-slot 不双写 per-user
+            ReflectionTestUtils.invokeMethod(orchestrator, "routeOfflineTargets",
+                    List.of(userId), List.of(userId), java.util.Map.of(),
+                    "9001", 1000, new tools.jackson.databind.util.RawValue("{\"m\":1}"), Map.of("m", 1));
 
             var mobileQueue = deviceSyncStore.pull(userId, mobile, 10);
             assertThat(mobileQueue).hasSize(1);
             assertThat(mobileQueue.getFirst().payload()).contains("\"targetDeviceGroup\":\"MOBILE\"");
             assertThat(deviceSyncStore.pull(userId, desktop, 10)).isEmpty(); // 精确：未扇到 DESKTOP
+            verify(offlineMessageService, never()).storeBatch(any());        // 去双写：known-slot 不落 per-user
 
             // 3) 该端重连 → replayForDevice 把队列「按槽推」下去（下行 payload 带 targetDeviceGroup）
             when(redisUtil.get(IMConstant.USER_CACHE_PREFIX + userId))

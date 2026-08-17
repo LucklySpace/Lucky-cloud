@@ -7,10 +7,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.temporal.ChronoUnit;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
 
 class HeartBeatProcessTest {
@@ -19,7 +16,7 @@ class HeartBeatProcessTest {
 
     @Test
     void farFromExpiryUsesCachedTimestampWithoutParsingToken() {
-        ConnectionHeartbeatState state = new ConnectionHeartbeatState(new byte[]{1},
+        ConnectionHeartbeatState state = new ConnectionHeartbeatState(null,
                 System.currentTimeMillis() + 60 * 60_000L);
         // 非法 token 若被解析会判定需要刷新；false 证明走的是 long 比较快路径。
         assertFalse(process.tokenNeedsRefresh(state, "not-a-jwt", 3));
@@ -27,7 +24,7 @@ class HeartBeatProcessTest {
 
     @Test
     void refreshedTokenReplacesNearExpiryCache() {
-        ConnectionHeartbeatState state = new ConnectionHeartbeatState(new byte[]{1},
+        ConnectionHeartbeatState state = new ConnectionHeartbeatState(null,
                 System.currentTimeMillis() + 30_000L);
         String refreshedToken = JwtUtil.createToken("u1", 1L, 1L, ChronoUnit.HOURS);
 
@@ -39,7 +36,7 @@ class HeartBeatProcessTest {
 
     @Test
     void sameTokenWithinWindowSkipsRevalidation() {
-        ConnectionHeartbeatState state = new ConnectionHeartbeatState(new byte[]{1}, 0L);
+        ConnectionHeartbeatState state = new ConnectionHeartbeatState(null, 0L);
         String token = JwtUtil.createToken("u1", 1L, 1L, ChronoUnit.HOURS);
         long t0 = System.currentTimeMillis();
 
@@ -54,7 +51,7 @@ class HeartBeatProcessTest {
 
     @Test
     void changedTokenTriggersRevalidation() {
-        ConnectionHeartbeatState state = new ConnectionHeartbeatState(new byte[]{1}, 0L);
+        ConnectionHeartbeatState state = new ConnectionHeartbeatState(null, 0L);
         String tokenA = JwtUtil.createToken("u1", 1L, 1L, ChronoUnit.HOURS);
         String tokenB = JwtUtil.createToken("u2", 1L, 1L, ChronoUnit.HOURS);
         long t0 = System.currentTimeMillis();
@@ -68,7 +65,7 @@ class HeartBeatProcessTest {
 
     @Test
     void staleCachedExpiryForcesRevalidation() {
-        ConnectionHeartbeatState state = new ConnectionHeartbeatState(new byte[]{1}, 0L);
+        ConnectionHeartbeatState state = new ConnectionHeartbeatState(null, 0L);
         String token = JwtUtil.createToken("u1", 1L, 1L, ChronoUnit.HOURS);
         long t0 = System.currentTimeMillis();
         process.trustedUserIdOrValidate(state, token, t0);
@@ -83,7 +80,7 @@ class HeartBeatProcessTest {
 
     @Test
     void invalidTokenReturnsNull() {
-        ConnectionHeartbeatState state = new ConnectionHeartbeatState(new byte[]{1}, 0L);
+        ConnectionHeartbeatState state = new ConnectionHeartbeatState(null, 0L);
         assertNull(process.trustedUserIdOrValidate(state, "not-a-jwt", System.currentTimeMillis()));
     }
 

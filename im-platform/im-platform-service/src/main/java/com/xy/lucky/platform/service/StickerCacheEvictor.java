@@ -1,5 +1,6 @@
 package com.xy.lucky.platform.service;
 
+import com.xy.lucky.core.constants.RedisKeys;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -19,9 +20,9 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class StickerCacheEvictor {
 
-    private static final String ITEM_KEY_PREFIX = "im:sticker:item:";
-    private static final String PACK_ITEMS_KEY_PREFIX = "im:sticker:packItems:";
-    private static final String PACKS_KEY = "im:sticker:packs";
+    private static final String ITEM_KEY_PREFIX = RedisKeys.Sticker.ITEM_PREFIX;
+    private static final String PACK_ITEMS_KEY_PREFIX = RedisKeys.Sticker.PACK_ITEMS_PREFIX;
+    private static final String PACKS_KEY = RedisKeys.Sticker.PACKS;
 
     private final StringRedisTemplate redis;
 

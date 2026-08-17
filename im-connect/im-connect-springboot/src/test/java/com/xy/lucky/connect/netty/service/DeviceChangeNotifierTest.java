@@ -1,10 +1,10 @@
 package com.xy.lucky.connect.netty.service;
 
 import com.xy.lucky.connect.mq.MessageBrokerPublisher;
+import com.xy.lucky.connect.redis.UserRouteStore;
 import com.xy.lucky.connect.utils.JacksonUtil;
-import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMessageType;
-import com.xy.lucky.core.model.IMRegisterUser;
+import com.xy.lucky.core.model.IMRouteValue;
 import com.xy.lucky.core.model.IMessageWrap;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,8 +14,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.HashMap;
@@ -24,21 +22,14 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
 class DeviceChangeNotifierTest {
 
-    private static final String KEY = IMConstant.USER_CACHE_PREFIX + "u1";
-
     @Mock
-    private StringRedisTemplate stringRedisTemplate;
-    @Mock
-    private ValueOperations<String, String> valueOps;
+    private UserRouteStore userRouteStore;
     @Mock
     private MessageBrokerPublisher messageBrokerPublisher;
 
@@ -46,19 +37,18 @@ class DeviceChangeNotifierTest {
 
     @BeforeEach
     void setUp() {
-        when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
         // 默认 rabbitmq 传输：resolveDownlinkDestination 直接返回 brokerId
         when(messageBrokerPublisher.transport()).thenReturn("rabbitmq");
-        notifier = new DeviceChangeNotifier(stringRedisTemplate, messageBrokerPublisher);
+        notifier = new DeviceChangeNotifier(userRouteStore, messageBrokerPublisher);
         ReflectionTestUtils.setField(notifier, "deviceChangeNotifyEnabled", true);
     }
 
-    private void givenRegistry(Map<String, IMRegisterUser.Driver> drivers, String userLevelBroker) {
-        IMRegisterUser user = new IMRegisterUser().setUserId("u1").setDrivers(drivers);
+    private void givenRegistry(Map<String, IMRouteValue.Driver> drivers, String userLevelBroker) {
+        IMRouteValue user = new IMRouteValue().setDrivers(drivers);
         if (userLevelBroker != null) {
             user.setBrokerId(userLevelBroker);
         }
-        when(valueOps.get(KEY)).thenReturn(JacksonUtil.toJSONString(user));
+        when(userRouteStore.readRoute("u1")).thenReturn(JacksonUtil.toJSONString(user));
     }
 
     /**
@@ -67,9 +57,9 @@ class DeviceChangeNotifierTest {
      */
     @Test
     void shouldPublishToEveryBrokerOfMultiDeviceUser() {
-        Map<String, IMRegisterUser.Driver> drivers = new HashMap<>();
-        drivers.put("MOBILE", new IMRegisterUser.Driver("d-m", "android", "broker-1", "1"));
-        drivers.put("DESKTOP", new IMRegisterUser.Driver("d-d", "mac", "broker-2", "2"));
+        Map<String, IMRouteValue.Driver> drivers = new HashMap<>();
+        drivers.put("MOBILE", new IMRouteValue.Driver("android", "broker-1", "1"));
+        drivers.put("DESKTOP", new IMRouteValue.Driver("mac", "broker-2", "2"));
         givenRegistry(drivers, "broker-2");
 
         notifier.notifyDeviceChanged("u1", "login");
@@ -86,8 +76,8 @@ class DeviceChangeNotifierTest {
      */
     @Test
     void shouldPublishBusinessNotificationCarryingDeviceEventType() {
-        Map<String, IMRegisterUser.Driver> drivers = new HashMap<>();
-        drivers.put("DESKTOP", new IMRegisterUser.Driver("d-d", "mac", "broker-1", "1"));
+        Map<String, IMRouteValue.Driver> drivers = new HashMap<>();
+        drivers.put("DESKTOP", new IMRouteValue.Driver("mac", "broker-1", "1"));
         givenRegistry(drivers, null);
 
         notifier.notifyDeviceChanged("u1", "login");
@@ -111,7 +101,7 @@ class DeviceChangeNotifierTest {
     /** 最后一端断开后注册表已删：无人可通知，不该发也不该炸。 */
     @Test
     void shouldSkipWhenNoDeviceLeft() {
-        when(valueOps.get(KEY)).thenReturn(null);
+        when(userRouteStore.readRoute("u1")).thenReturn(null);
 
         notifier.notifyDeviceChanged("u1", "logout");
 
@@ -124,8 +114,8 @@ class DeviceChangeNotifierTest {
      */
     @Test
     void shouldSwallowPublishFailureSoLoginNeverBreaks() {
-        Map<String, IMRegisterUser.Driver> drivers = new HashMap<>();
-        drivers.put("DESKTOP", new IMRegisterUser.Driver("d-d", "mac", "broker-1", "1"));
+        Map<String, IMRouteValue.Driver> drivers = new HashMap<>();
+        drivers.put("DESKTOP", new IMRouteValue.Driver("mac", "broker-1", "1"));
         givenRegistry(drivers, null);
         org.mockito.Mockito.doThrow(new RuntimeException("mq down"))
                 .when(messageBrokerPublisher).publish(anyString(), anyString(), anyString());

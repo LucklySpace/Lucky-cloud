@@ -21,6 +21,15 @@
         </dependency>
         <dependency>
             <groupId>com.xy.lucky</groupId>
+            <artifactId>im-risk-rpc-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-risk</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
             <artifactId>im-starter-logging</artifactId>
         </dependency>
         <dependency>
@@ -100,6 +109,11 @@
         <dependency>
             <groupId>com.xy.lucky</groupId>
             <artifactId>im-starter-redisson</artifactId>
+        </dependency>
+        <!-- 进程内路由注册表短 TTL 缓存（RouteRegistryReader），削减下行路由的 Redis 读放大；版本随 Spring Boot BOM -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

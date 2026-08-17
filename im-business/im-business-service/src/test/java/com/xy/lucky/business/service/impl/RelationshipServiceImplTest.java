@@ -1,48 +1,43 @@
 package com.xy.lucky.business.service.impl;
 
-import com.xy.lucky.business.api.dto.relationship.FriendAddDto;
-import com.xy.lucky.business.api.dto.relationship.FriendApproveDto;
-import com.xy.lucky.business.api.dto.relationship.FriendDeleteDto;
-import com.xy.lucky.business.api.dto.relationship.FriendDetailQueryDto;
-import com.xy.lucky.business.api.dto.relationship.FriendRemarkUpdateDto;
-import com.xy.lucky.business.api.dto.relationship.FriendBlockDto;
-import com.xy.lucky.core.enums.IMBlackSource;
-import com.xy.lucky.domain.po.ImFriendBlacklistPo;
-import com.xy.lucky.domain.po.ImUserDataPo;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
+import com.xy.lucky.business.api.dto.relationship.*;
 import com.xy.lucky.business.common.LockExecutor;
 import com.xy.lucky.business.config.BusinessRpcClients;
 import com.xy.lucky.business.domain.mapper.RelationshipMapper;
 import com.xy.lucky.business.domain.mapper.UserMapper;
 import com.xy.lucky.business.exception.MessageException;
-import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
 import com.xy.lucky.business.notification.NotificationCenter;
 import com.xy.lucky.business.notification.NotificationEventType;
+import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
+import com.xy.lucky.business.risk.BusinessRiskGuard;
 import com.xy.lucky.business.service.GroupViewAssembler;
+import com.xy.lucky.core.enums.IMBlackSource;
+import com.xy.lucky.domain.po.ImFriendBlacklistPo;
 import com.xy.lucky.domain.po.ImFriendshipPo;
 import com.xy.lucky.domain.po.ImFriendshipRequestPo;
+import com.xy.lucky.domain.po.ImUserDataPo;
 import com.xy.lucky.rpc.api.leaf.ImBizIdDubboService;
+import org.apache.dubbo.rpc.RpcException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.anyLong;
+import static org.mockito.Mockito.anyShort;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -64,6 +59,8 @@ class RelationshipServiceImplTest {
     private ImBizIdDubboService bizIdService;
     @Mock
     private BusinessRpcClients businessRpcClients;
+    @Mock
+    private BusinessRiskGuard businessRiskGuard;
 
     private RelationshipServiceImpl relationshipService;
 
@@ -77,7 +74,8 @@ class RelationshipServiceImplTest {
                 groupViewAssembler,
                 friendshipRelationRepository,
                 notificationCenter,
-                businessRpcClients
+                businessRpcClients,
+                businessRiskGuard
         );
 
         doAnswer(invocation -> {
@@ -407,5 +405,91 @@ class RelationshipServiceImplTest {
 
         verify(relationshipMapper).toFriendProfile(eq(1L), eq(2L), eq(1), eq("老王"), any());
         verify(friendshipRelationRepository, times(1)).findFriendship(1L, 2L);
+    }
+
+    // ==================== 双向好友关系：两向各自判存 / 第二向失败补偿 ====================
+
+    private static ImFriendshipRequestPo pendingRequest() {
+        return new ImFriendshipRequestPo()
+                .setApplyId(11L)
+                .setUserId(1L)
+                .setTargetId(2L)
+                .setApplyStatus((short) 0)
+                .setExpireTime(LocalDateTime.now(ZoneOffset.UTC).plusDays(1));
+    }
+
+    /** 上次只成功写了 1→2 一向：重试审批应只补建 2→1，不重复插 1→2。 */
+    @Test
+    void approveFriendShouldBackfillMissingDirectionOnly() {
+        FriendApproveDto request = new FriendApproveDto();
+        request.setId(11L);
+        request.setApproveStatus(1);
+        when(friendshipRelationRepository.findFriendshipRequestByApplyId(11L)).thenReturn(pendingRequest());
+        when(friendshipRelationRepository.findFriendship(1L, 2L)).thenReturn(new ImFriendshipPo());
+        when(friendshipRelationRepository.findFriendship(2L, 1L)).thenReturn(null);
+        when(bizIdService.nextFriendshipId()).thenReturn(102L);
+        when(friendshipRelationRepository.createFriendship(any(ImFriendshipPo.class))).thenReturn(true);
+        when(friendshipRelationRepository.modifyFriendshipRequestStatus(11L, (short) 1)).thenReturn(true);
+
+        relationshipService.approveFriend(request, 2L);
+
+        ArgumentCaptor<ImFriendshipPo> captor = ArgumentCaptor.forClass(ImFriendshipPo.class);
+        verify(friendshipRelationRepository, times(1)).createFriendship(captor.capture());
+        assertEquals(2L, captor.getValue().getUserId());
+        assertEquals(1L, captor.getValue().getFriendId());
+        verify(friendshipRelationRepository, never()).removeFriendship(anyLong(), anyLong());
+    }
+
+    /** 两向都在：审批幂等，不再写关系行，只更新申请状态。 */
+    @Test
+    void approveFriendShouldSkipCreationWhenBothDirectionsExist() {
+        FriendApproveDto request = new FriendApproveDto();
+        request.setId(11L);
+        request.setApproveStatus(1);
+        when(friendshipRelationRepository.findFriendshipRequestByApplyId(11L)).thenReturn(pendingRequest());
+        when(friendshipRelationRepository.findFriendship(1L, 2L)).thenReturn(new ImFriendshipPo());
+        when(friendshipRelationRepository.findFriendship(2L, 1L)).thenReturn(new ImFriendshipPo());
+        when(friendshipRelationRepository.modifyFriendshipRequestStatus(11L, (short) 1)).thenReturn(true);
+
+        relationshipService.approveFriend(request, 2L);
+
+        verify(friendshipRelationRepository, never()).createFriendship(any());
+        verify(friendshipRelationRepository).modifyFriendshipRequestStatus(11L, (short) 1);
+    }
+
+    /** 第二向 RPC 抛异常：补偿删除本次新建的第一向并抛业务异常，不留单向半成品。 */
+    @Test
+    void approveFriendShouldCompensateFirstDirectionWhenSecondInsertThrowsRpcException() {
+        FriendApproveDto request = new FriendApproveDto();
+        request.setId(11L);
+        request.setApproveStatus(1);
+        when(friendshipRelationRepository.findFriendshipRequestByApplyId(11L)).thenReturn(pendingRequest());
+        when(friendshipRelationRepository.findFriendship(anyLong(), anyLong())).thenReturn(null);
+        when(bizIdService.nextFriendshipId()).thenReturn(101L, 102L);
+        when(friendshipRelationRepository.createFriendship(any(ImFriendshipPo.class)))
+                .thenReturn(true)
+                .thenThrow(new RpcException(RpcException.TIMEOUT_EXCEPTION, "timeout"));
+
+        assertThrows(MessageException.class, () -> relationshipService.approveFriend(request, 2L));
+
+        verify(friendshipRelationRepository).removeFriendship(1L, 2L);
+        verify(friendshipRelationRepository, never()).modifyFriendshipRequestStatus(anyLong(), anyShort());
+    }
+
+    /** 第一向本就存在、第二向失败：不得误删那条已存在的第一向。 */
+    @Test
+    void approveFriendShouldNotRemovePreexistingDirectionWhenSecondInsertFails() {
+        FriendApproveDto request = new FriendApproveDto();
+        request.setId(11L);
+        request.setApproveStatus(1);
+        when(friendshipRelationRepository.findFriendshipRequestByApplyId(11L)).thenReturn(pendingRequest());
+        when(friendshipRelationRepository.findFriendship(1L, 2L)).thenReturn(new ImFriendshipPo());
+        when(friendshipRelationRepository.findFriendship(2L, 1L)).thenReturn(null);
+        when(bizIdService.nextFriendshipId()).thenReturn(102L);
+        when(friendshipRelationRepository.createFriendship(any(ImFriendshipPo.class))).thenReturn(false);
+
+        assertThrows(MessageException.class, () -> relationshipService.approveFriend(request, 2L));
+
+        verify(friendshipRelationRepository, never()).removeFriendship(anyLong(), anyLong());
     }
 }

@@ -73,3 +73,24 @@ lucky:
         osm:
           endpoint: ${LBS_OSM_ENDPOINT:https://nominatim.openstreetmap.org}
           user-agent: lucky-im-lbs/1.0
+
+# 地图查询是幂等读：保留现有跨供应商降级，Resilience4j 负责按供应商隔离并快速跳过故障通道。
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 80
+        slow-call-duration-threshold: 3s
+        permitted-number-of-calls-in-half-open-state: 2
+        wait-duration-in-open-state: 30s
+        automatic-transition-from-open-to-half-open-enabled: false
+        register-health-indicator: false
+  bulkhead:
+    configs:
+      default:
+        max-concurrent-calls: ${LBS_MAP_PROVIDER_MAX_CONCURRENT_CALLS:32}
+        max-wait-duration: 0

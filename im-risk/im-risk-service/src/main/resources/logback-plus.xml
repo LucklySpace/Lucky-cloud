@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 全模块共享基线见 im-starter-logging 的 logback-defaults.xml；本文件只作服务端统一入口。 -->
+<configuration scan="true" scanPeriod="30 seconds">
+    <include resource="logback-defaults.xml"/>
+</configuration>

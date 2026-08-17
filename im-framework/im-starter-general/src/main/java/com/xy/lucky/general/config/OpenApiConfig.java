@@ -6,10 +6,11 @@ import io.swagger.v3.oas.models.info.License;
 import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.parameters.Parameter;
-import org.springdoc.core.customizers.OperationCustomizer;
 import org.springdoc.core.customizers.OpenApiCustomizer;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springdoc.core.customizers.OperationCustomizer;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -17,6 +18,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Configuration
+@ConditionalOnClass(name = {
+        "org.springdoc.core.customizers.OpenApiCustomizer",
+        "io.swagger.v3.oas.models.OpenAPI"
+})
 public class OpenApiConfig {
 
     @Value("${spring.application.name}")
@@ -56,12 +61,12 @@ public class OpenApiConfig {
                 return;
             }
             new ArrayList<>(openApi.getPaths().keySet()).stream()
-                    .filter(this::isCompatibilityApiPath)
+                    .filter(this::isUnversionedApiPath)
                     .forEach(path -> openApi.getPaths().remove(path));
         };
     }
 
-    private boolean isCompatibilityApiPath(String path) {
+    private boolean isUnversionedApiPath(String path) {
         return path != null && path.startsWith("/api/") && !path.startsWith("/api/{version}/");
     }
 

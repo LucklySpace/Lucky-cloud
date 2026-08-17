@@ -119,6 +119,10 @@ FROM (VALUES
         '会话已读回执能力：平台与客户端同源开关。'),
     ('im.group.max-members', '最大群组人数', '500', 'number', 'BOTH',
         '群聊最大成员数：服务端强校验，客户端用于创建/邀请提示。'),
+    ('im.risk.report.enabled', '用户举报功能开关', 'true', 'boolean', 'BOTH',
+     '用户举报能力：关闭后客户端隐藏举报入口、服务端拒绝举报提交。'),
+    ('im.risk.appeal.enabled', '处罚申诉功能开关', 'true', 'boolean', 'BOTH',
+     '处罚申诉能力：关闭后客户端隐藏申诉入口、服务端拒绝申诉提交。'),
     ('im.message.sensitive-filter.enabled', '消息敏感词过滤', 'true', 'boolean', 'SERVER',
         '消息发送链路是否执行敏感词过滤（服务端专用）。')
 ) AS v(config_key, config_name, config_value, value_type, scope, description)

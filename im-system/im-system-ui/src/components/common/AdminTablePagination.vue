@@ -73,4 +73,17 @@ const emit = defineEmits<{
   flex-wrap: wrap;
   row-gap: 8px;
 }
+
+@media (max-width: 768px) {
+  .admin-table-footer {
+    justify-content: center;
+    margin-top: 12px;
+  }
+
+  .admin-table-footer :deep(.el-pagination__total),
+  .admin-table-footer :deep(.el-pagination__sizes),
+  .admin-table-footer :deep(.el-pagination__jump) {
+    display: none;
+  }
+}
 </style>

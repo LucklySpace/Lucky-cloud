@@ -1,12 +1,12 @@
 package com.xy.lucky.auth.sms;
 
-import com.xy.lucky.auth.config.SmsCodeProperties;
 import com.xy.lucky.auth.sms.SmsChannel.SmsChannelException;
 import com.xy.lucky.auth.sms.SmsChannelRouter.Normalized;
-import io.micrometer.core.instrument.MeterRegistry;
+import com.xy.lucky.resilience.ResilientCallExecutor;
+import io.github.resilience4j.bulkhead.BulkheadRegistry;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.util.List;
@@ -81,20 +81,21 @@ class SmsChannelRouterTest {
         return new SmsRuntimeConfig(props, redis);
     }
 
-    @SuppressWarnings("unchecked")
-    static SmsChannelHealth health(SmsCodeProperties properties) {
-        ObjectProvider<MeterRegistry> none = Mockito.mock(ObjectProvider.class);
-        return new SmsChannelHealth(properties, none);
+    private static ResilienceFixture resilienceFixture() {
+        CircuitBreakerRegistry circuitBreakers = CircuitBreakerRegistry.ofDefaults();
+        return new ResilienceFixture(
+                new ResilientCallExecutor(circuitBreakers, BulkheadRegistry.ofDefaults()),
+                circuitBreakers);
     }
 
-    static SmsChannelHealth health() {
-        return health(new SmsCodeProperties());
+    private static ResilientCallExecutor resilience() {
+        return resilienceFixture().executor();
     }
 
     @Test
     void firstConfiguredChannelWins() throws Exception {
         AtomicInteger a = new AtomicInteger(), b = new AtomicInteger();
-        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun", "tencent"), List.of(), false), health(),
+        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun", "tencent"), List.of(), false), resilience(),
                 List.of(channel("aliyun", true, a, false), channel("tencent", true, b, false)));
 
         router.send("13800138000", "123456", 5);
@@ -106,7 +107,7 @@ class SmsChannelRouterTest {
     @Test
     void unconfiguredChannelSkippedAndFailoverWorks() throws Exception {
         AtomicInteger sent = new AtomicInteger();
-        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun", "tencent", "twilio"), List.of(), false), health(),
+        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun", "tencent", "twilio"), List.of(), false), resilience(),
                 List.of(channel("aliyun", false, new AtomicInteger(), false),  // 未配置 → 跳过
                         channel("tencent", true, new AtomicInteger(), true),   // 失败 → 转下一
                         channel("twilio", true, sent, false)));
@@ -119,7 +120,7 @@ class SmsChannelRouterTest {
     @Test
     void internationalNumberUsesInternationalLane() throws Exception {
         AtomicInteger domestic = new AtomicInteger(), intl = new AtomicInteger();
-        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun"), List.of("twilio"), false), health(),
+        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun"), List.of("twilio"), false), resilience(),
                 List.of(channel("aliyun", true, domestic, false), channel("twilio", true, intl, false)));
 
         router.send("+14155551234", "123456", 5);
@@ -130,7 +131,7 @@ class SmsChannelRouterTest {
 
     @Test
     void allChannelsFailThrows() {
-        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun"), List.of(), false), health(),
+        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun"), List.of(), false), resilience(),
                 List.of(channel("aliyun", true, new AtomicInteger(), true)));
 
         assertThatThrownBy(() -> router.send("13800138000", "123456", 5))
@@ -142,13 +143,13 @@ class SmsChannelRouterTest {
     @Test
     void consoleOnlyAsLastResort() throws Exception {
         AtomicInteger real = new AtomicInteger(), console = new AtomicInteger();
-        SmsChannelRouter withReal = new SmsChannelRouter(config(List.of("aliyun"), List.of(), true), health(),
+        SmsChannelRouter withReal = new SmsChannelRouter(config(List.of("aliyun"), List.of(), true), resilience(),
                 List.of(channel("aliyun", true, real, false), channel("console", true, console, false)));
         withReal.send("13800138000", "123456", 5);
         assertThat(real.get()).isEqualTo(1);
         assertThat(console.get()).isZero();
 
-        SmsChannelRouter noReal = new SmsChannelRouter(config(List.of("aliyun"), List.of(), true), health(),
+        SmsChannelRouter noReal = new SmsChannelRouter(config(List.of("aliyun"), List.of(), true), resilience(),
                 List.of(channel("aliyun", false, new AtomicInteger(), false), channel("console", true, console, false)));
         noReal.send("13800138000", "123456", 5);
         assertThat(console.get()).isEqualTo(1);
@@ -159,13 +160,11 @@ class SmsChannelRouterTest {
     /** 熔断打开的渠道被路由跳过,请求直落链上下一个。 */
     @Test
     void openBreakerChannelIsSkipped() throws Exception {
-        SmsCodeProperties props = new SmsCodeProperties();
-        props.getSend().setBreakerFailureThreshold(1);
-        SmsChannelHealth health = health(props);
-        health.recordFailure("aliyun", 1); // 阈值 1 → aliyun 立即熔断
+        ResilienceFixture resilience = resilienceFixture();
+        resilience.circuitBreakers().circuitBreaker("sms-aliyun").transitionToOpenState();
 
         AtomicInteger a = new AtomicInteger(), b = new AtomicInteger();
-        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun", "tencent"), List.of(), false), health,
+        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun", "tencent"), List.of(), false), resilience.executor(),
                 List.of(channel("aliyun", true, a, false), channel("tencent", true, b, false)));
 
         router.send("13800138000", "123456", 5);
@@ -193,7 +192,7 @@ class SmsChannelRouterTest {
                 throw new SmsChannelException("HTTP 400: bad template", null, true);
             }
         };
-        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun"), List.of(), false), health(),
+        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun"), List.of(), false), resilience(),
                 List.of(permanentFail));
 
         assertThatThrownBy(() -> router.send("13800138000", "123456", 5))
@@ -204,7 +203,7 @@ class SmsChannelRouterTest {
     /** 混有暂时性失败时聚合为 transient(值得重试)。 */
     @Test
     void aggregateExceptionTransientWhenAnyCandidateTransient() {
-        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun"), List.of(), false), health(),
+        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun"), List.of(), false), resilience(),
                 List.of(channel("aliyun", true, new AtomicInteger(), true))); // 默认 transient 失败
 
         assertThatThrownBy(() -> router.send("13800138000", "123456", 5))
@@ -214,11 +213,15 @@ class SmsChannelRouterTest {
 
     @Test
     void noChannelAvailableThrowsActionableError() {
-        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun"), List.of(), false), health(),
+        SmsChannelRouter router = new SmsChannelRouter(config(List.of("aliyun"), List.of(), false), resilience(),
                 List.of(channel("aliyun", false, new AtomicInteger(), false)));
 
         assertThatThrownBy(() -> router.send("13800138000", "123456", 5))
                 .isInstanceOf(SmsChannelException.class)
                 .hasMessageContaining("无可用短信渠道");
+    }
+
+    private record ResilienceFixture(ResilientCallExecutor executor,
+                                     CircuitBreakerRegistry circuitBreakers) {
     }
 }

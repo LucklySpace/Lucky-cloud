@@ -33,6 +33,17 @@
             <artifactId>im-leaf-rpc-api</artifactId>
         </dependency>
 
+        <!-- 风控决策引擎 RPC：文件上传受理入口的 FILE_UPLOAD 频控 / LIMIT_UPLOAD 处罚 -->
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-risk-rpc-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-risk</artifactId>
+            <version>${revision}</version>
+        </dependency>
+
         <!-- 通用工具-->
         <dependency>
             <groupId>com.xy.lucky</groupId>
@@ -118,6 +129,10 @@
             <groupId>com.xy.lucky</groupId>
             <artifactId>im-starter-cloud</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-resilience4j</artifactId>
+        </dependency>
 
         <!-- Spring Data Redis（统一序列化） -->
         <dependency>
@@ -135,6 +150,10 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
         </dependency>
     </dependencies>
 

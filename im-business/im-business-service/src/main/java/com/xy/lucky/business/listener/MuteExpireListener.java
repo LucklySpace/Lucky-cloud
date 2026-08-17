@@ -1,6 +1,7 @@
 package com.xy.lucky.business.listener;
 
 import com.xy.lucky.business.repository.group.GroupDomainRepository;
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.core.enums.IMessageContentType;
 import com.xy.lucky.core.enums.IMessageReadStatus;
 import com.xy.lucky.core.enums.IMessageType;
@@ -28,7 +29,7 @@ import java.util.UUID;
 @Component
 public class MuteExpireListener extends KeyExpirationEventMessageListener {
 
-    private static final String PREFIX = "im:mute:";
+    private static final String PREFIX = RedisKeys.Mute.PREFIX;
     private static final String GROUP_ALL = PREFIX + "ga:";
     private static final String GROUP_USER = PREFIX + "g:";
     /**

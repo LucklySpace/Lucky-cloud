@@ -1,6 +1,7 @@
 package com.xy.lucky.gateway.filter;
 
 import com.xy.lucky.core.utils.JwtUtil;
+import com.xy.lucky.gateway.auth.TokenAuthCache;
 import com.xy.lucky.gateway.config.GatewayAuthProperties;
 import com.xy.lucky.gateway.utils.ResponseUtil;
 import lombok.RequiredArgsConstructor;
@@ -9,14 +10,14 @@ import org.springframework.cloud.gateway.filter.GatewayFilterChain;
 import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.core.Ordered;
 import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
 import org.springframework.util.StringUtils;
-import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.server.ServerWebExchange;
+import org.springframework.web.util.UriComponentsBuilder;
 import reactor.core.publisher.Mono;
 
 import java.time.Duration;
@@ -31,6 +32,7 @@ public class GatewayAuthFilter implements GlobalFilter, Ordered {
 
     private final GatewayAuthProperties properties;
     private final ReactiveStringRedisTemplate reactiveStringRedisTemplate;
+    private final TokenAuthCache tokenAuthCache;
 
     @Override
     public int getOrder() {
@@ -58,6 +60,12 @@ public class GatewayAuthFilter implements GlobalFilter, Ordered {
             return ResponseUtil.writeJson(exchange, HttpStatus.UNAUTHORIZED, "MISSING_TOKEN");
         }
 
+        // 进程内鉴权缓存命中：短 TTL 内跳过验签 + 黑名单 + 版本校验，直接放行（防重放 nonce 仍每请求校验）。
+        String cachedUserId = tokenAuthCache.hitUserId(token);
+        if (cachedUserId != null) {
+            return authenticatedForward(exchange, chain, config, cachedUserId);
+        }
+
         if (!JwtUtil.validateAccessToken(token)) {
             return ResponseUtil.writeJson(exchange, HttpStatus.UNAUTHORIZED, "INVALID_TOKEN");
         }
@@ -81,20 +89,31 @@ public class GatewayAuthFilter implements GlobalFilter, Ordered {
                 if (!Boolean.TRUE.equals(versionValid)) {
                     return ResponseUtil.writeJson(exchange, HttpStatus.UNAUTHORIZED, "TOKEN_VERSION_INVALID");
                 }
-                exchange.getAttributes().put("userId", userId);
-                return enforceReplayProtection(exchange, userId)
-                        .flatMap(allowed -> Boolean.TRUE.equals(allowed) ? Mono.defer(() -> {
-                            ServerHttpRequest mutated = exchange.getRequest().mutate()
-                                    .headers(headers -> headers.set(config.getUserHeader(), userId))
-                                    .build();
-                            return chain.filter(exchange.mutate().request(mutated).build());
-                        }) : Mono.empty());
+                // 完整校验通过 → 缓存正结果，供 TTL 窗口内后续请求命中（条目受令牌真实 exp 约束）。
+                tokenAuthCache.store(token, userId, System.currentTimeMillis() + JwtUtil.getRemainingMillis(token));
+                return authenticatedForward(exchange, chain, config, userId);
             });
         }).onErrorResume(ex -> {
             log.error("网关认证异常: event=gateway.auth action=authenticate status=failed path={} reason={}",
                     path, ex.getMessage(), ex);
             return ResponseUtil.writeJson(exchange, HttpStatus.INTERNAL_SERVER_ERROR, "AUTH_SYSTEM_ERROR");
         });
+    }
+
+    /**
+     * 鉴权通过后的统一放行：注入 X-User-Id、执行防重放校验、透传下游。缓存命中与完整校验两条路径共用，
+     * 保证注入的下游身份头与防重放语义完全一致。
+     */
+    private Mono<Void> authenticatedForward(ServerWebExchange exchange, GatewayFilterChain chain,
+                                            GatewayAuthProperties.Auth config, String userId) {
+        exchange.getAttributes().put("userId", userId);
+        return enforceReplayProtection(exchange, userId)
+                .flatMap(allowed -> Boolean.TRUE.equals(allowed) ? Mono.defer(() -> {
+                    ServerHttpRequest mutated = exchange.getRequest().mutate()
+                            .headers(headers -> headers.set(config.getUserHeader(), userId))
+                            .build();
+                    return chain.filter(exchange.mutate().request(mutated).build());
+                }) : Mono.empty());
     }
 
     /**
@@ -106,9 +125,9 @@ public class GatewayAuthFilter implements GlobalFilter, Ordered {
      * 共用，避免像黑名单那样两侧各自硬编码前缀导致漂移。键缺失/非数字按版本 0 处理（= 从未失效过，
      * 老部署平滑兼容）；令牌 {@code ver} < 当前版本即属于某次失效之前的签发，拒绝。
      *
-     * <p>与黑名单一致：按请求实时读 Redis，换取撤销即时生效。若需削减读放大，可引入进程内极短 TTL 缓存
-     * （参考 im-auth {@code TokenVersionServiceImpl} 的 Caffeine 3s），但会带来同等长度的失效延迟窗口，
-     * 与本修复「即时失效」的目标相悖，故默认不加。
+     * <p>与黑名单一致：按请求实时读 Redis。为削减高频热路径的读放大，鉴权正结果由 {@link TokenAuthCache}
+     * 做短 TTL 进程内缓存（默认 10s）——命中即整体跳过验签/黑名单/版本，代价是撤销延迟一个 TTL 生效
+     * （有上限、可 {@code token-cache-enabled=false} 关闭恢复即时失效）。未命中时本校验仍实时读 Redis。
      */
     private Mono<Boolean> checkTokenVersion(GatewayAuthProperties.Auth config, String token, String userId) {
         if (!config.isCheckTokenVersionEnabled()) {

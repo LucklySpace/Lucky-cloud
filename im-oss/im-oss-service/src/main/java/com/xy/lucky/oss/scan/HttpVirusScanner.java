@@ -1,6 +1,7 @@
 package com.xy.lucky.oss.scan;
 
 import tools.jackson.databind.ObjectMapper;
+import com.xy.lucky.resilience.ResilientCallExecutor;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -29,6 +30,7 @@ public class HttpVirusScanner implements VirusScanner {
 
     private final VirusScanProperties properties;
     private final ObjectMapper objectMapper;
+    private final ResilientCallExecutor resilientCallExecutor;
 
     @Override
     public VirusScanResult scan(InputStream data, long size) {
@@ -43,6 +45,17 @@ public class HttpVirusScanner implements VirusScanner {
             return VirusScanResult.error(ENGINE, "HTTP 扫描代理 apiKey 未配置");
         }
 
+        try {
+            return resilientCallExecutor.execute("oss-virus-scan-http", () -> scanRemote(data, size));
+        } catch (Exception e) {
+            log.warn("HTTP 病毒扫描失败: event=oss.virus_scan action=scan status=failed "
+                            + "engine={} endpointConfigured={} size={} reason={}",
+                    ENGINE, StringUtils.hasText(properties.getEndpoint()), size, e.getClass().getSimpleName());
+            return VirusScanResult.error(ENGINE, "virus scan provider unavailable");
+        }
+    }
+
+    private VirusScanResult scanRemote(InputStream data, long size) throws Exception {
         HttpURLConnection connection = null;
         try {
             connection = (HttpURLConnection) URI.create(properties.getEndpoint()).toURL().openConnection();
@@ -65,14 +78,14 @@ public class HttpVirusScanner implements VirusScanner {
                     : connection.getErrorStream()) {
                 String response = body == null ? "" : new String(body.readAllBytes(), StandardCharsets.UTF_8);
                 if (code < 200 || code >= 300) {
-                    return VirusScanResult.error(ENGINE, "HTTP " + code + ": " + response);
+                    throw new IllegalStateException("virus scan provider returned HTTP " + code);
                 }
-                return interpret(objectMapper.readValue(response, ScanResponse.class));
+                VirusScanResult result = interpret(objectMapper.readValue(response, ScanResponse.class));
+                if (result.error()) {
+                    throw new IllegalStateException("virus scan provider returned an error result");
+                }
+                return result;
             }
-        } catch (Exception e) {
-            log.warn("HTTP 病毒扫描失败: event=oss.virus_scan action=scan status=failed engine={} endpointConfigured={} size={} reason={}",
-                    ENGINE, StringUtils.hasText(properties.getEndpoint()), size, e.getMessage());
-            return VirusScanResult.error(ENGINE, e.getMessage());
         } finally {
             if (connection != null) {
                 connection.disconnect();

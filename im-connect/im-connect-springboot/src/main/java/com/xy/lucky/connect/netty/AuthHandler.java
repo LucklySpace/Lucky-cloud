@@ -1,19 +1,17 @@
 package com.xy.lucky.connect.netty;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import com.xy.lucky.connect.config.properties.NettyProperties;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.xy.lucky.connect.config.LogConstant;
+import com.xy.lucky.connect.config.properties.NettyProperties;
 import com.xy.lucky.connect.domain.proto.IMessageProto;
-import com.xy.lucky.connect.netty.service.HeartbeatTimeoutWheel;
 import com.xy.lucky.connect.netty.service.ConnectionHeartbeatState;
+import com.xy.lucky.connect.netty.service.HeartbeatTimeoutWheel;
+import com.xy.lucky.connect.netty.service.RouteHeartbeatKeys;
 import com.xy.lucky.core.constants.IMConstant;
+import com.xy.lucky.core.constants.RouteKeys;
 import com.xy.lucky.core.model.IMessageWrap;
 import com.xy.lucky.core.utils.JwtUtil;
 import com.xy.lucky.core.utils.StringUtils;
-
-import java.net.InetSocketAddress;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.*;
@@ -27,7 +25,10 @@ import io.netty.util.ReferenceCountUtil;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
+import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -148,6 +149,8 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         if (!result.isValid()) {
             log.warn("TCP ByteBuf 鉴权失败: event=connect.auth action=tcp-bytebuf status=failed channelId={} reason=invalid_token",
                     ctx.channel().id().asShortText());
+            // 本 handler 是该帧的终点（不再 fireChannelRead），必须自己释放引用计数，否则每次鉴权失败泄漏一个 ByteBuf
+            ReferenceCountUtil.release(buf);
             closeOnFailure(ctx);
             return;
         }
@@ -391,6 +394,7 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
         ctx.channel().attr(USER_ID_ATTR).set(result.userId);
         ctx.channel().attr(DEVICE_TYPE_ATTR).set(result.deviceType);
         // 心跳复用预编码 key，避免百万连接每轮心跳产生百万个临时 String/byte[]。
+        // 灰度期同时预编码旧 String 键与新 Hash 桶键+field，续期时按 write-mode 二选一/双写。
         long expiresAtMillis = 0L;
         if (StringUtils.hasText(result.token)) {
             try {
@@ -400,7 +404,10 @@ public class AuthHandler extends ChannelInboundHandlerAdapter {
             }
         }
         ctx.channel().attr(HEARTBEAT_STATE_ATTR).set(new ConnectionHeartbeatState(
-                (IMConstant.USER_CACHE_PREFIX + result.userId).getBytes(StandardCharsets.UTF_8),
+                new RouteHeartbeatKeys(
+                        RouteKeys.legacyStringKey(result.userId).getBytes(StandardCharsets.UTF_8),
+                        RouteKeys.bucketKey(result.userId).getBytes(StandardCharsets.UTF_8),
+                        result.userId.getBytes(StandardCharsets.UTF_8)),
                 expiresAtMillis));
     }
 

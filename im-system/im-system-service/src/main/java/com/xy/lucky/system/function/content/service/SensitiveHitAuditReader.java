@@ -1,10 +1,11 @@
 package com.xy.lucky.system.function.content.service;
 
-import tools.jackson.databind.ObjectMapper;
+import com.xy.lucky.core.constants.RedisKeys;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -19,7 +20,7 @@ import java.util.List;
 public class SensitiveHitAuditReader {
 
     /** 命中审计留痕列表键。 */
-    public static final String AUDIT_KEY = "im:sensitive:audit";
+    public static final String AUDIT_KEY = RedisKeys.Sensitive.AUDIT;
     private static final int MAX_LIMIT = 500;
 
     private final StringRedisTemplate stringRedisTemplate;

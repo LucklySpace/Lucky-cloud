@@ -7,7 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
- * 控制台渠道：不真发短信，把验证码打到日志——dev/联调无任何服务商凭证时跑通全链路。
+ * 控制台渠道 把验证码打到日志——dev/联调无任何服务商凭证时跑通全链路。
  *
  * <p>须显式开启（{@code lucky.im.sms.console.enabled=true}），且路由器只在<b>所有真实渠道
  * 均不可用</b>时才兜底到它（见 SmsChannelRouter），生产环境保持关闭即绝无验证码入日志的风险。

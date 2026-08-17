@@ -1,55 +1,55 @@
 package com.xy.lucky.business.service.impl;
 
-import com.xy.lucky.business.api.dto.group.GroupDto;
 import com.xy.lucky.business.api.dto.group.GroupCreateDto;
+import com.xy.lucky.business.api.dto.group.GroupDto;
+import com.xy.lucky.business.api.dto.group.GroupInviteDto;
 import com.xy.lucky.business.api.dto.group.GroupInviteMembersDto;
 import com.xy.lucky.business.api.dto.group.GroupMemberDto;
 import com.xy.lucky.business.api.vo.common.BooleanResultVo;
 import com.xy.lucky.business.api.vo.group.GroupMemberItemVo;
 import com.xy.lucky.business.api.vo.group.GroupTextResultVo;
-import com.xy.lucky.business.exception.GroupException;
 import com.xy.lucky.business.common.LockExecutor;
 import com.xy.lucky.business.config.BusinessRpcClients;
 import com.xy.lucky.business.config.SystemRuntimeConfigReader;
 import com.xy.lucky.business.domain.mapper.GroupMapper;
-import com.xy.lucky.core.enums.IMApproveStatus;
-import com.xy.lucky.core.enums.IMessageContentType;
-import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
-import com.xy.lucky.business.repository.group.GroupDomainRepository;
+import com.xy.lucky.business.exception.GroupException;
 import com.xy.lucky.business.notification.NotificationCenter;
 import com.xy.lucky.business.notification.NotificationEventType;
+import com.xy.lucky.business.repository.friendship.FriendshipRelationRepository;
+import com.xy.lucky.business.repository.group.GroupDomainRepository;
+import com.xy.lucky.business.risk.BusinessRiskGuard;
+import com.xy.lucky.business.service.GroupMemberPolicyEvictor;
 import com.xy.lucky.business.service.GroupViewAssembler;
 import com.xy.lucky.business.service.MuteService;
+import com.xy.lucky.core.enums.IMApproveStatus;
+import com.xy.lucky.core.enums.IMessageContentType;
 import com.xy.lucky.core.model.IMGroupAction;
 import com.xy.lucky.core.model.IMGroupMessage;
 import com.xy.lucky.core.model.IMSingleMessage;
 import com.xy.lucky.core.model.IMessage;
-import com.xy.lucky.domain.po.ImFriendshipPo;
-import com.xy.lucky.domain.po.ImGroupExtPo;
-import com.xy.lucky.domain.po.ImGroupInviteRequestPo;
-import com.xy.lucky.domain.po.ImGroupPo;
-import com.xy.lucky.domain.po.ImGroupMemberPo;
+import com.xy.lucky.domain.po.*;
 import com.xy.lucky.rpc.api.leaf.ImBizIdDubboService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.anyLong;
+import static org.mockito.Mockito.argThat;
+import static org.mockito.Mockito.eq;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
@@ -75,6 +75,10 @@ class GroupServiceImplTest {
     private FriendshipRelationRepository friendshipRelationRepository;
     @Mock
     private SystemRuntimeConfigReader systemRuntimeConfigReader;
+    @Mock
+    private BusinessRiskGuard businessRiskGuard;
+    @Mock
+    private GroupMemberPolicyEvictor groupMemberPolicyEvictor;
 
     private GroupServiceImpl groupService;
 
@@ -90,7 +94,9 @@ class GroupServiceImplTest {
                 notificationCenter,
                 groupViewAssembler,
                 groupMapper,
-                systemRuntimeConfigReader
+                systemRuntimeConfigReader,
+                businessRiskGuard,
+                groupMemberPolicyEvictor
         );
         // 无 Redis 运行时覆盖时，读取器应回落到调用方传入的默认值
         when(systemRuntimeConfigReader.getInt(anyString(), anyInt()))
@@ -561,5 +567,201 @@ class GroupServiceImplTest {
 
         assertThrows(GroupException.class, () -> groupService.updateGroupMember(dto));
         verify(groupDomainRepository, never()).updateGroupMemberProfile(any(), any(), any(), any());
+    }
+
+    // ==================== 入群申请幂等 / 解散清理 / 自批拦截 / 策略清理 / 批量取资料 ====================
+
+    private static ImGroupMemberPo member(Long groupId, Long userId, short role) {
+        return new ImGroupMemberPo().setId(userId * 10).setGroupId(groupId).setUserId(userId)
+                .setGroupRole(role).setMemberStatus((short) 1);
+    }
+
+    /** 需审批模式：同一 (群,申请人) 已有 pending 申请 → 复用，不再建行、不再通知管理员。 */
+    @Test
+    void joinApprovalRequestShouldBeIdempotentWhenPendingExists() {
+        GroupInviteDto dto = new GroupInviteDto();
+        dto.setGroupId(10L);
+        dto.setUserId(5L);
+        dto.setInviterId(1L);
+        dto.setApproveStatus(IMApproveStatus.APPROVED.getCode());
+        when(groupDomainRepository.queryGroup(10L)).thenReturn(new ImGroupPo().setGroupId(10L).setOwnerId(1L));
+        when(groupDomainRepository.queryGroupExt(10L)).thenReturn(new ImGroupExtPo().setGroupId(10L).setJoinType((short) 2));
+        when(groupDomainRepository.listInviteRequests(10L, IMApproveStatus.PENDING.getCode().shortValue()))
+                .thenReturn(List.of(new ImGroupInviteRequestPo().setGroupId(10L).setApplyUserId(5L)
+                        .setInviteStatus(IMApproveStatus.PENDING.getCode().shortValue())));
+        when(groupMapper.toTextResult(anyString())).thenAnswer(inv -> new GroupTextResultVo(inv.getArgument(0)));
+
+        groupService.approveGroupInvite(dto);
+
+        verify(groupDomainRepository, never()).createInviteRequest(any());
+        verify(notificationCenter, never()).notify(anyString(), any());
+    }
+
+    /** 需审批模式：无 pending 时才建行并通知管理员。 */
+    @Test
+    void joinApprovalRequestShouldCreateAndNotifyAdminsWhenNoPending() {
+        GroupInviteDto dto = new GroupInviteDto();
+        dto.setGroupId(10L);
+        dto.setUserId(5L);
+        dto.setInviterId(1L);
+        dto.setApproveStatus(IMApproveStatus.APPROVED.getCode());
+        when(groupDomainRepository.queryGroup(10L)).thenReturn(new ImGroupPo().setGroupId(10L).setOwnerId(1L));
+        when(groupDomainRepository.queryGroupExt(10L)).thenReturn(new ImGroupExtPo().setGroupId(10L).setJoinType((short) 2));
+        when(groupDomainRepository.listInviteRequests(10L, IMApproveStatus.PENDING.getCode().shortValue())).thenReturn(List.of());
+        when(groupDomainRepository.listGroupMembers(10L)).thenReturn(List.of(member(10L, 1L, (short) 1)));
+        when(bizIdService.nextGroupInviteId()).thenReturn(100L, 101L);
+        when(groupMapper.toPendingInviteRequest(eq(10L), eq(5L), eq("入群申请"), eq(1L), any()))
+                .thenReturn(new ImGroupInviteRequestPo().setGroupId(10L).setApplyUserId(5L).setApplyReason("入群申请"));
+        when(groupDomainRepository.createInviteRequest(any())).thenReturn(true);
+        when(groupMapper.toTextResult(anyString())).thenAnswer(inv -> new GroupTextResultVo(inv.getArgument(0)));
+
+        groupService.approveGroupInvite(dto);
+
+        verify(groupDomainRepository).createInviteRequest(any());
+        verify(notificationCenter).notify(eq("1"), argThat(e -> e.type() == NotificationEventType.GROUP_JOIN_REQUEST_CREATED));
+    }
+
+    /** 入群申请（理由=入群申请）的申请人不能自批；他人邀请（理由为自由文本）被邀请人可自处理。 */
+    @Test
+    void approveByRequestIdShouldRejectSelfApprovalOfJoinApplication() {
+        GroupInviteDto dto = new GroupInviteDto();
+        dto.setRequestId(100L);
+        dto.setUserId(5L);
+        dto.setApproveStatus(IMApproveStatus.APPROVED.getCode());
+        when(groupDomainRepository.findInviteRequest(100L)).thenReturn(new ImGroupInviteRequestPo()
+                .setId(1L).setApplyId(100L).setGroupId(10L).setApplyUserId(5L).setApplyReason("入群申请")
+                .setInviteStatus(IMApproveStatus.PENDING.getCode().shortValue()));
+        when(groupDomainRepository.queryGroup(10L)).thenReturn(new ImGroupPo().setGroupId(10L).setOwnerId(1L));
+        // 申请人不在群 → 非管理员 → 拒绝
+        when(groupDomainRepository.findGroupMember(10L, 5L)).thenReturn(null);
+
+        assertThrows(GroupException.class, () -> groupService.approveGroupInvite(dto));
+        verify(groupDomainRepository, never()).createGroupMembersBatch(any());
+        verify(groupDomainRepository, never()).modifyInviteRequest(any());
+    }
+
+    @Test
+    void approveByRequestIdShouldAllowInviteeToAcceptInvitation() {
+        GroupInviteDto dto = new GroupInviteDto();
+        dto.setRequestId(100L);
+        dto.setUserId(5L);
+        dto.setInviterId(1L);
+        dto.setApproveStatus(IMApproveStatus.APPROVED.getCode());
+        when(groupDomainRepository.findInviteRequest(100L)).thenReturn(new ImGroupInviteRequestPo()
+                .setId(1L).setApplyId(100L).setGroupId(10L).setApplyUserId(5L).setApplyReason("join us")
+                .setInviteStatus(IMApproveStatus.PENDING.getCode().shortValue()));
+        when(groupDomainRepository.queryGroup(10L)).thenReturn(new ImGroupPo().setGroupId(10L).setOwnerId(1L));
+        when(groupDomainRepository.findGroupMember(10L, 5L)).thenReturn(null);
+        when(bizIdService.nextGroupMemberId()).thenReturn(200L);
+        when(bizIdService.nextGroupMemberSortId()).thenReturn(1L);
+        when(groupDomainRepository.createGroupMembersBatch(any())).thenReturn(true);
+        when(groupDomainRepository.countGroupMembers(10L)).thenReturn(2L);
+        when(groupDomainRepository.modifyGroup(any())).thenReturn(true);
+        when(groupDomainRepository.modifyInviteRequest(any())).thenReturn(true);
+        when(groupMapper.toTextResult(anyString())).thenAnswer(inv -> new GroupTextResultVo(inv.getArgument(0)));
+
+        groupService.approveGroupInvite(dto);
+
+        verify(groupDomainRepository).createGroupMembersBatch(argThat(members -> {
+            List<ImGroupMemberPo> list = (List<ImGroupMemberPo>) members;
+            return list.size() == 1 && list.get(0).getUserId().equals(5L);
+        }));
+        verify(groupDomainRepository).modifyInviteRequest(any());
+    }
+
+    /** 群已解散（查不到）：按申请单审批必须拒绝，不能再写成员行。 */
+    @Test
+    void approveByRequestIdShouldFailWhenGroupDismissed() {
+        GroupInviteDto dto = new GroupInviteDto();
+        dto.setRequestId(100L);
+        dto.setUserId(5L);
+        dto.setApproveStatus(IMApproveStatus.APPROVED.getCode());
+        when(groupDomainRepository.findInviteRequest(100L)).thenReturn(new ImGroupInviteRequestPo()
+                .setId(1L).setApplyId(100L).setGroupId(10L).setApplyUserId(5L).setApplyReason("join us")
+                .setInviteStatus(IMApproveStatus.PENDING.getCode().shortValue()));
+        when(groupDomainRepository.queryGroup(10L)).thenReturn(null);
+
+        assertThrows(GroupException.class, () -> groupService.approveGroupInvite(dto));
+        verify(groupDomainRepository, never()).createGroupMembersBatch(any());
+    }
+
+    /** 解散：批量拒绝 pending 申请 + 通知申请人 + 清群策略键。 */
+    @Test
+    void dismissGroupShouldRejectPendingRequestsAndEvictPolicies() {
+        GroupDto dto = new GroupDto();
+        dto.setGroupId(10L);
+        dto.setUserId(1L);
+        when(groupDomainRepository.findGroupMember(10L, 1L)).thenReturn(member(10L, 1L, (short) 1));
+        when(groupDomainRepository.queryGroup(10L)).thenReturn(new ImGroupPo().setGroupId(10L).setOwnerId(1L));
+        when(groupDomainRepository.listGroupMembers(10L)).thenReturn(List.of(member(10L, 1L, (short) 1), member(10L, 2L, (short) 0)));
+        when(groupDomainRepository.listInviteRequests(10L, IMApproveStatus.PENDING.getCode().shortValue()))
+                .thenReturn(List.of(new ImGroupInviteRequestPo().setApplyId(100L).setGroupId(10L).setApplyUserId(7L)));
+        when(groupDomainRepository.modifyPendingInviteRequestsByGroup(10L, IMApproveStatus.REJECTED.getCode().shortValue(), 1L)).thenReturn(1);
+        when(groupDomainRepository.removeGroup(10L)).thenReturn(true);
+
+        groupService.dismissGroup(dto);
+
+        verify(groupDomainRepository).modifyPendingInviteRequestsByGroup(10L, IMApproveStatus.REJECTED.getCode().shortValue(), 1L);
+        verify(notificationCenter).notify(eq("7"), argThat(e -> e.type() == NotificationEventType.GROUP_INVITE_HANDLED));
+        verify(groupMemberPolicyEvictor).evictGroup(eq(10L), argThat(ids -> ids.containsAll(List.of(1L, 2L))));
+        verify(groupDomainRepository).removeGroup(10L);
+    }
+
+    @Test
+    void kickAndQuitShouldEvictMemberPolicy() {
+        GroupMemberDto kick = new GroupMemberDto();
+        kick.setGroupId(10L);
+        kick.setUserId(1L);
+        kick.setTargetUserId(2L);
+        when(groupDomainRepository.findGroupMember(10L, 1L)).thenReturn(member(10L, 1L, (short) 1));
+        when(groupDomainRepository.findGroupMember(10L, 2L)).thenReturn(member(10L, 2L, (short) 0));
+        when(groupDomainRepository.removeGroupMemberByPk(20L)).thenReturn(true);
+        when(groupDomainRepository.queryGroup(10L)).thenReturn(new ImGroupPo().setGroupId(10L).setOwnerId(1L));
+        when(groupDomainRepository.modifyGroup(any())).thenReturn(true);
+        groupService.kickMember(kick);
+        verify(groupMemberPolicyEvictor).evictMember(10L, 2L);
+
+        GroupDto quit = new GroupDto();
+        quit.setGroupId(10L);
+        quit.setUserId(3L);
+        when(groupDomainRepository.findGroupMember(10L, 3L)).thenReturn(member(10L, 3L, (short) 0));
+        when(groupDomainRepository.removeGroupMemberByPk(30L)).thenReturn(true);
+        groupService.quitGroup(quit);
+        verify(groupMemberPolicyEvictor).evictMember(10L, 3L);
+    }
+
+    /** 批量邀请/直加：用户资料一次 listUsersByIds 取齐，不再逐人 findUser。 */
+    @Test
+    void inviteFlowsShouldBatchLoadUsersInsteadOfFindUserPerInvitee() {
+        GroupInviteMembersDto request = new GroupInviteMembersDto()
+                .setGroupId(10L)
+                .setUserId(1L)
+                .setMemberIds(List.of(2L, 3L))
+                .setMessage("join us");
+        ImGroupPo group = new ImGroupPo().setGroupId(10L).setOwnerId(1L).setGroupName("team");
+        when(groupDomainRepository.queryGroup(10L)).thenReturn(group);
+        when(groupDomainRepository.queryGroupExt(10L)).thenReturn(new ImGroupExtPo().setGroupId(10L).setJoinType((short) 1));
+        when(groupDomainRepository.listGroupMembers(10L)).thenReturn(List.of(member(10L, 1L, (short) 1)));
+        when(groupDomainRepository.listInviteRequests(10L, IMApproveStatus.PENDING.getCode().shortValue())).thenReturn(List.of());
+        when(bizIdService.nextGroupMemberId()).thenReturn(200L, 201L);
+        when(bizIdService.nextGroupMemberSortId()).thenReturn(1L, 2L);
+        when(groupDomainRepository.createGroupMembersBatch(any())).thenReturn(true);
+        when(groupDomainRepository.countGroupMembers(10L)).thenReturn(3L);
+        when(groupDomainRepository.modifyGroup(any())).thenReturn(true);
+        when(groupDomainRepository.listUsersByIds(any())).thenReturn(List.of(
+                new ImUserDataPo().setUserId(1L).setNickname("A"),
+                new ImUserDataPo().setUserId(2L).setNickname("B")));
+        when(groupMapper.toTextResult("10")).thenReturn(new GroupTextResultVo("10"));
+
+        groupService.inviteMembersToGroup(request);
+
+        verify(groupDomainRepository, never()).findUser(anyLong());
+        verify(groupDomainRepository, times(1)).listUsersByIds(argThat(ids -> ids.containsAll(List.of(1L, 2L, 3L))));
+        ArgumentCaptor<IMGroupMessage> tip = ArgumentCaptor.forClass(IMGroupMessage.class);
+        verify(groupDomainRepository, times(2)).sendGroupMessage(tip.capture());
+        // 未查到资料的 3 号回退为 userId 文本
+        assertThat(tip.getAllValues().stream()
+                .map(m -> ((IMessage.TextMessageBody) m.getMessageBody()).getText()).toList())
+                .containsExactlyInAnyOrder("\"A\" 邀请 \"B\" 加入群聊", "\"A\" 邀请 \"3\" 加入群聊");
     }
 }

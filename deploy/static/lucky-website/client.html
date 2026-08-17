@@ -4,29 +4,76 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Lucky Client 桌面端</title>
+      <meta content="Lucky Client 桌面端：支持 Windows、macOS 与 Linux，多会话、文件拖拽、语音消息与通话入口，为团队沟通保持清爽高效。"
+            name="description"/>
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="./index.html"><span class="brand-mark"><svg viewBox="0 0 32 32"><path d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z" /></svg></span><span>Lucky Cloud</span></a>
-      <nav class="nav-links"><a href="./cloud.html">Lucky Cloud</a><a href="./mobile.html">Lucky Mobile</a><a href="./client.html">Lucky Client</a><a href="./download.html">下载</a></nav>
-      <a class="header-action" href="./download.html">立即下载</a>
+  <header class="site-header" id="siteHeader">
+      <a aria-label="Lucky Cloud 首页" class="brand" href="./index.html">
+          <span class="brand-mark"><svg aria-hidden="true" viewBox="0 0 32 32"><path
+                  d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z"/></svg></span>
+          <span>Lucky Cloud</span>
+      </a>
+      <nav aria-label="主导航" class="nav-links" id="navLinks">
+          <a href="./cloud.html">云端服务</a>
+          <a href="./mobile.html">移动端</a>
+          <a href="./client.html">桌面端</a>
+          <a href="./download.html">下载</a>
+      </nav>
+      <div class="header-right">
+          <a class="header-action" href="./download.html">立即体验</a>
+          <button aria-expanded="false" aria-label="切换菜单" class="nav-toggle" id="navToggle"><span></span></button>
+      </div>
     </header>
+
     <main class="sub-page">
       <section class="sub-hero">
-        <h1>Lucky Client 桌面端</h1>
-        <p>适合办公高频沟通，支持 Windows、macOS 与 Linux，兼容 Tauri 安装包发布。</p>
+          <span class="kicker reveal">DESKTOP · Windows / macOS / Linux</span>
+          <h1 class="reveal" style="--d: 80ms">Lucky Client <span class="grad-text">桌面端</span></h1>
+          <p class="reveal" style="--d: 140ms">适合办公高频沟通，支持 Windows、macOS 与 Linux，兼容 Tauri
+              安装包发布，多窗口会话轻快高效。</p>
       </section>
-      <section class="section split-layout">
-        <div>
-          <h2>桌面体验</h2>
-          <p>多会话、快捷发送、文件拖拽、语音消息与通话入口，为团队沟通保持清爽高效。</p>
+
+        <section class="section product-detail-grid">
+            <article class="reveal"><h2>多窗口会话</h2>
+                <p>并行处理多个对话，快捷发送与消息检索，沟通不打断。</p></article>
+            <article class="reveal" style="--d: 100ms"><h2>文件协作</h2>
+                <p>拖拽上传、断点续传与本地媒体缓存，大文件也顺畅。</p></article>
+            <article class="reveal" style="--d: 200ms"><h2>系统集成</h2>
+                <p>系统级通知、截图、全局快捷键与原生长连接内核。</p></article>
+        </section>
+
+        <section class="section split-layout" style="padding-top: 0;">
+            <div class="reveal">
+                <span class="kicker">桌面体验</span>
+                <h2>为团队沟通<span class="grad-text">保持清爽高效</span></h2>
+                <p>多会话、快捷发送、文件拖拽、语音消息与通话入口，桌面端把高频办公沟通做到轻快、稳定、顺手。</p>
         </div>
-        <div class="download-panel">
-          <a class="btn btn-primary" href="./download.html">下载桌面端</a>
+            <div class="download-panel reveal" style="--d: 120ms">
+                <a class="btn btn-primary" href="./download.html">下载桌面端
+                    <svg fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4"
+                         viewBox="0 0 24 24" width="16">
+                        <path d="M12 3v12M8 11l4 4 4-4M5 21h14"/>
+                    </svg>
+                </a>
           <a class="btn btn-secondary" href="./index.html">返回首页</a>
         </div>
       </section>
     </main>
+
+  <footer class="site-footer">
+      <div class="footer-inner">
+          <div>
+              <a class="brand" href="./index.html"><span class="brand-mark"><svg aria-hidden="true" viewBox="0 0 32 32"><path
+                      d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z"/></svg></span><span>Lucky Cloud</span></a>
+              <p>安全、稳定、可私有化部署的即时通讯平台。</p>
+          </div>
+          <div class="footer-links"><a href="./cloud.html">云端</a><a href="./mobile.html">移动端</a><a
+                  href="./client.html">桌面端</a><a href="./download.html">下载</a></div>
+      </div>
+      <div class="footer-bottom">© 2026 Lucky Cloud · Private IM Platform</div>
+  </footer>
+  <script src="./main.js"></script>
   </body>
 </html>

@@ -1,6 +1,7 @@
 package com.xy.lucky.system.function.user.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.domain.po.ImUserPo;
 import com.xy.lucky.system.function.user.mapper.ImUserAdminMapper;
 import lombok.RequiredArgsConstructor;
@@ -26,7 +27,7 @@ import java.util.List;
 public class UserStatusPublisher {
 
     /** 被禁用用户 ID 集合键。 */
-    public static final String DISABLED_KEY = "im:user:disabled";
+    public static final String DISABLED_KEY = RedisKeys.User.DISABLED;
     private static final short STATUS_NORMAL = 1;
 
     private final ImUserAdminMapper userMapper;

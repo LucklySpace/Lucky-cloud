@@ -1,9 +1,12 @@
 package com.xy.lucky.message.message.offline;
 
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.core.enums.IMDeviceType;
 import com.xy.lucky.core.enums.IMDeviceType.DeviceGroup;
+import com.xy.lucky.core.enums.SyncSlotsStoreMode;
 import com.xy.lucky.message.config.MessageSyncProperties;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
@@ -11,6 +14,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -35,7 +39,7 @@ public class DeviceSyncStore {
     private static final String QUEUE_PREFIX = "im:sync:q:";
     private static final String CURSOR_PREFIX = "im:sync:cur:";
     // im-connect 登录时写入的「用户用过的设备槽」持久集合，供精确扇出（避免每条离线消息扇到全部 3 槽）。
-    private static final String KNOWN_SLOTS_PREFIX = "im:sync:slots:";
+    private static final String KNOWN_SLOTS_PREFIX = RedisKeys.Sync.KNOWN_SLOTS_PREFIX;
 
     /** 单调推进游标：仅当入参 > 现值才覆写并刷新 TTL；否则返回现值。避免乱序/重放把游标拉回。 */
     private static final DefaultRedisScript<Long> ADVANCE_CURSOR_SCRIPT = new DefaultRedisScript<>(
@@ -52,6 +56,12 @@ public class DeviceSyncStore {
     // 必须用 StringRedisTemplate（原因见 OfflineRedisQueue：Lua 数值入参不能被 JSON 序列化器加引号）。
     private final StringRedisTemplate redisTemplate;
     private final MessageSyncProperties syncProperties;
+
+    /**
+     * 已知设备槽存储档位（旧 SET / 新 Hash 分桶）。默认 SET_ONLY = 零变化。须与 im-connect 侧同名配置一致。非 final=字段注入。
+     */
+    @Value("${lucky.im.sync.slots.store-mode:SET_ONLY}")
+    private SyncSlotsStoreMode slotsStoreMode = SyncSlotsStoreMode.SET_ONLY;
 
     /** 待批量入队的 per-device 同步项：一个 (收件人, 设备槽, 记录)。 */
     public record DeviceSyncItem(String userId, DeviceGroup group, OfflineMessageRecord record) {
@@ -118,7 +128,7 @@ public class DeviceSyncStore {
         if (!StringUtils.hasText(userId)) {
             return null;
         }
-        Set<String> raw = redisTemplate.opsForSet().members(KNOWN_SLOTS_PREFIX + userId);
+        Set<String> raw = readKnownSlotNames(userId);
         if (raw == null || raw.isEmpty()) {
             return null;
         }
@@ -130,6 +140,43 @@ public class DeviceSyncStore {
             }
         }
         return slots.isEmpty() ? null : slots;
+    }
+
+    /**
+     * 按档位读原始组名集：{@code readsHash} 时先读桶（DUAL miss 回退旧 SET），否则读旧 SET。
+     */
+    private Set<String> readKnownSlotNames(String userId) {
+        if (slotsStoreMode.readsHash()) {
+            Set<String> fromHash = readBucketSlotNames(userId);
+            if (fromHash != null && !fromHash.isEmpty()) {
+                return fromHash;
+            }
+            if (!slotsStoreMode.fallbackToLegacy()) {
+                return fromHash;
+            }
+        }
+        return redisTemplate.opsForSet().members(KNOWN_SLOTS_PREFIX + userId);
+    }
+
+    /**
+     * 从分桶 Hash 读该 uid 的组名集（field=uid，value=逗号连接的组名）；不存在返回 null。
+     */
+    private Set<String> readBucketSlotNames(String userId) {
+        Object v = redisTemplate.opsForHash().get(RedisKeys.Sync.knownSlotsBucketKey(userId), userId);
+        if (v == null) {
+            return null;
+        }
+        String joined = v.toString();
+        if (joined.isEmpty()) {
+            return null;
+        }
+        Set<String> out = new HashSet<>();
+        for (String tok : joined.split(",")) {
+            if (!tok.isEmpty()) {
+                out.add(tok);
+            }
+        }
+        return out;
     }
 
     private Duration ttl() {

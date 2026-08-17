@@ -108,6 +108,8 @@ Lucky-Cloud 是一个基于 **Spring Cloud Alibaba + Spring Boot 4** 构建的�
 - `im-live`（端口: 19100 WebSocket）: 音视频信令服务（Netty WS + LiveKit 媒体，服务端权威呼叫状态机）
 - `im-lbs`: 定位服务（位置上报/附近搜索、地图数据 SPI：高德主/OSM 兜底、静态图代理、实时位置共享房间）
 - `im-push`: 离线推送服务（APNs / FCM / 厂商通道）
+- `im-risk`（端口: 18093）: 实时风控决策服务（无锁规则快照、Redis Lua
+  多维频控、风险画像、举报证据、分级处罚与异步审计，详见 [风控设计](docs/im-risk.md)）
 - `im-system`（端口: 18088）: 管理后台（用户/群组/内容/风控/发布/运行时配置 im_config，双数据源）
 - `im-oss`（端口: 8087）: MinIO 文件服务，分片上传、秒传、断点续传、图像压缩/缩略图/水印、NSFW 审查、病毒扫描门控
 - `im-platform`（端口: 8090）: 应用更新与短链服务，版本检查与预签名下载、Bloom 去重 + Caffeine LRU + Redis 短链缓存
@@ -335,6 +337,7 @@ deploy-all.bat
 ├── im-database/         # 数据库服务
 ├── im-live/             # 音视频信令服务(LiveKit)
 ├── im-push/             # 离线推送服务
+├── im-risk/             # 实时风控决策服务
 ├── im-system/           # 管理后台
 ├── im-logging/          # 日志服务
 ├── im-lbs/              # 地理位置服务

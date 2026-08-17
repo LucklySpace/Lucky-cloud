@@ -8,7 +8,8 @@
 services:
 
   redis:
-    image: redis:7-alpine
+    # ≥7.4 必需：在线路由表用 Hash 字段级 TTL（HEXPIRE/HPEXPIRE/HPTTL），7.4 才引入。勿降级。
+    image: redis:7.4-alpine
     container_name: lucky-cloud-redis
     restart: unless-stopped
     ports:

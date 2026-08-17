@@ -1,14 +1,15 @@
 package com.xy.lucky.auth.sms;
 
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
+import com.xy.lucky.core.constants.RedisKeys;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
 import java.util.List;
@@ -33,7 +34,7 @@ import java.util.List;
 public class SmsRuntimeConfig {
 
     /** 与 im-system ImConfigCacheService 的发布契约一致（业务库 im_config → Redis）。 */
-    static final String CONFIG_HASH = "im:config:all";
+    static final String CONFIG_HASH = RedisKeys.Config.ALL;
     static final String CONFIG_KEY = "sms.channels";
     private static final Duration LOCAL_TTL = Duration.ofSeconds(30);
 

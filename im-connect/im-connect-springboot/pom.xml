@@ -135,6 +135,13 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- 仅测试用：拿到 im-message/im-live 侧共享的 JacksonUtils，跨读方验证注册表线格式契约（RouteValueWireFormatTest）。 -->
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-common</artifactId>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
     <build>

@@ -16,6 +16,12 @@ deploy/nacos/deploy-nacos-config.sh --env dev --dry-run
 deploy/nacos/deploy-nacos-config.sh --env dev
 ```
 
+只发布单个 YAML dataId，避免触碰同环境的其他服务配置：
+
+```bash
+deploy/nacos/deploy-nacos-config.sh --env dev --data-id im-risk-dev.yml
+```
+
 兼容旧入口：
 
 ```bash
@@ -75,6 +81,9 @@ deploy/nacos/deploy-nacos-config.sh --env dev --no-render
 
 # Nacos readiness 接口不可用时跳过健康检查
 deploy/nacos/deploy-nacos-config.sh --env dev --skip-health
+
+# 只发布指定 YAML dataId
+deploy/nacos/deploy-nacos-config.sh --env dev --data-id im-risk-dev.yml
 ```
 
 ## 移动端 CORS 白名单

@@ -243,6 +243,7 @@ export default {
     menu_im_oss_images: '图片',
     menu_im_oss_buckets: 'Bucket 统计',
     menu_im_risk_login: '登录风控',
+    menu_im_risk_events: '决策事件',
     menu_im_risk_rate_limit: '反刷规则',
     menu_im_security_devices: '设备管理',
     menu_im_risk_ip: 'IP 规则',

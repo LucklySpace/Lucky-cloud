@@ -17,7 +17,7 @@
 name: lucky-cluster-redis
 
 x-redis-base: &redis-base
-  image: redis:7-alpine
+  image: redis:7.4-alpine
   restart: unless-stopped
   healthcheck:
     test: ["CMD-SHELL", "redis-cli -a $${REDIS_PASSWORD} ping | grep -q PONG"]
@@ -30,7 +30,7 @@ x-redis-base: &redis-base
         memory: ${REDIS_MEMORY_LIMIT:-512M}
 
 x-sentinel-base: &sentinel-base
-  image: redis:7-alpine
+  image: redis:7.4-alpine
   restart: unless-stopped
   # 哨兵会改写自身配置文件，模板经 sed 注入密码后拷到可写路径再启动
   command:

@@ -1,8 +1,7 @@
 package com.xy.lucky.system.function.content.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import tools.jackson.core.JacksonException;
-import tools.jackson.databind.ObjectMapper;
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.system.function.content.domain.ImSensitiveWordPo;
 import com.xy.lucky.system.function.content.domain.ImSensitiveWordTypePo;
 import com.xy.lucky.system.function.content.mapper.ImSensitiveWordAdminMapper;
@@ -16,12 +15,10 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
 /**
  * 敏感词库发布器：把敏感词快照写入 Redis，供 im-message 等消费端过滤读取。发布三套集合：
@@ -41,22 +38,22 @@ import java.util.UUID;
 public class SensitiveWordPublisher {
 
     /** 替换库键（处置=替换的词）。 */
-    public static final String WORDS_KEY = "im:sensitive:words";
+    public static final String WORDS_KEY = RedisKeys.Sensitive.LEGACY_MASK;
     /** 拦截库键（处置=拦截的词）。 */
-    public static final String BLOCK_KEY = "im:sensitive:words:block";
+    public static final String BLOCK_KEY = RedisKeys.Sensitive.LEGACY_BLOCK;
     /** 审核词库键。 */
-    public static final String REVIEW_KEY = "im:sensitive:words:review";
+    public static final String REVIEW_KEY = RedisKeys.Sensitive.LEGACY_REVIEW;
     /** 白名单库键（处置=白名单的词）：命中被这些短语覆盖的敏感词一律豁免，用于治理误杀。 */
-    public static final String WHITELIST_KEY = "im:sensitive:words:whitelist";
-    public static final String RULES_WORDS_KEY = "im:sensitive:rules:mask";
-    public static final String RULES_BLOCK_KEY = "im:sensitive:rules:block";
-    public static final String RULES_REVIEW_KEY = "im:sensitive:rules:review";
+    public static final String WHITELIST_KEY = RedisKeys.Sensitive.WHITELIST;
+    public static final String RULES_WORDS_KEY = RedisKeys.Sensitive.RULES_MASK;
+    public static final String RULES_BLOCK_KEY = RedisKeys.Sensitive.RULES_BLOCK;
+    public static final String RULES_REVIEW_KEY = RedisKeys.Sensitive.RULES_REVIEW;
     /**
      * 刷新广播频道：写完 Redis 快照后向此频道 publish 一条信号，通知消费端（im-message）立即刷新，
      * 使增删改 / 启停用秒级生效，无需等消费端定时轮询。
      * 须与 im-message {@code SensitiveWordRefreshSubscriber.REFRESH_CHANNEL} 字面量一致。
      */
-    public static final String REFRESH_CHANNEL = "im:sensitive:refresh";
+    public static final String REFRESH_CHANNEL = RedisKeys.Sensitive.REFRESH_CHANNEL;
 
     private static final short STATUS_ENABLED = 1;
     /** 处置=拦截（以管理端 UI 取值为准）。 */

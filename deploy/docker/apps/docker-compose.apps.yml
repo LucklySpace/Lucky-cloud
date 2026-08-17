@@ -91,6 +91,21 @@ services:
     depends_on:
       - im-database
 
+  im-risk:
+    <<: *app-common
+    container_name: lucky-im-risk
+    environment:
+      <<: *app-env
+      SERVER_PORT: 18093
+      JAVA_OPTS: >-
+        -Xms128m -Xmx384m
+        -XX:+UseG1GC -XX:MaxGCPauseMillis=100
+        -XX:+ParallelRefProcEnabled
+        -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/var/log/lucky-cloud/im-risk
+    volumes:
+      - /opt/lucky-cloud/apps/im-risk/app.jar:/app/app.jar:ro
+      - /var/log/lucky-cloud/im-risk:/var/log/lucky-cloud/im-risk
+
   im-auth:
     <<: *app-common
     container_name: lucky-im-auth
@@ -106,6 +121,7 @@ services:
       - /var/log/lucky-cloud/im-auth:/var/log/lucky-cloud/im-auth
     depends_on:
       - im-database
+      - im-risk
 
   im-message:
     <<: *app-common
@@ -122,6 +138,7 @@ services:
       - /var/log/lucky-cloud/im-message:/var/log/lucky-cloud/im-message
     depends_on:
       - im-database
+      - im-risk
 
   im-business:
     <<: *app-common
@@ -139,6 +156,7 @@ services:
     depends_on:
       - im-database
       - im-leaf
+      - im-risk
 
   im-live:
     <<: *app-common
@@ -252,6 +270,7 @@ services:
       - im-business
       - im-message
       - im-logging
+      - im-risk
 
   im-gateway:
     <<: *app-common

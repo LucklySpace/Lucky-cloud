@@ -1,6 +1,7 @@
 package com.xy.lucky.system.function.imconfig.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.system.function.imconfig.domain.ConfigScope;
 import com.xy.lucky.system.function.imconfig.domain.ImConfigPo;
 import com.xy.lucky.system.function.imconfig.mapper.ImConfigMapper;
@@ -15,7 +16,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 /**
  * IM 运行时配置快照发布：{@code im_config}（业务库）→ Redis。
@@ -38,12 +38,12 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ImConfigCacheService {
 
-    public static final String CONFIG_HASH = "im:config:all";
-    public static final String CLIENT_CONFIG_HASH = "im:config:client";
+    public static final String CONFIG_HASH = RedisKeys.Config.ALL;
+    public static final String CLIENT_CONFIG_HASH = RedisKeys.Config.CLIENT;
     public static final String VERSION_KEY = "im:config:version";
     public static final String REFRESH_CHANNEL = "im:config:refresh";
-    private static final String STAGING_HASH = "im:config:all:staging";
-    private static final String CLIENT_STAGING_HASH = "im:config:client:staging";
+    private static final String STAGING_HASH = RedisKeys.Config.ALL_STAGING;
+    private static final String CLIENT_STAGING_HASH = RedisKeys.Config.CLIENT_STAGING;
 
     private final ImConfigMapper imConfigMapper;
     private final StringRedisTemplate stringRedisTemplate;

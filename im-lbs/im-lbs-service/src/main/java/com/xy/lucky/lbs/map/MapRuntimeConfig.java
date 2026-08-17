@@ -1,13 +1,14 @@
 package com.xy.lucky.lbs.map;
 
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
+import com.xy.lucky.core.constants.RedisKeys;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
 
@@ -29,7 +30,7 @@ import java.time.Duration;
 @Component
 public class MapRuntimeConfig {
 
-    static final String CONFIG_HASH = "im:config:all";
+    static final String CONFIG_HASH = RedisKeys.Config.ALL;
     static final String CONFIG_KEY = "lbs.map";
     private static final Duration LOCAL_TTL = Duration.ofSeconds(30);
 

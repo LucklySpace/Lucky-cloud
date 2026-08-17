@@ -11,6 +11,7 @@
       "im-database:8080",
       "im-oss:8080",
       "im-push:8080",
+      "im-risk:18093",
       "im-leaf:8080",
       "im-platform:8080"
     ]

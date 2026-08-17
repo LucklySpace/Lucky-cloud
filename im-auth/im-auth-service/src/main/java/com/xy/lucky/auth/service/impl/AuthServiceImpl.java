@@ -7,12 +7,7 @@ import com.xy.lucky.auth.api.dto.ChangePasswordDto;
 import com.xy.lucky.auth.api.dto.LoginDto;
 import com.xy.lucky.auth.api.dto.LoginVerifyDto;
 import com.xy.lucky.auth.api.dto.QrCodeScanDto;
-import com.xy.lucky.auth.api.vo.AuthRefreshTokenVo;
-import com.xy.lucky.auth.api.vo.ConnectEndpointVo;
-import com.xy.lucky.auth.api.vo.LoginVo;
-import com.xy.lucky.auth.api.vo.QRCodeVo;
-import com.xy.lucky.auth.api.vo.SliderCaptchaChallengeVo;
-import com.xy.lucky.auth.api.vo.UserVo;
+import com.xy.lucky.auth.api.vo.*;
 import com.xy.lucky.auth.domain.dto.AuthTokenPair;
 import com.xy.lucky.auth.domain.mapper.AuthTokenMapper;
 import com.xy.lucky.auth.domain.mapper.ConnectEndpointMapper;
@@ -20,6 +15,9 @@ import com.xy.lucky.auth.domain.mapper.QRCodeMapper;
 import com.xy.lucky.auth.domain.mapper.UserDataAuthMapper;
 import com.xy.lucky.auth.domain.model.QRCode;
 import com.xy.lucky.auth.repository.AuthAccountRepository;
+import com.xy.lucky.auth.risk.AuthRiskGuard;
+import com.xy.lucky.auth.security.anomaly.LoginAnomalyDetector;
+import com.xy.lucky.auth.security.anomaly.LoginAuditRecorder;
 import com.xy.lucky.auth.security.config.RSAKeyProperties;
 import com.xy.lucky.auth.security.domain.AuthRequestContext;
 import com.xy.lucky.auth.security.helper.AuthUserCacheHelper;
@@ -27,29 +25,23 @@ import com.xy.lucky.auth.security.helper.CryptoHelper;
 import com.xy.lucky.auth.security.token.MobileAuthenticationToken;
 import com.xy.lucky.auth.security.token.QrScanAuthenticationToken;
 import com.xy.lucky.auth.security.token.UserAuthenticationToken;
-import com.xy.lucky.auth.service.AuthService;
-import com.xy.lucky.auth.service.AuthTokenService;
-import com.xy.lucky.auth.security.anomaly.LoginAnomalyDetector;
-import com.xy.lucky.auth.security.anomaly.LoginAuditRecorder;
-import com.xy.lucky.auth.service.LoginSecurityService;
-import com.xy.lucky.auth.service.RateLimitService;
-import com.xy.lucky.auth.service.SliderCaptchaService;
-import com.xy.lucky.auth.service.SmsService;
-import com.xy.lucky.auth.service.TokenVersionService;
+import com.xy.lucky.auth.service.*;
 import com.xy.lucky.auth.utils.QRCodeUtil;
 import com.xy.lucky.auth.utils.RedisCache;
 import com.xy.lucky.auth.utils.RequestContextUtil;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.constants.NacosMetadataConstants;
+import com.xy.lucky.core.constants.RouteKeys;
 import com.xy.lucky.core.constants.ServiceNameConstants;
+import com.xy.lucky.core.enums.RouteReadMode;
 import com.xy.lucky.core.utils.JwtUtil;
 import com.xy.lucky.domain.po.ImUserPo;
 import com.xy.lucky.general.response.domain.ResultCode;
+import com.xy.lucky.rpc.api.risk.dto.RiskDecision;
 import com.xy.lucky.security.exception.AuthenticationFailException;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.PostConstruct;
-import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -68,12 +60,7 @@ import org.springframework.util.StringUtils;
 
 import java.net.URI;
 import java.time.Duration;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
@@ -138,6 +125,7 @@ public class AuthServiceImpl implements AuthService {
     private final ClientConfigProvider clientConfigProvider;
     private final ConnectLoadSnapshotService connectLoadSnapshotService;
     private final LoginSecurityService loginSecurityService;
+    private final AuthRiskGuard authRiskGuard;
     private final LoginAnomalyDetector loginAnomalyDetector;
     private final LoginAuditRecorder loginAuditRecorder;
     private final QRCodeMapper qrCodeMapper;
@@ -149,6 +137,11 @@ public class AuthServiceImpl implements AuthService {
     private long connectEndpointCacheSeconds;
     @org.springframework.beans.factory.annotation.Value("${auth.connect-routing.fallback-ws-endpoint:}")
     private String fallbackWsEndpoint;
+    /**
+     * 路由表读模式：灰度期决定在线判定走 Hash 桶 HEXISTS 还是旧 String 键 hasKey。默认旧行为。
+     */
+    @org.springframework.beans.factory.annotation.Value("${lucky.im.route.read-mode:STRING_ONLY}")
+    private RouteReadMode routeReadMode = RouteReadMode.STRING_ONLY;
     private final RSAKeyProperties rsaKeyProperties;
     /**
      * 连接端点本地缓存（volatile 保证可见性，record 保证不可变）
@@ -164,6 +157,17 @@ public class AuthServiceImpl implements AuthService {
     }
 
     // ==================== 登录 ====================
+
+    private static Long parseUserId(String userId) {
+        try {
+            return Long.valueOf(userId);
+        } catch (NumberFormatException exception) {
+            return null;
+        }
+    }
+
+    private record IpDevice(String ip, String id) {
+    }
 
     /**
      * 执行统一登录，支持表单、短信、二维码三种认证方式。
@@ -207,9 +211,14 @@ public class AuthServiceImpl implements AuthService {
             // 二者只记录画像）。触发挑战时不签发令牌，返回 verifyTicket 走短信二次验证。
             LoginSecurityService.LoginContext securityCtx =
                     buildSecurityContext(req, auth.getPrincipal().toString(), ctx);
+            RiskDecision riskDecision = runTimed(watch, "risk", () -> authRiskGuard.checkLogin(
+                    parseUserId(securityCtx.userId()), req.getPrincipal(), ctx.id(), ctx.ip(), req.getAuthType()));
+            authRiskGuard.assertLoginAllowed(riskDecision);
             if (IMConstant.AUTH_TYPE_FORM.equals(req.getAuthType())) {
                 LoginSecurityService.Assessment assessment = runTimed(watch, "security", () ->
-                        loginSecurityService.assess(securityCtx));
+                        authRiskGuard.requiresChallenge(riskDecision)
+                                ? loginSecurityService.challenge(securityCtx, LoginSecurityService.Reason.RISK_CONTROL)
+                                : loginSecurityService.assess(securityCtx));
                 if (assessment.needVerify()) {
                     logLoginTiming("challenge", req, auth.getPrincipal().toString(), watch, authTypeLabel,
                             "reason_" + assessment.reason());
@@ -223,6 +232,9 @@ public class AuthServiceImpl implements AuthService {
                             .setMaskedMobile(assessment.maskedMobile());
                 }
             } else {
+                if (authRiskGuard.requiresChallenge(riskDecision)) {
+                    throw new AuthenticationFailException(ResultCode.AUTH_RATE_LIMITED);
+                }
                 loginSecurityService.recordLogin(securityCtx);
             }
 
@@ -265,9 +277,6 @@ public class AuthServiceImpl implements AuthService {
             recordLoginMeter(meterSample, authTypeLabel, "error");
             throw ex;
         }
-    }
-
-    private record IpDevice(String ip, String id) {
     }
 
     private void runTimed(StopWatch watch, String task, Runnable action) {
@@ -440,7 +449,11 @@ public class AuthServiceImpl implements AuthService {
     public LoginVo verifyLogin(LoginVerifyDto dto, HttpServletRequest request) {
         LoginSecurityService.LoginContext ctx =
                 loginSecurityService.verifyAndConsume(dto.getTicket(), dto.getCode());
-        AuthTokenPair pair = authTokenService.issueTokens(ctx.userId(), ctx.deviceKey(), ctx.clientIp(), null);
+        // 令牌 meta 槽 deviceId 必须与 login()/refreshToken() 同口径（X-Device-Id 或 UA+IP 摘要），
+        // 不能用 ctx.deviceKey()：其优先取客户端指纹，与刷新时按请求头解析出的槽位对不上 → 刷新恒 TOKEN_EXPIRED。
+        String clientIp = RequestContextUtil.resolveClientIp(request);
+        String deviceId = RequestContextUtil.resolveDeviceId(request, clientIp);
+        AuthTokenPair pair = authTokenService.issueTokens(ctx.userId(), deviceId, clientIp, null);
         LoginVo result = authTokenMapper.toLoginVo(Long.valueOf(ctx.userId()), pair);
         applyConnectRouting(result, ctx.userId(), connectRegionResolver.resolve(request));
         return result;
@@ -603,7 +616,13 @@ public class AuthServiceImpl implements AuthService {
      */
     @Override
     public Boolean isOnline(Long userId) {
-        boolean online = redisCache.hasKey(IMConstant.USER_CACHE_PREFIX + userId);
+        // 路由表灰度：读 Hash 时用 HEXISTS 桶字段（miss 回退旧 String 键），否则用旧 String 键 hasKey。
+        // bucket 由 uid 字符串 hashCode 计算，须与 im-connect 写侧一致，故用 String.valueOf(userId)。
+        String uid = String.valueOf(userId);
+        boolean online = routeReadMode.readsHash()
+                ? redisCache.hExists(RouteKeys.bucketKey(uid), uid)
+                || (routeReadMode.fallbackToString() && redisCache.hasKey(RouteKeys.legacyStringKey(uid)))
+                : redisCache.hasKey(RouteKeys.legacyStringKey(uid));
         log.debug("在线状态检查: event=auth.user action=online-check status=success userId={} online={}",
                 userId, online);
         return online;

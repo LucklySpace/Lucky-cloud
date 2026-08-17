@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Lucky Cloud 即时通讯平台</title>
+      <title>Lucky Cloud · 私有化即时通讯平台</title>
     <meta
       name="description"
-      content="Lucky Cloud 是面向私有化部署的即时通讯平台，覆盖云端服务、移动端应用与桌面客户端。"
+      content="Lucky Cloud 是面向私有化部署的一体化即时通讯平台，覆盖云端服务、移动端应用与桌面客户端，支持聊天、群组、音视频、文件、离线推送与后台治理。"
     />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <header class="site-header">
+  <header class="site-header" id="siteHeader">
       <a class="brand" href="./index.html" aria-label="Lucky Cloud 首页">
         <span class="brand-mark">
           <svg viewBox="0 0 32 32" aria-hidden="true">
@@ -20,172 +20,318 @@
         </span>
         <span>Lucky Cloud</span>
       </a>
-      <nav class="nav-links" aria-label="主导航">
-        <a href="./cloud.html">Lucky Cloud</a>
-        <a href="./mobile.html">Lucky Mobile</a>
-        <a href="./client.html">Lucky Client</a>
-        <a href="#features">能力</a>
+      <nav aria-label="主导航" class="nav-links" id="navLinks">
+          <a href="./cloud.html">云端服务</a>
+          <a href="./mobile.html">移动端</a>
+          <a href="./client.html">桌面端</a>
+          <a href="#features">核心能力</a>
+          <a href="#architecture">架构</a>
         <a href="./download.html">下载</a>
       </nav>
-      <a class="header-action" href="./download.html">立即下载</a>
+      <div class="header-right">
+          <a class="header-action" href="./download.html">立即体验</a>
+          <button aria-expanded="false" aria-label="切换菜单" class="nav-toggle" id="navToggle"><span></span></button>
+      </div>
     </header>
 
     <main>
       <section class="hero">
-        <div class="hero-copy">
-          <h1>Lucky Cloud 即时通讯平台</h1>
-          <p>
-            面向私有云、移动端和桌面端的一体化 IM 方案，覆盖聊天、群组、音视频、文件传输、离线推送与后台治理。
+          <canvas aria-hidden="true" class="hero-fx" id="heroFx"></canvas>
+          <div aria-hidden="true" class="hero-veil"></div>
+
+          <div class="hero-content">
+              <span class="eyebrow reveal"><span class="dot"></span>私有化部署 · <b>v1.0 已就绪</b></span>
+              <div aria-hidden="true" class="hero-wordmark reveal" style="--d: 60ms">Lucky</div>
+              <h1 class="hero-title reveal" style="--d: 130ms">为团队打造的<br/>下一代<span
+                      class="accent">即时通讯</span></h1>
+              <p class="hero-sub reveal" style="--d: 140ms">
+                  一体化 IM 内核，覆盖聊天、群组、音视频、文件与离线推送。云端到移动端、桌面端全链路自研，可完全私有化部署，数据始终在你自己手中。
           </p>
-          <div class="hero-actions">
-            <a class="btn btn-primary" href="./download.html">下载体验</a>
+              <div class="hero-actions reveal" style="--d: 210ms">
+                  <a class="btn btn-primary" href="./download.html">
+                      开始使用
+                      <svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                           viewBox="0 0 24 24">
+                          <path d="M5 12h14M13 6l6 6-6 6"/>
+                      </svg>
+                  </a>
             <a class="btn btn-secondary" href="#products">查看产品</a>
           </div>
-          <div class="hero-points" aria-label="核心优势">
-            <span>私有化部署</span>
-            <span>多端同步</span>
+              <div class="hero-meta reveal" style="--d: 280ms">
+                  <span>多端实时同步</span>
+                  <span>端到端可靠投递</span>
             <span>安全可控</span>
           </div>
         </div>
-        <div class="hero-media" aria-label="Lucky Cloud 产品界面预览">
-          <img src="./assets/lucky-cloud-hero.png" alt="Lucky Cloud 桌面端与移动端聊天界面预览" />
+      </section>
+
+        <section class="showcase">
+            <div aria-hidden="true" class="hero-stage reveal">
+                <div class="app-window">
+                    <div class="app-topbar">
+                        <span class="dots"><i></i><i></i><i></i></span>
+                        <span class="app-title">Lucky Cloud — 产品设计群</span>
+                    </div>
+                    <div class="app-body">
+                        <div class="app-rail"><i class="on"></i><i></i><i></i><i></i><span class="sp"></span><i></i>
+                        </div>
+                        <div class="app-list">
+                            <div class="app-search">搜索会话…</div>
+                            <div class="conv active"><span class="av g1"></span>
+                                <div class="tx"><b>产品设计群</b><small>@你 新原型已上传</small></div>
+                                <em>3</em></div>
+                            <div class="conv"><span class="av g2"></span>
+                                <div class="tx"><b>后端架构组</b><small>路由方案 v2 已合并</small></div>
+                            </div>
+                            <div class="conv"><span class="av g3"></span>
+                                <div class="tx"><b>李工</b><small>语音消息 · 00:12</small></div>
+                            </div>
+                            <div class="conv"><span class="av g4"></span>
+                                <div class="tx"><b>市场部</b><small>下周发布排期</small></div>
+                            </div>
+                        </div>
+                        <div class="app-chat">
+                            <div class="chat-head">
+                                <span class="av sm g1"></span>
+                                <div class="tx"><b>产品设计群</b><small>12 名成员 · 5 人在线</small></div>
+                                <div class="acts"><i></i><i></i></div>
+                            </div>
+                            <div class="chat-msgs">
+                                <div class="msg in"><span class="av sm g2"></span>
+                                    <div class="bubble">新的首页原型已上传，视觉方向请大家过目</div>
+                                </div>
+                                <div class="msg in"><span class="av sm g2"></span>
+                                    <div class="bubble file"><span class="ic"></span>
+                                        <div class="fx"><b>Homepage-v3.fig</b><small>2.4 MB</small></div>
+                                    </div>
+                                </div>
+                                <div class="msg out">
+                                    <div class="bubble">整体质感很好，深色版本更有层次感</div>
+                                </div>
+                                <div class="msg out">
+                                    <div class="bubble voice">
+                                        <svg fill="currentColor" height="12" viewBox="0 0 24 24" width="12">
+                                            <path d="M8 5v14l11-7z"/>
+                                        </svg>
+                                        <span class="wave"><i style="height:5px"></i><i style="height:10px"></i><i
+                                                style="height:14px"></i><i style="height:8px"></i><i
+                                                style="height:12px"></i><i style="height:6px"></i><i
+                                                style="height:11px"></i><i style="height:4px"></i><i
+                                                style="height:9px"></i></span>
+                                        00:08
+                                    </div>
+                                </div>
+                                <div class="typing"><i></i><i></i><i></i></div>
+                            </div>
+                            <div class="chat-input">输入消息…
+                                <span class="send"><svg viewBox="0 0 24 24"><path d="M22 2 11 13"/><path
+                                        d="M22 2 15 22l-4-9-9-4 20-7z"/></svg></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="hero-badge"><span class="pulse"></span>端到端已送达</div>
+            </div>
+        </section>
+
+        <section class="logo-strip reveal">
+            <p class="cap">全平台覆盖</p>
+            <div class="logo-row">
+                <span class="chip"><svg fill="currentColor" viewBox="0 0 24 24"><path
+                        d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z"/></svg>iOS</span>
+                <span class="chip"><svg fill="currentColor" viewBox="0 0 24 24"><rect height="16" rx="4" width="16" x="4"
+                                                                                      y="4"/></svg>Android</span>
+                <span class="chip"><svg fill="currentColor" viewBox="0 0 24 24"><rect height="13" rx="2" width="18" x="3"
+                                                                                      y="5"/></svg>Windows</span>
+                <span class="chip"><svg fill="currentColor" viewBox="0 0 24 24"><path
+                        d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z"/></svg>macOS</span>
+                <span class="chip"><svg fill="currentColor" viewBox="0 0 24 24"><path d="M12 2 3 12l9 10 9-10Z"/></svg>Linux</span>
+                <span class="chip"><svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle
+                        cx="12" cy="12" r="9"/><path
+                        d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>Web</span>
+                <span class="chip"><svg fill="currentColor" viewBox="0 0 24 24"><rect height="8" rx="1.5" width="16" x="4"
+                                                                                      y="9"/></svg>Docker</span>
+                <span class="chip"><svg fill="currentColor" viewBox="0 0 24 24"><path
+                        d="M12 2 3 7v10l9 5 9-5V7Z"/></svg>Kubernetes</span>
         </div>
       </section>
 
       <section id="products" class="section">
         <div class="section-heading">
-          <h2>选择适合你的产品</h2>
-          <p>同一套通讯能力，覆盖云端服务、移动应用和桌面客户端。</p>
+            <span class="kicker reveal">Products</span>
+            <h2 class="reveal" style="--d: 70ms">一套内核，三种产品形态</h2>
+            <p class="reveal" style="--d: 130ms">同一通讯内核，覆盖云端服务、移动应用与桌面客户端。</p>
         </div>
         <div class="product-grid">
-          <article class="product-card active">
-            <div class="product-icon cloud-icon"></div>
+            <article class="card reveal">
+            <span class="card-icon">
+              <svg viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.6-7.96 5.5 5.5 0 0 1 10.7-1.3A3.75 3.75 0 0 1 17 18Z"/></svg>
+            </span>
             <h3>Lucky Cloud</h3>
-            <p>私有化部署的一体化服务端，提供消息、群组、推送、文件、音视频与后台能力。</p>
-            <a href="./cloud.html">了解 Lucky Cloud</a>
+                <p>私有化部署的一体化服务端，提供消息、群组、推送、文件、音视频与后台治理能力。</p>
+                <a class="card-link" href="./cloud.html">了解云端服务
+                    <svg viewBox="0 0 24 24">
+                        <path d="M5 12h14M13 6l6 6-6 6"/>
+                    </svg>
+                </a>
           </article>
-          <article class="product-card">
-            <div class="product-icon mobile-icon"></div>
+            <article class="card reveal" style="--d: 90ms">
+            <span class="card-icon">
+              <svg viewBox="0 0 24 24"><rect height="19" rx="2.5" width="10" x="7" y="2.5"/><path d="M11 18h2"/></svg>
+            </span>
             <h3>Lucky Mobile</h3>
-            <p>面向 iOS 与 Android 的移动端应用，支持聊天、语音、视频、文件和离线推送。</p>
-            <a href="./mobile.html">查看移动端</a>
+                <p>面向 iOS 与 Android 的移动端应用，支持聊天、语音、视频、文件、表情与离线推送。</p>
+                <a class="card-link" href="./mobile.html">查看移动端
+                    <svg viewBox="0 0 24 24">
+                        <path d="M5 12h14M13 6l6 6-6 6"/>
+                    </svg>
+                </a>
           </article>
-          <article class="product-card">
-            <div class="product-icon client-icon"></div>
+            <article class="card reveal" style="--d: 180ms">
+            <span class="card-icon">
+              <svg viewBox="0 0 24 24"><rect height="13" rx="2" width="18" x="3" y="4"/><path
+                      d="M8 21h8M12 17v4"/></svg>
+            </span>
             <h3>Lucky Client</h3>
-            <p>桌面端客户端，适合高频办公沟通、文件协作、多窗口会话与系统通知。</p>
-            <a href="./client.html">查看桌面端</a>
+                <p>桌面端客户端，适合高频办公沟通、文件协作、多窗口会话与系统级通知。</p>
+                <a class="card-link" href="./client.html">查看桌面端
+                    <svg viewBox="0 0 24 24">
+                        <path d="M5 12h14M13 6l6 6-6 6"/>
+                    </svg>
+                </a>
           </article>
         </div>
       </section>
 
-      <section id="features" class="section feature-band">
+        <section class="section" id="features">
         <div class="section-heading">
-          <h2>即时通讯核心能力</h2>
-          <p>围绕真实 IM 场景设计，能力聚焦，链路清晰。</p>
+            <span class="kicker reveal">Capabilities</span>
+            <h2 class="reveal" style="--d: 70ms">即时通讯核心能力</h2>
+            <p class="reveal" style="--d: 130ms">围绕真实 IM 场景设计，能力聚焦、链路清晰、生产可用。</p>
         </div>
-        <div class="feature-grid">
+            <div class="feature-grid reveal">
           <div class="feature-item">
-            <span class="line-icon chat"></span>
+              <span class="feature-ic"><svg viewBox="0 0 24 24"><path
+                      d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12Z"/><path d="M9 11h6M9 14h4"/></svg></span>
             <h3>即时聊天</h3>
-            <p>私聊、群聊、已读、撤回、离线消息与消息审计。</p>
+              <p>私聊、群聊、已读回执、撤回、离线消息补齐与消息审计。</p>
           </div>
           <div class="feature-item">
-            <span class="line-icon group"></span>
+              <span class="feature-ic"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path
+                      d="M3.5 20a5.5 5.5 0 0 1 11 0"/><path
+                      d="M16 6.2a3 3 0 0 1 0 5.6M21 20a5 5 0 0 0-4-4.9"/></svg></span>
             <h3>群组协作</h3>
-            <p>成员、管理员、公告、申请、禁言、策略与群日志。</p>
+              <p>成员、管理员、公告、入群申请、禁言、群策略与群日志。</p>
           </div>
           <div class="feature-item">
-            <span class="line-icon video"></span>
+              <span class="feature-ic"><svg viewBox="0 0 24 24"><rect height="12" rx="2.5" width="12" x="3" y="6"/><path
+                      d="M15 10.5 21 7v10l-6-3.5Z"/></svg></span>
             <h3>音视频通话</h3>
-            <p>适配 LiveKit，支持语音、视频、屏幕共享与网络质量调节。</p>
+              <p>适配 LiveKit，支持语音、视频、屏幕共享与网络质量自适应。</p>
           </div>
           <div class="feature-item">
-            <span class="line-icon file"></span>
+              <span class="feature-ic"><svg viewBox="0 0 24 24"><path
+                      d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/></svg></span>
             <h3>文件传输</h3>
-            <p>图片、语音、视频、文件与 OSS 存储治理。</p>
+              <p>图片、语音、视频、文件断点续传与 OSS 存储治理。</p>
           </div>
           <div class="feature-item">
-            <span class="line-icon push"></span>
+              <span class="feature-ic"><svg viewBox="0 0 24 24"><path
+                      d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9Z"/><path d="M10.5 21a2 2 0 0 0 3 0"/></svg></span>
             <h3>离线推送</h3>
-            <p>支持 APNs、FCM、华为、小米等推送通道。</p>
+              <p>支持 APNs、FCM 与华为、小米等厂商推送通道，唤醒可达。</p>
           </div>
+                <div class="feature-item">
+                    <span class="feature-ic"><svg viewBox="0 0 24 24"><path
+                            d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6Z"/><path
+                            d="m9.5 12 1.8 1.8L15 10"/></svg></span>
+                    <h3>安全可控</h3>
+                    <p>私有化部署、敏感词治理、风控引擎与全链路可观测日志。</p>
+                </div>
         </div>
       </section>
 
-      <section class="section platform-section">
-        <div class="section-heading">
-          <h2>多平台覆盖</h2>
-          <p>一次构建，覆盖移动端、桌面端、Web 与私有化服务端。</p>
-        </div>
-        <div class="platform-list">
-          <span>iOS</span>
-          <span>Android</span>
-          <span>Windows</span>
-          <span>macOS</span>
-          <span>Linux</span>
-          <span>Web</span>
-        </div>
-      </section>
-
-      <section class="section architecture">
-        <div>
+        <section class="section architecture" id="architecture">
+            <div class="architecture-copy reveal">
+                <span class="kicker">Architecture</span>
           <h2>轻量架构，安全可控</h2>
-          <p>
-            Lucky Cloud 可以按模块部署，也可以逐步扩展到集群架构。Nacos、Redis、PostgreSQL、Kafka、MinIO、LiveKit 等中间件按环境隔离配置，方便开发、测试与上线。
-          </p>
+                <p>支持按模块部署，也可逐步扩展到集群架构。Nacos、Redis、PostgreSQL、Kafka、MinIO、LiveKit
+                    等中间件按环境隔离配置，开发、测试与上线井然有序。</p>
           <ul class="check-list">
-            <li>配置集中管理，服务注册发现清晰</li>
-            <li>消息链路可观测，日志与追踪便于排查</li>
-            <li>网关统一入口，后台能力逐步闭环</li>
+              <li>
+                  <svg viewBox="0 0 24 24">
+                      <path d="m5 12 4 4 10-10"/>
+                  </svg>
+                  配置集中管理，服务注册发现清晰
+              </li>
+              <li>
+                  <svg viewBox="0 0 24 24">
+                      <path d="m5 12 4 4 10-10"/>
+                  </svg>
+                  消息链路可观测，日志与追踪便于排查
+              </li>
+              <li>
+                  <svg viewBox="0 0 24 24">
+                      <path d="m5 12 4 4 10-10"/>
+                  </svg>
+                  网关统一入口，后台治理能力逐步闭环
+              </li>
           </ul>
         </div>
-        <div class="architecture-map" aria-label="Lucky Cloud 架构示意">
+            <div aria-label="Lucky Cloud 架构示意" class="arch-map reveal" style="--d: 100ms">
           <div class="map-cloud">Lucky Cloud</div>
+                <div class="map-label">// 微服务</div>
           <div class="map-row">
-            <span>Gateway</span>
-            <span>Auth</span>
-            <span>Business</span>
-            <span>Message</span>
-            <span>Connect</span>
+              <span>Gateway</span><span>Auth</span><span>Business</span><span>Message</span><span>Connect</span>
           </div>
+                <div class="map-label">// 基础设施</div>
           <div class="map-row muted">
-            <span>PostgreSQL</span>
-            <span>Redis</span>
-            <span>Kafka</span>
-            <span>MinIO</span>
-            <span>LiveKit</span>
+              <span>PostgreSQL</span><span>Redis</span><span>Kafka</span><span>MinIO</span><span>LiveKit</span>
           </div>
         </div>
       </section>
 
-      <section class="download-cta">
-        <div>
-          <h2>立即体验 Lucky Cloud</h2>
-          <p>从服务端到移动端、桌面端，快速搭建属于你的 IM 平台。</p>
+        <section class="section" style="padding-top: 0;">
+            <div class="download-cta">
+                <div class="download-cta-inner">
+                    <div>
+                        <h2>把 IM 能力跑在你自己的云上</h2>
+                        <p>从服务端到移动端、桌面端，快速搭建属于你的私有化 IM 平台。</p>
+                    </div>
+                    <a class="btn btn-primary" href="./download.html">
+                        进入下载中心
+                        <svg fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"
+                             stroke-width="2" viewBox="0 0 24 24">
+                            <path d="M5 12h14M13 6l6 6-6 6"/>
+                        </svg>
+                    </a>
+                </div>
         </div>
-        <a class="btn btn-primary" href="./download.html">进入下载中心</a>
       </section>
     </main>
 
     <footer class="site-footer">
-      <div>
-        <a class="brand" href="./index.html">
-          <span class="brand-mark">
-            <svg viewBox="0 0 32 32" aria-hidden="true">
-              <path d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z" />
-            </svg>
-          </span>
-          <span>Lucky Cloud</span>
-        </a>
-        <p>安全、稳定、可私有化部署的即时通讯平台。</p>
-      </div>
-      <div class="footer-links">
-        <a href="./cloud.html">云端</a>
-        <a href="./mobile.html">移动端</a>
-        <a href="./client.html">桌面端</a>
-        <a href="./download.html">下载</a>
-      </div>
+        <div class="footer-inner">
+            <div>
+                <a class="brand" href="./index.html">
+            <span class="brand-mark">
+              <svg aria-hidden="true" viewBox="0 0 32 32"><path
+                      d="M9.8 23.2h13.1a6.4 6.4 0 0 0 .7-12.8 8.2 8.2 0 0 0-15.9 2.1A5.4 5.4 0 0 0 9.8 23.2Z"/></svg>
+            </span>
+                    <span>Lucky Cloud</span>
+                </a>
+                <p>安全、稳定、可私有化部署的即时通讯平台。</p>
+            </div>
+            <div class="footer-links">
+                <a href="./cloud.html">云端</a>
+                <a href="./mobile.html">移动端</a>
+                <a href="./client.html">桌面端</a>
+                <a href="./download.html">下载</a>
+            </div>
+        </div>
+        <div class="footer-bottom">© 2026 Lucky Cloud · Private IM Platform</div>
     </footer>
+
+  <script src="./main.js"></script>
   </body>
 </html>

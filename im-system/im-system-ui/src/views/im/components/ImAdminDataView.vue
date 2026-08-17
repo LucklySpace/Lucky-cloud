@@ -1,13 +1,13 @@
 <template>
   <div class="admin-page">
-    <PageHeader :title="headerTitle" :description="tr(config.description)" />
+    <PageHeader v-if="!compact" :title="headerTitle" :description="tr(config.description)" />
 
-    <AdminTableSection>
+    <AdminTableSection :fill="!compact" :compact="compact">
       <el-tabs v-if="!forcedTab && config.tabs.length > 1" v-model="activeTabKey" class="im-admin-tabs" @tab-change="handleTabChange">
         <el-tab-pane v-for="tab in config.tabs" :key="tab.key" :label="tr(tab.label)" :name="tab.key" />
       </el-tabs>
 
-      <AdminQueryBar>
+      <AdminQueryBar :default-expanded="compact" :compact="compact">
         <el-col v-for="field in activeTab.filters" :key="field.key" :xs="24" :sm="12" :md="8" :lg="7">
           <el-input
             v-if="field.type !== 'select'"
@@ -47,8 +47,9 @@
         <el-button :icon="Refresh" @click="loadData">{{ t('common.refresh') }}</el-button>
       </AdminListToolbar>
 
+      <template v-if="!showCards">
       <AdminTablePanel
-        v-if="!showCards"
+        class="im-desktop-table"
         :data="records"
         v-loading="loading"
         stripe
@@ -89,11 +90,11 @@
             <el-button v-if="activeTab.form" link type="primary" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
             <el-button v-if="activeTab.media?.download" link type="primary" @click="downloadRow(row)">{{ t('common.download') }}</el-button>
             <el-button v-if="activeTab.removeHandler" link type="danger" @click="removeRow(row)">{{ t('common.delete') }}</el-button>
-            <el-dropdown v-if="activeTab.rowActions?.length" trigger="click" @command="(key: string) => runRowAction(key, row)">
+            <el-dropdown v-if="visibleRowActions(row).length" trigger="click" @command="(key: string) => runRowAction(key, row)">
               <el-button link type="primary">{{ t('common.more') }}</el-button>
               <template #dropdown>
                 <el-dropdown-menu>
-                  <el-dropdown-item v-for="action in activeTab.rowActions" :key="action.key" :command="action.key">
+                  <el-dropdown-item v-for="action in visibleRowActions(row)" :key="action.key" :command="action.key">
                     {{ tr(action.label) }}
                   </el-dropdown-item>
                 </el-dropdown-menu>
@@ -102,6 +103,65 @@
           </template>
         </el-table-column>
       </AdminTablePanel>
+
+      <div class="im-mobile-records" v-loading="loading">
+        <article v-for="row in records" :key="rowKey(row)" class="im-mobile-record">
+          <header class="im-mobile-record__header">
+            <el-checkbox
+              v-if="activeTab.batchRemoveHandler"
+              :model-value="isMobileRowSelected(row)"
+              :aria-label="`选择${mobileRecordTitle(row)}`"
+              @change="(checked) => toggleMobileSelection(row, Boolean(checked))"
+            />
+            <div class="im-mobile-record__identity">
+              <span>{{ tr(mobilePrimaryColumn.label) }}</span>
+              <strong>{{ mobileRecordTitle(row) }}</strong>
+            </div>
+            <el-tag
+              v-if="mobileStatusColumn"
+              :type="cellTagType(row[mobileStatusColumn.prop], mobileStatusColumn)"
+              size="small"
+            >{{ cellText(row[mobileStatusColumn.prop], mobileStatusColumn) }}</el-tag>
+          </header>
+
+          <dl class="im-mobile-record__fields">
+            <div v-for="column in mobileRecordColumns" :key="column.prop">
+              <dt>{{ tr(column.label) }}</dt>
+              <dd>
+                <el-button
+                  v-if="column.type === 'user' && hasUserValue(row[column.prop])"
+                  link
+                  type="primary"
+                  @click="openUserProfile(row[column.prop])"
+                >{{ userNames.label(row[column.prop]) }}</el-button>
+                <el-tag v-else-if="isTagColumn(column)" :type="cellTagType(row[column.prop], column)" size="small">
+                  {{ cellText(row[column.prop], column) }}
+                </el-tag>
+                <span v-else>{{ cellText(row[column.prop], column) }}</span>
+              </dd>
+            </div>
+          </dl>
+
+          <footer class="im-mobile-record__actions">
+            <el-button link type="primary" @click="openDetail(row)">{{ t('common.detail') }}</el-button>
+            <el-button v-if="activeTab.form" link type="primary" @click="openEdit(row)">{{ t('common.edit') }}</el-button>
+            <el-button v-if="activeTab.media?.download" link type="primary" @click="downloadRow(row)">{{ t('common.download') }}</el-button>
+            <el-button v-if="activeTab.removeHandler" link type="danger" @click="removeRow(row)">{{ t('common.delete') }}</el-button>
+            <el-dropdown v-if="visibleRowActions(row).length" trigger="click" @command="(key: string) => runRowAction(key, row)">
+              <el-button link type="primary">{{ t('common.more') }}</el-button>
+              <template #dropdown>
+                <el-dropdown-menu>
+                  <el-dropdown-item v-for="action in visibleRowActions(row)" :key="action.key" :command="action.key">
+                    {{ tr(action.label) }}
+                  </el-dropdown-item>
+                </el-dropdown-menu>
+              </template>
+            </el-dropdown>
+          </footer>
+        </article>
+        <el-empty v-if="!records.length && !loading" :description="t('common.noData')" :image-size="72" />
+      </div>
+      </template>
 
       <div v-else v-loading="loading" class="im-media-grid">
         <article v-for="row in records" :key="String(row.id ?? mediaUrl(row))" class="im-media-card">
@@ -212,6 +272,18 @@
                   :value="opt.value"
                 />
               </el-select>
+              <el-select
+                v-else-if="field.type === 'tag-list'"
+                v-model="formDialog.model[field.prop]"
+                multiple
+                filterable
+                allow-create
+                default-first-option
+                :reserve-keyword="false"
+                style="width: 100%"
+                :placeholder="field.placeholder || tr(field.label)"
+                @change="normalizeTags(field.prop)"
+              />
               <el-date-picker
                 v-else-if="field.type === 'datetime'"
                 v-model="formDialog.model[field.prop]"
@@ -226,6 +298,11 @@
                 v-model="formDialog.model[field.prop]"
                 :placeholder="field.placeholder || tr(field.label)"
                 :disabled="field.disabledOnEdit && formDialog.mode === 'edit'"
+              />
+              <RiskConditionEditor
+                v-else-if="field.type === 'risk-conditions'"
+                v-model="formDialog.model[field.prop]"
+                :scene="String(formDialog.model.bizScene || '')"
               />
               <el-input
                 v-else-if="field.type === 'textarea'"
@@ -262,6 +339,7 @@ import AdminTablePanel from '@/components/common/AdminTablePanel.vue'
 import AdminTablePagination from '@/components/common/AdminTablePagination.vue'
 import PageHeader from '@/components/common/PageHeader.vue'
 import UserProfileDialog from '@/components/common/UserProfileDialog.vue'
+import RiskConditionEditor from './RiskConditionEditor.vue'
 import { useUserNames } from '@/composables/useUserNames'
 import { imAdminApi, type AdminQuery, type AdminRecord } from '@/api'
 import { normalizePageQuery, normalizePageResult } from '@/utils/pagination'
@@ -271,7 +349,7 @@ import { buildOssObjectUrl, downloadObjectUrl } from '@/utils/oss'
 import type { TagType } from '@/views/im/im-field-maps'
 import type { ColumnDef, FormField, ImAdminPageConfig, RowAction, SelectOption } from '@/features/im/admin-data/types'
 
-const props = defineProps<{ config: ImAdminPageConfig }>()
+const props = defineProps<{ config: ImAdminPageConfig; compact?: boolean }>()
 const { t, te } = useI18n()
 const route = useRoute()
 
@@ -455,6 +533,11 @@ function tr(text: string) {
 }
 
 const activeTab = computed(() => props.config.tabs.find((tab) => tab.key === activeTabKey.value) || props.config.tabs[0])
+const mobilePrimaryColumn = computed(() => activeTab.value.columns[0])
+const mobileStatusColumn = computed(() => activeTab.value.columns.find((column) => column.prop === 'status'))
+const mobileRecordColumns = computed(() => activeTab.value.columns.filter(
+  (column) => column !== mobilePrimaryColumn.value && column !== mobileStatusColumn.value
+))
 
 const ROW_KEY_FIELDS = ['id', 'messageId', 'sessionId', 'deviceId', 'noticeId', 'callId', 'roomId', 'fileId', 'objectKey']
 
@@ -611,6 +694,9 @@ async function loadData() {
     records.value = page.records as AdminRecord[]
     pagination.total = page.total
     resolveUserColumns()
+  } catch {
+    records.value = []
+    pagination.total = 0
   } finally {
     loading.value = false
   }
@@ -650,6 +736,30 @@ function handleSelectionChange(rows: AdminRecord[]) {
   selectedRows.value = rows
 }
 
+function mobileRecordTitle(row: AdminRecord) {
+  const column = mobilePrimaryColumn.value
+  if (column.type === 'user' && hasUserValue(row[column.prop])) {
+    return userNames.label(row[column.prop])
+  }
+  return cellText(row[column.prop], column)
+}
+
+function isMobileRowSelected(row: AdminRecord) {
+  const key = rowKey(row)
+  return selectedRows.value.some((item) => rowKey(item) === key)
+}
+
+function toggleMobileSelection(row: AdminRecord, selected: boolean) {
+  const key = rowKey(row)
+  selectedRows.value = selected
+    ? [...selectedRows.value.filter((item) => rowKey(item) !== key), row]
+    : selectedRows.value.filter((item) => rowKey(item) !== key)
+}
+
+function visibleRowActions(row: AdminRecord) {
+  return (activeTab.value.rowActions || []).filter((action) => !action.visible || action.visible(row))
+}
+
 function clearRemoteSelectTimers() {
   for (const timer of remoteSelectTimers.values()) {
     clearTimeout(timer)
@@ -676,13 +786,26 @@ async function openDetail(row: AdminRecord) {
 /** 按字段类型给出新增时的默认值。 */
 function defaultFieldValue(field: FormField) {
   if (field.default !== undefined) return field.default
+  if (field.type === 'tag-list') return []
   if (field.type === 'number') return undefined
   if (field.type === 'switch') return false
   return ''
 }
 
+function normalizeTags(prop: string) {
+  const value = formDialog.model[prop]
+  if (!Array.isArray(value)) {
+    formDialog.model[prop] = []
+    return
+  }
+  formDialog.model[prop] = [...new Set(value
+    .map((item) => String(item).trim().toUpperCase())
+    .filter(Boolean))]
+}
+
 function isChangeField(field: FormField) {
-  return field.type === 'select' || field.type === 'remote-select' || field.type === 'switch' || field.type === 'cron'
+  return field.type === 'select' || field.type === 'remote-select' || field.type === 'tag-list'
+    || field.type === 'switch' || field.type === 'cron'
 }
 
 function isRadioSelectField(field: FormField) {
@@ -691,7 +814,7 @@ function isRadioSelectField(field: FormField) {
 
 function fieldSpan(field: FormField) {
   if (field.span) return field.span
-  return field.type === 'textarea' || field.type === 'cron' ? 24 : 12
+  return field.type === 'textarea' || field.type === 'cron' || field.type === 'risk-conditions' ? 24 : 12
 }
 
 async function loadRemoteOptions(field: FormField, keyword = '') {
@@ -1030,5 +1153,90 @@ defineExpose({ loadData })
   gap: 4px;
   padding-top: 4px;
   border-top: 1px solid var(--app-border-light);
+}
+
+.im-mobile-records { display: none; }
+
+@media (max-width: 768px) {
+  :deep(.im-desktop-table) { display: none !important; }
+
+  .im-mobile-records {
+    display: grid;
+    gap: 10px;
+    min-height: 120px;
+  }
+
+  .im-mobile-record {
+    overflow: hidden;
+    border: 1px solid var(--app-border-light);
+    border-radius: 6px;
+    background: var(--app-panel-bg);
+  }
+
+  .im-mobile-record__header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 52px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--app-border-light);
+    background: var(--el-fill-color-light);
+  }
+
+  .im-mobile-record__identity {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .im-mobile-record__identity span,
+  .im-mobile-record__fields dt {
+    color: var(--el-text-color-secondary);
+    font-size: 11px;
+  }
+
+  .im-mobile-record__identity strong {
+    overflow: hidden;
+    color: var(--el-text-color-primary);
+    font-size: 14px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .im-mobile-record__fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 18px;
+    margin: 0;
+    padding: 14px 12px;
+  }
+
+  .im-mobile-record__fields > div { min-width: 0; }
+  .im-mobile-record__fields dt { margin-bottom: 4px; }
+  .im-mobile-record__fields dd {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--el-text-color-primary);
+    font-size: 13px;
+    line-height: 24px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .im-mobile-record__fields :deep(.el-button) { height: 24px; padding: 0; }
+
+  .im-mobile-record__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 2px 10px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--app-border-light);
+  }
+
+  .im-mobile-record__actions :deep(.el-button) { margin-left: 0; }
 }
 </style>

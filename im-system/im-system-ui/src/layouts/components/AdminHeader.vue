@@ -1,7 +1,7 @@
 <template>
   <header class="admin-header">
     <div class="admin-header__left">
-      <el-button class="admin-header__toggle" text @click="appStore.toggleSidebar()">
+      <el-button class="admin-header__toggle" text aria-label="切换导航" @click="emit('toggle-navigation')">
         <el-icon :size="18">
           <component :is="appStore.sidebarCollapsed ? Expand : Fold" />
         </el-icon>
@@ -83,6 +83,7 @@ import { useRouteStore } from '@/stores/route'
 import { translateTitle } from '@/utils/i18n-title'
 
 const emit = defineEmits<{
+  'toggle-navigation': []
   'user-command': [command: string]
 }>()
 
@@ -225,6 +226,31 @@ function toggleTheme(event: MouseEvent) {
 :deep(.el-breadcrumb__item:last-child .el-breadcrumb__inner) {
   color: var(--app-text);
   font-weight: 500;
+}
+
+@media (max-width: 768px) {
+  .admin-header {
+    height: 48px;
+    padding: 0 10px;
+  }
+
+  .admin-header__left { min-width: 0; }
+  .admin-header__left :deep(.el-breadcrumb__item:not(:last-child)) { display: none; }
+  .admin-header__left :deep(.el-breadcrumb__inner) {
+    display: block;
+    max-width: 132px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .admin-header__right { gap: 2px; }
+  .admin-header__nickname { display: none; }
+  .admin-header__user {
+    gap: 2px;
+    margin-left: 2px;
+    padding-left: 8px;
+  }
 }
 </style>
 

@@ -1,6 +1,8 @@
 package com.xy.lucky.message.message.offline;
 
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.core.enums.IMDeviceType.DeviceGroup;
+import com.xy.lucky.core.enums.SyncSlotsStoreMode;
 import com.xy.lucky.message.config.MessageSyncProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -8,23 +10,19 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.ListOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.RedisScript;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Duration;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.lenient;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class DeviceSyncStoreTest {
@@ -151,6 +149,31 @@ class DeviceSyncStoreTest {
 
         assertThat(store.knownSlots("1001")).isNull();
         assertThat(store.knownSlots("")).isNull();
+    }
+
+    @Test
+    void knownSlotsHashOnlyReadsBucketAndSkipsLegacySet() {
+        ReflectionTestUtils.setField(store, "slotsStoreMode", SyncSlotsStoreMode.HASH_ONLY);
+        HashOperations<String, Object, Object> hashOps = mock(HashOperations.class);
+        when(redisTemplate.opsForHash()).thenReturn(hashOps);
+        when(hashOps.get(RedisKeys.Sync.knownSlotsBucketKey("1001"), "1001")).thenReturn("MOBILE,DESKTOP");
+
+        assertThat(store.knownSlots("1001"))
+                .containsExactlyInAnyOrder(DeviceGroup.MOBILE, DeviceGroup.DESKTOP);
+        // HASH_ONLY 不回退旧 SET
+        verify(redisTemplate, never()).opsForSet();
+    }
+
+    @Test
+    void knownSlotsDualFallsBackToLegacySetOnBucketMiss() {
+        ReflectionTestUtils.setField(store, "slotsStoreMode", SyncSlotsStoreMode.DUAL);
+        HashOperations<String, Object, Object> hashOps = mock(HashOperations.class);
+        when(redisTemplate.opsForHash()).thenReturn(hashOps);
+        when(hashOps.get(RedisKeys.Sync.knownSlotsBucketKey("1001"), "1001")).thenReturn(null); // 桶 miss
+        when(redisTemplate.opsForSet()).thenReturn(setOps);
+        when(setOps.members("im:sync:slots:1001")).thenReturn(java.util.Set.of("WEB"));
+
+        assertThat(store.knownSlots("1001")).containsExactly(DeviceGroup.WEB);
     }
 
     @Test

@@ -252,6 +252,63 @@ export const RISK_BAN_TYPE: EnumMap = {
   4: { label: '上传', type: 'info' }
 }
 
+/** 在线风控决策场景，与 im-risk-rpc-api 保持一致。 */
+export const RISK_SCENE: EnumMap = {
+  LOGIN: { label: '登录', type: 'primary' },
+  SMS_SEND: { label: '短信发送', type: 'warning' },
+  MESSAGE_SEND: { label: '消息发送', type: 'primary' },
+  FRIEND_REQUEST: { label: '好友申请', type: 'info' },
+  GROUP_CREATE: { label: '创建群组', type: 'warning' },
+  GROUP_INVITE: { label: '邀请入群', type: 'warning' },
+  FILE_UPLOAD: { label: '文件上传', type: 'info' },
+  CALL_START: { label: '发起通话', type: 'primary' },
+  REPORT_SUBMIT: { label: '提交举报', type: 'warning' }
+}
+
+export const RISK_DIMENSION: EnumMap = {
+  USER: { label: '用户' }, ACCOUNT: { label: '账号' }, DEVICE: { label: '设备' }, IP: { label: 'IP' },
+  TARGET: { label: '目标' }, USER_TARGET: { label: '用户 + 目标' }, USER_CONTENT: { label: '用户 + 内容指纹' }
+}
+
+export const RISK_PROFILE_TYPE: EnumMap = {
+  USER: { label: '账号' }, DEVICE: { label: '设备' }, IP: { label: 'IP' }, GROUP: { label: '群组' }
+}
+
+export const RISK_CASE_STATUS: EnumMap = {
+  OPEN: { label: '待处理', type: 'warning' }, PROCESSING: { label: '处理中', type: 'primary' },
+  RESOLVED: { label: '已结案', type: 'success' }, CLOSED: { label: '已关闭', type: 'info' }
+}
+
+export const RISK_APPEAL_STATUS: EnumMap = {
+  NONE: { label: '未申诉', type: 'info' }, PENDING: { label: '待复核', type: 'warning' },
+  APPROVED: { label: '申诉通过', type: 'success' }, REJECTED: { label: '申诉驳回', type: 'danger' },
+  CANCELLED: { label: '已撤销', type: 'info' }
+}
+
+export const RISK_REPORT_STATUS: EnumMap = {
+  PENDING: { label: '待处理', type: 'warning' }, PROCESSING: { label: '处理中', type: 'primary' },
+  RESOLVED: { label: '违规成立', type: 'danger' }, REJECTED: { label: '举报不成立', type: 'info' }
+}
+
+/** 在线风控决策动作，按处置强度递增。 */
+export const RISK_DECISION_ACTION: EnumMap = {
+  ALLOW: { label: '放行', type: 'success' },
+  RECORD: { label: '记录', type: 'info' },
+  CHALLENGE: { label: '挑战验证', type: 'warning' },
+  REVIEW: { label: '人工审核', type: 'warning' },
+  THROTTLE: { label: '限流', type: 'warning' },
+  REJECT: { label: '拒绝', type: 'danger' },
+  BAN: { label: '封禁', type: 'danger' }
+}
+
+export const RISK_LEVEL: EnumMap = {
+  NONE: { label: '无风险', type: 'success' },
+  LOW: { label: '低', type: 'info' },
+  MEDIUM: { label: '中', type: 'warning' },
+  HIGH: { label: '高', type: 'danger' },
+  CRITICAL: { label: '严重', type: 'danger' }
+}
+
 /** 短信发送状态。 */
 export const SMS_SEND_STATUS: EnumMap = {
   ACCEPTED: { label: '已受理', type: 'info' },

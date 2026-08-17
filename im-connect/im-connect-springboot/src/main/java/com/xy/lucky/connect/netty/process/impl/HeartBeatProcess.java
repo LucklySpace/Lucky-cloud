@@ -4,8 +4,8 @@ package com.xy.lucky.connect.netty.process.impl;
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.netty.AuthHandler;
 import com.xy.lucky.connect.netty.process.WebsocketProcess;
-import com.xy.lucky.connect.netty.service.RouteHeartbeatBatcher;
 import com.xy.lucky.connect.netty.service.ConnectionHeartbeatState;
+import com.xy.lucky.connect.netty.service.RouteHeartbeatBatcher;
 import com.xy.lucky.connect.utils.MessageUtils;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMDeviceType;
@@ -15,11 +15,11 @@ import com.xy.lucky.core.utils.JwtUtil;
 import com.xy.lucky.core.utils.StringUtils;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.util.AttributeKey;
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import jakarta.annotation.PostConstruct;
 import java.util.EnumMap;
 import java.util.Map;
 
@@ -104,7 +104,7 @@ public class HeartBeatProcess implements WebsocketProcess {
                 .setDeviceType(deviceType.getType())
                 .setMetadata(heartbeatMetadata.get(deviceType));
         MessageUtils.send(ctx, sendInfo);
-        routeHeartbeatBatcher.refresh(state == null ? null : state.routeKey());
+        routeHeartbeatBatcher.refresh(state == null ? null : state.routeKeys());
         log.debug("心跳成功: event=connect.heartbeat action=pong status=success userId={} deviceGroup={} deviceType={} code={}",
                 userId, deviceType.getGroup(), deviceType.getType(), code);
     }

@@ -75,14 +75,30 @@ spring:
     producer:
       acks: all
       retries: 3
+      # 上行吞吐关键：linger>0 让 producer 攒批，一次 broker 往返带多条消息。linger=0(默认)时
+      # 每条近实时单发，acks=all 下 producer 网络线程/缓冲成为瓶颈——分片线程 send() 受阻回压，
+      # inbound 有界队列被填满即拒绝上行(实测 ~43k msg/s 触顶)。攒批 + lz4 压缩显著抬高吞吐，
+      # 代价是至多 +linger 的投递延迟(默认 5ms，p99 仍在十几 ms)。
+      batch-size: ${IM_CONNECT_KAFKA_BATCH_SIZE:65536}
+      buffer-memory: ${IM_CONNECT_KAFKA_BUFFER_MEMORY:134217728}
+      compression-type: ${IM_CONNECT_KAFKA_COMPRESSION:lz4}
       properties:
         enable.idempotence: true
         max.in.flight.requests.per.connection: 5
+        linger.ms: ${IM_CONNECT_KAFKA_LINGER_MS:5}
     consumer:
       auto-offset-reset: latest
 
 lucky:
   im:
+    # 在线路由表存储灰度（默认全 STRING_ONLY = 改造前行为，零变化；依赖 Redis ≥ 7.4 的 HEXPIRE）。
+    # 各服务经 Spring relaxed-binding 认 LUCKY_IM_ROUTE_WRITE_MODE / LUCKY_IM_ROUTE_READ_MODE 环境变量。
+    # 灰度顺序（每步可秒回滚，详见 deploy/docs/route-storage-migration.md）：
+    #   write: STRING_ONLY → DUAL_STRING_PRIMARY → DUAL_HASH_PRIMARY → HASH_ONLY（仅 im-connect 写侧）
+    #   read : STRING_ONLY → HASH_FIRST（配合 write=DUAL_HASH_PRIMARY）→ HASH_ONLY（全部读侧）
+    route:
+      write-mode: ${LUCKY_IM_ROUTE_WRITE_MODE:STRING_ONLY}
+      read-mode: ${LUCKY_IM_ROUTE_READ_MODE:STRING_ONLY}
     mq:
       # kafka(default) / rabbitmq
       type: ${LUCKY_IM_MQ_TYPE:kafka}

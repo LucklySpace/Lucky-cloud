@@ -56,4 +56,56 @@ public final class AuthTokenKeys {
             throw new IllegalStateException("SHA-256 unavailable", e);
         }
     }
+
+    // ==================== 令牌 meta 槽（刷新校验用；im-auth 内部读写，此前散在 service 本地字面量，收口于此） ====================
+
+    /**
+     * 旧存储：每（用户，设备槽）一个 String 键 {@code im:auth:token:meta:{uid}:{deviceSlot}}。
+     */
+    public static final String META_KEY_PREFIX = "im:auth:token:meta:";
+
+    /**
+     * 新存储：Hash 分桶键前缀 {@code im:auth:token:meta:bucket:{n}}（field = {uid}:{deviceSlot}）。
+     */
+    public static final String META_BUCKET_PREFIX = "im:auth:token:meta:bucket:";
+
+    /**
+     * meta 分桶数——与 {@code RouteKeys.BUCKET_COUNT} 同口径同理由：把「每（用户,设备槽）一个 key」压成
+     * {@code META_BUCKET_COUNT} 个 Hash，省掉亿级键的顶层 dict + 独立 expires 结构开销。
+     *
+     * <p><b>一经上线有数据即不可更改</b>：改 N 会让既有全部 field 的桶归属重排（等价整表 miss），须走全量 drain
+     * （停写 → 等 7 天 refresh TTL 排空 → 改 N → 放量）。
+     */
+    public static final int META_BUCKET_COUNT = 16384;
+
+    /**
+     * 设备槽归一：无 deviceId 时回退单一默认槽 {@code "-"}（与历史 {@code AuthTokenServiceImpl} 一致，保证旧键字节不变）。
+     */
+    private static String metaDeviceSlot(String deviceId) {
+        return (deviceId != null && !deviceId.trim().isEmpty()) ? deviceId.trim() : "-";
+    }
+
+    /**
+     * 旧 meta 键：{@code im:auth:token:meta:{uid}:{deviceSlot}}（灰度双写/回退用，与迁移前完全一致）。
+     */
+    public static String metaLegacyKey(String userId, String deviceId) {
+        return META_KEY_PREFIX + userId + ":" + metaDeviceSlot(deviceId);
+    }
+
+    /**
+     * 该 uid 所属 meta 桶键 {@code im:auth:token:meta:bucket:{bucket}}——同一用户的所有设备槽落<b>同一桶</b>（同 cluster slot、便于共置）。
+     *
+     * <p>桶下标用 {@link String#hashCode()}（JLS 规定恒定、跨 JVM 一致，与 {@code RouteKeys} 同口径）+ {@code floorMod} 保非负。
+     * 计算收口在此一处，任何别处改用不同散列都会读错桶。
+     */
+    public static String metaBucketKey(String userId) {
+        return META_BUCKET_PREFIX + Math.floorMod(userId.hashCode(), META_BUCKET_COUNT);
+    }
+
+    /**
+     * 桶内字段 {@code {uid}:{deviceSlot}}——多用户共桶，field 必带 uid 防跨用户碰撞。
+     */
+    public static String metaBucketField(String userId, String deviceId) {
+        return userId + ":" + metaDeviceSlot(deviceId);
+    }
 }

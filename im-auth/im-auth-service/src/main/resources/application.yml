@@ -10,6 +10,29 @@ management:
       probes:
         enabled: true
 
+# 第三方短信出口：渠道维度独立熔断并限制并发。短信属于非幂等写，不启用进程内自动重试；
+# 失败由短信 Outbox 持久化补偿，避免对端已受理而本地超时时重复发送。
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 80
+        slow-call-duration-threshold: 4s
+        permitted-number-of-calls-in-half-open-state: 2
+        wait-duration-in-open-state: 60s
+        automatic-transition-from-open-to-half-open-enabled: false
+        # 单个短信渠道故障不应将 im-auth 实例摘出注册中心。
+        register-health-indicator: false
+  bulkhead:
+    configs:
+      default:
+        max-concurrent-calls: ${IM_SMS_PROVIDER_MAX_CONCURRENT_CALLS:8}
+        max-wait-duration: 0
+
 server:
   http2:
     enabled: true

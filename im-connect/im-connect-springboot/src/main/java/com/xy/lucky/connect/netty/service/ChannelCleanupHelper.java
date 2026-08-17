@@ -3,11 +3,12 @@ package com.xy.lucky.connect.netty.service;
 import com.xy.lucky.connect.channel.UserChannelMap;
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.config.properties.NettyProperties;
+import com.xy.lucky.connect.redis.RouteValueCodec;
 import com.xy.lucky.connect.redis.UserRouteStore;
 import com.xy.lucky.connect.utils.JacksonUtil;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.core.enums.IMDeviceType;
-import com.xy.lucky.core.model.IMRegisterUser;
+import com.xy.lucky.core.model.IMRouteValue;
 import com.xy.lucky.core.utils.StringUtils;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
@@ -240,9 +241,7 @@ public class ChannelCleanupHelper {
      * @return true 表示本次意图已达成（含"无需改动"的各种提前返回）；false 表示 CAS 冲突需重试
      */
     private boolean tryCleanupRedisRoute(String userId, String deviceType) {
-        String routeKey = IMConstant.USER_CACHE_PREFIX + userId;
-
-        String json = userRouteStore.get(routeKey);
+        String json = userRouteStore.readForUpdate(userId);
         if (!StringUtils.hasText(json)) {
             return true; // 已不存在，无需处理
         }
@@ -256,11 +255,15 @@ public class ChannelCleanupHelper {
             return true;
         }
 
-        IMRegisterUser registerUser = JacksonUtil.parseObject(json, IMRegisterUser.class);
-        if (registerUser == null || registerUser.getDrivers() == null) {
-            return true;
+        IMRouteValue routeValue = RouteValueCodec.decode(json).orElse(null);
+        if (routeValue == null) {
+            // 新旧两种线格式都解析不了：保留只会让垃圾记录一直残留（下游读到即整表解析失败），删掉交由重登/心跳回填重建。
+            // 不可解析的记录不可能被并发写方合并复用，删除仍走 CAS：期间若被重写成合法值则重试再判。
+            log.warn("路由值无法解析，删除该记录: event=connect.route action=cleanup status=unparsable userId={} group={} payloadSize={}",
+                    userId, group, json.length());
+            return userRouteStore.compareAndSet(userId, json, UserRouteStore.DELETE, defaultRouteTtlMillis());
         }
-        IMRegisterUser.Driver driver = registerUser.getDrivers().get(group.name());
+        IMRouteValue.Driver driver = routeValue.getDrivers().get(group.name());
         if (driver == null) {
             return true; // 无该分组 driver，无需写回
         }
@@ -272,11 +275,11 @@ public class ChannelCleanupHelper {
             return true;
         }
 
-        registerUser.getDrivers().remove(group.name());
+        routeValue.getDrivers().remove(group.name());
 
-        if (registerUser.getDrivers().isEmpty()) {
+        if (routeValue.getDrivers().isEmpty()) {
             // 剔除后已无任何在线端 driver：仅当注册表未被并发改写时才删除
-            if (!userRouteStore.compareAndSet(routeKey, json, UserRouteStore.DELETE, defaultRouteTtlMillis())) {
+            if (!userRouteStore.compareAndSet(userId, json, UserRouteStore.DELETE, defaultRouteTtlMillis())) {
                 return false;
             }
             log.debug("末端设备断开后删除 Redis 路由: event=connect.route action=cleanup status=deleted userId={} group={}",
@@ -286,20 +289,20 @@ public class ChannelCleanupHelper {
 
         // 用户级 brokerId 是兼容字段；若它指向本节点而本节点已无 driver，改指向任一存活端所在节点，
         // 避免旧数据回退路径（allBrokerIds 的 fallback）指向死节点。
-        if (StringUtils.hasText(brokerId) && brokerId.equals(registerUser.getBrokerId())) {
-            registerUser.getDrivers().values().stream()
-                    .map(IMRegisterUser.Driver::brokerId)
+        if (StringUtils.hasText(brokerId) && brokerId.equals(routeValue.getBrokerId())) {
+            routeValue.getDrivers().values().stream()
+                    .map(IMRouteValue.Driver::brokerId)
                     .filter(StringUtils::hasText)
                     .findFirst()
-                    .ifPresent(registerUser::setBrokerId);
+                    .ifPresent(routeValue::setBrokerId);
         }
 
         // CAS 写回：脚本内保留原 TTL，取不到有效剩余 TTL 时以心跳周期兜底，杜绝写成永不过期的僵尸键
-        if (!userRouteStore.compareAndSet(routeKey, json, JacksonUtil.toJSONString(registerUser), defaultRouteTtlMillis())) {
+        if (!userRouteStore.compareAndSet(userId, json, JacksonUtil.toJSONString(routeValue), defaultRouteTtlMillis())) {
             return false;
         }
         log.debug("断开端 driver 剔除完成: event=connect.route action=cleanup status=success userId={} group={} remainingGroups={}",
-                userId, group, registerUser.getDrivers().keySet());
+                userId, group, routeValue.getDrivers().keySet());
 
         // 必须在写回之后：通知器要读到「已剔除该端」的注册表，否则其余端拉到的还是旧列表。
         // 上面所有 early return（分组仍活跃/属其他节点/无 driver）都不该通知——设备构成压根没变。

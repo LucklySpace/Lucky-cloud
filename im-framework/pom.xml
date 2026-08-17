@@ -35,8 +35,10 @@
         <module>im-starter-mybatis</module>
         <module>im-starter-rpc</module>
         <module>im-starter-sensitive</module>
+        <module>im-starter-risk</module>
         <module>im-starter-mq</module>
         <module>im-starter-cloud</module>
+        <module>im-starter-resilience4j</module>
 
         <!-- 可选平台能力：按能力独立引入，均包含条件化自动配置或框架 SPI，不扫描业务包。 -->
         <module>im-starter-distributed-transaction</module>

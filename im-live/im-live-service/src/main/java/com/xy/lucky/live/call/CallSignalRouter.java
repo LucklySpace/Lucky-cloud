@@ -25,6 +25,7 @@ public class CallSignalRouter {
 
     private final CallSessionManager callSessionManager;
     private final CallAdmissionGuard admissionGuard;
+    private final CallStartRiskGuard riskGuard;
 
     /**
      * 裁决一条上行通话信令。
@@ -58,12 +59,20 @@ public class CallSignalRouter {
         };
     }
 
-    /** 发起：先准入，再进状态机。准入拒绝以 REJECTED 码返回（区别于正常竞态）。房间号缺省/口径校验统一由状态机 start 裁决。 */
+    /**
+     * 发起：先准入，再过风控，最后进状态机。准入 / 风控拒绝均以 REJECTED 码返回（区别于正常竞态）。
+     * 房间号缺省/口径校验统一由状态机 start 裁决。
+     */
     private CallControlAck startCall(String roomId, String callerId, String calleeId, String mediaType, String requestId) {
         String reject = admissionGuard.rejectReason(callerId, calleeId);
         if (reject != null) {
             log.info("通话发起被准入闸拒绝: from={}, to={}, reason={}, requestId={}", callerId, calleeId, reject, requestId);
             return CallControlAck.rejected(CallControlAck.CODE_REJECTED, reject);
+        }
+        String riskReject = riskGuard.rejectReason(callerId, calleeId, mediaType);
+        if (riskReject != null) {
+            log.info("通话发起被风控闸拒绝: from={}, to={}, reason={}, requestId={}", callerId, calleeId, riskReject, requestId);
+            return CallControlAck.rejected(CallControlAck.CODE_REJECTED, riskReject);
         }
         return callSessionManager.start(roomId, callerId, calleeId, mediaType, requestId);
     }

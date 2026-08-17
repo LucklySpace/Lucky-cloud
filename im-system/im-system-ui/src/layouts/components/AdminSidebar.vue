@@ -1,9 +1,9 @@
 <template>
-  <aside class="admin-sidebar" :class="{ 'is-collapsed': appStore.sidebarCollapsed }">
+  <aside class="admin-sidebar" :class="{ 'is-collapsed': menuCollapsed, 'is-mobile-open': mobileOpen }">
     <div class="admin-sidebar__brand">
       <img v-if="appStore.branding?.logoUrl" class="admin-sidebar__logo-img" :src="appStore.branding.logoUrl" alt="logo" />
       <div v-else class="admin-sidebar__logo">IM</div>
-      <div v-show="!appStore.sidebarCollapsed" class="admin-sidebar__brand-text">
+      <div v-show="!menuCollapsed" class="admin-sidebar__brand-text">
         <strong>{{ appStore.branding?.productName || t('layout.brandTitle') }}</strong>
         <span>{{ appStore.branding?.slogan || t('layout.brandSub') }}</span>
       </div>
@@ -12,7 +12,7 @@
     <el-scrollbar class="admin-sidebar__menu-wrap">
       <el-menu
         :key="`${authStore.sessionVersion}-${menuOpenKey}`"
-        :collapse="appStore.sidebarCollapsed"
+        :collapse="menuCollapsed"
         :default-active="String(route.name || route.path)"
         :default-openeds="defaultOpeneds"
         class="admin-sidebar__menu"
@@ -55,6 +55,9 @@ const router = useRouter()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const routeStore = useRouteStore()
+const props = withDefaults(defineProps<{ mobileOpen?: boolean }>(), { mobileOpen: false })
+const emit = defineEmits<{ navigate: [] }>()
+const menuCollapsed = computed(() => appStore.sidebarCollapsed && !props.mobileOpen)
 
 const menuTree = computed(() => routeStore.visibleMenuTree)
 
@@ -88,11 +91,13 @@ const menuOpenKey = computed(() => {
 function navigateNode(node: SidebarMenuNode) {
   if (node.routeName) {
     void router.push({ name: node.routeName })
+    emit('navigate')
   }
 }
 
 function navigateDashboard() {
   void router.push({ name: DASHBOARD_ROUTE_NAME })
+  emit('navigate')
 }
 
 function resolveIcon(iconName?: string) {
@@ -218,5 +223,21 @@ function resolveIcon(iconName?: string) {
 :deep(.el-menu--collapse .admin-sidebar__workbench.el-menu-item::after) {
   right: 8px;
   left: 8px;
+}
+
+@media (max-width: 768px) {
+  .admin-sidebar,
+  .admin-sidebar.is-collapsed {
+    position: fixed;
+    z-index: 1100;
+    inset: 0 auto 0 0;
+    width: min(82vw, 300px);
+    transform: translateX(-102%);
+    box-shadow: 10px 0 32px rgba(15, 23, 42, 0.16);
+    transition: transform .2s ease;
+  }
+
+  .admin-sidebar.is-mobile-open { transform: translateX(0); }
+  .admin-sidebar__brand { height: 48px; }
 }
 </style>

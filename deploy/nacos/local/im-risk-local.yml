@@ -1,0 +1,20 @@
+spring:
+  datasource:
+    url: ${IM_RISK_DB_URL:jdbc:postgresql://127.0.0.1:5432/im-core}
+    username: ${IM_RISK_DB_USERNAME:lucky}
+    password: ${IM_RISK_DB_PASSWORD:lucky}
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:lucky}
+      database: ${REDIS_DATABASE:0}
+
+lucky:
+  im:
+    risk:
+      enabled: true
+      snapshot-refresh-interval: 3s
+      profile-aggregate-interval: 5m
+      allow-audit-sample-basis-points: 100
+      fail-closed-for-login: false

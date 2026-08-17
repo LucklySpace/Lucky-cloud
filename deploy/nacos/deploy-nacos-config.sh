@@ -7,6 +7,7 @@ ENV_NAME="dev"
 DRY_RUN=false
 RENDER_PLACEHOLDERS=true
 SKIP_HEALTH=false
+TARGET_DATA_ID=""
 
 usage() {
   cat <<'EOF'
@@ -18,6 +19,7 @@ Options:
       --dry-run                Validate and print planned uploads without publishing
       --no-render              Publish raw YAML without replacing ${VAR} placeholders
       --skip-health            Skip Nacos readiness check
+      --data-id <file.yml>     Publish one YAML dataId only
   -h, --help                   Show this help
 
 Environment:
@@ -52,6 +54,10 @@ while [[ $# -gt 0 ]]; do
     --skip-health)
       SKIP_HEALTH=true
       shift
+      ;;
+    --data-id)
+      TARGET_DATA_ID="${2:-}"
+      shift 2
       ;;
     -h|--help)
       usage
@@ -234,10 +240,12 @@ publish_config() {
 
 CONFIG_FILES=()
 while IFS= read -r config_file; do
-  CONFIG_FILES+=("${config_file}")
+  if [[ -z "${TARGET_DATA_ID}" || "$(basename "${config_file}")" == "${TARGET_DATA_ID}" ]]; then
+    CONFIG_FILES+=("${config_file}")
+  fi
 done < <(find "${CONFIG_DIR}" -maxdepth 1 -type f -name '*.yml' | sort)
 if [[ "${#CONFIG_FILES[@]}" -eq 0 ]]; then
-  echo "No YAML configs found in ${CONFIG_DIR}" >&2
+  echo "No matching YAML config found in ${CONFIG_DIR}: ${TARGET_DATA_ID:-*.yml}" >&2
   exit 1
 fi
 
@@ -248,6 +256,7 @@ echo "  namespace : ${NAMESPACE:-<public>}"
 echo "  group     : ${GROUP}"
 echo "  render    : ${RENDER_PLACEHOLDERS}"
 echo "  dry-run   : ${DRY_RUN}"
+echo "  dataId    : ${TARGET_DATA_ID:-<all>}"
 
 check_health
 TOKEN=""
@@ -277,6 +286,7 @@ done
 
 # JSON 配置（如 Sentinel 网关流控/熔断规则）：dataId = 文件名去掉 .json、type=json，
 # 与 Sentinel 数据源约定一致（im-gateway-gw-flow-rules.json -> dataId im-gateway-gw-flow-rules）。
+if [[ -z "${TARGET_DATA_ID}" ]]; then
 while IFS= read -r src; do
   data_id="$(basename "${src}" .json)"
   rendered="${TMP_DIR}/${data_id}.json"
@@ -296,5 +306,6 @@ while IFS= read -r src; do
   fi
   publish_config "${rendered}" "${data_id}" "${TOKEN}" "json"
 done < <(find "${CONFIG_DIR}" -maxdepth 1 -type f -name '*.json' | sort)
+fi
 
 echo "Nacos config deploy finished."

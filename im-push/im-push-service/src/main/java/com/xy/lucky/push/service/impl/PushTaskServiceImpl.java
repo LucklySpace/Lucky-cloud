@@ -17,6 +17,7 @@ import com.xy.lucky.push.mapper.PushAttemptMapper;
 import com.xy.lucky.push.mapper.PushTaskMapper;
 import com.xy.lucky.push.provider.ProviderPushResult;
 import com.xy.lucky.push.provider.PushProvider;
+import com.xy.lucky.push.provider.PushProviderGuard;
 import com.xy.lucky.push.service.PushDeliveryDecision;
 import com.xy.lucky.push.service.PushDeliveryPolicyService;
 import com.xy.lucky.push.service.PushDeviceService;
@@ -59,6 +60,7 @@ public class PushTaskServiceImpl implements PushTaskService {
     private final ObjectMapper objectMapper;
     private final PushApiConverter pushApiConverter;
     private final PushDeliveryPolicyService pushDeliveryPolicyService;
+    private final PushProviderGuard pushProviderGuard;
     private final Executor pushDispatchExecutor;
     private final Map<PushChannel, PushProvider> providers = new EnumMap<>(PushChannel.class);
 
@@ -70,6 +72,7 @@ public class PushTaskServiceImpl implements PushTaskService {
                                ObjectMapper objectMapper,
                                PushApiConverter pushApiConverter,
                                PushDeliveryPolicyService pushDeliveryPolicyService,
+                               PushProviderGuard pushProviderGuard,
                                @Qualifier("pushDispatchExecutor") Executor pushDispatchExecutor,
                                List<PushProvider> providerList) {
         this.pushTaskMapper = pushTaskMapper;
@@ -80,6 +83,7 @@ public class PushTaskServiceImpl implements PushTaskService {
         this.objectMapper = objectMapper;
         this.pushApiConverter = pushApiConverter;
         this.pushDeliveryPolicyService = pushDeliveryPolicyService;
+        this.pushProviderGuard = pushProviderGuard;
         this.pushDispatchExecutor = pushDispatchExecutor;
         for (PushProvider provider : providerList) {
             providers.put(provider.channel(), provider);
@@ -302,10 +306,8 @@ public class PushTaskServiceImpl implements PushTaskService {
         }
         long start = System.currentTimeMillis();
         try {
-            return new DevicePushResult(provider.send(device, task), System.currentTimeMillis() - start);
-        } catch (Exception e) {
-            log.warn("推送通道异常: taskId={}, channel={}, err={}", task.getTaskId(), device.getChannel(), e.getMessage());
-            return new DevicePushResult(ProviderPushResult.failed("PROVIDER_ERROR", e.getMessage()), System.currentTimeMillis() - start);
+            ProviderPushResult result = pushProviderGuard.send(provider, device, task);
+            return new DevicePushResult(result, System.currentTimeMillis() - start);
         } finally {
             long cost = System.currentTimeMillis() - start;
             if (cost > 3000) {

@@ -77,6 +77,27 @@ lucky:
         webhook-url: ${QUARTZ_ALARM_WEBHOOK_URL:}
         timeout-ms: ${QUARTZ_ALARM_TIMEOUT_MS:3000}
 
+# 告警 webhook 为非幂等旁路写：只做并发隔离与熔断，不做进程内重试，不影响 Quartz 主流程健康。
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 10
+        minimum-number-of-calls: 3
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 80
+        slow-call-duration-threshold: 3s
+        permitted-number-of-calls-in-half-open-state: 1
+        wait-duration-in-open-state: 60s
+        automatic-transition-from-open-to-half-open-enabled: false
+        register-health-indicator: false
+  bulkhead:
+    configs:
+      default:
+        max-concurrent-calls: 1
+        max-wait-duration: 0
+
 dubbo:
   scan:
     base-packages: com.xy.lucky.quartz.service

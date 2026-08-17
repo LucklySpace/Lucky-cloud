@@ -2,6 +2,7 @@ package com.xy.lucky.gateway.filter;
 
 import com.xy.lucky.core.utils.AuthTokenKeys;
 import com.xy.lucky.core.utils.JwtUtil;
+import com.xy.lucky.gateway.auth.TokenAuthCache;
 import com.xy.lucky.gateway.config.GatewayAuthProperties;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -19,10 +20,7 @@ import java.time.temporal.ChronoUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 /**
  * 网关令牌版本校验：改密码 / 强制全端登出（im-auth incrementVersion）后，版本落后的旧令牌必须在网关被拒，
@@ -40,6 +38,15 @@ class GatewayAuthFilterTest {
         when(valueOps.get(AuthTokenKeys.versionKey(USER_ID)))
                 .thenReturn(versionValue == null ? Mono.empty() : Mono.just(versionValue));
         return redis;
+    }
+
+    /**
+     * 这些用例专测完整校验路径，故用禁用的鉴权缓存，避免缓存命中短路验签/黑名单/版本校验。
+     */
+    private static TokenAuthCache noCache() {
+        GatewayAuthProperties disabled = new GatewayAuthProperties();
+        disabled.getAuth().setTokenCacheEnabled(false);
+        return new TokenAuthCache(disabled);
     }
 
     private GatewayAuthProperties versionOnlyProperties() {
@@ -65,7 +72,7 @@ class GatewayAuthFilterTest {
     void rejectsTokenWhoseVersionIsBelowCurrent() {
         // 令牌签发于版本 0，之后用户版本已递增到 1 → 该令牌应被网关拒绝
         String staleToken = JwtUtil.createToken(USER_ID, 0L, 30, ChronoUnit.MINUTES);
-        GatewayAuthFilter filter = new GatewayAuthFilter(versionOnlyProperties(), redisReturningVersion("1"));
+        GatewayAuthFilter filter = new GatewayAuthFilter(versionOnlyProperties(), redisReturningVersion("1"), noCache());
         GatewayFilterChain chain = mock(GatewayFilterChain.class);
 
         MockServerWebExchange exchange = exchangeWithToken(staleToken);
@@ -78,7 +85,7 @@ class GatewayAuthFilterTest {
     @Test
     void allowsTokenWhoseVersionMatchesCurrent() {
         String freshToken = JwtUtil.createToken(USER_ID, 2L, 30, ChronoUnit.MINUTES);
-        GatewayAuthFilter filter = new GatewayAuthFilter(versionOnlyProperties(), redisReturningVersion("2"));
+        GatewayAuthFilter filter = new GatewayAuthFilter(versionOnlyProperties(), redisReturningVersion("2"), noCache());
         GatewayFilterChain chain = mock(GatewayFilterChain.class);
         when(chain.filter(any())).thenReturn(Mono.empty());
 
@@ -94,7 +101,7 @@ class GatewayAuthFilterTest {
     void allowsTokenWhenNoVersionKeyPresent() {
         // 从未递增过版本（Redis 无键）= 版本 0，老部署/普通用户须平滑通行，不能误拒
         String token = JwtUtil.createToken(USER_ID, 0L, 30, ChronoUnit.MINUTES);
-        GatewayAuthFilter filter = new GatewayAuthFilter(versionOnlyProperties(), redisReturningVersion(null));
+        GatewayAuthFilter filter = new GatewayAuthFilter(versionOnlyProperties(), redisReturningVersion(null), noCache());
         GatewayFilterChain chain = mock(GatewayFilterChain.class);
         when(chain.filter(any())).thenReturn(Mono.empty());
 
@@ -111,7 +118,7 @@ class GatewayAuthFilterTest {
         properties.getAuth().setCheckTokenVersionEnabled(false);
 
         ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
-        GatewayAuthFilter filter = new GatewayAuthFilter(properties, redis);
+        GatewayAuthFilter filter = new GatewayAuthFilter(properties, redis, noCache());
         GatewayFilterChain chain = mock(GatewayFilterChain.class);
         when(chain.filter(any())).thenReturn(Mono.empty());
 
@@ -125,7 +132,7 @@ class GatewayAuthFilterTest {
     void allowsGatewaySwaggerDocsWithoutToken() {
         GatewayAuthProperties properties = versionOnlyProperties();
         ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
-        GatewayAuthFilter filter = new GatewayAuthFilter(properties, redis);
+        GatewayAuthFilter filter = new GatewayAuthFilter(properties, redis, noCache());
         GatewayFilterChain chain = mock(GatewayFilterChain.class);
         when(chain.filter(any())).thenReturn(Mono.empty());
 
@@ -144,7 +151,7 @@ class GatewayAuthFilterTest {
         properties.getAuth().getDelegatedPaths().add("/system/api/**");
         properties.getAuth().getDelegatedPaths().add("/system/auth/**");
         ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
-        GatewayAuthFilter filter = new GatewayAuthFilter(properties, redis);
+        GatewayAuthFilter filter = new GatewayAuthFilter(properties, redis, noCache());
         GatewayFilterChain chain = mock(GatewayFilterChain.class);
         when(chain.filter(any())).thenReturn(Mono.empty());
 
@@ -178,7 +185,7 @@ class GatewayAuthFilterTest {
         properties.getAuth().setSwaggerTryoutBypassEnabled(true);
         properties.getAuth().setSwaggerTryoutUserId(USER_ID);
         ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
-        GatewayAuthFilter filter = new GatewayAuthFilter(properties, redis);
+        GatewayAuthFilter filter = new GatewayAuthFilter(properties, redis, noCache());
         GatewayFilterChain chain = mock(GatewayFilterChain.class);
         when(chain.filter(any())).thenReturn(Mono.empty());
 
@@ -200,7 +207,7 @@ class GatewayAuthFilterTest {
         properties.getAuth().setSwaggerTryoutBypassEnabled(true);
         properties.getAuth().setSwaggerTryoutUserId(USER_ID);
         ReactiveStringRedisTemplate redis = mock(ReactiveStringRedisTemplate.class);
-        GatewayAuthFilter filter = new GatewayAuthFilter(properties, redis);
+        GatewayAuthFilter filter = new GatewayAuthFilter(properties, redis, noCache());
         GatewayFilterChain chain = mock(GatewayFilterChain.class);
 
         MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest

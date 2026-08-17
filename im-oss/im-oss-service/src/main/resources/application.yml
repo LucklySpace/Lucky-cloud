@@ -89,3 +89,24 @@ dubbo: # dubbo
     password: ${NACOS_PASSWORD:@nacos.discovery.password@}
     parameters:
       namespace: ${DUBBO_REGISTRY_NAMESPACE:${NACOS_DISCOVERY_NAMESPACE:${NACOS_NAMESPACE:@dubbo.registry.namespace@}}}
+
+# 内容审核与病毒扫描按能力隔离；安全判定（BLOCK/INFECTED）是正常响应，不计为调用失败。
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 80
+        slow-call-duration-threshold: 8s
+        permitted-number-of-calls-in-half-open-state: 2
+        wait-duration-in-open-state: 30s
+        automatic-transition-from-open-to-half-open-enabled: false
+        register-health-indicator: false
+  bulkhead:
+    configs:
+      default:
+        max-concurrent-calls: ${IM_OSS_SECURITY_PROVIDER_MAX_CONCURRENT_CALLS:8}
+        max-wait-duration: 0

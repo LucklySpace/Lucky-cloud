@@ -12,6 +12,8 @@ import com.xy.lucky.push.mapper.PushAttemptMapper;
 import com.xy.lucky.push.mapper.PushTaskMapper;
 import com.xy.lucky.push.provider.ProviderPushResult;
 import com.xy.lucky.push.provider.PushProvider;
+import com.xy.lucky.push.provider.PushProviderGuard;
+import com.xy.lucky.resilience.ResilientCallExecutor;
 import com.xy.lucky.push.service.impl.PushTaskServiceImpl;
 import com.xy.lucky.rpc.api.push.dto.OfflinePushCommand;
 import com.xy.lucky.rpc.api.push.enums.PushChannel;
@@ -22,6 +24,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import io.github.resilience4j.bulkhead.BulkheadRegistry;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -125,6 +129,8 @@ class PushTaskServiceImplTest {
         service = new PushTaskServiceImpl(
                 taskMapper, attemptMapper, deviceService, properties, redisTemplate,
                 new ObjectMapper(), mock(PushApiConverter.class), policyService,
+                new PushProviderGuard(new ResilientCallExecutor(
+                        CircuitBreakerRegistry.ofDefaults(), BulkheadRegistry.ofDefaults())),
                 Runnable::run, // 同步执行，使整条链可断言
                 List.of(provider));
     }

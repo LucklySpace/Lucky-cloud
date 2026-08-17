@@ -29,6 +29,7 @@ hs_err_pid*
 im-auth/src/main/resources/application.yml
 .flattened-pom.xml
 /docs/*.md
+!/docs/im-risk.md
 /docs/*.sql
 
 .github/*

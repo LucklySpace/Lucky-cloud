@@ -1,6 +1,6 @@
 package com.xy.lucky.message.sensitive;
 
-import tools.jackson.databind.ObjectMapper;
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.sensitive.SensitiveWordFilter;
 import com.xy.lucky.sensitive.SensitiveWordProperties;
 import com.xy.lucky.sensitive.SensitiveWordProvider;
@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import tools.jackson.databind.ObjectMapper;
 
 import java.util.List;
 
@@ -25,13 +26,13 @@ import java.util.List;
 public class SensitiveWordFilterConfig {
 
     /** v2 结构化替换规则键。 */
-    public static final String MASK_KEY = "im:sensitive:rules:mask";
+    public static final String MASK_KEY = RedisKeys.Sensitive.RULES_MASK;
     /** v2 结构化拦截规则键。 */
-    public static final String BLOCK_KEY = "im:sensitive:rules:block";
-    public static final String LEGACY_MASK_KEY = "im:sensitive:words";
-    public static final String LEGACY_BLOCK_KEY = "im:sensitive:words:block";
+    public static final String BLOCK_KEY = RedisKeys.Sensitive.RULES_BLOCK;
+    public static final String LEGACY_MASK_KEY = RedisKeys.Sensitive.LEGACY_MASK;
+    public static final String LEGACY_BLOCK_KEY = RedisKeys.Sensitive.LEGACY_BLOCK;
     /** 白名单库键；须与 im-system {@code SensitiveWordPublisher.WHITELIST_KEY} 一致。 */
-    public static final String WHITELIST_KEY = "im:sensitive:words:whitelist";
+    public static final String WHITELIST_KEY = RedisKeys.Sensitive.WHITELIST;
 
     @Bean
     @Primary

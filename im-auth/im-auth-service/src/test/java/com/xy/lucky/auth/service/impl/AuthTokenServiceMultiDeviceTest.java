@@ -7,15 +7,14 @@ import com.xy.lucky.security.SecurityAuthProperties;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.task.TaskExecutor;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -52,7 +51,9 @@ class AuthTokenServiceMultiDeviceTest {
 
         // 同步执行器：让 supplyAsync 的 JWT 签发与 best-effort 落库都内联跑（落库因 Dubbo 引用为 null 被吞，不影响）
         TaskExecutor sync = Runnable::run;
-        service = new AuthTokenServiceImpl(redisCache, props, tokenVersionService, sync);
+        // meta 存储默认 STRING_ONLY，只走旧 String 键（经同一 mock redisCache）；StringRedisTemplate 不被触及
+        AuthTokenMetaStore metaStore = new AuthTokenMetaStore(mock(StringRedisTemplate.class), redisCache);
+        service = new AuthTokenServiceImpl(redisCache, metaStore, props, tokenVersionService, sync);
     }
 
     @Test

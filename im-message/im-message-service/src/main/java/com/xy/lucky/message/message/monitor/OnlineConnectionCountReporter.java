@@ -1,18 +1,18 @@
 package com.xy.lucky.message.message.monitor;
 
 import com.xy.lucky.core.constants.IMConstant;
+import com.xy.lucky.core.constants.RouteKeys;
+import com.xy.lucky.core.enums.RouteReadMode;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.data.redis.core.Cursor;
-import org.springframework.data.redis.core.RedisCallback;
-import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.core.ScanOptions;
+import org.springframework.data.redis.core.*;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -45,6 +45,9 @@ public class OnlineConnectionCountReporter {
 
     @Value("${lucky.im.message.monitor.connection-count.refresh-interval-seconds:60}")
     private long refreshIntervalSeconds;
+
+    @Value("${lucky.im.route.read-mode:STRING_ONLY}")
+    private RouteReadMode readMode = RouteReadMode.STRING_ONLY;
 
     private volatile ScheduledFuture<?> refreshTask;
 
@@ -79,7 +82,41 @@ public class OnlineConnectionCountReporter {
     }
 
     private void refresh() {
-        messageMetricsRecorder.setOnlineConnectionCount(countOnlineConnectionsByScan());
+        // 读模式感知：读 Hash 时按 N 个 im:route:* 桶累加 HLEN（单次 pipeline，远优于 1e8 键 SCAN）；
+        // 否则维持旧 SCAN im:user:* 口径。计数语义一致：每在线用户一条注册（一个 field / 一个 String 键），多端不重复计。
+        int count = readMode.readsHash() ? countOnlineConnectionsByHashBuckets() : countOnlineConnectionsByScan();
+        messageMetricsRecorder.setOnlineConnectionCount(count);
+    }
+
+    /**
+     * 累加所有 {@code im:route:{bucket}} 桶的 HLEN。N=BUCKET_COUNT 条 O(1) 命令压进一次 pipeline，60s 一轮成本可忽略。
+     */
+    private int countOnlineConnectionsByHashBuckets() {
+        try {
+            @SuppressWarnings({"rawtypes", "unchecked"})
+            List<Object> sizes = redisTemplate.executePipelined(new SessionCallback<Object>() {
+                @Override
+                public Object execute(RedisOperations operations) {
+                    HashOperations hashOps = operations.opsForHash();
+                    for (int bucket = 0; bucket < RouteKeys.BUCKET_COUNT; bucket++) {
+                        hashOps.size(RouteKeys.ROUTE_BUCKET_PREFIX + bucket);
+                    }
+                    return null;
+                }
+            });
+            long total = 0L;
+            if (sizes != null) {
+                for (Object size : sizes) {
+                    if (size instanceof Number n) {
+                        total += n.longValue();
+                    }
+                }
+            }
+            return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, total));
+        } catch (Exception e) {
+            log.warn("按 Hash 桶统计在线连接数失败", e);
+            return 0;
+        }
     }
 
     private int countOnlineConnectionsByScan() {

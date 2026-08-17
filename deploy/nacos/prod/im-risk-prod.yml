@@ -1,0 +1,23 @@
+spring:
+  datasource:
+    url: ${IM_RISK_DB_URL}
+    username: ${IM_RISK_DB_USERNAME}
+    password: ${IM_RISK_DB_PASSWORD}
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
+      username: ${REDIS_USERNAME:}
+      password: ${REDIS_PASSWORD}
+      database: ${REDIS_DATABASE:0}
+
+lucky:
+  im:
+    risk:
+      enabled: ${IM_RISK_ENABLED:true}
+      snapshot-refresh-interval: ${IM_RISK_SNAPSHOT_REFRESH_INTERVAL:3s}
+      profile-aggregate-interval: ${IM_RISK_PROFILE_AGGREGATE_INTERVAL:5m}
+      audit-queue-capacity: ${IM_RISK_AUDIT_QUEUE_CAPACITY:131072}
+      audit-batch-size: ${IM_RISK_AUDIT_BATCH_SIZE:512}
+      allow-audit-sample-basis-points: ${IM_RISK_ALLOW_AUDIT_SAMPLE_BP:10}
+      fail-closed-for-login: ${IM_RISK_FAIL_CLOSED_LOGIN:true}

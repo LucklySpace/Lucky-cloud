@@ -12,6 +12,16 @@
 
     <dependencies>
 
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-risk-rpc-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-risk</artifactId>
+            <version>${revision}</version>
+        </dependency>
+
         <!-- 日志埋点服务依赖 -->
         <dependency>
             <groupId>com.xy.lucky</groupId>

@@ -1,5 +1,6 @@
 package com.xy.lucky.message.service;
 
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.message.config.MessageRabbitConstants;
 import com.xy.lucky.message.domain.dto.MuteReleaseEvent;
 import com.xy.lucky.message.mq.MessageBrokerPublisher;
@@ -20,7 +21,7 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class MuteService {
-    private static final String PREFIX = "im:mute:";
+    private static final String PREFIX = RedisKeys.Mute.PREFIX;
     private static final long PERMANENT_SECONDS = 315360000L;
 
     private final RedisTemplate<String, Object> redisTemplate;

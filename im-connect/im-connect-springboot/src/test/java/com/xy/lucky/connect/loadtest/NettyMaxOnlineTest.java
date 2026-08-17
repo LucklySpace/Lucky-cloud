@@ -2,33 +2,23 @@ package com.xy.lucky.connect.loadtest;
 
 import com.xy.lucky.connect.channel.UserChannelMap;
 import com.xy.lucky.connect.config.properties.NettyProperties;
-import com.xy.lucky.connect.netty.WebSocketPostHandshakeHandler;
 import com.xy.lucky.connect.netty.AuthHandler;
-import com.xy.lucky.core.constants.IMConstant;
+import com.xy.lucky.connect.netty.WebSocketPostHandshakeHandler;
 import com.xy.lucky.connect.netty.service.ChannelCleanupHelper;
 import com.xy.lucky.connect.netty.service.ConnectionHeartbeatState;
 import com.xy.lucky.connect.netty.service.HeartbeatTimeoutWheel;
+import com.xy.lucky.connect.netty.service.RouteHeartbeatKeys;
+import com.xy.lucky.core.constants.RouteKeys;
 import com.xy.lucky.core.enums.IMDeviceType;
 import io.netty.bootstrap.Bootstrap;
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.buffer.PooledByteBufAllocator;
-import io.netty.channel.Channel;
-import io.netty.channel.ChannelHandlerContext;
-import io.netty.channel.ChannelInboundHandlerAdapter;
-import io.netty.channel.ChannelInitializer;
-import io.netty.channel.ChannelOption;
-import io.netty.channel.EventLoopGroup;
-import io.netty.channel.SimpleChannelInboundHandler;
-import io.netty.channel.WriteBufferWaterMark;
+import io.netty.channel.*;
 import io.netty.channel.nio.NioEventLoopGroup;
 import io.netty.channel.socket.SocketChannel;
 import io.netty.channel.socket.nio.NioServerSocketChannel;
 import io.netty.channel.socket.nio.NioSocketChannel;
-import io.netty.handler.codec.http.DefaultHttpHeaders;
-import io.netty.handler.codec.http.FullHttpResponse;
-import io.netty.handler.codec.http.HttpClientCodec;
-import io.netty.handler.codec.http.HttpObjectAggregator;
-import io.netty.handler.codec.http.HttpServerCodec;
+import io.netty.handler.codec.http.*;
 import io.netty.handler.codec.http.websocketx.WebSocketClientHandshaker;
 import io.netty.handler.codec.http.websocketx.WebSocketClientHandshakerFactory;
 import io.netty.handler.codec.http.websocketx.WebSocketServerProtocolHandler;
@@ -265,8 +255,10 @@ class NettyMaxOnlineTest {
         public void userEventTriggered(ChannelHandlerContext ctx, Object evt) {
             if (evt instanceof WebSocketServerProtocolHandler.HandshakeComplete) {
                 String userId = "online-" + SEQ.incrementAndGet();
-                ctx.channel().attr(AuthHandler.HEARTBEAT_STATE_ATTR).set(new ConnectionHeartbeatState(
-                        (IMConstant.USER_CACHE_PREFIX + userId).getBytes(StandardCharsets.UTF_8), 0L));
+                ctx.channel().attr(AuthHandler.HEARTBEAT_STATE_ATTR).set(new ConnectionHeartbeatState(new RouteHeartbeatKeys(
+                        RouteKeys.legacyStringKey(userId).getBytes(StandardCharsets.UTF_8),
+                        RouteKeys.bucketKey(userId).getBytes(StandardCharsets.UTF_8),
+                        userId.getBytes(StandardCharsets.UTF_8)), 0L));
                 registry.addChannel(userId, ctx.channel(), IMDeviceType.WEB);
                 heartbeatWheel.register(ctx.channel());
                 online.incrementAndGet();

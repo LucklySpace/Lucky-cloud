@@ -242,6 +242,7 @@ export default {
     menu_im_oss_images: 'Images',
     menu_im_oss_buckets: 'Bucket Stats',
     menu_im_risk_login: 'Login Risk',
+    menu_im_risk_events: 'Risk Decisions',
     menu_im_risk_rate_limit: 'Anti-spam Rules',
     menu_im_security_devices: 'Devices',
     menu_im_risk_ip: 'IP Rules',

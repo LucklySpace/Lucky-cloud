@@ -1,6 +1,7 @@
 package com.xy.lucky.auth.service.impl;
 
 import com.xy.lucky.auth.config.SmsCodeProperties;
+import com.xy.lucky.auth.risk.AuthRiskGuard;
 import com.xy.lucky.auth.service.RateLimitService;
 import com.xy.lucky.auth.service.SmsService;
 import com.xy.lucky.auth.sms.SmsSendLogRecorder;
@@ -98,6 +99,7 @@ public class SmsServiceImpl implements SmsService {
     );
 
     private final RateLimitService rateLimitService;
+    private final AuthRiskGuard authRiskGuard;
     private final StringRedisTemplate stringRedisTemplate;
     private final CryptoProperties cryptoProperties;
     private final SmsCodeProperties smsCodeProperties;
@@ -194,6 +196,7 @@ public class SmsServiceImpl implements SmsService {
     @Override
     public Boolean sendMessage(String phone, String clientIp, String deviceId) {
         rateLimitService.allowSmsSend(phone, clientIp, deviceId);
+        authRiskGuard.checkSms(phone, deviceId, clientIp);
         String taskId = smsSendOutbox.enqueue(phone, deviceId, clientIp);
         smsSendLogRecorder.accept(taskId, phone, "LOGIN", deviceId, clientIp);
         log.info("短信发送已受理: event=auth.sms action=accept status=queued taskId={} phone={}",

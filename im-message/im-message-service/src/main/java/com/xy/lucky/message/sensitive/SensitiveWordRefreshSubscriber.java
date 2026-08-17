@@ -1,5 +1,6 @@
 package com.xy.lucky.message.sensitive;
 
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.sensitive.SensitiveWordFilter;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -22,7 +23,7 @@ import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 public class SensitiveWordRefreshSubscriber {
 
     /** 刷新广播频道；须与 im-system {@code SensitiveWordPublisher.REFRESH_CHANNEL} 字面量一致。 */
-    public static final String REFRESH_CHANNEL = "im:sensitive:refresh";
+    public static final String REFRESH_CHANNEL = RedisKeys.Sensitive.REFRESH_CHANNEL;
 
     @Bean
     public RedisMessageListenerContainer sensitiveWordRefreshContainer(RedisConnectionFactory connectionFactory,

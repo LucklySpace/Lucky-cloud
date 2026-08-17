@@ -35,6 +35,11 @@
             <groupId>com.xy.lucky</groupId>
             <artifactId>im-starter-mq-rabbit</artifactId>
         </dependency>
+        <!-- kafka 传输下离线推送的消费端（KafkaOfflinePushEventListener），与 rabbit 入口二选一由 lucky.im.mq.type 决定 -->
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-mq-kafka</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.xy.lucky</groupId>
             <artifactId>im-starter-rpc</artifactId>
@@ -72,6 +77,10 @@
         <dependency>
             <groupId>com.xy.lucky</groupId>
             <artifactId>im-starter-cloud</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-starter-resilience4j</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

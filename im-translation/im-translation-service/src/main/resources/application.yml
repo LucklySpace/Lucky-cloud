@@ -128,3 +128,24 @@ lucky:
         model-name: ${IM_TRANSLATION_CUSTOM_HTTP_MODEL:}
         response-path: ${IM_TRANSLATION_CUSTOM_HTTP_RESPONSE_PATH:translatedText}
       adapters: {}
+
+# 翻译调用按适配器隔离；请求虽为幂等读，但不在同步链路自动放大调用量，命中熔断后快速失败。
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 20
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        slow-call-rate-threshold: 80
+        slow-call-duration-threshold: 8s
+        permitted-number-of-calls-in-half-open-state: 2
+        wait-duration-in-open-state: 30s
+        automatic-transition-from-open-to-half-open-enabled: false
+        register-health-indicator: false
+  bulkhead:
+    configs:
+      default:
+        max-concurrent-calls: ${IM_TRANSLATION_PROVIDER_MAX_CONCURRENT_CALLS:16}
+        max-wait-duration: 0

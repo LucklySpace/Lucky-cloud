@@ -1,12 +1,14 @@
 package com.xy.lucky.message.config;
 
-import java.time.Duration;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import com.xy.lucky.core.constants.RedisKeys;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * IM 运行时配置读取器（业务库 im_config）。
@@ -23,7 +25,7 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class SystemRuntimeConfigReader {
-    public static final String CONFIG_HASH = "im:config:all";
+    public static final String CONFIG_HASH = RedisKeys.Config.ALL;
     private static final Duration LOCAL_TTL = Duration.ofSeconds(5);
 
     private final StringRedisTemplate stringRedisTemplate;

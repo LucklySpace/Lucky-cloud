@@ -21,6 +21,7 @@
         <module>im-lbs</module>
         <module>im-quartz</module>
         <module>im-push</module>
+        <module>im-risk</module>
         <module>im-translation</module>
         <module>im-message</module>
         <module>im-business</module>
@@ -567,6 +568,12 @@
 
             <dependency>
                 <groupId>com.xy.lucky</groupId>
+                <artifactId>im-starter-resilience4j</artifactId>
+                <version>${revision}</version>
+            </dependency>
+
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
                 <artifactId>im-starter-gray</artifactId>
                 <version>${revision}</version>
             </dependency>
@@ -904,6 +911,11 @@
             <dependency>
                 <groupId>com.xy.lucky</groupId>
                 <artifactId>im-push-rpc-api</artifactId>
+                <version>${revision}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.xy.lucky</groupId>
+                <artifactId>im-risk-rpc-api</artifactId>
                 <version>${revision}</version>
             </dependency>
 

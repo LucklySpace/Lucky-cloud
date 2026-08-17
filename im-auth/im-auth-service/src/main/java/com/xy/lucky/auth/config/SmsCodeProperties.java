@@ -92,11 +92,6 @@ public class SmsCodeProperties {
         /** 后台并发发送上限（保护渠道配额），默认 32 */
         private int concurrency = 32;
 
-        /** 渠道连续失败多少次进入熔断，默认 5 次 */
-        private int breakerFailureThreshold = 5;
-
-        /** 熔断打开时长（到期后半开放行一次探测），默认 60 秒 */
-        private Duration breakerOpenDuration = Duration.ofSeconds(60);
     }
 
     /**

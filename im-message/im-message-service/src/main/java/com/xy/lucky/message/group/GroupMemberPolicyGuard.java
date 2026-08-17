@@ -1,5 +1,6 @@
 package com.xy.lucky.message.group;
 
+import com.xy.lucky.core.constants.RedisKeys;
 import com.xy.lucky.core.model.IMGroupMessage;
 import com.xy.lucky.core.model.IMessage;
 import com.xy.lucky.general.response.domain.ResultCode;
@@ -26,8 +27,8 @@ import java.util.Map;
 public class GroupMemberPolicyGuard {
 
     /** 与 im-system GroupMemberPolicyPublisher 约定一致。 */
-    private static final String KEY_PREFIX = "im:group:policy:";
-    private static final String INDEX_KEY = "im:group:policy:index";
+    private static final String KEY_PREFIX = RedisKeys.GroupPolicy.PREFIX;
+    private static final String INDEX_KEY = RedisKeys.GroupPolicy.INDEX;
     /** 群索引本地缓存刷新间隔（ms）；策略变更的可见延迟上限。 */
     private static final long INDEX_TTL_MS = 10_000L;
 

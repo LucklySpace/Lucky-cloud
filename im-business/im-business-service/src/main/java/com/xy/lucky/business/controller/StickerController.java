@@ -75,7 +75,7 @@ public class StickerController {
 
     @Operation(summary = "批量查询表情详情", description = "一次解析多条表情消息的 id，降低高并发下的请求数")
     @PostMapping("/items/batch")
-    public Mono<List<StickerVo>> listItemsBatch(@RequestBody StickerBatchDto request) {
+    public Mono<List<StickerVo>> listItemsBatch(@Valid @RequestBody StickerBatchDto request) {
         log.debug("批量查询表情详情: event=business.sticker action=batch-items status=received count={}", request.getIds() == null ? 0 : request.getIds().size());
         return Mono.fromCallable(() -> stickerService.getStickers(request.getIds())).subscribeOn(Schedulers.boundedElastic());
     }

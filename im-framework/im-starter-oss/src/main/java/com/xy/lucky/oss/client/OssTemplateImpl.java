@@ -92,11 +92,12 @@ public class OssTemplateImpl implements OssTemplate {
     public boolean setBucketPublic(String bucketName) {
         validateBucketName(bucketName);
         try {
+            // 「公开」仅指匿名可读（CDN 回源 / 直链），绝不能开放匿名写入与删除
             String policy = "{\"Version\":\"2012-10-17\","
                     + "\"Statement\":["
                     + "{\"Effect\":\"Allow\","
                     + "\"Principal\":{\"AWS\":[\"*\"]},"
-                    + "\"Action\":[\"s3:GetObject\",\"s3:PutObject\",\"s3:DeleteObject\"],"
+                    + "\"Action\":[\"s3:GetObject\"],"
                     + "\"Resource\":[\"arn:aws:s3:::" + bucketName + "/*\"]}"
                     + "]}";
             amazonS3.setBucketPolicy(bucketName, policy);
@@ -142,6 +143,20 @@ public class OssTemplateImpl implements OssTemplate {
         validateBucketAndObject(bucketName, objectName);
         try {
             return amazonS3.getObject(bucketName, objectName);
+        } catch (AmazonServiceException e) {
+            throw new OssException("获取对象失败: " + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public S3Object getObject(String bucketName, String objectName, long start, long end) {
+        validateBucketAndObject(bucketName, objectName);
+        if (start < 0 || end < start) {
+            throw new IllegalArgumentException("非法字节区间: [" + start + ", " + end + "]");
+        }
+        try {
+            GetObjectRequest request = new GetObjectRequest(bucketName, objectName).withRange(start, end);
+            return amazonS3.getObject(request);
         } catch (AmazonServiceException e) {
             throw new OssException("获取对象失败: " + e.getMessage(), e);
         }
@@ -234,6 +249,11 @@ public class OssTemplateImpl implements OssTemplate {
 
     @Override
     public String getPresignedPutUrl(String bucketName, String objectName, int expires) {
+        return getPresignedPutUrl(bucketName, objectName, expires, null, null);
+    }
+
+    @Override
+    public String getPresignedPutUrl(String bucketName, String objectName, int expires, String contentType, String contentMd5) {
         validateBucketAndObject(bucketName, objectName);
         if (expires <= 0) {
             expires = ossProperties.getPresignedUrlExpiry();
@@ -243,6 +263,12 @@ public class OssTemplateImpl implements OssTemplate {
             GeneratePresignedUrlRequest request = new GeneratePresignedUrlRequest(bucketName, objectName)
                     .withMethod(HttpMethod.PUT)
                     .withExpiration(expiration);
+            if (StringUtils.hasText(contentType)) {
+                request.withContentType(contentType);
+            }
+            if (StringUtils.hasText(contentMd5)) {
+                request.withContentMd5(contentMd5);
+            }
             URL url = amazonS3.generatePresignedUrl(request);
             return url.toString();
         } catch (SdkClientException e) {

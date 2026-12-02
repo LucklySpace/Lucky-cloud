@@ -197,6 +197,11 @@ public class OssAutoConfiguration {
         }
 
         @Override
+        public com.amazonaws.services.s3.model.S3Object getObject(String bucketName, String objectName, long start, long end) {
+            return selectByBucket(bucketName).getObject(bucketName, objectName, start, end);
+        }
+
+        @Override
         public void deleteObject(String bucketName, String objectName) throws Exception {
             selectByBucket(bucketName).deleteObject(bucketName, objectName);
         }
@@ -229,6 +234,11 @@ public class OssAutoConfiguration {
         @Override
         public String getPresignedPutUrl(String bucketName, String objectName, int expires) {
             return selectByBucket(bucketName).getPresignedPutUrl(bucketName, objectName, expires);
+        }
+
+        @Override
+        public String getPresignedPutUrl(String bucketName, String objectName, int expires, String contentType, String contentMd5) {
+            return selectByBucket(bucketName).getPresignedPutUrl(bucketName, objectName, expires, contentType, contentMd5);
         }
 
         @Override

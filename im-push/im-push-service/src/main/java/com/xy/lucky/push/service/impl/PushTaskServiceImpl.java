@@ -130,6 +130,20 @@ public class PushTaskServiceImpl implements PushTaskService {
     }
 
     @Override
+    public PushSendResult enqueueDirect(String receiverId, String title, String body, PushCategory category) {
+        if (!StringUtils.hasText(receiverId)) {
+            return PushSendResult.skipped("empty receiver");
+        }
+        OfflinePushCommand command = new OfflinePushCommand();
+        command.setReceiverIds(List.of(receiverId));
+        command.setTitle(title);
+        command.setBody(body);
+        command.setCategory(category == null ? PushCategory.MESSAGE : category);
+        // 通知类推送无会话上下文，去重键退化为随机（见 buildDedupKey），逐条独立受理。
+        return enqueueOffline(command);
+    }
+
+    @Override
     public IPage<PushTaskVo> pageTasks(PushTaskPageQuery query) {
         PushTaskPageQuery pageQuery = query == null ? new PushTaskPageQuery() : query;
         Page<PushTaskPo> page = pushTaskMapper.selectPage(Page.of(pageQuery.getCurrent(), pageQuery.getSize()),

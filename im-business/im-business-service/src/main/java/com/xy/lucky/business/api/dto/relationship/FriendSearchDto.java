@@ -15,7 +15,7 @@ import java.io.Serializable;
 public class FriendSearchDto implements Serializable {
 
     @NotBlank(message = "关键词不能为空")
-    @Size(max = 50, message = "关键词长度不能超过50个字符")
+    @Size(min = 2, max = 50, message = "关键词长度须在2到50个字符之间")
     @Schema(description = "昵称/账号等关键词")
     private String keyword;
 }

@@ -17,6 +17,14 @@ public interface ImGroupMessageDubboService {
     List<ImGroupMessagePo> queryList(Long sessionId, Long minSequence, Integer limit);
 
     /**
+     * 按消息主键批量查询（会话列表取每个会话最后一条消息用，消灭逐会话查询的 N+1）。
+     *
+     * @param messageIds 消息 ID 列表（雪花，全局唯一）
+     * @return 命中的消息；入参为空或全部不存在时返回空列表，不保证与入参同序
+     */
+    List<ImGroupMessagePo> queryListByIds(List<Long> messageIds);
+
+    /**
      * 查询会话当前最大消息序列。
      *
      * @param sessionId 会话ID

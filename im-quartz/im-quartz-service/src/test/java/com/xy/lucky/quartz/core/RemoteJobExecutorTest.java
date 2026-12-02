@@ -21,6 +21,12 @@ class RemoteJobExecutorTest {
     }
 
     @Test
+    void shardingBroadcastDoesNotUseLoadbalanceSelection() {
+        // 广播不经 LB 选点(逐实例定向调用),其注册中心引用只用于目录发现,LB 退化为轮询即可
+        assertThat(RemoteJobExecutor.loadbalanceOf(RouteStrategy.SHARDING_BROADCAST)).isEqualTo(LoadbalanceRules.ROUND_ROBIN);
+    }
+
+    @Test
     void nullRouteStrategyFallsBackToRoundRobin() {
         assertThat(RemoteJobExecutor.loadbalanceOf(null)).isEqualTo(LoadbalanceRules.ROUND_ROBIN);
     }

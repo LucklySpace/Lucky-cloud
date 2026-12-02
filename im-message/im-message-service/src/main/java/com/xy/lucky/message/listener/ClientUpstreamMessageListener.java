@@ -2,6 +2,7 @@ package com.xy.lucky.message.listener;
 
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.*;
+import com.xy.lucky.general.exception.GlobalException;
 import com.xy.lucky.message.config.MessageRabbitConstants;
 import com.xy.lucky.message.domain.dto.SendFailureNotice;
 import com.xy.lucky.message.message.MessageLifecycleOrchestrator;
@@ -141,12 +142,24 @@ public class ClientUpstreamMessageListener {
         messageService.acknowledge(messageId, fromId);
     }
 
+    /**
+     * 业务拒绝（{@link GlobalException} 及其子类：禁言/非好友/风控/非群成员/敏感词等）与基础设施异常分流：
+     * <ul>
+     *   <li>业务拒绝是<b>确定性</b>结果，重试只会得到同样的拒绝——回推 SEND_FAILED 后<b>不再抛出</b>，
+     *       避免容器按失败重投同一条上行、让发送方反复收到同一 requestId 的失败信令并阻塞分区消费；WARN 不打栈。</li>
+     *   <li>非业务异常（DB/Redis/RPC 抖动）才 rethrow 交给容器重试，保持 at-least-once。</li>
+     * </ul>
+     */
     private void invokeSafely(IMessageType messageType,
                               IMessageWrap<Object> wrap,
                               String fromId,
                               BiConsumer<IMessageWrap<Object>, String> handler) {
         try {
             handler.accept(wrap, fromId);
+        } catch (GlobalException e) {
+            log.warn("上行消息被业务拒绝: event=message.upstream action=handle status=rejected type={} requestId={} fromId={} code={} reason={}",
+                    messageType, wrap.getRequestId(), fromId, e.getCode(), e.getMessage());
+            notifySenderOnFailure(messageType, wrap, fromId, e);
         } catch (Exception e) {
             log.error("处理上行消息失败: event=message.upstream action=handle status=failed type={} requestId={} fromId={} reason={}",
                     messageType, wrap.getRequestId(), fromId, e.getMessage(), e);

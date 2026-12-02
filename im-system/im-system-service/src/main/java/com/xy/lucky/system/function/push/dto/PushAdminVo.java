@@ -109,20 +109,48 @@ public final class PushAdminVo {
     ) {
     }
 
-    @Schema(description = "推送模板")
+    @Schema(description = "通知模板（多渠道 PUSH/SMS/EMAIL/INBOX）")
     public record Template(
             @Schema(description = "主键") Long id,
             @Schema(description = "模板编码") String templateCode,
+            @Schema(description = "渠道：PUSH/SMS/EMAIL/INBOX") String channel,
             @Schema(description = "分类") String category,
             @Schema(description = "语言区域") String locale,
-            @Schema(description = "标题模板") String titleTemplate,
+            @Schema(description = "标题/主题模板") String titleTemplate,
             @Schema(description = "正文模板") String bodyTemplate,
+            @Schema(description = "正文类型：TEXT/HTML") String contentType,
+            @Schema(description = "占位符清单（JSON 数组文本）") String variables,
             @Schema(description = "是否隐藏预览") Boolean previewSensitive,
             @Schema(description = "状态：1启用 0停用") Short status,
             @JsonFormat(pattern = DATE_TIME_PATTERN)
             @Schema(description = "创建时间", type = "string", example = "2026-07-16 10:20:30") LocalDateTime createTime,
             @JsonFormat(pattern = DATE_TIME_PATTERN)
             @Schema(description = "更新时间", type = "string", example = "2026-07-16 10:20:30") LocalDateTime updateTime
+    ) {
+    }
+
+    @Schema(description = "模板批量导入结果")
+    public record TemplateImportResult(
+            @Schema(description = "提交总条数") int total,
+            @Schema(description = "新增条数") int inserted,
+            @Schema(description = "更新条数") int updated,
+            @Schema(description = "跳过（非法）条数") int failed
+    ) {
+    }
+
+    @Schema(description = "模板渲染预览结果")
+    public record TemplateRender(
+            @Schema(description = "渲染后的标题/主题") String title,
+            @Schema(description = "渲染后的正文") String body,
+            @Schema(description = "正文类型：TEXT/HTML") String contentType
+    ) {
+    }
+
+    @Schema(description = "测试发送受理结果")
+    public record TestSendResult(
+            @Schema(description = "是否整体受理成功") boolean accepted,
+            @Schema(description = "幂等命中（已发过跳过）") boolean duplicated,
+            @Schema(description = "受理说明/失败原因") String message
     ) {
     }
 

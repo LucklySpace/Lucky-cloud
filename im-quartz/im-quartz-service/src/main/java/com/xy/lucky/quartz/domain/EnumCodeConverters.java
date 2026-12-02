@@ -1,6 +1,8 @@
 package com.xy.lucky.quartz.domain;
 
 import com.xy.lucky.rpc.api.quartz.enums.ConcurrencyStrategy;
+import com.xy.lucky.rpc.api.quartz.enums.MisfireStrategy;
+import com.xy.lucky.rpc.api.quartz.enums.TriggerSource;
 import com.xy.lucky.rpc.api.quartz.enums.RouteStrategy;
 import com.xy.lucky.rpc.api.quartz.enums.ScheduleType;
 import com.xy.lucky.rpc.api.quartz.enums.TaskStatus;
@@ -55,6 +57,32 @@ public final class EnumCodeConverters {
         @Override
         public RouteStrategy convertToEntityAttribute(Integer dbData) {
             return dbData == null ? null : RouteStrategy.of(dbData);
+        }
+    }
+
+    @Converter(autoApply = true)
+    public static class MisfireStrategyConverter implements AttributeConverter<MisfireStrategy, Integer> {
+        @Override
+        public Integer convertToDatabaseColumn(MisfireStrategy attribute) {
+            return attribute == null ? null : attribute.getCode();
+        }
+
+        @Override
+        public MisfireStrategy convertToEntityAttribute(Integer dbData) {
+            return dbData == null ? null : MisfireStrategy.of(dbData);
+        }
+    }
+
+    @Converter(autoApply = true)
+    public static class TriggerSourceConverter implements AttributeConverter<TriggerSource, Integer> {
+        @Override
+        public Integer convertToDatabaseColumn(TriggerSource attribute) {
+            return attribute == null ? null : attribute.getCode();
+        }
+
+        @Override
+        public TriggerSource convertToEntityAttribute(Integer dbData) {
+            return dbData == null ? null : TriggerSource.of(dbData);
         }
     }
 

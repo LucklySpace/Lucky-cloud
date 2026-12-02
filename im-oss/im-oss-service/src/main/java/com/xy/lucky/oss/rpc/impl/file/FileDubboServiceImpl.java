@@ -13,8 +13,13 @@ import com.xy.lucky.rpc.api.oss.vo.FileVo;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.dubbo.config.annotation.DubboService;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.io.InputStream;
 
 /**
  * 文件服务 Dubbo 实现
@@ -75,10 +80,49 @@ public class FileDubboServiceImpl implements FileDubboService {
         log.info("OSS RPC 下载文件: event=oss.rpc action=download status=start identifier={} rangePresent={}",
                 identifier, range != null && !range.isBlank());
         ResponseEntity<?> response = ossFileService.downloadFile(identifier, range, OssFileService.SYSTEM_OWNER);
-        if (response.getStatusCode().is2xxSuccessful() && response.getBody() instanceof FileDownloadRangeDto body) {
-            return body;
+        if (!response.getStatusCode().is2xxSuccessful() || !(response.getBody() instanceof InputStreamResource resource)) {
+            log.warn("OSS RPC 下载未命中: event=oss.rpc action=download status={} identifier={}",
+                    response.getStatusCode().value(), identifier);
+            return FileDownloadRangeDto.builder().build();
         }
-        return FileDownloadRangeDto.builder().build();
+        // 真正读取区间字节回填 DTO：Range 命中时按 Content-Range 还原 start/end/total，否则整文件
+        HttpHeaders headers = response.getHeaders();
+        try (InputStream is = resource.getInputStream()) {
+            byte[] data = is.readAllBytes();
+            long[] contentRange = parseContentRange(headers.getFirst(HttpHeaders.CONTENT_RANGE), data.length);
+            return FileDownloadRangeDto.builder()
+                    .start(contentRange[0])
+                    .end(contentRange[1])
+                    .fileSize(contentRange[2])
+                    .contentType(headers.getFirst(HttpHeaders.CONTENT_TYPE))
+                    .data(data)
+                    .build();
+        } catch (IOException e) {
+            log.warn("OSS RPC 读取下载内容失败: event=oss.rpc action=download status=failed identifier={} reason={}",
+                    identifier, e.getMessage());
+            return FileDownloadRangeDto.builder().build();
+        }
+    }
+
+    /**
+     * 解析 {@code Content-Range: bytes start-end/total}；缺失（200 整文件）时按读到的长度推导。
+     *
+     * @return [start, end, total]
+     */
+    private static long[] parseContentRange(String contentRange, int length) {
+        if (contentRange != null && contentRange.startsWith("bytes ")) {
+            String[] rangeAndTotal = contentRange.substring("bytes ".length()).split("/");
+            String[] bounds = rangeAndTotal[0].split("-");
+            if (bounds.length == 2 && rangeAndTotal.length == 2) {
+                try {
+                    return new long[]{Long.parseLong(bounds[0].trim()), Long.parseLong(bounds[1].trim()),
+                            Long.parseLong(rangeAndTotal[1].trim())};
+                } catch (NumberFormatException ignore) {
+                    // 回退按整文件处理
+                }
+            }
+        }
+        return new long[]{0L, Math.max(0L, length - 1L), length};
     }
 
     @Override
@@ -94,7 +138,8 @@ public class FileDubboServiceImpl implements FileDubboService {
 
     @Override
     public String getPresignedPutUrl(String bucketName, String objectName, int expires) {
-        return ossUtils.getPresignedUrl(bucketName, objectName, expires);
+        // 语义为「上传签名」：必须签 PUT，此前误签成 GET 直链
+        return ossUtils.getPresignedPutUrl(bucketName, objectName, expires);
     }
 
     private OssFilePo toOssFilePo(OssFileDto dto) {

@@ -62,6 +62,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -197,7 +198,7 @@ public class AuthServiceImpl implements AuthService {
                             () -> enforceLoginRateLimit(req, ctx.ip()), taskExecutor);
                     CompletableFuture<Long> versionFuture = CompletableFuture.supplyAsync(
                             () -> tokenVersionService.getCurrentVersion(pid), taskExecutor);
-                    CompletableFuture.allOf(rateFuture, versionFuture).join();
+                    awaitAll(rateFuture, versionFuture);
                     formTokenVersionHint.set(versionFuture.join());
                 } else {
                     enforceLoginRateLimit(req, ctx.ip());
@@ -298,6 +299,17 @@ public class AuthServiceImpl implements AuthService {
             if (watch.isRunning()) {
                 watch.stop();
             }
+        }
+    }
+
+    static void awaitAll(CompletableFuture<?>... futures) {
+        try {
+            CompletableFuture.allOf(futures).join();
+        } catch (CompletionException exception) {
+            if (exception.getCause() instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            throw exception;
         }
     }
 

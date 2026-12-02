@@ -2,6 +2,7 @@ package com.xy.lucky.oss.client;
 
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.unit.DataSize;
 
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -34,6 +35,23 @@ public class OssProperties {
     private Duration connectionPoolKeepAlive = Duration.ofMinutes(5);
     private Integer bucketCacheSeconds = 300;
     private Integer presignedUrlExpiry = 7 * 24 * 60 * 60;
+    /**
+     * 上传方向（PUT / UploadPart）预签名 URL 有效期（秒），默认 15 分钟。
+     * <p>
+     * 不能复用 {@link #presignedUrlExpiry}：GET 预签名为下载直链、内嵌在消息体里需要长期有效（7 天），
+     * 而 PUT 预签名等价于一张对指定对象键的「写入凭证」，泄漏后可在有效期内任意覆写对象内容，
+     * 因此必须短命；断点续传场景由 check 接口按需重新签发，无需长有效期。
+     */
+    private Integer presignedPutExpiry = 15 * 60;
+    /**
+     * 单文件 PUT 预签名是否把 Content-MD5（由客户端声明的 identifier 推导）签入 URL。
+     * <p>
+     * 开启后对象存储会强制校验上传 body 的 md5，从而把 identifier 与真实内容绑定；
+     * 但客户端直传时必须携带同值 {@code Content-MD5} 头才能通过签名，故默认关闭，待客户端配合后再开。
+     */
+    private Boolean signPutContentMd5 = Boolean.FALSE;
+    /** 分片上传单文件声明大小上限（默认 5GB），init 阶段拒绝超限声明。 */
+    private DataSize maxMultipartSize = DataSize.ofGigabytes(5);
     private String bucketName;
     private Boolean createThumbnail = Boolean.FALSE;
     private Boolean createWatermark = Boolean.FALSE;

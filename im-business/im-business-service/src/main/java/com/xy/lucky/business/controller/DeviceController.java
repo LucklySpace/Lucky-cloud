@@ -4,6 +4,7 @@ import com.xy.lucky.business.api.dto.device.DeviceLogoutDto;
 import com.xy.lucky.business.api.vo.common.BooleanResultVo;
 import com.xy.lucky.business.api.vo.device.OnlineDeviceListVo;
 import com.xy.lucky.business.service.DeviceService;
+import com.xy.lucky.business.web.CurrentUserId;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -50,7 +51,7 @@ public class DeviceController {
     @Operation(summary = "已登录设备列表",
             description = "本人此刻在线的端（含本机）。注册表按设备分组存、每组至多一台，故最多 3 条")
     public Mono<OnlineDeviceListVo> list(
-            @com.xy.lucky.business.web.CurrentUserId Long currentUserId,
+            @CurrentUserId Long currentUserId,
             @Parameter(name = "deviceType", description = "当前这一端的设备类型，用于标记「本机」", in = ParameterIn.QUERY)
             @RequestParam(required = false) String deviceType) {
         log.debug("查询已登录设备: event=business.device action=list status=received deviceType={}", deviceType);
@@ -61,7 +62,7 @@ public class DeviceController {
 
     @PostMapping("/logout")
     @Operation(summary = "设备退出登录", description = "把本人的某一端踢下线；该端会收到 104 FORCE_LOGOUT 并断开")
-    public Mono<BooleanResultVo> logout(@com.xy.lucky.business.web.CurrentUserId Long currentUserId,
+    public Mono<BooleanResultVo> logout(@CurrentUserId Long currentUserId,
                                         @RequestBody @Validated DeviceLogoutDto request) {
         log.info("设备退出登录: event=business.device action=logout status=received deviceType={}", request.getDeviceType());
         request.setUserId(currentUserId); // 只能踢自己的端，杜绝越权踢他人下线

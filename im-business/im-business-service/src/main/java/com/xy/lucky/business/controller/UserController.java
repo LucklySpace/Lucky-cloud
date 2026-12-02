@@ -6,6 +6,7 @@ import com.xy.lucky.business.api.vo.common.BooleanResultVo;
 import com.xy.lucky.business.api.vo.user.UserProfileListVo;
 import com.xy.lucky.business.api.vo.user.UserProfileVo;
 import com.xy.lucky.business.service.UserService;
+import com.xy.lucky.business.web.CurrentUserId;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
@@ -62,7 +63,7 @@ public class UserController {
 
     @PostMapping("/create")
     @Operation(summary = "创建用户", description = "创建新用户资料")
-    public Mono<UserProfileVo> create(@com.xy.lucky.business.web.CurrentUserId Long currentUserId,
+    public Mono<UserProfileVo> create(@CurrentUserId Long currentUserId,
                                       @RequestBody @Validated(ValidationGroups.Create.class) UserCreateDto request) {
         log.info("创建用户: event=business.user action=create status=received");
         request.setUserId(currentUserId);
@@ -71,7 +72,7 @@ public class UserController {
 
     @PostMapping("/update")
     @Operation(summary = "更新用户", description = "更新用户资料")
-    public Mono<BooleanResultVo> update(@com.xy.lucky.business.web.CurrentUserId Long currentUserId,
+    public Mono<BooleanResultVo> update(@CurrentUserId Long currentUserId,
                                         @RequestBody @Validated(ValidationGroups.Update.class) UserUpdateDto request) {
         log.info("更新用户: event=business.user action=update status=received");
         request.setUserId(currentUserId); // 只能改自己的资料，杜绝越权改他人
@@ -81,9 +82,8 @@ public class UserController {
 
     @DeleteMapping("/delete")
     @Operation(summary = "删除用户", description = "删除当前登录用户资料")
-    public Mono<BooleanResultVo> delete(@com.xy.lucky.business.web.CurrentUserId Long currentUserId) {
+    public Mono<BooleanResultVo> delete(@CurrentUserId Long currentUserId) {
         log.info("删除用户: event=business.user action=delete status=received");
-        // 只能删自己：userId 恒取可信身份（原 request.getUserId() 可传他人 → 可删他人账号）
         return Mono.fromCallable(() -> new BooleanResultVo(Boolean.TRUE.equals(userService.delete(currentUserId))))
                 .subscribeOn(getScheduler());
     }

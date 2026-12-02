@@ -3,6 +3,7 @@ package com.xy.lucky.connect.message.inbound;
 import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.mq.MessageBrokerPublisher;
 import com.xy.lucky.connect.utils.JacksonUtil;
+import com.xy.lucky.connect.utils.MessageUtils;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMessageWrap;
 import com.xy.lucky.core.shard.ConversationKeyResolver;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Component;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 客户端上行业务消息投递处理器。
@@ -30,6 +32,7 @@ import java.util.Map;
 public class ClientUpstreamMessageProcessor {
 
     private final MessageBrokerPublisher messageBrokerPublisher;
+    private final AtomicLong droppedReplies = new AtomicLong();
 
     @Value("${brokerId:}")
     private String brokerId;
@@ -171,10 +174,24 @@ public class ClientUpstreamMessageProcessor {
         writeIfActive(channel, failed);
     }
 
+    /**
+     * 背压门控的回执写出（ACK/SEND_FAILED）：与下行扇出同一口径——通道不可写（出站缓冲已到高水位）时丢弃回执
+     * 而不再往缓冲里堆，避免慢消费者把本节点堆内存拖垮；客户端按应用层 ack 超时重发/HTTP 兜底。
+     */
     private void writeIfActive(Channel channel, IMessageWrap<Object> msg) {
-        if (channel != null && channel.isActive()) {
-            channel.writeAndFlush(msg);
+        if (MessageUtils.pushIfWritable(channel, msg)) {
+            return;
         }
+        if (channel != null && channel.isActive()) {
+            long total = droppedReplies.incrementAndGet();
+            log.debug("客户端回执因通道不可写丢弃: event=connect.upstream action=reply status=dropped reason=channel_not_writable code={} requestId={} channelId={} dropped={}",
+                    msg.getCode(), msg.getRequestId(), channel.id().asShortText(), total);
+        }
+    }
+
+    /** 因通道不可写而丢弃的回执数（监控/诊断）。 */
+    public long getDroppedReplies() {
+        return droppedReplies.get();
     }
 
     private String resolveDestination(IMessageType messageType, boolean video, int shard) {

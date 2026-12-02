@@ -51,6 +51,10 @@ public class FileController {
     })
     public FileChunkVo initMultiPartUpload(@RequestBody OssFilePo ossFilePo,
                                            @RequestHeader(USER_ID_HEADER) String ownerId) {
+        // 入参复用实体类：主键与扫描状态属服务端权威字段，客户端不得指定
+        // （id 可覆盖他人记录、scanStatus 可伪造 PASSED 绕过隔离），入口即清空
+        ossFilePo.setId(null);
+        ossFilePo.setScanStatus(null);
         return ossFileService.initMultiPartUpload(ossFilePo, ownerId);
     }
 

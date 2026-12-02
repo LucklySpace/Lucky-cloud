@@ -23,4 +23,13 @@ public class AlarmProperties {
 
     /** HTTP 连接/请求超时(毫秒):给足小值,告警外呼绝不拖住调度线程。 */
     private int timeoutMs = 3000;
+
+    /**
+     * 是否同时经 im-push 统一通知中心发告警邮件(收件人 = 任务的 alarmEmail,逗号分隔;模板 {@code job.alarm} EMAIL 渠道)。
+     * 默认开:任务没填 alarmEmail 就自然不发,无副作用;im-push 不在线时受理失败只记日志。
+     */
+    private boolean notifyCenterEnabled = true;
+
+    /** 通知中心模板 code。 */
+    private String notifyTemplateCode = "job.alarm";
 }

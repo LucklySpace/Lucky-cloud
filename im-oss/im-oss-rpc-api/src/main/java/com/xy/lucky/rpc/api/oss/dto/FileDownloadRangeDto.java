@@ -28,4 +28,10 @@ public class FileDownloadRangeDto implements Serializable {
     @Schema(description = "文件大小")
     private Long fileSize;
 
+    @Schema(description = "内容类型")
+    private String contentType;
+
+    @Schema(description = "区间字节内容（[start, end] 闭区间）")
+    private byte[] data;
+
 }

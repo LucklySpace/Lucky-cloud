@@ -39,7 +39,7 @@ class CallSessionManagerTest {
 
     private static final String CALLER = "10001";
     private static final String CALLEE = "10002";
-    private static final String ROOM = "p2p-10001-10002";
+    private static final String ROOM = "call-p2p-video-10001-10002";
 
     @Mock
     private CallStateBroadcaster broadcaster;
@@ -62,6 +62,7 @@ class CallSessionManagerTest {
         ReflectionTestUtils.setField(manager, "ringTimeoutMs", 5_000L);
         ReflectionTestUtils.setField(manager, "connectTimeoutMs", 5_000L);
         ReflectionTestUtils.setField(manager, "endedRetentionMs", 60_000L);
+        ReflectionTestUtils.setField(manager, "maxActiveDurationMs", 60_000L);
     }
 
     private List<IMCallState> framesTo(String userId) {
@@ -165,6 +166,20 @@ class CallSessionManagerTest {
                 .isEqualTo(CallControlAck.CODE_BUSY);
     }
 
+    /** 房间号口径与 CallRoomAuthorizer 一致：非 call-p2p- 前缀（群房间号/任意串）不得建 1:1 会话；缺省仍由服务端生成。 */
+    @Test
+    void startRejectsNonP2pRoomId_blankStillGenerated() {
+        assertThat(manager.start("675693157177884672", CALLER, CALLEE, "video", "r1").getCode())
+                .isEqualTo(CallControlAck.CODE_FORBIDDEN);
+        assertThat(manager.start("call-group-1-abc", CALLER, CALLEE, "video", "r2").getCode())
+                .isEqualTo(CallControlAck.CODE_FORBIDDEN);
+        verify(broadcaster, org.mockito.Mockito.never()).send(any(), any());
+        verify(participantRegistry, org.mockito.Mockito.never()).register(any(), any(), any());
+
+        assertThat(manager.start(null, CALLER, CALLEE, "voice", "r3").isAccepted()).isTrue();
+        assertThat(framesTo(CALLER).getLast().getRoomId()).startsWith("call-p2p-voice-");
+    }
+
     @Test
     void rejectEndsCall_thenRoomCanStartAgain() {
         manager.start(ROOM, CALLER, CALLEE, "video", "r1");
@@ -182,7 +197,7 @@ class CallSessionManagerTest {
     @Test
     void calleeBusy_secondCallInstantlyEndedBusy() {
         manager.start(ROOM, CALLER, CALLEE, "video", "r1"); // A→B 振铃中
-        CallControlAck ack = manager.start("p2p-10002-30003", "30003", CALLEE, "video", "r2"); // C→B
+        CallControlAck ack = manager.start("call-p2p-video-10002-30003", "30003", CALLEE, "video", "r2"); // C→B
         assertThat(ack.getCode()).isEqualTo(CallControlAck.CODE_BUSY);
         // 主叫 C 收到权威 ENDED(busy)：气泡「对方忙线中/忙线未接听」（对齐微信）
         IMCallState last = framesTo("30003").getLast();
@@ -205,7 +220,7 @@ class CallSessionManagerTest {
         assertThat(after.getLast().getSeq()).isEqualTo(seqBefore); // 重发非转移
         // 非参与者/不存在的会话拿不到快照
         assertThat(manager.syncState(ROOM, "30003", "r3").getCode()).isEqualTo(CallControlAck.CODE_FORBIDDEN);
-        assertThat(manager.syncState("p2p-1-2", CALLER, "r4").getCode()).isEqualTo(CallControlAck.CODE_NOT_FOUND);
+        assertThat(manager.syncState("call-p2p-video-1-2", CALLER, "r4").getCode()).isEqualTo(CallControlAck.CODE_NOT_FOUND);
     }
 
     @Test
@@ -232,7 +247,7 @@ class CallSessionManagerTest {
     @Test
     void callerBusy_startElsewhereRejectedWithoutSession() {
         manager.start(ROOM, CALLER, CALLEE, "video", "r1"); // A→B
-        CallControlAck ack = manager.start("p2p-10001-30003", CALLER, "30003", "video", "r2"); // A→C
+        CallControlAck ack = manager.start("call-p2p-video-10001-30003", CALLER, "30003", "video", "r2"); // A→C
         assertThat(ack.getCode()).isEqualTo(CallControlAck.CODE_BUSY);
         // 不建会话、不打扰 C
         verify(broadcaster, org.mockito.Mockito.never()).send(eq("30003"), any());
@@ -242,7 +257,7 @@ class CallSessionManagerTest {
     void busyIndexClearedOnFinish_userCallableAgain() {
         manager.start(ROOM, CALLER, CALLEE, "video", "r1");
         manager.cancel(ROOM, CALLER, "r2"); // 主叫取消 → ENDED，忙线占位释放
-        assertThat(manager.start("p2p-10002-30003", "30003", CALLEE, "video", "r3").isAccepted()).isTrue();
+        assertThat(manager.start("call-p2p-video-10002-30003", "30003", CALLEE, "video", "r3").isAccepted()).isTrue();
     }
 
     @Test
@@ -259,7 +274,7 @@ class CallSessionManagerTest {
             Future<CallControlAck> second = pool.submit(() -> {
                 ready.countDown();
                 fire.await();
-                return manager.start("p2p-10002-30003", "30003", CALLEE, "video", "r2");
+                return manager.start("call-p2p-video-10002-30003", "30003", CALLEE, "video", "r2");
             });
 
             assertThat(ready.await(1, TimeUnit.SECONDS)).isTrue();
@@ -303,6 +318,62 @@ class CallSessionManagerTest {
         manager.accept(ROOM, CALLEE, "r2");
         Thread.sleep(400);
         verify(notifier).notifyCallEnded(any(), eq(IMCallResult.FAILED));
+    }
+
+    /**
+     * ACTIVE 兜底：双方 leave/断线事件都丢失时，最长时长到期强制 ENDED(failed)，释放忙线与登记；
+     * 正常挂断（终态）必须撤销该定时器，不得在挂断后再补一刀。
+     */
+    @Test
+    void activeTimeout_forcesFailedEnd_andIsCancelledOnNormalEnd() throws InterruptedException {
+        ReflectionTestUtils.setField(manager, "maxActiveDurationMs", 60L);
+        manager.start(ROOM, CALLER, CALLEE, "video", "r1");
+        manager.accept(ROOM, CALLEE, "r2");
+        manager.onMediaJoined(ROOM, CALLER);
+        manager.onMediaJoined(ROOM, CALLEE);
+        assertThat(framesTo(CALLER).getLast().getSessionState()).isEqualTo("ACTIVE");
+        Thread.sleep(400);
+        verify(notifier).notifyCallEnded(any(), eq(IMCallResult.FAILED));
+        assertThat(framesTo(CALLEE).getLast().getEndReason()).isEqualTo(IMCallResult.FAILED.getCode());
+        // 忙线占位随终态释放：双方可再被呼叫
+        assertThat(manager.start("call-p2p-video-10002-30003", "30003", CALLEE, "video", "r3").isAccepted()).isTrue();
+
+        // 正常挂断早于到期：定时器被撤销，不再触发第二次 finish
+        String room2 = "call-p2p-video-2-3";
+        manager.start(room2, "2", "3", "video", "r4");
+        manager.accept(room2, "3", "r5");
+        manager.onMediaJoined(room2, "2");
+        manager.onMediaJoined(room2, "3");
+        assertThat(manager.hangup(room2, "2", false, "r6").isAccepted()).isTrue();
+        Thread.sleep(300);
+        verify(notifier).notifyCallEnded(any(), eq(IMCallResult.COMPLETED));
+        verify(notifier, org.mockito.Mockito.times(1)).notifyCallEnded(any(), eq(IMCallResult.FAILED));
+    }
+
+    // ---------------- 墓碑清理 ----------------
+
+    /**
+     * 同 roomId 在墓碑保留期内重呼：旧墓碑到期清理只能在「墓碑仍是自己」时删登记，
+     * 否则会误删新会话刚 register 的 Redis 登记，跨实例入会鉴权/归档去重随之失效。
+     */
+    @Test
+    void tombstoneCleanup_doesNotUnregisterReplacementSession() throws InterruptedException {
+        ReflectionTestUtils.setField(manager, "endedRetentionMs", 100L);
+        manager.start(ROOM, CALLER, CALLEE, "video", "r1");
+        manager.reject(ROOM, CALLEE, "r2"); // 墓碑 #1，100ms 后清理
+        assertThat(manager.start(ROOM, CALLER, CALLEE, "video", "r3").isAccepted()).isTrue(); // 同房重呼
+
+        Thread.sleep(400);
+        // 墓碑 #1 到期：sessions 里已是新会话，不得删登记；新会话仍活着、仍是参与者
+        verify(participantRegistry, org.mockito.Mockito.never()).unregister(ROOM);
+        assertThat(manager.isParticipant(ROOM, CALLER)).isTrue();
+        assertThat(manager.accept(ROOM, CALLEE, "r4").isAccepted()).isTrue();
+
+        // 新会话终态 + 保留期过后才真正清理登记（恰一次）
+        manager.hangup(ROOM, CALLER, false, "r5");
+        Thread.sleep(400);
+        verify(participantRegistry, org.mockito.Mockito.times(1)).unregister(ROOM);
+        assertThat(manager.syncState(ROOM, CALLER, "r6").getCode()).isEqualTo(CallControlAck.CODE_NOT_FOUND);
     }
 
     // ---------------- 媒体面驱动 ----------------

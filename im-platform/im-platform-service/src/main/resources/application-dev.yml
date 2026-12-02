@@ -94,18 +94,4 @@ lucky:
     platform:
       shortlink: # 短链接
         domain: http://127.0.0.1:8090
-
-      email: # 邮件
-        enabled: false
-        default-provider: smtp
-        smtp:
-          host: ${EMAIL_SMTP_HOST:}
-          port: ${EMAIL_SMTP_PORT:587}
-          username: ${EMAIL_SMTP_USERNAME:}
-          password: ${EMAIL_SMTP_PASSWORD:}
-          from: ${EMAIL_SMTP_FROM:}
-          ssl: ${EMAIL_SMTP_SSL:false}
-
-      sms: # 短信（原榛子云供应商已停运移除；接入新供应商时以 SmsSender bean 提供实现后再启用）
-        enabled: false
-        default-provider: ""
+      # 邮件/短信通知已上收到统一通知中心 im-push（lucky.im.notify.*），此处不再配置

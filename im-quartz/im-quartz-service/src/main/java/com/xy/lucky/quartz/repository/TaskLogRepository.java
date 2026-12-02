@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 public interface TaskLogRepository
         extends JpaRepository<TaskLogEntity, Long>, JpaSpecificationExecutor<TaskLogEntity> {
@@ -23,4 +24,23 @@ public interface TaskLogRepository
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from TaskLogEntity t where t.startTime < :before")
     int deleteByStartTimeBefore(@Param("before") LocalDateTime before);
+
+    /** 看板：区间内总量 / 成功数（已结束的行；end_time 为空=进行中不计）。 */
+    @Query("select count(t) from TaskLogEntity t where t.startTime >= :from and t.startTime < :to and t.endTime is not null")
+    long countFinished(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    @Query("select count(t) from TaskLogEntity t where t.startTime >= :from and t.startTime < :to and t.endTime is not null and t.success = true")
+    long countSuccess(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    /** 看板：区间内按天聚合 [日期, 总量, 成功数]（Postgres/H2 均支持 cast(x as date)）。 */
+    @Query("select cast(t.startTime as date), count(t), sum(case when t.success = true then 1 else 0 end) "
+            + "from TaskLogEntity t where t.startTime >= :from and t.startTime < :to and t.endTime is not null "
+            + "group by cast(t.startTime as date) order by cast(t.startTime as date)")
+    List<Object[]> dailyStats(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    /** 看板：区间内失败最多的任务 [taskId, jobName, jobGroup, failed]。 */
+    @Query("select t.taskId, t.jobName, t.jobGroup, count(t) from TaskLogEntity t "
+            + "where t.startTime >= :from and t.startTime < :to and t.endTime is not null and t.success = false "
+            + "group by t.taskId, t.jobName, t.jobGroup order by count(t) desc")
+    List<Object[]> topFailed(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to, org.springframework.data.domain.Pageable pageable);
 }

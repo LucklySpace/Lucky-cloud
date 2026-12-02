@@ -125,6 +125,24 @@ public class ChatSessionRepositoryImpl implements ChatSessionRepository {
     }
 
     @Override
+    public List<ImPrivateMessagePo> listPrivateMessagesByIds(List<Long> messageIds) {
+        if (CollectionUtils.isEmpty(messageIds)) {
+            return List.of();
+        }
+        List<ImPrivateMessagePo> list = privateMessageDubboService.queryListByIds(messageIds);
+        return list == null ? List.of() : list;
+    }
+
+    @Override
+    public List<ImGroupMessagePo> listGroupMessagesByIds(List<Long> messageIds) {
+        if (CollectionUtils.isEmpty(messageIds)) {
+            return List.of();
+        }
+        List<ImGroupMessagePo> list = groupMessageDubboService.queryListByIds(messageIds);
+        return list == null ? List.of() : list;
+    }
+
+    @Override
     public List<ImFriendshipPo> listFriendships(Long userId, List<Long> friendIds) {
         if (userId == null || CollectionUtils.isEmpty(friendIds)) {
             return Collections.emptyList();

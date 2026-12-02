@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -55,9 +56,27 @@ public class GroupViewAssembler {
         if (CollectionUtils.isEmpty(groups)) {
             return Collections.emptyList();
         }
-        List<GroupSummaryVo> summaries = groups.stream()
+        List<ImGroupPo> valid = groups.stream().filter(Objects::nonNull).toList();
+        List<Long> groupIds = valid.stream()
+                .map(ImGroupPo::getGroupId)
                 .filter(Objects::nonNull)
-                .map(this::toGroupSummaryVo)
+                .distinct()
+                .toList();
+        // 两次批量取代替逐群 2N 次（ext + 置顶公告），消灭群列表的 N+1
+        Map<Long, ImGroupExtPo> extMap = Optional.ofNullable(groupDomainRepository.listGroupExtByIds(groupIds))
+                .orElseGet(Collections::emptyList).stream()
+                .filter(e -> e != null && e.getGroupId() != null)
+                .collect(Collectors.toMap(ImGroupExtPo::getGroupId, Function.identity(), (a, b) -> a));
+        Map<Long, ImGroupNoticePo> topNoticeMap = Optional.ofNullable(groupDomainRepository.listTopGroupNoticesByIds(groupIds))
+                .orElseGet(Collections::emptyList).stream()
+                .filter(n -> n != null && n.getGroupId() != null)
+                .collect(Collectors.toMap(ImGroupNoticePo::getGroupId, Function.identity(), (a, b) -> a));
+        List<GroupSummaryVo> summaries = valid.stream()
+                .map(g -> {
+                    GroupDetailVo detail = applyExtAndNotice(groupMapper.toGroupDetailVo(g),
+                            extMap.get(g.getGroupId()), topNoticeMap.get(g.getGroupId()));
+                    return groupMapper.toGroupSummaryVo(detail);
+                })
                 .filter(Objects::nonNull)
                 .toList();
         return fillViewerRemarks(summaries, viewerId);
@@ -86,15 +105,20 @@ public class GroupViewAssembler {
         return summaries;
     }
 
+    /** 单群路径：各查一次 ext + 置顶公告后套用（详情/建群回显等单条场景）。 */
     private GroupDetailVo enrichDetail(GroupDetailVo vo, Long groupId) {
-        ImGroupExtPo groupExt = groupDomainRepository.queryGroupExt(groupId);
+        return applyExtAndNotice(vo, groupDomainRepository.queryGroupExt(groupId),
+                groupDomainRepository.queryTopGroupNotice(groupId));
+    }
+
+    /** 把群扩展与置顶公告套到详情 VO 上；批量与单群路径共用同一套字段口径。 */
+    private GroupDetailVo applyExtAndNotice(GroupDetailVo vo, ImGroupExtPo groupExt, ImGroupNoticePo topNotice) {
         if (groupExt != null) {
             vo.setJoinType(toBusinessJoinType(groupExt.getJoinType()));
             vo.setMuteAll(Objects.equals(groupExt.getIsMuteAll(), (short) 1)
                     ? IMStatus.NO.getCode()
                     : IMStatus.YES.getCode());
         }
-        ImGroupNoticePo topNotice = groupDomainRepository.queryTopGroupNotice(groupId);
         if (topNotice != null) {
             vo.setNotification(topNotice.getNoticeContent());
         }

@@ -27,6 +27,15 @@ public class ImGroupMessageService extends ServiceImpl<ImGroupMessageMapper, ImG
     }
 
     @Override
+    public List<ImGroupMessagePo> queryListByIds(List<Long> messageIds) {
+        // 空集合守卫：MyBatis-Plus 对空 ids 会生成非法的 IN () （PG 直接报错），须提前短路
+        if (messageIds == null || messageIds.isEmpty()) {
+            return List.of();
+        }
+        return super.listByIds(messageIds);
+    }
+
+    @Override
     public ImGroupMessagePo queryOneBySenderRequest(Long fromId, String messageTempId) {
         return imGroupMessageMapper.selectBySenderRequest(fromId, messageTempId);
     }

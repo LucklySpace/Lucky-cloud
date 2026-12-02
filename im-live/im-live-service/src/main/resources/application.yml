@@ -136,6 +136,7 @@ lucky:
         ring-timeout-ms: 35000     # 振铃超时：仍未接听 → ENDED(no_answer)
         connect-timeout-ms: 15000  # 接通超时：accept 后媒体未会合 → ENDED(failed)
         ended-retention-ms: 60000  # ENDED 墓碑保留：迟到意图拿 ended 而非 not_found
+        max-active-duration-ms: 21600000  # ACTIVE 最长时长兜底(6h,对齐参与者登记 TTL)：到期 → ENDED(failed)
         state-push-max-attempts: 3       # call.state 瞬时下行失败的总尝试次数（同 seq，客户端幂等）
         state-push-retry-delay-ms: 300   # 线性退避基数：第 N 次失败后等待 N×该值
       # 媒体后端：LiveKit（唯一实现；SRS/WHIP-WHEP 链路已移除）。客户端按 mediaSession.provider 选实现。

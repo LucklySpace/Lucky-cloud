@@ -392,7 +392,11 @@ export const imAdminApi = {
     stopTask: (id: string | number) => post(`/api/v1/im-admin/quartz/tasks/${id}/stop`, {}),
     pauseTask: (id: string | number) => post(`/api/v1/im-admin/quartz/tasks/${id}/pause`, {}),
     resumeTask: (id: string | number) => post(`/api/v1/im-admin/quartz/tasks/${id}/resume`, {}),
-    triggerTask: (id: string | number) => post(`/api/v1/im-admin/quartz/tasks/${id}/trigger`, {}),
+    triggerTask: (id: string | number, params?: string) =>
+      post(`/api/v1/im-admin/quartz/tasks/${id}/trigger`, params ? { params } : {}),
+    previewTriggers: (data: AdminRecord, count = 5) => post<string[]>(`/api/v1/im-admin/quartz/tasks/preview-triggers?count=${count}`, data),
+    executors: () => get<AdminRecord[]>('/api/v1/im-admin/quartz/executors'),
+    dashboard: (days = 7) => get<AdminRecord>(`/api/v1/im-admin/quartz/dashboard?days=${days}`),
     logs: (data: AdminQuery) => page('/api/v1/im-admin/quartz/logs/page', data)
   },
   logging: {
@@ -478,7 +482,21 @@ export const imAdminApi = {
       if (params?.endTime) q.set('endTime', params.endTime)
       const qs = q.toString()
       return get<AdminRecord>(`/api/v1/im-admin/sms/dashboard${qs ? `?${qs}` : ''}`)
-    }
+    },
+    channels: () => get<AdminRecord>('/api/v1/im-admin/sms/channels'),
+    channelsSave: (data: AdminRecord) => save<AdminRecord>('/api/v1/im-admin/sms/channels', data)
+  },
+  email: {
+    records: (data: AdminQuery) => page('/api/v1/im-admin/email/records/page', data),
+    dashboard: (params?: { startTime?: string; endTime?: string }) => {
+      const q = new URLSearchParams()
+      if (params?.startTime) q.set('startTime', params.startTime)
+      if (params?.endTime) q.set('endTime', params.endTime)
+      const qs = q.toString()
+      return get<AdminRecord>(`/api/v1/im-admin/email/dashboard${qs ? `?${qs}` : ''}`)
+    },
+    channel: () => get<AdminRecord>('/api/v1/im-admin/email/channel'),
+    channelSave: (data: AdminRecord) => save<AdminRecord>('/api/v1/im-admin/email/channel', data)
   },
   push: {
     overview: () => get<AdminRecord>('/api/v1/im-admin/push/overview'),
@@ -500,6 +518,9 @@ export const imAdminApi = {
     templateStatus: (data: AdminRecord) => save('/api/v1/im-admin/push/templates/status', data),
     templateRemove: (id: string | number) => remove(`/api/v1/im-admin/push/templates/${id}`),
     templateBatchRemove: (ids: Array<string | number>) => batchRemove('/api/v1/im-admin/push/templates/batch-delete', ids),
+    templateImport: (items: AdminRecord[]) => post('/api/v1/im-admin/push/templates/import', { items }),
+    templatePreview: (data: AdminRecord) => post('/api/v1/im-admin/push/templates/preview', data),
+    templateTestSend: (data: AdminRecord) => post('/api/v1/im-admin/push/templates/test-send', data),
     preferences: (data: AdminQuery) => page('/api/v1/im-admin/push/preferences/page', data),
     preferenceSave: (data: AdminRecord) => save('/api/v1/im-admin/push/preferences', data),
     preferenceRemove: (id: string | number) => remove(`/api/v1/im-admin/push/preferences/${id}`),

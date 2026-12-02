@@ -53,9 +53,33 @@ public class ImFriendBlacklistService extends ServiceImpl<ImFriendBlacklistMappe
                 .toList();
     }
 
+    /**
+     * 拉黑（upsert 语义）。
+     * <p>
+     * 唯一索引 {@code uk_im_friend_blacklist_user_target} 只排除软删行，不排除<b>已到期</b>的临时拉黑行；
+     * 而所有读取都过滤已到期行，上层「查不到→插新行」就会撞索引。故同 (user,target) 存在未软删旧行时
+     * 直接复活/覆盖它（原因/来源/截止时间按新值写，{@code black_until=null} 即转永久），否则才插入。
+     */
     @Override
     public Boolean create(ImFriendBlacklistPo po) {
-        return super.save(po);
+        if (po == null || po.getUserId() == null || po.getTargetId() == null) {
+            return false;
+        }
+        ImFriendBlacklistPo existing = super.getOne(Wrappers.<ImFriendBlacklistPo>lambdaQuery()
+                .eq(ImFriendBlacklistPo::getUserId, po.getUserId())
+                .eq(ImFriendBlacklistPo::getTargetId, po.getTargetId())
+                .eq(BasePo::getDeleted, false), false);
+        if (existing == null) {
+            return super.save(po);
+        }
+        // 显式 set：全局 field-strategy=NOT_EMPTY 会跳过 null，而 black_until 置空（永久）必须写得进去
+        Wrapper<ImFriendBlacklistPo> updateWrapper = Wrappers.<ImFriendBlacklistPo>lambdaUpdate()
+                .eq(ImFriendBlacklistPo::getId, existing.getId())
+                .set(ImFriendBlacklistPo::getBlackReason, po.getBlackReason())
+                .set(ImFriendBlacklistPo::getBlackSource, po.getBlackSource())
+                .set(ImFriendBlacklistPo::getBlackUntil, po.getBlackUntil())
+                .set(BasePo::getUpdateTime, LocalDateTime.now(ZoneOffset.UTC));
+        return super.update(updateWrapper);
     }
 
     @Override

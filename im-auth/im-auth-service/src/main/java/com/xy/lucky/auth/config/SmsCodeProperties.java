@@ -32,9 +32,9 @@ public class SmsCodeProperties {
     private RateLimit rateLimit = new RateLimit();
 
     /**
-     * 发送受理与异步投递配置
+     * 通知中心模板 code（im-push im_push_template，SMS 渠道），变量 {code}/{minutes}。
      */
-    private Send send = new Send();
+    private String templateCode = "verify.code";
 
     /**
      * 滑动验证码配置
@@ -74,24 +74,6 @@ public class SmsCodeProperties {
          * 这是遭遇短信轰炸时防止账单失控的最后一道闸，独立于单号/IP/设备维度。
          */
         private int globalDailyLimit = 0;
-    }
-
-    /**
-     * 发送受理与异步投递策略：主链路只受理（限流 + 入队），
-     * 真正调渠道由后台投递线程完成，供应商抖动不拖累登录入口。
-     */
-    @Data
-    public static class Send {
-
-        /** 单任务最大投递轮数（每轮 = 整条渠道链 failover 一遍），默认 3 轮 */
-        private int maxAttempts = 3;
-
-        /** 投递轮间退避基数（指数递增：1x、2x、4x…），默认 5 秒 */
-        private Duration retryBackoff = Duration.ofSeconds(5);
-
-        /** 后台并发发送上限（保护渠道配额），默认 32 */
-        private int concurrency = 32;
-
     }
 
     /**

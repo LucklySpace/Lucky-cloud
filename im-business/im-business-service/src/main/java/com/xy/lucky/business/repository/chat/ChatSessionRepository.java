@@ -55,4 +55,9 @@ public interface ChatSessionRepository {
     List<ImPrivateMessagePo> listPrivateMessages(Long sessionId, Long fromSequenceExclusive, int limit);
 
     List<ImGroupMessagePo> listGroupMessages(Long sessionId, Long fromSequenceExclusive, int limit);
+
+    /** 按消息主键批量取（会话列表最后一条消息用，消灭逐会话 N+1）。 */
+    List<ImPrivateMessagePo> listPrivateMessagesByIds(List<Long> messageIds);
+
+    List<ImGroupMessagePo> listGroupMessagesByIds(List<Long> messageIds);
 }

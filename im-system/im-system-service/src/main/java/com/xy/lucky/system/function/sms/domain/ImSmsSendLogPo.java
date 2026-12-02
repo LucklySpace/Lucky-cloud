@@ -8,7 +8,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 /**
- * 短信发送记录（业务库 im-core，im-auth 落库，本模块只读查询/统计）。
+ * 短信发送记录（业务库 im-core，im-push 通知中心落库，本模块只读查询/统计）。
  *
  * <p>im-system 直连 im-core 库读，故在本模块维护一份扁平 PO（与 im-database-domain 解耦）。
  * 手机号列只有 SHA-256 摘要 + 脱敏串，无明文。

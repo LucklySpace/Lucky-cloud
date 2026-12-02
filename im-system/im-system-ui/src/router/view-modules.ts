@@ -39,6 +39,7 @@ const imRelease = () => import('@/views/im/ImAppReleaseManageView.vue')
 const imI18n = () => import('@/views/im/ImI18nManageView.vue')
 const imPush = () => import('@/views/im/ImPushManageView.vue')
 const imSms = () => import('@/views/im/ImSmsManageView.vue')
+const imEmail = () => import('@/views/im/ImEmailManageView.vue')
 const systemLoginDevice = () => import('@/views/system/SystemLoginDeviceView.vue')
 
 export const VIEW_MODULES: Record<string, ViewModuleDef> = {
@@ -106,8 +107,17 @@ export const VIEW_MODULES: Record<string, ViewModuleDef> = {
   'im/release/versions': { name: 'ImAppReleaseVersions', component: imRelease, permission: 'im:release', tab: 'versions' },
   'im/release/assets': { name: 'ImAppReleaseAssets', component: imRelease, permission: 'im:release', tab: 'assets' },
   'im/push/manage': { name: 'ImPushManage', component: imPush, permission: 'im:push' },
-  'im/sms/records': { name: 'ImSmsRecords', component: imSms, permission: 'im:sms' },
+  'im/sms/records': { name: 'ImSmsRecords', component: imSms, permission: 'im:sms', tab: 'records' },
+  'im/sms/overview': { name: 'ImSmsOverview', component: imSms, permission: 'im:sms', tab: 'overview' },
+  'im/sms/channels': { name: 'ImSmsChannels', component: imSms, permission: 'im:sms', tab: 'channels' },
+  'im/sms/templates': { name: 'ImSmsTemplates', component: imSms, permission: 'im:sms', tab: 'templates' },
+  'im/email/manage': { name: 'ImEmailManage', component: imEmail, permission: 'im:email', tab: 'overview' },
+  'im/email/records': { name: 'ImEmailRecords', component: imEmail, permission: 'im:email', tab: 'records' },
+  'im/email/channels': { name: 'ImEmailChannels', component: imEmail, permission: 'im:email', tab: 'channels' },
+  'im/email/templates': { name: 'ImEmailTemplates', component: imEmail, permission: 'im:email', tab: 'templates' },
   'im/quartz/tasks': { name: 'ImQuartzTasks', component: imQuartz, permission: 'im:quartz', tab: 'tasks' },
+  'im/quartz/overview': { name: 'ImQuartzOverview', component: imQuartz, permission: 'im:quartz', tab: 'overview' },
+  'im/quartz/executors': { name: 'ImQuartzExecutors', component: imQuartz, permission: 'im:quartz', tab: 'executors' },
   'im/quartz/logs': { name: 'ImQuartzLogs', component: imQuartz, permission: 'im:quartz', tab: 'logs' },
   'im/logging/logs': { name: 'ImLoggingLogs', component: imLogging, permission: 'im:logging', tab: 'logs' },
   'im/logging/analysis': { name: 'ImLoggingAnalysis', component: imLogging, permission: 'im:logging', tab: 'analysis' },

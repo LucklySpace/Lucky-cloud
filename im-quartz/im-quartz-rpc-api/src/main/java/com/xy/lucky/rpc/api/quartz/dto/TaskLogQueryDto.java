@@ -1,5 +1,6 @@
 package com.xy.lucky.rpc.api.quartz.dto;
 
+import com.xy.lucky.rpc.api.quartz.enums.TriggerSource;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -25,6 +26,9 @@ public class TaskLogQueryDto implements Serializable {
 
     @Schema(description = "是否成功(空=全部)")
     private Boolean success;
+
+    @Schema(description = "触发来源")
+    private TriggerSource triggerSource;
 
     @Schema(description = "开始时间下界")
     private LocalDateTime startTimeFrom;

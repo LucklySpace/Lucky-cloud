@@ -180,7 +180,7 @@ lucky:
       archive:
         # true（默认）=永久存档消息正文、行为零变化；false=不存表，发送幂等改由 Redis 承担、正文只在客户端。
         # ⚠️ 关档前必须先上线 per-device 同步存储，否则多端补齐会断。
-        enabled: ${IM_MESSAGE_ARCHIVE_ENABLED:false}
+        enabled: ${IM_MESSAGE_ARCHIVE_ENABLED:true}
         dedup-window-seconds: ${IM_MESSAGE_ARCHIVE_DEDUP_WINDOW_SECONDS:600}
       sync:
         # per-device 多端同步存储（P2 双写观察；关档前置）。默认关=纯 per-user，零变化。

@@ -3,7 +3,7 @@ package com.xy.lucky.rpc.api.database.sms;
 import com.xy.lucky.domain.po.ImSmsSendLogPo;
 
 /**
- * 短信发送记录 Dubbo 服务：im-auth 落库入口。
+ * 短信发送记录 Dubbo 服务：im-push 通知中心 SMS 渠道落库入口。
  *
  * <p>受理与投递终态分两次写：受理时 {@link #record} 插一条 ACCEPTED；投递成功/失败/过期时
  * {@link #updateStatus} 按 taskId 回改终态。落库失败由调用方 fail-open 吞掉（记录能力不拖累发送）。

@@ -20,6 +20,7 @@ import lombok.extern.slf4j.Slf4j;
 import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.LinkedHashMap;
+import java.util.Optional;
 
 /**
  * JSON 工具类
@@ -104,6 +105,23 @@ public final class JacksonUtil {
             log.error("JSON 解析失败: event=json.deserialize action=parse status=failed targetType={} payloadSize={} reason={}",
                     clazz.getName(), payloadSize(jsonString), e.getMessage(), e);
             return null;
+        }
+    }
+
+    /**
+     * 与 {@link #parseObject(String, Class)} 同 mapper 的<b>静默</b>解析：失败只记 debug、返回 {@link Optional#empty()}。
+     * 供「按多个候选类型逐个尝试」的读点使用（如路由值新旧线格式回退），避免预期内的首次失败刷 ERROR 栈。
+     */
+    public static <T> Optional<T> tryParseObject(String jsonString, Class<T> clazz) {
+        if (jsonString == null || jsonString.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.ofNullable(MAPPER.readValue(jsonString, clazz));
+        } catch (JacksonException e) {
+            log.debug("JSON 试解析未命中: event=json.deserialize action=try-parse status=miss targetType={} payloadSize={} reason={}",
+                    clazz.getName(), payloadSize(jsonString), e.getMessage());
+            return Optional.empty();
         }
     }
 

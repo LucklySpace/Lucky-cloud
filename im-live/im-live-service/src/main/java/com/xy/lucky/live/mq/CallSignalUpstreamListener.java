@@ -1,5 +1,6 @@
 package com.xy.lucky.live.mq;
 
+import com.xy.lucky.core.enums.IMCallSignalType;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMVideoMessage;
 import com.xy.lucky.core.model.IMessageWrap;
@@ -21,8 +22,9 @@ import java.util.Optional;
  *
  * <p>im-live 与 im-message 平级：connect 把呼叫类按 {@code IM-LIVE} 路由键投到本队列，消息类按
  * {@code IM-MESSAGE} 投到 message，互不中转。{@code fromId} 取自上行 metadata（connect 以连接身份
- * 回填、不可伪造）。新呼叫被准入闸拒绝时，直接经 {@link LiveDownlinkPublisher} 回推 {@code SEND_FAILED}
- * 给主叫（弥补异步链路缺失的同步错误反馈）；正常竞态拒绝（如 cancel 撞已接听）保持静默，由 call.state 收敛。</p>
+ * 回填、不可伪造）。新呼叫被准入闸/状态机拒绝时（REJECTED/BUSY/FORBIDDEN 等），直接经 {@link LiveDownlinkPublisher}
+ * 回推 {@code SEND_FAILED} 给主叫（弥补异步链路缺失的同步错误反馈）；既有会话的正常竞态拒绝（如 cancel 撞已接听）
+ * 保持静默，由 call.state 收敛。</p>
  *
  * <p>手动 ACK：解码/裁决异常也 ack（丢弃毒消息），呼叫信令过期即无意义，不入死信不重投。</p>
  */
@@ -67,9 +69,18 @@ public class CallSignalUpstreamListener {
         }
 
         CallControlAck ack = callSignalRouter.route(msg);
-        if (ack != null && !ack.isAccepted() && CallControlAck.CODE_REJECTED.equals(ack.getCode())) {
+        // 准入拒绝(REJECTED)、以及 START 被状态机以任何码拒绝(BUSY/FORBIDDEN 等)都要回推：
+        // 新呼叫没建起会话就没有 call.state 帧可收敛，不回推主叫端只能等本地超时。
+        // 既有会话控制(accept/cancel 等)的拒绝属正常竞态，仍静默、由 call.state 收敛。
+        if (ack != null && !ack.isAccepted()
+                && (CallControlAck.CODE_REJECTED.equals(ack.getCode()) || isStart(msg))) {
             notifyCallerRejected(msg, ack.getMessage());
         }
+    }
+
+    private static boolean isStart(IMVideoMessage msg) {
+        IMCallSignalType signal = IMCallSignalType.fromCode(msg.getType());
+        return signal == IMCallSignalType.START_AUDIO_CALL || signal == IMCallSignalType.START_VIDEO_CALL;
     }
 
     /** 准入拒绝回推 SEND_FAILED：与 im-message 旧口径同结构（requestId+originalCode+reason），主叫按 requestId reject。 */

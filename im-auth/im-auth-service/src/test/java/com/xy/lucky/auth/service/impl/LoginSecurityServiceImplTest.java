@@ -6,6 +6,7 @@ import com.xy.lucky.auth.service.LoginSecurityService;
 import com.xy.lucky.auth.service.LoginSecurityService.LoginContext;
 import com.xy.lucky.auth.service.SmsService;
 import com.xy.lucky.domain.po.ImUserPo;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.security.exception.AuthenticationFailException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -124,6 +125,33 @@ class LoginSecurityServiceImplTest {
         when(hashOps.entries(DEVICE_HASH_KEY)).thenReturn(Map.of("dev-A", "{\"lastSeenAt\":1}"));
         when(accountRepository.findAccountById(Long.valueOf(UID))).thenReturn(new ImUserPo());
         assertThat(service.assess(ctx("dev-B", 2)).needVerify()).isFalse();
+    }
+
+    /** 风控挑战(RISK_CONTROL)但未绑手机号:无法完成挑战即拒绝(与 sms 分支同码 AUTH_RATE_LIMITED),不降级放行。 */
+    @Test
+    void riskControlChallengeWithoutMobileIsRejected() {
+        when(accountRepository.findAccountById(Long.valueOf(UID))).thenReturn(new ImUserPo());
+        assertThatThrownBy(() -> service.challenge(ctx("dev-B", 2), LoginSecurityService.Reason.RISK_CONTROL))
+                .isInstanceOf(AuthenticationFailException.class)
+                .extracting(e -> ((AuthenticationFailException) e).getResultCode())
+                .isEqualTo(ResultCode.AUTH_RATE_LIMITED);
+    }
+
+    /** 风控挑战且已绑手机号:正常签票据。 */
+    @Test
+    void riskControlChallengeWithMobileIssuesTicket() {
+        bindMobile("13800138000");
+        LoginSecurityService.Assessment a = service.challenge(ctx("dev-B", 2), LoginSecurityService.Reason.RISK_CONTROL);
+        assertThat(a.needVerify()).isTrue();
+        assertThat(a.reason()).isEqualTo(LoginSecurityService.Reason.RISK_CONTROL);
+        assertThat(a.ticket()).isNotBlank();
+    }
+
+    /** NEW_DEVICE / NEW_REGION 未绑手机号仍保持降级放行(画像增强项,不锁门)。 */
+    @Test
+    void newRegionChallengeWithoutMobileStillDegradesToPass() {
+        when(accountRepository.findAccountById(Long.valueOf(UID))).thenReturn(new ImUserPo());
+        assertThat(service.challenge(ctx("dev-A", 31), LoginSecurityService.Reason.NEW_REGION).needVerify()).isFalse();
     }
 
     /** 总开关关闭:完全不评估。 */

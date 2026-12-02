@@ -1,5 +1,6 @@
 package com.xy.lucky.quartz.service;
 
+import com.xy.lucky.quartz.core.RemoteJobExecutor;
 import com.xy.lucky.quartz.core.TaskScheduleManager;
 import com.xy.lucky.quartz.domain.TaskInfoEntity;
 import com.xy.lucky.quartz.domain.TaskLogEntity;
@@ -8,10 +9,13 @@ import com.xy.lucky.quartz.repository.TaskLogRepository;
 import com.xy.lucky.rpc.api.quartz.dto.TaskInfoDto;
 import com.xy.lucky.rpc.api.quartz.dto.TaskLogQueryDto;
 import com.xy.lucky.rpc.api.quartz.dto.TaskQueryDto;
+import com.xy.lucky.rpc.api.quartz.enums.RouteStrategy;
 import com.xy.lucky.rpc.api.quartz.enums.ScheduleType;
 import com.xy.lucky.rpc.api.quartz.enums.TaskStatus;
 import com.xy.lucky.rpc.api.quartz.enums.TriggerType;
 import com.xy.lucky.rpc.api.quartz.task.TaskDubboService;
+import com.xy.lucky.rpc.api.quartz.vo.ExecutorVo;
+import com.xy.lucky.rpc.api.quartz.vo.SchedulerDashboardVo;
 import com.xy.lucky.rpc.api.quartz.vo.TaskInfoVo;
 import com.xy.lucky.rpc.api.quartz.vo.TaskLogVo;
 import jakarta.persistence.criteria.Predicate;
@@ -20,13 +24,18 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.dubbo.config.annotation.DubboService;
 import org.quartz.CronExpression;
 import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 
 /**
@@ -47,6 +56,10 @@ public class TaskDubboServiceImpl implements TaskDubboService {
     private final TaskInfoRepository taskRepository;
     private final TaskLogRepository logRepository;
     private final TaskScheduleManager scheduleManager;
+    private final RemoteJobExecutor remoteJobExecutor;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    /** 自身代理(懒取):批量启停逐项经代理调用,使每项 startTask/stopTask 各自独立事务(自调用不经代理)。 */
+    private final ObjectProvider<TaskDubboService> selfProvider;
 
     // ==================== 增删改 ====================
 
@@ -96,6 +109,9 @@ public class TaskDubboServiceImpl implements TaskDubboService {
     @Transactional
     public Boolean startTask(Long id) {
         TaskInfoEntity task = mustFind(id);
+        if (task.getStatus() == TaskStatus.RUNNING && scheduleManager.isScheduled(task)) {
+            return true; // 幂等:已运行且已注册,重复 start 不重建调度(重建会打断在途 FIXED_DELAY 链/重置代际)
+        }
         task.setStatus(TaskStatus.RUNNING);
         taskRepository.save(task);
         scheduleManager.schedule(task);
@@ -153,12 +169,152 @@ public class TaskDubboServiceImpl implements TaskDubboService {
     }
 
     @Override
-    @Transactional
+    public Boolean triggerTask(Long id, String params) {
+        TaskInfoEntity task = mustFind(id);
+        if (task.getStatus() != TaskStatus.RUNNING) {
+            throw new IllegalStateException("仅运行中任务可手动触发,请先启动: " + task.getJobName());
+        }
+        scheduleManager.triggerNow(task, StringUtils.hasText(params) ? params : null);
+        return true;
+    }
+
+    /** 执行器视图:按任务里出现的 appName 聚合,实例地址来自 Dubbo 目录(注册中心不可达/未订阅到即 discoverable=false)。 */
+    @Override
+    public List<ExecutorVo> listExecutors() {
+        List<ExecutorVo> result = new ArrayList<>();
+        for (String appName : taskRepository.findDistinctAppNames()) {
+            ExecutorVo vo = new ExecutorVo();
+            vo.setAppName(appName);
+            List<TaskInfoEntity> tasks = taskRepository.findByAppName(appName);
+            vo.setTaskCount(tasks.size());
+            vo.setRunningTaskCount(tasks.stream().filter(t -> t.getStatus() == TaskStatus.RUNNING).count());
+            try {
+                vo.setAddresses(remoteJobExecutor.listProviderAddresses(appName));
+            } catch (Exception e) {
+                log.warn("查询执行器实例失败: appName={}, err={}", appName, e.getMessage());
+                vo.setDiscoverable(false);
+            }
+            result.add(vo);
+        }
+        return result;
+    }
+
+    /** 调度看板:任务/执行器/在线调度节点计数 + 今日与近 N 日调度成功率趋势 + 失败 Top。 */
+    @Override
+    public SchedulerDashboardVo dashboard(Integer trendDays) {
+        int days = trendDays == null || trendDays < 1 ? 7 : Math.min(trendDays, 90);
+        SchedulerDashboardVo vo = new SchedulerDashboardVo();
+        vo.setTaskTotal(taskRepository.count());
+        vo.setRunningTasks(taskRepository.countByStatus(TaskStatus.RUNNING));
+        vo.setPausedTasks(taskRepository.countByStatus(TaskStatus.PAUSED));
+        vo.setStoppedTasks(taskRepository.countByStatus(TaskStatus.STOPPED));
+        vo.setExecutorTotal(taskRepository.findDistinctAppNames().size());
+        vo.setSchedulerNodes(onlineSchedulerNodes());
+
+        LocalDateTime todayStart = LocalDate.now().atStartOfDay();
+        LocalDateTime tomorrow = todayStart.plusDays(1);
+        long todayTotal = logRepository.countFinished(todayStart, tomorrow);
+        long todaySuccess = logRepository.countSuccess(todayStart, tomorrow);
+        vo.setTodayTriggers(todayTotal);
+        vo.setTodaySuccess(todaySuccess);
+        vo.setTodayFailed(todayTotal - todaySuccess);
+        vo.setTodaySuccessRate(rate(todaySuccess, todayTotal));
+
+        LocalDateTime from = todayStart.minusDays(days - 1L);
+        java.util.Map<String, SchedulerDashboardVo.TrendPoint> byDay = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < days; i++) {
+            SchedulerDashboardVo.TrendPoint p = new SchedulerDashboardVo.TrendPoint();
+            p.setDate(from.toLocalDate().plusDays(i).toString());
+            byDay.put(p.getDate(), p);
+        }
+        for (Object[] row : logRepository.dailyStats(from, tomorrow)) {
+            String date = String.valueOf(row[0]);
+            SchedulerDashboardVo.TrendPoint p = byDay.get(date.length() > 10 ? date.substring(0, 10) : date);
+            if (p != null) {
+                long total = ((Number) row[1]).longValue();
+                long success = row[2] == null ? 0 : ((Number) row[2]).longValue();
+                p.setTotal(total);
+                p.setSuccess(success);
+                p.setFailed(total - success);
+            }
+        }
+        vo.setTrend(new ArrayList<>(byDay.values()));
+
+        List<SchedulerDashboardVo.TaskFailStat> top = new ArrayList<>();
+        for (Object[] row : logRepository.topFailed(from, tomorrow, PageRequest.of(0, 10))) {
+            SchedulerDashboardVo.TaskFailStat stat = new SchedulerDashboardVo.TaskFailStat();
+            stat.setTaskId(((Number) row[0]).longValue());
+            stat.setJobName(String.valueOf(row[1]));
+            stat.setJobGroup(String.valueOf(row[2]));
+            stat.setFailed(((Number) row[3]).longValue());
+            top.add(stat);
+        }
+        vo.setTopFailedTasks(top);
+        return vo;
+    }
+
+    /** 调度中心在线节点数:qrtz_scheduler_state 里心跳未过期(last_checkin_time + checkin_interval*2 > now)的实例。 */
+    private long onlineSchedulerNodes() {
+        try {
+            Long n = jdbcTemplate.queryForObject(
+                    "SELECT count(*) FROM qrtz_scheduler_state WHERE last_checkin_time + checkin_interval * 2 > ?",
+                    Long.class, System.currentTimeMillis());
+            return n == null ? 0 : n;
+        } catch (Exception e) {
+            log.warn("查询调度节点数失败: {}", e.getMessage());
+            return 0;
+        }
+    }
+
+    /** 触发时间预览:按定义构造触发器(不注册),用 Quartz 自身的计算取接下来 count 次触发时刻。 */
+    @Override
+    public List<LocalDateTime> previewTriggerTimes(TaskInfoDto dto, Integer count) {
+        int n = count == null || count < 1 ? 5 : Math.min(count, 20);
+        if (dto.getScheduleType() == ScheduleType.CRON
+                && (!StringUtils.hasText(dto.getCronExpression()) || !CronExpression.isValidExpression(dto.getCronExpression()))) {
+            throw new IllegalArgumentException("CRON 表达式不合法: " + dto.getCronExpression());
+        }
+        List<LocalDateTime> times = new ArrayList<>(n);
+        if (dto.getScheduleType() == ScheduleType.CRON) {
+            try {
+                CronExpression cron = new CronExpression(dto.getCronExpression());
+                Date cursor = new Date();
+                for (int i = 0; i < n; i++) {
+                    cursor = cron.getNextValidTimeAfter(cursor);
+                    if (cursor == null) {
+                        break;
+                    }
+                    times.add(LocalDateTime.ofInstant(cursor.toInstant(), ZoneId.systemDefault()));
+                }
+            } catch (java.text.ParseException e) {
+                throw new IllegalArgumentException("CRON 表达式不合法: " + dto.getCronExpression(), e);
+            }
+            return times;
+        }
+        long interval = dto.getRepeatInterval() == null ? 0 : dto.getRepeatInterval();
+        if (interval <= 0) {
+            throw new IllegalArgumentException("FIXED_* 任务的 repeatInterval 必须为正");
+        }
+        LocalDateTime cursor = LocalDateTime.now();
+        for (int i = 0; i < n; i++) {
+            cursor = cursor.plusNanos(interval * 1_000_000L);
+            times.add(cursor);
+        }
+        return times;
+    }
+
+    private static double rate(long success, long total) {
+        return total == 0 ? 0.0 : Math.round(success * 10000.0 / total) / 100.0;
+    }
+
+    /** 批量启停:不开外层事务,逐项经代理调用,单项失败只回滚自己、计数真实。 */
+    @Override
     public Integer batchStart(List<Long> ids) {
+        TaskDubboService self = selfProvider.getObject();
         int done = 0;
         for (Long id : ids) {
             try {
-                startTask(id);
+                self.startTask(id);
                 done++;
             } catch (Exception e) {
                 log.warn("批量启动跳过: id={}, reason={}", id, e.getMessage());
@@ -168,12 +324,12 @@ public class TaskDubboServiceImpl implements TaskDubboService {
     }
 
     @Override
-    @Transactional
     public Integer batchStop(List<Long> ids) {
+        TaskDubboService self = selfProvider.getObject();
         int done = 0;
         for (Long id : ids) {
             try {
-                stopTask(id);
+                self.stopTask(id);
                 done++;
             } catch (Exception e) {
                 log.warn("批量停止跳过: id={}, reason={}", id, e.getMessage());
@@ -264,6 +420,9 @@ public class TaskDubboServiceImpl implements TaskDubboService {
             if (query.getSuccess() != null) {
                 predicates.add(cb.equal(root.get("success"), query.getSuccess()));
             }
+            if (query.getTriggerSource() != null) {
+                predicates.add(cb.equal(root.get("triggerSource"), query.getTriggerSource()));
+            }
             if (query.getStartTimeFrom() != null) {
                 predicates.add(cb.greaterThanOrEqualTo(root.get("startTime"), query.getStartTimeFrom()));
             }
@@ -289,6 +448,25 @@ public class TaskDubboServiceImpl implements TaskDubboService {
             }
         } else if (!StringUtils.hasText(dto.getJobClass())) {
             throw new IllegalArgumentException("LOCAL 任务必须指定 jobClass(Bean 名或类全名)");
+        }
+        if (dto.getRouteStrategy() == RouteStrategy.SHARDING_BROADCAST && dto.getTriggerType() != TriggerType.REMOTE) {
+            throw new IllegalArgumentException("分片广播只对 REMOTE 任务有意义(LOCAL 只有调度中心自身)");
+        }
+        if (StringUtils.hasText(dto.getChildTaskIds())) {
+            for (String part : dto.getChildTaskIds().split(",")) {
+                String id = part.trim();
+                if (id.isEmpty()) {
+                    continue;
+                }
+                try {
+                    long childId = Long.parseLong(id);
+                    if (dto.getId() != null && dto.getId().equals(childId)) {
+                        throw new IllegalArgumentException("子任务不能是任务自身: " + id);
+                    }
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("子任务 ID 须为逗号分隔的数字: " + dto.getChildTaskIds());
+                }
+            }
         }
     }
 

@@ -102,16 +102,24 @@ public class StickerService {
      * 查询表情包详情（含表情列表）
      */
     public StickerRespVo getPackId(String packId) {
-        StickerPackPo pack = stickerPackDubboService.findById(packId);
-        if (pack == null) {
-            throw new StickerException(ResultCode.STICKER_NOT_FOUND, "表情包不存在");
-        }
-        StickerRespVo vo = stickerVoMapper.toRespVo(pack);
+        StickerRespVo vo = stickerVoMapper.toRespVo(requireEnabledPack(packId));
         List<StickerVo> list = listStickers(packId); // 复用包内表情缓存
         if (!list.isEmpty()) {
             vo.setStickers(list);
         }
         return vo;
+    }
+
+    /**
+     * 使用端可见性门：不存在或已被管理端禁用的包一律按「不存在」处理（不可浏览、不可收藏）。
+     * 列表/批量读路径的同一过滤在 im-database 侧完成（findAllOrderByHeatDesc/findByIds/findByPackIdOrderBySort）。
+     */
+    private StickerPackPo requireEnabledPack(String packId) {
+        StickerPackPo pack = stickerPackDubboService.findById(packId);
+        if (pack == null || !Boolean.TRUE.equals(pack.getEnabled())) {
+            throw new StickerException(ResultCode.STICKER_NOT_FOUND, "表情包不存在");
+        }
+        return pack;
     }
 
     /**
@@ -250,9 +258,7 @@ public class StickerService {
 
     /** 收藏一个平台表情包（幂等）。 */
     public boolean collectPack(Long userId, String packId) {
-        if (stickerPackDubboService.findById(packId) == null) {
-            throw new StickerException(ResultCode.STICKER_NOT_FOUND, "表情包不存在");
-        }
+        requireEnabledPack(packId);
         // 按 userId 加锁：上限检查与 collect 写入同一临界区，防并发突破 MAX_COLLECTED_PACKS。collect 自身幂等。
         return lockExecutor.execute(LOCK_PREFIX + "pack:" + userId, () -> {
             if (userStickerPackDubboService.countByUser(userId) >= MAX_COLLECTED_PACKS) {

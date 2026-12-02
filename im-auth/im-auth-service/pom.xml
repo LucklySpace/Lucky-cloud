@@ -141,9 +141,10 @@
             <artifactId>im-starter-cloud</artifactId>
         </dependency>
 
+        <!-- 登录验证码短信投递委托 im-push 统一通知中心（NotificationRpcService），im-auth 不再持有短信服务商凭证 -->
         <dependency>
             <groupId>com.xy.lucky</groupId>
-            <artifactId>im-starter-resilience4j</artifactId>
+            <artifactId>im-push-rpc-api</artifactId>
         </dependency>
 
         <dependency>

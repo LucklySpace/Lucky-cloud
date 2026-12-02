@@ -1,6 +1,8 @@
 package com.xy.lucky.translation.provider;
 
 import tools.jackson.databind.ObjectMapper;
+import com.xy.lucky.general.exception.BusinessException;
+import com.xy.lucky.general.response.domain.ResultCode;
 import com.xy.lucky.rpc.api.translation.dto.TranslationProviderInfo;
 import com.xy.lucky.rpc.api.translation.enums.TranslationProviderType;
 import com.xy.lucky.translation.config.TranslationProperties;
@@ -36,23 +38,40 @@ public class TranslationProviderFactory {
                         normalizeCode(code), config, objectMapper, restClientBuilder)));
     }
 
+    /**
+     * 选供应商:请求<b>指定</b>了 providerCode / provider 类型而其不存在或未启用 → 抛业务异常(不得静默换成 NOOP,
+     * 否则调用方拿到「原文当译文」却不自知);未指定时按默认类型解析,默认不可用才兜底 NOOP(门面据此返回 SKIPPED)。
+     */
     public TranslationProvider choose(TranslationProviderType type, String providerCode) {
         if (StringUtils.hasText(providerCode)) {
             TranslationProvider provider = providersByCode.get(normalizeCode(providerCode));
-            if (provider != null && provider.enabled()) {
-                return provider;
+            if (provider == null || !provider.enabled()) {
+                throw new BusinessException(ResultCode.PARAM_ERROR, "translation provider not available: " + providerCode);
             }
+            return provider;
         }
-        TranslationProviderType actualType = type == null ? properties.getDefaultProvider() : type;
-        if (actualType == TranslationProviderType.CUSTOM_HTTP) {
+        if (type != null && type != TranslationProviderType.NOOP) {
+            TranslationProvider provider = byType(type);
+            if (provider == null) {
+                throw new BusinessException(ResultCode.PARAM_ERROR, "translation provider not available: " + type);
+            }
+            return provider;
+        }
+        TranslationProvider provider = byType(properties.getDefaultProvider());
+        return provider != null ? provider : noop();
+    }
+
+    /** 按类型解析已启用的供应商(CUSTOM_HTTP 取首个启用的自定义适配器);无则 null。 */
+    private TranslationProvider byType(TranslationProviderType type) {
+        if (type == TranslationProviderType.CUSTOM_HTTP) {
             return providersByCode.values().stream()
                     .filter(provider -> provider.type() == TranslationProviderType.CUSTOM_HTTP)
                     .filter(TranslationProvider::enabled)
                     .findFirst()
-                    .orElse(noop());
+                    .orElse(null);
         }
-        TranslationProvider provider = providersByType.get(actualType);
-        return provider != null && provider.enabled() ? provider : noop();
+        TranslationProvider provider = providersByType.get(type);
+        return provider != null && provider.enabled() ? provider : null;
     }
 
     public List<TranslationProviderInfo> infos() {

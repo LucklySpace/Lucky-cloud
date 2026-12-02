@@ -16,7 +16,11 @@ public interface OssScanTaskRepository extends JpaRepository<OssScanTaskPo, Stri
 
     Optional<OssScanTaskPo> findByEventId(String eventId);
 
-    boolean existsByIdentifierAndScanStatusIn(String identifier, Collection<String> scanStatus);
+    /**
+     * 按物理对象键判定是否已有未终态任务：identifier 已非唯一（(owner_id, identifier) 各有副本行），
+     * 建档去重必须以全局唯一的 (bucket_name, object_key) 为准，否则同 md5 的另一属主副本会被漏扫。
+     */
+    boolean existsByBucketNameAndObjectKeyAndScanStatusIn(String bucketName, String objectKey, Collection<String> scanStatus);
 
     List<OssScanTaskPo> findTop100ByScanStatusInAndUpdateTimeBeforeOrderByUpdateTimeAsc(
             Collection<String> scanStatus, LocalDateTime updateTime);

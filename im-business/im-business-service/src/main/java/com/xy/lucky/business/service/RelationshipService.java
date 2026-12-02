@@ -9,6 +9,13 @@ import com.xy.lucky.business.api.vo.relationship.*;
  */
 public interface RelationshipService {
 
+    /**
+     * 好友列表（可增量）。{@code sequence} 为客户端游标（上次拉取到的最大 {@code FriendProfileVo.sequence}，
+     * 即关系行 {@code update_time} 的 epoch 毫秒），传 null 全量。
+     *
+     * <p><b>当前增量语义只表达「新增/变更」，不表达删除态</b>：被删/被拉黑的好友只是不再出现在结果里，
+     * 客户端无法仅凭增量结果感知移除，需依赖 FRIEND_RELATION_REMOVED / FRIEND_BLACKLIST_CHANGED 通知或全量拉取兜底。
+     */
     ContactsListVo contacts(Long userId, Long sequence);
 
     GroupsListVo groups(Long userId);

@@ -44,13 +44,25 @@ public class WebhookAlarmNotifier implements AlarmNotifier {
     private final ResilientCallExecutor resilientCallExecutor;
     private final HttpClient httpClient;
     private final ExecutorService dispatchPool;
+    /** 邮件通道(通知中心);测试/纯 webhook 场景可为 null。 */
+    private final NotificationCenterAlarmNotifier emailNotifier;
 
     public WebhookAlarmNotifier(AlarmProperties properties,
                                 ObjectMapper objectMapper,
                                 ResilientCallExecutor resilientCallExecutor) {
+        this(properties, objectMapper, resilientCallExecutor, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public WebhookAlarmNotifier(AlarmProperties properties,
+                                ObjectMapper objectMapper,
+                                ResilientCallExecutor resilientCallExecutor,
+                                @org.springframework.beans.factory.annotation.Autowired(required = false)
+                                NotificationCenterAlarmNotifier emailNotifier) {
         this.properties = properties;
         this.objectMapper = objectMapper;
         this.resilientCallExecutor = resilientCallExecutor;
+        this.emailNotifier = emailNotifier;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(Math.max(200, properties.getTimeoutMs())))
                 .build();
@@ -67,6 +79,7 @@ public class WebhookAlarmNotifier implements AlarmNotifier {
         payload.put("retryRound", retryRound);
         payload.put("error", truncate(cause == null ? null : cause.toString()));
         send(payload);
+        emailQuietly("失败", task, Map.of("retryRound", retryRound, "error", truncate(cause == null ? "-" : cause.toString())));
     }
 
     @Override
@@ -75,6 +88,19 @@ public class WebhookAlarmNotifier implements AlarmNotifier {
         payload.put("retryRound", retryRound);
         payload.put("timeoutSeconds", timeoutSeconds);
         send(payload);
+        emailQuietly("超时", task, Map.of("retryRound", retryRound, "error", "执行超时 " + timeoutSeconds + "s"));
+    }
+
+    /** 邮件通道(通知中心)旁路投递:异步、只吞不抛。 */
+    private void emailQuietly(String type, TaskInfoEntity task, Map<String, Object> details) {
+        if (emailNotifier == null) {
+            return;
+        }
+        try {
+            dispatchPool.submit(() -> emailNotifier.sendEmail(type, task, details));
+        } catch (Exception e) {
+            log.warn("提交告警邮件失败(不影响任务)", e);
+        }
     }
 
     @Override

@@ -105,8 +105,7 @@ public class OssUtils {
         try {
             log.info("初始化单文件上传 bucket={} object={}", bucket, object);
 
-            // 生成预签名 PUT URL
-            String url = ossTemplate.getPresignedPutUrl(bucket, object, ossProperties.getPresignedUrlExpiry());
+            String url = presignSinglePut(req);
 
             return FileChunkVo.builder()
                     .uploadUrl(Map.of("1", url))
@@ -147,7 +146,7 @@ public class OssUtils {
             Map<String, String> urls = new LinkedHashMap<>(partNum);
 
             for (int partNumber = 1; partNumber <= partNum; partNumber++) {
-                String url = ossTemplate.getPresignedUploadPartUrl(bucket, object, uploadId, partNumber, ossProperties.getPresignedUrlExpiry());
+                String url = ossTemplate.getPresignedUploadPartUrl(bucket, object, uploadId, partNumber, putUrlExpiry());
                 urls.put(String.valueOf(partNumber), url);
             }
 
@@ -196,6 +195,8 @@ public class OssUtils {
                 ossTemplate.completeMultipartUpload(bucket, object, uploadId);
             }
 
+            verifyMergedSize(req);
+
             String path = getPresignedGetUrl(bucket, object);
             if (path == null) {
                 throw new FileException(ResultCode.FILE_OPERATION_FAILED, "生成文件访问地址失败");
@@ -203,9 +204,31 @@ public class OssUtils {
             log.info("合并完成 bucket={} object={} path={}", bucket, object, path);
             return path;
 
+        } catch (FileException e) {
+            // 业务态（如 FILE_NOT_COMPLETED）原样上抛，客户端据码决定是否续传，不得折叠成通用失败
+            log.warn("合并分片未完成 bucket={} object={} uploadId={} code={} reason={}",
+                    bucket, object, uploadId, e.getCode(), e.getMessage());
+            throw e;
         } catch (Exception e) {
             log.error("合并分片失败 bucket={} object={} uploadId={}", bucket, object, uploadId, e);
             throw new FileException(ResultCode.FILE_OPERATION_FAILED, "合并分片失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 合并后校验对象实际大小与初始化时声明的 fileSize 一致（声明缺失的历史记录跳过）。
+     * 不一致说明客户端上传的内容与声明不符（截断/篡改），删除对象并拒绝。
+     */
+    private void verifyMergedSize(OssFilePo req) {
+        Long declared = req.getFileSize();
+        if (declared == null) {
+            return;
+        }
+        long actual = ossTemplate.getObjectMetadata(req.getBucketName(), req.getObjectKey()).getContentLength();
+        if (actual != declared) {
+            deleteObjectQuietly(req.getBucketName(), req.getObjectKey());
+            throw new FileException(ResultCode.FILE_OPERATION_FAILED,
+                    "文件大小与声明不符 declared=" + declared + " actual=" + actual);
         }
     }
 
@@ -235,8 +258,7 @@ public class OssUtils {
             if (partNum == 1) {
                 TreeMap<String, String> undone = new TreeMap<>();
                 if (!ossTemplate.doesObjectExist(bucket, object)) {
-                    String url = ossTemplate.getPresignedPutUrl(bucket, object, ossProperties.getPresignedUrlExpiry());
-                    undone.put("1", url);
+                    undone.put("1", presignSinglePut(req));
                 }
                 builder.setUndoneChunkMap(undone);
                 return builder;
@@ -425,32 +447,10 @@ public class OssUtils {
             ObjectMetadata metadata = ossTemplate.getObjectMetadata(bucket, object);
             long fileSize = metadata.getContentLength();
 
-            long start = 0, end = fileSize - 1;
-            boolean hasRange = StringUtils.isNotBlank(range) && range.startsWith("bytes=");
-
-            if (hasRange) {
-                String[] parts = range.replace("bytes=", "").split("-");
-                start = Long.parseLong(parts[0]);
-                if (parts.length > 1 && StringUtils.isNotBlank(parts[1])) {
-                    end = Long.parseLong(parts[1]);
-                }
-            }
-
-            if (start < 0 || end >= fileSize || start > end) {
-                log.warn("Invalid Range header: {} for file size {}", range, fileSize);
-                return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE).build();
-            }
-
-            S3Object s3Object = ossTemplate.getObject(bucket, object);
-            InputStream is = s3Object.getObjectContent();
-            long skipped = is.skip(start);
-            while (skipped < start) {
-                long delta = is.skip(start - skipped);
-                if (delta <= 0) {
-                    break;
-                }
-                skipped += delta;
-            }
+            RangeSpec spec = RangeSpec.parse(range, fileSize);
+            boolean hasRange = spec != null;
+            long start = hasRange ? spec.start() : 0L;
+            long end = hasRange ? spec.end() : fileSize - 1;
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentDisposition(ContentDisposition.builder("attachment")
@@ -458,17 +458,31 @@ public class OssUtils {
                     .build());
             headers.add(HttpHeaders.ACCEPT_RANGES, "bytes");
             headers.add(HttpHeaders.CONTENT_TYPE, metadata.getContentType());
-            headers.setContentLength(end - start + 1L);
-
+            long length = Math.max(0L, end - start + 1L);
+            headers.setContentLength(length);
             if (hasRange) {
                 headers.set(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + fileSize);
             }
-
             HttpStatus status = hasRange ? HttpStatus.PARTIAL_CONTENT : HttpStatus.OK;
-            return ResponseEntity.status(status).headers(headers).body(new InputStreamResource(new LimitedInputStream(is, end - start + 1L)));
+            if (length == 0) {
+                // 空对象：无需向对象存储发起读取
+                return ResponseEntity.status(status).headers(headers).body(new InputStreamResource(InputStream.nullInputStream()));
+            }
+
+            // 服务端 Range 读取，只拉取目标区间；流交给响应体后由容器在写完时关闭
+            S3Object s3Object = hasRange
+                    ? ossTemplate.getObject(bucket, object, start, end)
+                    : ossTemplate.getObject(bucket, object);
+            try {
+                InputStream is = new LimitedInputStream(s3Object.getObjectContent(), length);
+                return ResponseEntity.status(status).headers(headers).body(new InputStreamResource(is));
+            } catch (RuntimeException e) {
+                closeQuietly(s3Object);
+                throw e;
+            }
 
         } catch (IllegalArgumentException iae) {
-            log.warn("下载参数非法 bucket={} object={} range={}", bucket, object, range, iae);
+            log.warn("下载参数非法 bucket={} object={} range={} reason={}", bucket, object, range, iae.getMessage());
             return ResponseEntity.status(HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE).build();
         } catch (Exception e) {
             log.error("下载异常 bucket={} object={} range={}", bucket, object, range, e);
@@ -506,12 +520,76 @@ public class OssUtils {
         return ossTemplate.getPresignedUrl(bucketName, objectName, expires);
     }
 
+    /**
+     * 生成对象上传（PUT）预签名 URL。
+     *
+     * @param bucketName 存储桶名称
+     * @param objectName 对象名称
+     * @param expires    过期时间（秒），非正数回退 {@code presignedPutExpiry}
+     * @return 预签名 PUT URL
+     */
+    public String getPresignedPutUrl(String bucketName, String objectName, Integer expires) {
+        int ttl = expires == null || expires <= 0 ? putUrlExpiry() : expires;
+        return ossTemplate.getPresignedPutUrl(bucketName, objectName, ttl);
+    }
+
+    /**
+     * 单文件（partNum=1）PUT 预签名：短 TTL；开启 {@code sign-put-content-md5} 时把 identifier（内容 md5 hex）
+     * 转 base64 作为 Content-MD5 签入，让对象存储在服务端强制校验 body 摘要，把 identifier 与内容绑定。
+     * 不签 Content-Type：真实类型由合并后魔数探测并锁定，避免客户端未显式发送该头导致签名不匹配。
+     */
+    private String presignSinglePut(OssFilePo req) {
+        String contentMd5 = Boolean.TRUE.equals(ossProperties.getSignPutContentMd5())
+                ? md5HexToBase64(req.getIdentifier())
+                : null;
+        return ossTemplate.getPresignedPutUrl(req.getBucketName(), req.getObjectKey(), putUrlExpiry(), null, contentMd5);
+    }
+
+    /** 上传方向预签名有效期（秒）：独立于 7 天的 GET 过期，见 {@link OssProperties#getPresignedPutExpiry()}。 */
+    private int putUrlExpiry() {
+        Integer expiry = ossProperties.getPresignedPutExpiry();
+        return expiry == null || expiry <= 0 ? 15 * 60 : expiry;
+    }
+
+    /**
+     * 32 位 md5 hex → S3 Content-MD5 要求的 base64；非法 hex（长度/字符不符）返回 null，即不签入。
+     */
+    static String md5HexToBase64(String md5Hex) {
+        if (md5Hex == null || md5Hex.length() != 32) {
+            return null;
+        }
+        try {
+            return Base64.getEncoder().encodeToString(HexFormat.of().parseHex(md5Hex));
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static void closeQuietly(S3Object s3Object) {
+        if (s3Object == null) {
+            return;
+        }
+        try {
+            s3Object.close();
+        } catch (Exception ignore) {
+            // 尽力释放连接
+        }
+    }
+
+    /**
+     * 中止未完成的上传会话：多分片调用 AbortMultipartUpload 释放已上传分片；
+     * 单分片（整体 PUT）没有会话可中止，但对象可能已 PUT 成功，需删除以免残留孤儿对象。
+     */
     public void abortMultipartUpload(OssFilePo req) {
-        if (req == null || req.getPartNum() == null || req.getPartNum() <= 1) {
+        if (req == null || req.getPartNum() == null || req.getPartNum() < 1) {
             return;
         }
         String bucket = req.getBucketName();
         String object = req.getObjectKey();
+        if (req.getPartNum() == 1) {
+            deleteObjectQuietly(bucket, object);
+            return;
+        }
         String uploadId = req.getUploadId();
         if (StringUtils.isBlank(bucket) || StringUtils.isBlank(object) || StringUtils.isBlank(uploadId)) {
             return;
@@ -531,7 +609,7 @@ public class OssUtils {
         TreeMap<String, String> undone = new TreeMap<>();
         for (int partNumber = 1; partNumber <= partNum; partNumber++) {
             if (!uploadedPartSet.contains(partNumber)) {
-                String url = ossTemplate.getPresignedUploadPartUrl(bucket, object, req.getUploadId(), partNumber, ossProperties.getPresignedUrlExpiry());
+                String url = ossTemplate.getPresignedUploadPartUrl(bucket, object, req.getUploadId(), partNumber, putUrlExpiry());
                 undone.put(String.valueOf(partNumber), url);
             }
         }

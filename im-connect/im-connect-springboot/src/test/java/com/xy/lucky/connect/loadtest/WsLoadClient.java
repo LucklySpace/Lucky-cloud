@@ -80,6 +80,9 @@ public final class WsLoadClient {
     private final AtomicLong handshakeFail = new AtomicLong();
     private final AtomicLong msgSent = new AtomicLong();
     private final AtomicLong ackRecv = new AtomicLong();
+    /** 下行投递计数：收件人真正收到的消息帧（非 301/304 上行回执），用于端到端上下行链路验证。 */
+    private final AtomicLong downlinkRecv = new AtomicLong();
+    private final java.util.Map<Integer, AtomicLong> downlinkCodes = new java.util.concurrent.ConcurrentHashMap<>();
     private final AtomicLong active = new AtomicLong();
     private final AtomicLong unexpectedClosed = new AtomicLong();
     private final AtomicBoolean teardown = new AtomicBoolean();
@@ -229,6 +232,17 @@ public final class WsLoadClient {
                     percentile(50), percentile(95), percentile(99), percentile(100));
             double tput = totalMs > 0 ? ack * 1000.0 / totalMs : ack;
             System.out.printf("ACK 吞吐      : ≈%,.0f msg/s%n", tput);
+        }
+        long downlink = downlinkRecv.get();
+        System.out.printf("下行投递(到达): %,d%n", downlink);
+        if (downlink > 0) {
+            double dTput = totalMs > 0 ? downlink * 1000.0 / totalMs : downlink;
+            System.out.printf("下行吞吐      : ≈%,.0f msg/s%n", dTput);
+            System.out.printf("端到端投达率  : %.2f%% (下行到达/上行发送)%n",
+                    msgSent.get() == 0 ? 0.0 : downlink * 100.0 / msgSent.get());
+            System.out.printf("下行帧 code 分布: %s%n", downlinkCodes.entrySet().stream()
+                    .map(e -> e.getKey() + "=" + e.getValue().get())
+                    .collect(java.util.stream.Collectors.joining(", ")));
         }
         System.out.printf("总耗时        : %,dms%n", totalMs);
         System.out.println("=============================");
@@ -423,6 +437,10 @@ public final class WsLoadClient {
                         ackRecv.incrementAndGet();
                         recordLatency(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - sent));
                     }
+                } else {
+                    // 非上行回执 = 收件人收到的下行消息帧（端到端投递到达）
+                    downlinkRecv.incrementAndGet();
+                    downlinkCodes.computeIfAbsent(code, ignored -> new AtomicLong()).incrementAndGet();
                 }
             } catch (Exception ignore) {
                 // 非 JSON / 解析失败忽略

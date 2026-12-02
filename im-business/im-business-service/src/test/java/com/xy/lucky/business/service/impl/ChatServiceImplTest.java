@@ -78,7 +78,8 @@ class ChatServiceImplTest {
     void setUp() {
         when(businessRpcClients.getBizIdService()).thenReturn(bizIdService);
         chatService = new ChatServiceImpl(
-                lockExecutor, chatMapper, chatSessionRepository, businessRpcClients, notificationCenter);
+                lockExecutor, chatMapper, chatSessionRepository, businessRpcClients, notificationCenter,
+                Runnable::run); // 直接执行的 Executor：并行取在测试里同步完成，断言确定性（生产为虚拟线程池）
         // messageDubboService 是 @DubboReference 字段注入（非构造器），只能反射注入
         ReflectionTestUtils.setField(chatService, "messageDubboService", messageDubboService);
 
@@ -269,6 +270,46 @@ class ChatServiceImplTest {
         verify(chatSessionRepository, never()).findSession(anyLong());
         verify(chatSessionRepository, never()).findUserData(anyLong());
         verify(chatSessionRepository, never()).findGroup(anyLong());
+    }
+
+    /** 会话列表最后一条消息走 last_message_id 批量取（两类各一次），逐会话单查路径绝不触发。 */
+    @Test
+    void list_usesBatchLastMessageLookup_noPerSessionQuery() {
+        ChatListDto request = new ChatListDto();
+        request.setOwnerId(1L);
+
+        // 两个单聊 + 一个群聊，均带 last_message_id（写路径维护）
+        ImChatPo c1 = new ImChatPo().setChatId(201L).setOwnerId(1L).setSessionId(100L).setSequence(5L).setLastMessageId(9001L);
+        ImChatPo c2 = new ImChatPo().setChatId(202L).setOwnerId(1L).setSessionId(101L).setSequence(7L).setLastMessageId(9002L);
+        ImChatPo c3 = new ImChatPo().setChatId(203L).setOwnerId(1L).setSessionId(102L).setSequence(9L).setLastMessageId(9003L);
+        when(chatSessionRepository.listChatsByUserAndSequence(1L, null)).thenReturn(List.of(c1, c2, c3));
+        when(chatSessionRepository.listSessionsByIds(any())).thenReturn(List.of(
+                singleSession(100L, 1L, 2L), singleSession(101L, 1L, 3L), groupSession(102L, 500L)));
+        when(chatSessionRepository.listUserDataByIds(any())).thenReturn(List.of(userData(2L, "u2"), userData(3L, "u3")));
+        when(chatSessionRepository.listGroupsByIds(any())).thenReturn(List.of(groupData(500L, "g500")));
+
+        when(chatSessionRepository.listPrivateMessagesByIds(any())).thenReturn(List.of(
+                new com.xy.lucky.domain.po.ImPrivateMessagePo().setMessageId(9001L).setSessionId(100L),
+                new com.xy.lucky.domain.po.ImPrivateMessagePo().setMessageId(9002L).setSessionId(101L)));
+        when(chatSessionRepository.listGroupMessagesByIds(any())).thenReturn(List.of(
+                new com.xy.lucky.domain.po.ImGroupMessagePo().setMessageId(9003L).setSessionId(102L)));
+
+        when(chatMapper.toSessionVo(any(), any(), anyLong(), any(), any(), any(), any()))
+                .thenAnswer(inv -> {
+                    ImChatPo cp = inv.getArgument(0);
+                    return new ChatSessionVo().setChatId(cp.getChatId()).setSessionId(cp.getSessionId());
+                });
+        when(chatMapper.toListVo(anyList())).thenAnswer(inv -> new ChatSessionListVo(inv.getArgument(0)));
+
+        ChatSessionListVo vo = chatService.list(request);
+
+        assertThat(vo.getItems()).hasSize(3);
+        // 批量取：单聊/群聊各恰一次
+        verify(chatSessionRepository, times(1)).listPrivateMessagesByIds(argThat(ids -> ids.containsAll(List.of(9001L, 9002L))));
+        verify(chatSessionRepository, times(1)).listGroupMessagesByIds(argThat(ids -> ids.contains(9003L)));
+        // 逐会话最后一条消息的 N+1 单查路径绝不触发
+        verify(chatSessionRepository, never()).listPrivateMessages(anyLong(), anyLong(), anyInt());
+        verify(chatSessionRepository, never()).listGroupMessages(anyLong(), anyLong(), anyInt());
     }
 
     /** 哨兵/非法行（构建出的 VO 缺 chatId/sessionId，如自我会话）被过滤掉。 */

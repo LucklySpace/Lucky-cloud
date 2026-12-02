@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.xy.lucky.database.web.mapper.ImGroupInviteRequestMapper;
+import com.xy.lucky.domain.BasePo;
 import com.xy.lucky.domain.po.ImGroupInviteRequestPo;
 import com.xy.lucky.rpc.api.database.group.ImGroupInviteRequestDubboService;
 import lombok.RequiredArgsConstructor;
@@ -61,5 +62,25 @@ public class ImGroupInviteRequestService extends ServiceImpl<ImGroupInviteReques
     @Override
     public Boolean createBatch(List<ImGroupInviteRequestPo> list) {
         return super.saveBatch(list);
+    }
+
+    /** 待处理状态码（0），与 IMApproveStatus.PENDING 一致；这里只做条件值，不引业务枚举。 */
+    static final short STATUS_PENDING = 0;
+
+    @Override
+    public Integer modifyPendingStatusByGroup(Long groupId, Short toStatus, Long operatorId) {
+        if (groupId == null || toStatus == null) {
+            return 0;
+        }
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        // 单条 UPDATE 批量落状态；update(Wrapper) 不触发 updateFill，update_time 显式写
+        Wrapper<ImGroupInviteRequestPo> updateWrapper = Wrappers.<ImGroupInviteRequestPo>lambdaUpdate()
+                .eq(ImGroupInviteRequestPo::getGroupId, groupId)
+                .eq(ImGroupInviteRequestPo::getInviteStatus, STATUS_PENDING)
+                .set(ImGroupInviteRequestPo::getInviteStatus, toStatus)
+                .set(ImGroupInviteRequestPo::getOperatorId, operatorId)
+                .set(ImGroupInviteRequestPo::getHandleTime, now)
+                .set(BasePo::getUpdateTime, now);
+        return getBaseMapper().update(null, updateWrapper);
     }
 }

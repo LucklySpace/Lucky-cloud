@@ -36,7 +36,7 @@ import static com.xy.lucky.live.media.MediaSessionService.PROVIDER;
  * 这类竞态<b>先到者赢</b>，输家的意图撞上新状态被守卫拒绝，两端最终收到同一份权威状态。
  * 每次转移后经 {@link CallStateBroadcaster} 把 {@code call.state} 帧下发到双方 IM 主连接。</p>
  *
- * <p>振铃(35s)/接通(15s)超时由<b>服务端</b>统一调度，替代两端客户端各自的定时器；
+ * <p>振铃(35s)/接通(15s)/通话最长时长(6h 兜底)超时由<b>服务端</b>统一调度，替代两端客户端各自的定时器；
  * ENDED 时由状态机直接给定 {@link IMCallResult} 落 CDR + 通话记录气泡，不再从
  * 离开原因反推。媒体面（/live 房间 join/leave）经 {@link #onMediaJoined}/{@link #onMediaLeft}
  * 驱动参与者 CONNECTED/LEFT，双方会合即 ACTIVE。</p>
@@ -106,6 +106,13 @@ public class CallSessionManager {
     @Value("${lucky.im.live.call.ended-retention-ms:60000}")
     private long endedRetentionMs;
 
+    /**
+     * ACTIVE 最长时长兜底（默认 6h，对齐 {@link CallParticipantRegistry} 的登记 TTL）：
+     * 双方 leave/断线事件都丢失时会话不会永远挂在 ACTIVE 占着忙线与登记，到期按 FAILED 收敛。
+     */
+    @Value("${lucky.im.live.call.max-active-duration-ms:21600000}")
+    private long maxActiveDurationMs;
+
     // ---------------- 控制意图（connect 直投，经 CallSignalRouter 裁决） ----------------
 
     /** 发起：建会话（INVITING）、双方下发首帧、起服务端振铃超时。 */
@@ -115,6 +122,11 @@ public class CallSessionManager {
         }
         // 房间号由主叫携带（自描述 call-p2p-<media>-<uuid>，不编码 userId；入会鉴权改查本会话参与者，见 isParticipant）；
         // 缺省则服务端生成一个，主叫从 INVITING 帧回读后入房。
+        // 非 p2p 前缀一律拒：与 CallRoomAuthorizer 口径一致（非 p2p 房间按群房间走群成员鉴权），
+        // 否则 1:1 会话可被挂到群房间号/任意串上，入会鉴权与归档口径两侧错位。
+        if (!isBlank(roomId) && !roomId.startsWith(Constants.P2P_ROOM_PREFIX)) {
+            return CallControlAck.rejected(CallControlAck.CODE_FORBIDDEN, "房间号不合法");
+        }
         final String room = isBlank(roomId) ? newRoomId(mediaType) : roomId;
         AtomicReference<CallControlAck> ack = new AtomicReference<>();
         sessions.compute(room, (id, existing) -> {
@@ -414,6 +426,9 @@ public class CallSessionManager {
         session.cancelTimeouts();
         session.setState(State.ACTIVE);
         session.setAnswerTime(LocalDateTime.now());
+        // ACTIVE 兜底：最长时长到期强制收敛，防双方 leave 事件都丢失时会话永久挂起
+        session.setActiveTimeout(scheduler.schedule(
+                () -> onActiveTimeout(session.getRoomId(), session), maxActiveDurationMs, TimeUnit.MILLISECONDS));
         broadcastState(session);
         log.info("通话接通: event=live.call action=connect status=success roomId={} seq={}",
                 session.getRoomId(), session.getSeq());
@@ -440,10 +455,15 @@ public class CallSessionManager {
         callMessageNotifier.notifyCallEnded(snapshot, result);
 
         String roomId = session.getRoomId();
-        scheduler.schedule(() -> {
-            sessions.compute(roomId, (id, current) -> current == session ? null : current);
+        // 墓碑清理与登记清理同临界区、且仅当墓碑仍是本会话：同 roomId 在保留期内已重呼（新会话已重新
+        // register），旧墓碑到期不得误删新会话的 Redis 登记，否则新通话跨实例入会鉴权/归档去重失效
+        scheduler.schedule(() -> sessions.compute(roomId, (id, current) -> {
+            if (current != session) {
+                return current;
+            }
             participantRegistry.unregister(roomId);
-        }, endedRetentionMs, TimeUnit.MILLISECONDS);
+            return null;
+        }), endedRetentionMs, TimeUnit.MILLISECONDS);
     }
 
     /** 守卫通用前置（会话存在、操作者是参与者、未终结），转移本体在临界区内执行。 */
@@ -496,6 +516,19 @@ public class CallSessionManager {
             if (session != expected || session.getState() != State.ESTABLISHING) {
                 return session;
             }
+            finish(session, IMCallResult.FAILED);
+            return session;
+        });
+    }
+
+    /** ACTIVE 最长时长到期：仍在通话中 → ENDED(failed)，释放忙线与登记（正常挂断早已撤销此任务）。 */
+    private void onActiveTimeout(String roomId, CallSession expected) {
+        sessions.computeIfPresent(roomId, (id, session) -> {
+            if (session != expected || session.getState() != State.ACTIVE) {
+                return session;
+            }
+            log.warn("通话超过最长时长强制结束: event=live.call action=active-timeout status=forced roomId={} maxActiveDurationMs={}",
+                    roomId, maxActiveDurationMs);
             finish(session, IMCallResult.FAILED);
             return session;
         });

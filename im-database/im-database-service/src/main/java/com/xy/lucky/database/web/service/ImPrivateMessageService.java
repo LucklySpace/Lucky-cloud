@@ -27,6 +27,15 @@ public class ImPrivateMessageService extends ServiceImpl<ImPrivateMessageMapper,
     }
 
     @Override
+    public List<ImPrivateMessagePo> queryListByIds(List<Long> messageIds) {
+        // 空集合守卫：MyBatis-Plus 对空 ids 会生成非法的 IN () （PG 直接报错），须提前短路
+        if (messageIds == null || messageIds.isEmpty()) {
+            return List.of();
+        }
+        return super.listByIds(messageIds);
+    }
+
+    @Override
     public ImPrivateMessagePo queryOneBySenderRequest(Long fromId, String messageTempId) {
         return imPrivateMessageMapper.selectBySenderRequest(fromId, messageTempId);
     }

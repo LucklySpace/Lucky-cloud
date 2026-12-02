@@ -10,8 +10,8 @@ management:
       probes:
         enabled: true
 
-# 第三方推送出口：厂商维度独立熔断并限制并发。发送属于非幂等写，不启用进程内自动重试；
-# 失败由 push_task 持久化任务与设备级去重机制补偿。
+# 第三方推送/短信出口：厂商维度独立熔断并限制并发（推送 push-<channel>，短信 sms-<provider>）。
+# 发送属于非幂等写，不启用进程内自动重试；失败由 push_task 持久化任务 / 短信 outbox 有界重试补偿。
 resilience4j:
   circuitbreaker:
     configs:
@@ -170,6 +170,58 @@ lucky:
       # kafka(default) / rabbitmq —— 与 im-message/im-connect 同一开关 LUCKY_IM_MQ_TYPE，
       # 决定离线推送走 KafkaOfflinePushEventListener 还是 OfflinePushEventListener（Rabbit），二选一
       type: ${LUCKY_IM_MQ_TYPE:kafka}
+    # 统一通知中心 SMS 渠道 —— 全仓短信凭证唯一配置处(im-auth 登录验证码经 NotificationRpcService 委托到此)。
+    # 国内链 aliyun→tencent,国际链 twilio→vonage,按序故障转移;凭证经 env 注入,亦可由 im-system 后台
+    # (im_config 键 sms.channels)热管理覆盖。厂商模板按通知模板 code 映射(yml 键含点须写成 "[verify.code]")。
+    # 受理/投递分离:任务入 Redis Stream outbox(载荷 AES-GCM 加密,启用即须配密钥),后台投递有界重试+死信。
+    notify:
+      # EMAIL 渠道 SMTP(yml 兜底;im-system 后台 im_config notify.email 字段级覆盖,热生效)
+      email:
+        enabled: ${IM_NOTIFY_EMAIL_ENABLED:false}
+        host: ${IM_NOTIFY_EMAIL_HOST:}
+        port: ${IM_NOTIFY_EMAIL_PORT:587}
+        ssl: ${IM_NOTIFY_EMAIL_SSL:false}
+        username: ${IM_NOTIFY_EMAIL_USERNAME:}
+        password: ${IM_NOTIFY_EMAIL_PASSWORD:}
+        from: ${IM_NOTIFY_EMAIL_FROM:}
+      sms:
+        enabled: ${IM_NOTIFY_SMS_ENABLED:false}
+        default-country-code: "86"
+        console:
+          enabled: ${IM_SMS_CONSOLE_ENABLED:false}
+        aliyun:
+          access-key-id: ${IM_SMS_ALIYUN_AK:}
+          access-key-secret: ${IM_SMS_ALIYUN_SK:}
+          sign-name: ${IM_SMS_ALIYUN_SIGN:}
+          templates:
+            "[verify.code]": ${IM_SMS_ALIYUN_TEMPLATE:}
+        tencent:
+          secret-id: ${IM_SMS_TENCENT_SECRET_ID:}
+          secret-key: ${IM_SMS_TENCENT_SECRET_KEY:}
+          sdk-app-id: ${IM_SMS_TENCENT_SDK_APP_ID:}
+          sign-name: ${IM_SMS_TENCENT_SIGN:}
+          templates:
+            "[verify.code]":
+              id: ${IM_SMS_TENCENT_TEMPLATE:}
+              params: [code, minutes]
+        twilio:
+          account-sid: ${IM_SMS_TWILIO_SID:}
+          auth-token: ${IM_SMS_TWILIO_TOKEN:}
+          from: ${IM_SMS_TWILIO_FROM:}
+        vonage:
+          api-key: ${IM_SMS_VONAGE_KEY:}
+          api-secret: ${IM_SMS_VONAGE_SECRET:}
+        generic-http:
+          endpoint: ${IM_SMS_HTTP_ENDPOINT:}
+          api-key: ${IM_SMS_HTTP_API_KEY:}
+        outbox:
+          crypto-enabled: ${IM_NOTIFY_SMS_OUTBOX_CRYPTO_ENABLED:true}
+          # 缺省回落推送 token 密钥(一把密钥管 im-push 全部静态密文);两者皆空则渠道启用时启动失败
+          crypto-key: ${IM_NOTIFY_SMS_OUTBOX_CRYPTO_KEY:${IM_PUSH_TOKEN_CRYPTO_KEY:}}
+          max-attempts: ${IM_NOTIFY_SMS_MAX_ATTEMPTS:3}
+          retry-backoff: ${IM_NOTIFY_SMS_RETRY_BACKOFF:5s}
+          concurrency: ${IM_NOTIFY_SMS_CONCURRENCY:32}
+          default-max-age: ${IM_NOTIFY_SMS_DEFAULT_MAX_AGE:10m}
     push:
       enabled: ${IM_PUSH_ENABLED:false}
       token-ttl-days: ${IM_PUSH_TOKEN_TTL_DAYS:45}

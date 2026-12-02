@@ -11,6 +11,7 @@ import com.xy.lucky.oss.util.RedisUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -88,7 +89,7 @@ class FileScanServiceTest {
     @Test
     void submitCreatesTaskAndDispatchesWhenEnabled() {
         when(properties.isEnabled()).thenReturn(true);
-        when(scanTaskRepository.existsByIdentifierAndScanStatusIn(eq(ID), any())).thenReturn(false);
+        when(scanTaskRepository.existsByBucketNameAndObjectKeyAndScanStatusIn(eq(BUCKET), eq(OBJECT), any())).thenReturn(false);
 
         service.submit(file(ScanStatus.PENDING));
 
@@ -99,12 +100,68 @@ class FileScanServiceTest {
     @Test
     void submitSkipsWhenActiveTaskExists() {
         when(properties.isEnabled()).thenReturn(true);
-        when(scanTaskRepository.existsByIdentifierAndScanStatusIn(eq(ID), any())).thenReturn(true);
+        when(scanTaskRepository.existsByBucketNameAndObjectKeyAndScanStatusIn(eq(BUCKET), eq(OBJECT), any())).thenReturn(true);
 
         service.submit(file(ScanStatus.PENDING));
 
         verify(scanTaskRepository, never()).save(any());
         verify(scanExecutor, never()).execute(any());
+    }
+
+    @Test
+    void submitDedupesByObjectKeyNotIdentifierSoAnotherOwnerCopyStillGetsTask() {
+        // 同 md5 的另一属主副本落在不同对象键上：即使该 identifier 已有任务，也必须各自建档
+        OssFilePo otherCopy = file(ScanStatus.PENDING);
+        otherCopy.setObjectKey("2026/07/25/OTHER.bin");
+        when(properties.isEnabled()).thenReturn(true);
+        when(scanTaskRepository.existsByBucketNameAndObjectKeyAndScanStatusIn(eq(BUCKET), eq("2026/07/25/OTHER.bin"), any()))
+                .thenReturn(false);
+
+        service.submit(otherCopy);
+
+        ArgumentCaptor<OssScanTaskPo> captor = ArgumentCaptor.forClass(OssScanTaskPo.class);
+        verify(scanTaskRepository).save(captor.capture());
+        assertThat(captor.getValue().getObjectKey()).isEqualTo("2026/07/25/OTHER.bin");
+        assertThat(captor.getValue().getIdentifier()).isEqualTo(ID);
+    }
+
+    // ---------- recoverStuckScans ----------
+
+    @Test
+    void recoverBackfillsTaskForFinishedPendingFileWithoutActiveTask() {
+        OssFilePo orphaned = file(ScanStatus.PENDING);
+        when(properties.isEnabled()).thenReturn(true);
+        when(properties.getRecoveryStuckSeconds()).thenReturn(300L);
+        when(redisUtils.setIfAbsent(eq("im:oss:scan:recovery:lock"), eq("1"), eq(55L))).thenReturn(true);
+        when(scanTaskRepository.findTop100ByScanStatusInAndUpdateTimeBeforeOrderByUpdateTimeAsc(any(), any(LocalDateTime.class)))
+                .thenReturn(List.of());
+        when(ossFileRepository.findTop100ByIsFinishAndScanStatusInAndCreateTimeBefore(
+                eq(BoolEnum.YES), any(), any(LocalDateTime.class))).thenReturn(List.of(orphaned));
+        when(scanTaskRepository.existsByBucketNameAndObjectKeyAndScanStatusIn(eq(BUCKET), eq(OBJECT), any())).thenReturn(false);
+
+        service.recoverStuckScans();
+
+        // 文件维度回填：无活跃任务的 PENDING 文件被补建任务并触发执行
+        verify(scanTaskRepository).save(any(OssScanTaskPo.class));
+        verify(scanExecutor).execute(any());
+        verify(redisUtils).del("im:oss:scan:recovery:lock");
+    }
+
+    @Test
+    void recoverSkipsBackfillWhenFileAlreadyHasActiveTask() {
+        OssFilePo tracked = file(ScanStatus.PENDING);
+        when(properties.isEnabled()).thenReturn(true);
+        when(properties.getRecoveryStuckSeconds()).thenReturn(300L);
+        when(redisUtils.setIfAbsent(eq("im:oss:scan:recovery:lock"), eq("1"), eq(55L))).thenReturn(true);
+        when(scanTaskRepository.findTop100ByScanStatusInAndUpdateTimeBeforeOrderByUpdateTimeAsc(any(), any(LocalDateTime.class)))
+                .thenReturn(List.of());
+        when(ossFileRepository.findTop100ByIsFinishAndScanStatusInAndCreateTimeBefore(
+                eq(BoolEnum.YES), any(), any(LocalDateTime.class))).thenReturn(List.of(tracked));
+        when(scanTaskRepository.existsByBucketNameAndObjectKeyAndScanStatusIn(eq(BUCKET), eq(OBJECT), any())).thenReturn(true);
+
+        service.recoverStuckScans();
+
+        verify(scanTaskRepository, never()).save(any());
     }
 
     // ---------- runTask: claim + scan + apply ----------

@@ -1,6 +1,7 @@
 package com.xy.lucky.rpc.api.quartz.dto;
 
 import com.xy.lucky.rpc.api.quartz.enums.ConcurrencyStrategy;
+import com.xy.lucky.rpc.api.quartz.enums.MisfireStrategy;
 import com.xy.lucky.rpc.api.quartz.enums.RouteStrategy;
 import com.xy.lucky.rpc.api.quartz.enums.ScheduleType;
 import com.xy.lucky.rpc.api.quartz.enums.TriggerType;
@@ -54,8 +55,14 @@ public class TaskInfoDto implements Serializable {
     @NotNull(message = "并发策略不能为空")
     private ConcurrencyStrategy concurrencyStrategy;
 
-    @Schema(description = "路由策略(REMOTE 生效):0=轮询 1=随机 2=最少活跃 3=一致性哈希")
+    @Schema(description = "路由策略(REMOTE 生效):0=轮询 1=随机 2=最少活跃 3=一致性哈希 4=分片广播")
     private RouteStrategy routeStrategy = RouteStrategy.ROUND_ROBIN;
+
+    @Schema(description = "调度过期策略:0=忽略 1=立即执行一次(默认)")
+    private MisfireStrategy misfireStrategy = MisfireStrategy.FIRE_ONCE_NOW;
+
+    @Schema(description = "子任务ID列表(逗号分隔):本任务成功后依次触发(对标 xxl-job 子任务依赖)")
+    private String childTaskIds;
 
     @Schema(description = "触发类型")
     @NotNull(message = "触发类型不能为空")

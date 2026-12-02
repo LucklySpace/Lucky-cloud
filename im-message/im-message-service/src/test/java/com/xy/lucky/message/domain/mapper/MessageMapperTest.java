@@ -7,7 +7,10 @@ import com.xy.lucky.domain.po.ImPrivateMessagePo;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 /**
  * 回归测试：确保单聊/群聊消息落库时“接收方/群”字段被正确映射。
@@ -47,5 +50,18 @@ class MessageMapperTest {
 
         assertEquals(20002L, po.getGroupId(), "groupId 必须映射，否则 group_id 违反非空约束");
         assertEquals(10001L, po.getFromId());
+    }
+
+    @Test
+    @DisplayName("消息正文跨 Dubbo 边界应映射为 JDK 自然类型")
+    void messageBodyShouldMapToNaturalJavaObject() {
+        IMSingleMessage dto = new IMSingleMessage();
+        dto.setMessageBody(new com.xy.lucky.core.model.IMessage.TextMessageBody()
+                .setText("durable-message"));
+
+        ImPrivateMessagePo po = mapper.toImPrivateMessagePo(dto);
+
+        Map<?, ?> message = assertInstanceOf(Map.class, po.getMessage());
+        assertEquals("durable-message", message.get("text"));
     }
 }

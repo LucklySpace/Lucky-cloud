@@ -1,7 +1,7 @@
 package com.xy.lucky.auth.service;
 
 /**
- * 短信验证码：网关发送、Redis 存储与原子校验。
+ * 短信验证码：码生成/存储/原子校验在本模块，投递委托 im-push 通知中心（{@code SmsDeliveryGateway}）。
  */
 public interface SmsService {
 
@@ -12,7 +12,7 @@ public interface SmsService {
     void deleteCode(String phone);
 
     /**
-     * 限流 → 生成并落库 → 调用 SMS 网关；网关失败时清理验证码。
+     * 限流 → 风控 → 生成并存码 → 通知中心受理；未受理时清理验证码并抛出。
      */
     Boolean sendMessage(String phone, String clientIp, String deviceId);
 

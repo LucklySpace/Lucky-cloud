@@ -42,7 +42,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -57,6 +61,8 @@ public class ChatServiceImpl implements ChatService {
     private final ChatSessionRepository chatSessionRepository;
     private final BusinessRpcClients businessRpcClients;
     private final NotificationCenter notificationCenter;
+    /** 虚拟线程池：会话列表构建里彼此独立的批量取并行发出（构造参数名与 bean 名一致，按名注入）。 */
+    private final Executor virtualThreadExecutor;
 
     /** 用于向用户全部在线设备推送控制消息（多端已读同步等） */
     @DubboReference
@@ -328,7 +334,7 @@ public class ChatServiceImpl implements ChatService {
             return new ChatSessionVo();
         }
         ImUserDataPo user = loadUser(context, targetUserId);
-        SessionMessageHead lastMessage = fetchLastMessage(chatPo, session.getSessionId(), IMessageType.SINGLE_MESSAGE);
+        SessionMessageHead lastMessage = fetchLastMessage(chatPo, session.getSessionId(), IMessageType.SINGLE_MESSAGE, context);
         return chatMapper.toSessionVo(
                 chatPo,
                 IMessageType.SINGLE_MESSAGE.getCode(),
@@ -345,7 +351,7 @@ public class ChatServiceImpl implements ChatService {
     private ChatSessionVo buildGroupSessionVo(ImChatPo chatPo, ImSessionPo session, ChatBuildContext context) {
         Long groupId = session.getGroupId();
         ImGroupPo group = groupId == null ? null : loadGroup(context, groupId);
-        SessionMessageHead lastMessage = fetchLastMessage(chatPo, session.getSessionId(), IMessageType.GROUP_MESSAGE);
+        SessionMessageHead lastMessage = fetchLastMessage(chatPo, session.getSessionId(), IMessageType.GROUP_MESSAGE, context);
         return chatMapper.toSessionVo(
                 chatPo,
                 IMessageType.GROUP_MESSAGE.getCode(),
@@ -411,7 +417,13 @@ public class ChatServiceImpl implements ChatService {
                 .orElseGet(() -> chatSessionRepository.findGroup(groupId));
     }
 
-    private SessionMessageHead fetchLastMessage(ImChatPo chatPo, Long sessionId, IMessageType type) {
+    private SessionMessageHead fetchLastMessage(ImChatPo chatPo, Long sessionId, IMessageType type, ChatBuildContext context) {
+        // 常规路径：列表构建已按 last_message_id 批量预取，直接命中（未命中=该消息已删，无摘要）
+        Long lastMessageId = chatPo.getLastMessageId();
+        if (context != null && lastMessageId != null && lastMessageId > 0) {
+            return context.lastMessages().get(lastMessageId);
+        }
+        // 回退路径：单会话构建（context 为空）或历史行未回填 last_message_id 时，按序号单查
         Long lastSequence = Optional.ofNullable(chatPo.getSequence()).orElse(0L);
         if (lastSequence <= 0) {
             return null;
@@ -437,6 +449,9 @@ public class ChatServiceImpl implements ChatService {
 
         Set<Long> userIds = new HashSet<>();
         Set<Long> groupIds = new HashSet<>();
+        // 每会话最后一条消息改为按主键批量取（chat.last_message_id 由写路径维护），消灭逐会话查询的 N+1
+        List<Long> privateLastIds = new ArrayList<>();
+        List<Long> groupLastIds = new ArrayList<>();
         for (ImChatPo chat : chatList) {
             ImSessionPo s = sessionMap.get(chat.getSessionId());
             if (s == null || s.getChatType() == null) {
@@ -445,46 +460,101 @@ public class ChatServiceImpl implements ChatService {
             if (ImSessionSupport.isInvalidSelfSession(s)) {
                 continue;
             }
+            Long lastMsgId = chat.getLastMessageId();
             if (ImSessionSupport.isSingleSession(s)) {
                 Long targetUserId = ImSessionSupport.resolvePeerUserId(s, ownerId);
                 if (targetUserId != null) {
                     userIds.add(targetUserId);
                 }
+                if (lastMsgId != null && lastMsgId > 0) {
+                    privateLastIds.add(lastMsgId);
+                }
             } else if (ImSessionSupport.isGroupSession(s) && s.getGroupId() != null) {
                 groupIds.add(s.getGroupId());
+                if (lastMsgId != null && lastMsgId > 0) {
+                    groupLastIds.add(lastMsgId);
+                }
             }
         }
 
-        Map<Long, ImUserDataPo> userMap = Collections.emptyMap();
-        if (!CollectionUtils.isEmpty(userIds)) {
-            userMap = Optional.ofNullable(chatSessionRepository.listUserDataByIds(new ArrayList<>(userIds)))
-                    .orElseGet(Collections::emptyList)
-                    .stream()
-                    .collect(Collectors.toMap(ImUserDataPo::getUserId, Function.identity(), (a, b) -> a));
-        }
-        Map<Long, ImGroupPo> groupMap = Collections.emptyMap();
-        if (!CollectionUtils.isEmpty(groupIds)) {
-            groupMap = Optional.ofNullable(chatSessionRepository.listGroupsByIds(new ArrayList<>(groupIds)))
-                    .orElseGet(Collections::emptyList)
-                    .stream()
-                    .collect(Collectors.toMap(ImGroupPo::getGroupId, Function.identity(), (a, b) -> a));
+        // 分类完成后，以下 6 次批量取只依赖上面算好的 id 集、彼此独立：并行发出把「6 波串行 RTT」压成「1 波」，
+        // 这是会话列表在消灭 N+1 之后的主要剩余成本。承载在虚拟线程池上，阻塞等待不占事件循环。
+        CompletableFuture<Map<Long, ImUserDataPo>> userF = supplyAsync(() -> fetchUserMap(userIds));
+        CompletableFuture<Map<Long, ImGroupPo>> groupF = supplyAsync(() -> fetchGroupMap(groupIds));
+        CompletableFuture<Map<Long, String>> friendRemarkF = supplyAsync(() -> fetchFriendRemarks(ownerId, userIds));
+        CompletableFuture<Map<Long, String>> groupRemarkF = supplyAsync(() -> fetchGroupRemarks(ownerId, groupIds));
+        CompletableFuture<Map<Long, SessionMessageHead>> lastMsgF = supplyAsync(() -> fetchLastMessages(privateLastIds, groupLastIds));
+        try {
+            CompletableFuture.allOf(userF, groupF, friendRemarkF, groupRemarkF, lastMsgF).join();
+        } catch (CompletionException e) {
+            // 保持与串行版一致的异常语义：把并行包装层剥掉，抛出底层业务/RPC 异常
+            throw e.getCause() instanceof RuntimeException re ? re : e;
         }
 
-        // 会话标题按统一显示口径解析（好友备注 > 昵称 / 我的群备注 > 群名），故一次性批量取本人的备注
-        Map<Long, String> friendRemarks = CollectionUtils.isEmpty(userIds)
-                ? Collections.emptyMap()
-                : Optional.ofNullable(chatSessionRepository.listFriendships(ownerId, new ArrayList<>(userIds)))
+        return new ChatBuildContext(sessionMap, userF.join(), groupF.join(),
+                friendRemarkF.join(), groupRemarkF.join(), lastMsgF.join());
+    }
+
+    private <T> CompletableFuture<T> supplyAsync(Supplier<T> supplier) {
+        return CompletableFuture.supplyAsync(supplier, virtualThreadExecutor);
+    }
+
+    private Map<Long, ImUserDataPo> fetchUserMap(Set<Long> userIds) {
+        if (CollectionUtils.isEmpty(userIds)) {
+            return Collections.emptyMap();
+        }
+        return Optional.ofNullable(chatSessionRepository.listUserDataByIds(new ArrayList<>(userIds)))
+                .orElseGet(Collections::emptyList).stream()
+                .collect(Collectors.toMap(ImUserDataPo::getUserId, Function.identity(), (a, b) -> a));
+    }
+
+    private Map<Long, ImGroupPo> fetchGroupMap(Set<Long> groupIds) {
+        if (CollectionUtils.isEmpty(groupIds)) {
+            return Collections.emptyMap();
+        }
+        return Optional.ofNullable(chatSessionRepository.listGroupsByIds(new ArrayList<>(groupIds)))
+                .orElseGet(Collections::emptyList).stream()
+                .collect(Collectors.toMap(ImGroupPo::getGroupId, Function.identity(), (a, b) -> a));
+    }
+
+    /** 会话标题按统一显示口径：好友备注 > 昵称，故一次性批量取本人对这些好友的备注。 */
+    private Map<Long, String> fetchFriendRemarks(Long ownerId, Set<Long> userIds) {
+        if (CollectionUtils.isEmpty(userIds)) {
+            return Collections.emptyMap();
+        }
+        return Optional.ofNullable(chatSessionRepository.listFriendships(ownerId, new ArrayList<>(userIds)))
                 .orElseGet(Collections::emptyList).stream()
                 .filter(f -> f != null && f.getFriendId() != null && StringUtils.hasText(f.getRemark()))
                 .collect(Collectors.toMap(ImFriendshipPo::getFriendId, ImFriendshipPo::getRemark, (a, b) -> a));
-        Map<Long, String> groupRemarks = CollectionUtils.isEmpty(groupIds)
-                ? Collections.emptyMap()
-                : Optional.ofNullable(chatSessionRepository.listMyMemberships(ownerId, new ArrayList<>(groupIds)))
+    }
+
+    /** 会话标题按统一显示口径：我的群备注 > 群名，故一次性批量取本人在这些群的私有备注。 */
+    private Map<Long, String> fetchGroupRemarks(Long ownerId, Set<Long> groupIds) {
+        if (CollectionUtils.isEmpty(groupIds)) {
+            return Collections.emptyMap();
+        }
+        return Optional.ofNullable(chatSessionRepository.listMyMemberships(ownerId, new ArrayList<>(groupIds)))
                 .orElseGet(Collections::emptyList).stream()
                 .filter(m -> m != null && m.getGroupId() != null && StringUtils.hasText(m.getRemark()))
                 .collect(Collectors.toMap(ImGroupMemberPo::getGroupId, ImGroupMemberPo::getRemark, (a, b) -> a));
+    }
 
-        return new ChatBuildContext(sessionMap, userMap, groupMap, friendRemarks, groupRemarks);
+    /** 两次批量取代替 N 次单查：messageId 是全局唯一雪花，两类消息合入同一张 id→摘要表不冲突。 */
+    private Map<Long, SessionMessageHead> fetchLastMessages(List<Long> privateLastIds, List<Long> groupLastIds) {
+        Map<Long, SessionMessageHead> lastMessages = new HashMap<>();
+        for (ImPrivateMessagePo m : Optional.ofNullable(chatSessionRepository.listPrivateMessagesByIds(privateLastIds))
+                .orElseGet(Collections::emptyList)) {
+            if (m != null && m.getMessageId() != null) {
+                lastMessages.put(m.getMessageId(), SessionMessageHead.fromPrivate(m));
+            }
+        }
+        for (ImGroupMessagePo m : Optional.ofNullable(chatSessionRepository.listGroupMessagesByIds(groupLastIds))
+                .orElseGet(Collections::emptyList)) {
+            if (m != null && m.getMessageId() != null) {
+                lastMessages.put(m.getMessageId(), SessionMessageHead.fromGroup(m));
+            }
+        }
+        return lastMessages;
     }
 
     private Long resolveSessionId(Long fromId, Long toId, IMessageType type) {
@@ -583,6 +653,7 @@ public class ChatServiceImpl implements ChatService {
     private record ChatBuildContext(Map<Long, ImSessionPo> sessions, Map<Long, ImUserDataPo> users,
                                     Map<Long, ImGroupPo> groups,
                                     Map<Long, String> friendRemarks,
-                                    Map<Long, String> groupRemarks) {
+                                    Map<Long, String> groupRemarks,
+                                    Map<Long, SessionMessageHead> lastMessages) {
     }
 }

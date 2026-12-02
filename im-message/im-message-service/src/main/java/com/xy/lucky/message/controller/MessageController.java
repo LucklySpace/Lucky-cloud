@@ -21,24 +21,43 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
+
+import java.util.concurrent.Executor;
 
 /**
  * 消息 HTTP 入口：入参为 API DTO，出参由 {@link MessageService} 组装为 API VO。
+ *
+ * <p>本模块跑在 WebFlux/Netty 上，事件循环线程数固定（约等于核数）。而 {@link MessageService}
+ * 全链路是阻塞的（Redis Lua、Dubbo→im-database、Kafka 发送），若控制器直接返回裸 VO，
+ * 方法体会在事件循环线程上同步执行——单机吞吐被 loop 数硬顶死，且一次慢 Redis 会拖住该 loop
+ * 上所有连接。故所有阻塞入口统一 {@code Mono.fromCallable(...).subscribeOn(虚拟线程调度器)}，
+ * 把阻塞工作移出事件循环（与 im-business 同一范式）。</p>
  */
 @Slf4j
 @Validated
 @RestController
 @RequestMapping("/api/{version}/message")
 @Tag(name = "message", description = "消息")
-@RequiredArgsConstructor
 public class MessageController {
 
     private final MessageService messageService;
+
+    /** 阻塞工作的承载调度器：虚拟线程池，一次构建复用（避免每请求新建 Scheduler 包装对象）。 */
+    private final Scheduler blockingScheduler;
+
+    public MessageController(MessageService messageService,
+                             @Qualifier("virtualThreadExecutor") Executor blockingExecutor) {
+        this.messageService = messageService;
+        this.blockingScheduler = Schedulers.fromExecutor(blockingExecutor);
+    }
 
     @PostMapping("/single")
     @Operation(summary = "发送单聊消息", description = "发送私聊消息")
@@ -49,10 +68,12 @@ public class MessageController {
     @Parameters({
             @Parameter(name = "body", description = "消息内容", required = true, in = ParameterIn.DEFAULT)
     })
-    public SingleMessageSendVo sendSingleMessage(@Valid @RequestBody SingleMessageSendDto request,
-                                                 @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
-        assertTrustedSender(userId, request.getMessage(), "单聊消息发送人");
-        return messageService.sendSingleMessage(request.getMessage());
+    public Mono<SingleMessageSendVo> sendSingleMessage(@Valid @RequestBody SingleMessageSendDto request,
+                                                       @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
+        return Mono.fromCallable(() -> {
+            assertTrustedSender(userId, request.getMessage(), "单聊消息发送人");
+            return messageService.sendSingleMessage(request.getMessage());
+        }).subscribeOn(blockingScheduler);
     }
 
     @PostMapping("/group")
@@ -64,10 +85,12 @@ public class MessageController {
     @Parameters({
             @Parameter(name = "body", description = "消息内容", required = true, in = ParameterIn.DEFAULT)
     })
-    public GroupMessageSendVo sendGroupMessage(@Valid @RequestBody GroupMessageSendDto request,
-                                               @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
-        assertTrustedSender(userId, request.getMessage(), "群聊消息发送人");
-        return messageService.sendGroupMessage(request.getMessage());
+    public Mono<GroupMessageSendVo> sendGroupMessage(@Valid @RequestBody GroupMessageSendDto request,
+                                                     @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
+        return Mono.fromCallable(() -> {
+            assertTrustedSender(userId, request.getMessage(), "群聊消息发送人");
+            return messageService.sendGroupMessage(request.getMessage());
+        }).subscribeOn(blockingScheduler);
     }
 
     // 呼叫信令(VIDEO_MESSAGE)已从消息模块下线：客户端经 WS 上行，connect 直投 im-live 权威状态机。
@@ -77,11 +100,13 @@ public class MessageController {
     @Parameters({
             @Parameter(name = "body", description = "消息操作请求", required = true, in = ParameterIn.DEFAULT)
     })
-    public Result<Void> recallMessage(@Valid @RequestBody MessageActionDto request,
-                                      @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
-        assertTrustedSender(userId, request.getAction(), "消息操作者");
-        messageService.recallMessage(request.getAction());
-        return Result.success();
+    public Mono<Result<Void>> recallMessage(@Valid @RequestBody MessageActionDto request,
+                                            @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
+        return Mono.fromCallable(() -> {
+            assertTrustedSender(userId, request.getAction(), "消息操作者");
+            messageService.recallMessage(request.getAction());
+            return Result.<Void>success();
+        }).subscribeOn(blockingScheduler);
     }
 
     @PostMapping("/ack")
@@ -89,32 +114,36 @@ public class MessageController {
     @Parameters({
             @Parameter(name = "body", description = "确认请求", required = true, in = ParameterIn.DEFAULT)
     })
-    public Result<Void> acknowledge(@Valid @RequestBody MessageAckDto request,
-                                    @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
-        String authedUserId = requireAuthenticatedUserId(userId);
-        String messageId = request.getMessageId() != null ? String.valueOf(request.getMessageId()) : null;
-        // per-user ACK（现状不变，权威）
-        messageService.acknowledge(messageId, authedUserId);
-        // per-device ACK（P2）：带 deviceType 时从对应设备槽同步队列删除，让 per-device 队列自清；per-device 未开启无副作用
-        if (org.springframework.util.StringUtils.hasText(request.getDeviceType())) {
-            messageService.acknowledgeForDevice(messageId, authedUserId, request.getDeviceType());
-        }
-        return Result.success();
+    public Mono<Result<Void>> acknowledge(@Valid @RequestBody MessageAckDto request,
+                                          @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId) {
+        return Mono.fromCallable(() -> {
+            String authedUserId = requireAuthenticatedUserId(userId);
+            String messageId = request.getMessageId() != null ? String.valueOf(request.getMessageId()) : null;
+            // per-user ACK（现状不变，权威）
+            messageService.acknowledge(messageId, authedUserId);
+            // per-device ACK（P2）：带 deviceType 时从对应设备槽同步队列删除，让 per-device 队列自清；per-device 未开启无副作用
+            if (StringUtils.hasText(request.getDeviceType())) {
+                messageService.acknowledgeForDevice(messageId, authedUserId, request.getDeviceType());
+            }
+            return Result.<Void>success();
+        }).subscribeOn(blockingScheduler);
     }
 
     @PostMapping("/offline/replay")
     @Operation(summary = "离线补发", description = "触发当前登录用户的离线消息补发；用户取自网关鉴权。带 deviceType 时额外触发 per-device 同步批「按槽推」")
-    public Result<Void> replayOfflineMessages(
+    public Mono<Result<Void>> replayOfflineMessages(
             @RequestHeader(name = IMConstant.USER_ID_HEADER, required = false) String userId,
             @RequestParam(name = "deviceType", required = false) String deviceType) {
-        String authedUserId = requireAuthenticatedUserId(userId);
-        // per-user 补投仍是权威主链路（现状不变）
-        messageService.replayOfflineMessages(authedUserId);
-        // P2 双写观察：带上本端设备类型时，额外按设备槽补投同步批（per-device 未开启时服务端天然无副作用，队列为空）
-        if (org.springframework.util.StringUtils.hasText(deviceType)) {
-            messageService.replayForDevice(authedUserId, deviceType);
-        }
-        return Result.success();
+        return Mono.fromCallable(() -> {
+            String authedUserId = requireAuthenticatedUserId(userId);
+            // per-user 补投仍是权威主链路（现状不变）
+            messageService.replayOfflineMessages(authedUserId);
+            // P2 双写观察：带上本端设备类型时，额外按设备槽补投同步批（per-device 未开启时服务端天然无副作用，队列为空）
+            if (StringUtils.hasText(deviceType)) {
+                messageService.replayForDevice(authedUserId, deviceType);
+            }
+            return Result.<Void>success();
+        }).subscribeOn(blockingScheduler);
     }
 
     @PostMapping("/single/list")
@@ -122,9 +151,9 @@ public class MessageController {
     @Parameters({
             @Parameter(name = "body", description = "查询条件", required = true, in = ParameterIn.DEFAULT)
     })
-    public MessageHistoryListVo singleList(
+    public Mono<MessageHistoryListVo> singleList(
             @RequestBody @Validated(ValidationGroups.Query.class) MessageHistoryQueryDto request) {
-        return messageService.singleList(request);
+        return Mono.fromCallable(() -> messageService.singleList(request)).subscribeOn(blockingScheduler);
     }
 
     @PostMapping("/group/list")
@@ -132,9 +161,9 @@ public class MessageController {
     @Parameters({
             @Parameter(name = "body", description = "查询条件", required = true, in = ParameterIn.DEFAULT)
     })
-    public MessageHistoryListVo groupList(
+    public Mono<MessageHistoryListVo> groupList(
             @RequestBody @Validated(ValidationGroups.Query.class) MessageHistoryQueryDto request) {
-        return messageService.groupList(request);
+        return Mono.fromCallable(() -> messageService.groupList(request)).subscribeOn(blockingScheduler);
     }
 
     /**

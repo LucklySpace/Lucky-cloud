@@ -39,6 +39,7 @@ import javax.sql.DataSource;
                 "com.xy.lucky.system.function.i18n.mapper",
                 "com.xy.lucky.system.function.push.mapper",
                 "com.xy.lucky.system.function.sms.mapper",
+                "com.xy.lucky.system.function.email.mapper",
                 "com.xy.lucky.system.function.imconfig.mapper"
         },
         sqlSessionTemplateRef = "imSqlSessionTemplate"

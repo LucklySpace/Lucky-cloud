@@ -29,6 +29,8 @@ public interface PushAdminConvert {
 
     ImPushTemplatePo toPo(PushAdminRequest.SaveTemplate source);
 
+    ImPushTemplatePo toPo(PushAdminRequest.TemplateImportItem source);
+
     ImPushPreferencePo toPo(PushAdminRequest.SavePreference source);
 
     default Page<PushAdminVo.Device> toDevicePage(Page<ImPushDevicePo> source) {

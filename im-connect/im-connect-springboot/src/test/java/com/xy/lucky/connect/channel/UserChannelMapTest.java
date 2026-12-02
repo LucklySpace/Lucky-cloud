@@ -130,6 +130,63 @@ class UserChannelMapTest {
         assertThat(userChannelMap.getOnlineUserCount()).isEqualTo(1);
     }
 
+    /**
+     * 回归：同一 channel 重复登录换了设备分组（如握手 deviceType=web，登录帧改报 android）。
+     * 旧组槽必须被清空，否则它成了死引用：该组永远"在线"，后来真正的 WEB 连接被误踢，且 close 只按新标签清理。
+     */
+    @Test
+    void sameChannel_rebindsToAnotherGroup_leavesNoDanglingRefInOldSlot() {
+        multiDevice(true);
+        Channel c1 = newChannel();
+
+        userChannelMap.addChannel("u1", c1, IMDeviceType.WEB);
+        userChannelMap.addChannel("u1", c1, IMDeviceType.ANDROID); // 同一 channel 换到 MOBILE 组
+
+        assertThat(userChannelMap.getChannel("u1", IMDeviceType.WEB)).as("旧组槽不得残留死引用").isNull();
+        assertThat(userChannelMap.getChannel("u1", IMDeviceType.ANDROID)).isSameAs(c1);
+        assertThat(c1.isActive()).as("换组是同一连接，不能把自己踢掉").isTrue();
+        assertThat(userChannelMap.getTotalConnectionCount()).isEqualTo(1);
+        assertThat(userChannelMap.getChannelsByUser("u1")).containsExactly(c1);
+
+        // 真正的新 WEB 连接进来不该被「幽灵旧槽」影响，且关闭 c1 后用户键整体回收
+        Channel web = newChannel();
+        userChannelMap.addChannel("u1", web, IMDeviceType.WEB);
+        assertThat(web.isActive()).isTrue();
+        c1.close();
+        assertThat(userChannelMap.getChannel("u1", IMDeviceType.ANDROID)).isNull();
+        assertThat(userChannelMap.getChannelsByUser("u1")).containsExactly(web);
+        assertThat(userChannelMap.getTotalConnectionCount()).isEqualTo(1);
+    }
+
+    /** 同一 channel 换了用户（罕见：复用连接重新登录另一账号）：旧用户槽也必须移出。 */
+    @Test
+    void sameChannel_rebindsToAnotherUser_leavesNoDanglingRef() {
+        multiDevice(true);
+        Channel c1 = newChannel();
+
+        userChannelMap.addChannel("u1", c1, IMDeviceType.WEB);
+        userChannelMap.addChannel("u2", c1, IMDeviceType.WEB);
+
+        assertThat(userChannelMap.getChannel("u1", IMDeviceType.WEB)).isNull();
+        assertThat(userChannelMap.getOnlineUserCount()).isEqualTo(1);
+        assertThat(userChannelMap.getChannel("u2", IMDeviceType.WEB)).isSameAs(c1);
+        assertThat(userChannelMap.getTotalConnectionCount()).isEqualTo(1);
+    }
+
+    /** 同组重登（同一 channel、同分组）：原地覆盖，计数不变、不踢自己。 */
+    @Test
+    void sameChannel_sameGroup_isIdempotent() {
+        multiDevice(true);
+        Channel c1 = newChannel();
+
+        userChannelMap.addChannel("u1", c1, IMDeviceType.ANDROID);
+        userChannelMap.addChannel("u1", c1, IMDeviceType.IOS); // 同为 MOBILE 组
+
+        assertThat(c1.isActive()).isTrue();
+        assertThat(userChannelMap.getChannel("u1", IMDeviceType.IOS)).isSameAs(c1);
+        assertThat(userChannelMap.getTotalConnectionCount()).isEqualTo(1);
+    }
+
     @Test
     void removeChannel_withClose_closesAndEvicts() {
         multiDevice(true);

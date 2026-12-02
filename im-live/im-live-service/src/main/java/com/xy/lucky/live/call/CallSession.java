@@ -64,6 +64,8 @@ public class CallSession {
     /** 服务端振铃超时（35s）/接通超时（15s）任务，转移时撤销。 */
     private ScheduledFuture<?> ringTimeout;
     private ScheduledFuture<?> connectTimeout;
+    /** ACTIVE 最长时长兜底（默认 6h，对齐参与者登记 TTL）：进入 ACTIVE 排期，终态撤销。 */
+    private ScheduledFuture<?> activeTimeout;
 
     public CallSession(String roomId, String callerId, String calleeId, String mediaType, LocalDateTime createdAt) {
         this.roomId = roomId;
@@ -116,13 +118,17 @@ public class CallSession {
         return Collections.unmodifiableMap(participants);
     }
 
-    /** 撤销两类服务端超时（幂等；终态与任何前进转移都要调）。 */
+    /** 撤销三类服务端超时（幂等；终态与任何前进转移都要调）。 */
     public void cancelTimeouts() {
         if (ringTimeout != null) {
             ringTimeout.cancel(false);
             ringTimeout = null;
         }
         cancelConnectTimeout();
+        if (activeTimeout != null) {
+            activeTimeout.cancel(false);
+            activeTimeout = null;
+        }
     }
 
     public void cancelConnectTimeout() {

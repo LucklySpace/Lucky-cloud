@@ -71,7 +71,9 @@ public interface MessageMapper {
         }
         try {
             String json = OBJECT_MAPPER.writeValueAsString(messageBody);
-            return OBJECT_MAPPER.readTree(json);
+            // Dubbo 的 Object 边界只传输 JDK 自然类型。JsonNode 属于 Jackson 运行时模型，
+            // 跨进程后会被当作普通 Bean 编码，最终把 nodeType/empty 等元数据写入正文列。
+            return OBJECT_MAPPER.readValue(json, Object.class);
         } catch (JacksonException e) {
             return null;
         }

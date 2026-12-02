@@ -4,6 +4,8 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.xy.lucky.system.framework.auth.RequirePermission;
 import com.xy.lucky.system.function.sms.domain.ImSmsSendLogPo;
 import com.xy.lucky.system.function.sms.dto.SmsAdminVo;
+import com.xy.lucky.system.function.sms.dto.SmsChannelConfigDto;
+import com.xy.lucky.system.function.sms.service.SmsChannelConfigService;
 import com.xy.lucky.system.function.sms.dto.SmsQuery;
 import com.xy.lucky.system.function.sms.service.SmsAdminService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -15,6 +17,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -25,8 +28,9 @@ import java.time.LocalDateTime;
 /**
  * 短信管理后台：发送记录查询 + 统计看板（业务库 im-core，只读）。
  *
- * <p>渠道启停/凭证/路由链/限流参数在「IM 运行时配置」（im_config 的 sms.channels / sms.code）
- * 已可热管理，本页专注可观测（记录与统计）——两者互补，不重复承载配置。
+ * <p>发送方是 im-push 统一通知中心 SMS 渠道（登录验证码亦经 im-auth 委托到此）；渠道凭证/路由链/厂商模板映射在
+ * 「IM 运行时配置」（im_config 的 sms.channels，覆盖 im-push yml）可热管理，验证码策略/限流在 im-auth yml
+ * （lucky.im.sms.code）。本页专注可观测（记录与统计）——不重复承载配置。
  */
 @Slf4j
 @Validated
@@ -38,6 +42,7 @@ import java.time.LocalDateTime;
 public class SmsAdminController {
 
     private final SmsAdminService smsAdminService;
+    private final SmsChannelConfigService smsChannelConfigService;
 
     @PostMapping("/records/page")
     @Operation(summary = "发送记录分页", description = "支持按手机号(哈希匹配)/状态/渠道/时间等过滤")
@@ -48,6 +53,20 @@ public class SmsAdminController {
         Page<SmsAdminVo.Record> out = new Page<>(src.getCurrent(), src.getSize(), src.getTotal());
         out.setRecords(src.getRecords().stream().map(smsAdminService::toVo).toList());
         return out;
+    }
+
+    @GetMapping("/channels")
+    @Operation(summary = "短信渠道配置", description = "im_config sms.channels 结构化视图（密钥掩码）+ im-push 实时生效状态")
+    public SmsChannelConfigDto.View channels() {
+        log.debug("短信渠道配置查询: event=system.sms action=get-channels status=received");
+        return smsChannelConfigService.view();
+    }
+
+    @PutMapping("/channels")
+    @Operation(summary = "保存短信渠道配置", description = "密钥留空/掩码=沿用已存值；校验路由链后落 im_config 并发布快照，im-push 30s 内生效")
+    public SmsChannelConfigDto.View saveChannels(@RequestBody SmsChannelConfigDto.Config config) {
+        log.info("短信渠道配置保存: event=system.sms action=save-channels status=received");
+        return smsChannelConfigService.save(config);
     }
 
     @GetMapping("/dashboard")

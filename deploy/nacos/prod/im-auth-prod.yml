@@ -14,3 +14,30 @@ spring:
           max-wait: 3000
           max-idle: 10
           min-idle: 5
+
+lucky:
+  im:
+    security:
+      auth:
+        # 放行列表须与 im-auth application-prod.yml 保持一致:列表型属性按最高优先级来源整体覆盖、不合并,
+        # Nacos 一旦声明 ignore 就必须给全量,漏一条即把登录/刷新入口挡在鉴权外。
+        ignore:
+          - '/api/v1/auth/login'
+          # 登录二次验证两步(发码/校验)发生在签发令牌之前,请求方尚无 token;Ant 模式 /login 不覆盖 /login/verify,须单列
+          - '/api/v1/auth/login/verify/sms'
+          - '/api/v1/auth/login/verify'
+          - '/api/v1/auth/encrypt'
+          - '/api/v1/auth/publickey'
+          - '/api/v1/auth/qrcode'
+          - '/api/v1/auth/qrcode/status'
+          # 刷新令牌凭 X-Refresh-Token 头自证,access token 此时多已过期,不能被 access 校验拦在门外
+          - '/api/v1/auth/refresh/token'
+          - '/api/v1/auth/slider/challenge'
+          - '/api/v1/auth/sms'
+          - '/api/*/oauth2/token'
+
+    # 可信反向代理(IP/CIDR 逗号列表):仅当 remoteAddr 命中时才采信 X-Real-IP / X-Forwarded-For(自右向左首个非可信跳),
+    # 否则客户端 IP 恒取 TCP 对端。prod 默认空=不信任任何转发头,上线前必须显式配置网关/负载均衡所在网段
+    # (例:IM_AUTH_TRUSTED_PROXIES=10.10.0.0/16,10.20.0.5),否则限流/风控/异地判定看到的全是网关 IP;切勿放开为 0.0.0.0/0。
+    auth:
+      trusted-proxies: ${IM_AUTH_TRUSTED_PROXIES:}

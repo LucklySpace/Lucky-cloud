@@ -42,6 +42,17 @@ public interface OssTemplate {
 
     S3Object getObject(String bucketName, String objectName);
 
+    /**
+     * 按字节区间读取对象（服务端 Range，闭区间 [start, end]），避免全量下载后再跳过。
+     * 调用方负责关闭返回的 {@link S3Object}。
+     *
+     * @param bucketName 存储桶名称
+     * @param objectName 对象名称
+     * @param start      起始字节（含）
+     * @param end        结束字节（含）
+     */
+    S3Object getObject(String bucketName, String objectName, long start, long end);
+
     void deleteObject(String bucketName, String objectName) throws Exception;
 
     int deleteObjects(String bucketName, List<String> objectNames);
@@ -55,6 +66,20 @@ public interface OssTemplate {
     String getPresignedUrl(String bucketName, String objectName, int expires);
 
     String getPresignedPutUrl(String bucketName, String objectName, int expires);
+
+    /**
+     * 生成 PUT 预签名 URL，并可选把 Content-Type / Content-MD5 签入签名。
+     * <p>
+     * 签入后客户端 PUT 时必须携带同值请求头，否则签名校验失败；其中 Content-MD5 会让对象存储
+     * 在服务端强制校验 body 摘要，把「声明的 md5」与「真实内容」绑定。
+     *
+     * @param bucketName  存储桶名称
+     * @param objectName  对象名称
+     * @param expires     有效期（秒），非正数回退默认值
+     * @param contentType 签入的 Content-Type（可空=不签）
+     * @param contentMd5  签入的 Content-MD5（base64，可空=不签）
+     */
+    String getPresignedPutUrl(String bucketName, String objectName, int expires, String contentType, String contentMd5);
 
     String getPresignedPutUrl(String bucketName, String objectName);
 

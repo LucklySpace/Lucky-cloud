@@ -323,3 +323,9 @@ export const SMS_LANE: EnumMap = {
   domestic: { label: '国内', type: 'primary' },
   international: { label: '国际', type: 'warning' }
 }
+
+/** 邮件发送状态（EMAIL 渠道同步 SMTP 投递、一次一行）。 */
+export const EMAIL_SEND_STATUS: EnumMap = {
+  SENT: { label: '已发出', type: 'success' },
+  FAILED: { label: '失败', type: 'danger' }
+}

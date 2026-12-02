@@ -33,7 +33,14 @@ public enum RouteStrategy implements BaseEnum, Serializable {
     LEAST_ACTIVE(2, "最少活跃"),
 
     @Schema(description = "一致性哈希")
-    CONSISTENT_HASH(3, "一致性哈希");
+    CONSISTENT_HASH(3, "一致性哈希"),
+    /**
+     * 分片广播：一次触发向该 appName 的<b>全部在线执行器实例</b>各发一次，每实例携带
+     * shardIndex/shardTotal(经 Dubbo attachment，执行器用 {@code JobContext} 读取)，每分片独立成一行日志。
+     * 任一分片失败视为本轮失败(走重试/告警)。执行器实例列表来自 Dubbo 注册中心目录，无需自建地址簿。
+     */
+    @Schema(description = "分片广播")
+    SHARDING_BROADCAST(4, "分片广播");
 
     @JsonValue
     private final Integer code;

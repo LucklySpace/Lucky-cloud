@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS scheduler_task_info (
     schedule_type        INT NOT NULL,
     concurrency_strategy INT NOT NULL,
     route_strategy       INT NOT NULL DEFAULT 0,
+    misfire_strategy     INT NOT NULL DEFAULT 1,
+    child_task_ids       VARCHAR(256),
     trigger_type         INT NOT NULL,
     app_name             VARCHAR(64),
     job_handler          VARCHAR(128),
@@ -36,7 +38,7 @@ CREATE TABLE IF NOT EXISTS scheduler_task_info (
     updated_time         TIMESTAMP(6),
     CONSTRAINT uk_task_job_key UNIQUE (job_name, job_group)
 );
-COMMENT ON TABLE scheduler_task_info IS '任务定义:调度类型0=CRON/1=FIXED_RATE/2=FIXED_DELAY;并发0=串行/1=并行;路由0=轮询/1=随机/2=最少活跃/3=一致性哈希;触发0=LOCAL/1=REMOTE;状态0=停止/1=运行/2=暂停';
+COMMENT ON TABLE scheduler_task_info IS '任务定义:调度类型0=CRON/1=FIXED_RATE/2=FIXED_DELAY;阻塞0=串行/1=并行/2=丢弃后续/3=覆盖之前;路由0=轮询/1=随机/2=最少活跃/3=一致性哈希/4=分片广播;过期0=忽略/1=立即执行一次;触发0=LOCAL/1=REMOTE;状态0=停止/1=运行/2=暂停;child_task_ids=成功后触发的子任务ID逗号串';
 
 -- ----------------------------
 -- 执行日志(每次触发一行,含重试轮次与执行节点)
@@ -53,8 +55,13 @@ CREATE TABLE IF NOT EXISTS scheduler_task_log (
     exception_info TEXT,
     result_msg     VARCHAR(1024),
     retry_count    INT          NOT NULL DEFAULT 0,
-    execution_node VARCHAR(128)
+    execution_node VARCHAR(128),
+    trigger_source INT          NOT NULL DEFAULT 0,
+    shard_index    INT,
+    shard_total    INT,
+    parent_log_id  BIGINT
 );
+COMMENT ON TABLE scheduler_task_log IS '执行日志:每次触发/每个分片一行;trigger_source 0=调度/1=手动/2=重试/3=父任务/4=过期补跑;shard_* 仅分片广播;parent_log_id 由父任务触发时回指父日志';
 CREATE INDEX IF NOT EXISTS idx_task_log_task_time ON scheduler_task_log (task_id, start_time);
 CREATE INDEX IF NOT EXISTS idx_task_log_start_time ON scheduler_task_log (start_time);
 

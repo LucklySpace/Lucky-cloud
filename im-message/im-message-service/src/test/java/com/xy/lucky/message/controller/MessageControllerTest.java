@@ -5,12 +5,12 @@ import com.xy.lucky.message.api.dto.MessageAckDto;
 import com.xy.lucky.message.api.dto.SingleMessageSendDto;
 import com.xy.lucky.message.exception.MessageException;
 import com.xy.lucky.message.service.MessageService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -29,14 +29,19 @@ class MessageControllerTest {
     @Mock
     private MessageService messageService;
 
-    @InjectMocks
     private MessageController controller;
+
+    @BeforeEach
+    void setUp() {
+        // 控制器把阻塞工作 offload 到虚拟线程调度器；测试用直接执行的 Executor + block() 保持同步断言语义。
+        controller = new MessageController(messageService, Runnable::run);
+    }
 
     @Test
     void sendSingleShouldAllowWhenGatewayUserMatchesFromId() {
         SingleMessageSendDto request = singleMessageRequest("10001", "10002");
 
-        controller.sendSingleMessage(request, "10001");
+        controller.sendSingleMessage(request, "10001").block();
 
         verify(messageService).sendSingleMessage(request.getMessage());
     }
@@ -45,7 +50,7 @@ class MessageControllerTest {
     void sendSingleShouldRejectWhenGatewayUserDiffersFromFromId() {
         SingleMessageSendDto request = singleMessageRequest("10002", "10001");
 
-        assertThatThrownBy(() -> controller.sendSingleMessage(request, "10001"))
+        assertThatThrownBy(() -> controller.sendSingleMessage(request, "10001").block())
                 .isInstanceOf(MessageException.class)
                 .hasMessageContaining("当前登录用户不一致");
 
@@ -54,7 +59,7 @@ class MessageControllerTest {
 
     @Test
     void replayShouldUseGatewayInjectedUserId() {
-        controller.replayOfflineMessages("10001", null);
+        controller.replayOfflineMessages("10001", null).block();
 
         verify(messageService).replayOfflineMessages("10001");
         verify(messageService, org.mockito.Mockito.never())
@@ -63,7 +68,7 @@ class MessageControllerTest {
 
     @Test
     void replayWithDeviceTypeAlsoTriggersPerDeviceReplay() {
-        controller.replayOfflineMessages("10001", "mac");
+        controller.replayOfflineMessages("10001", "mac").block();
 
         // per-user 补投仍是权威主链路
         verify(messageService).replayOfflineMessages("10001");
@@ -75,7 +80,7 @@ class MessageControllerTest {
     @NullSource
     @ValueSource(strings = {"", "   "})
     void replayShouldRejectWhenUserHeaderMissing(String header) {
-        assertThatThrownBy(() -> controller.replayOfflineMessages(header, null))
+        assertThatThrownBy(() -> controller.replayOfflineMessages(header, null).block())
                 .isInstanceOf(MessageException.class)
                 .hasMessageContaining("网关鉴权");
 
@@ -87,7 +92,7 @@ class MessageControllerTest {
         MessageAckDto request = new MessageAckDto();
         request.setMessageId(9001L);
 
-        controller.acknowledge(request, "10001");
+        controller.acknowledge(request, "10001").block();
 
         verify(messageService).acknowledge("9001", "10001");
         // 不带 deviceType → 不触发 per-device ACK
@@ -102,7 +107,7 @@ class MessageControllerTest {
         request.setMessageId(9001L);
         request.setDeviceType("mac");
 
-        controller.acknowledge(request, "10001");
+        controller.acknowledge(request, "10001").block();
 
         // per-user ACK 仍是权威（现状不变）
         verify(messageService).acknowledge("9001", "10001");
@@ -117,7 +122,7 @@ class MessageControllerTest {
         MessageAckDto request = new MessageAckDto();
         request.setMessageId(9001L);
 
-        assertThatThrownBy(() -> controller.acknowledge(request, header))
+        assertThatThrownBy(() -> controller.acknowledge(request, header).block())
                 .isInstanceOf(MessageException.class);
 
         verifyNoInteractions(messageService);

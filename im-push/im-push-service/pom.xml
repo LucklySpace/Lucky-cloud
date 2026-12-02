@@ -44,6 +44,16 @@
             <groupId>com.xy.lucky</groupId>
             <artifactId>im-starter-rpc</artifactId>
         </dependency>
+        <!-- 统一通知中心 INBOX 渠道：Dubbo 调 im-database 的系统通知服务（传递携带 im-database-domain 的 PO） -->
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-database-rpc-api</artifactId>
+        </dependency>
+        <!-- 统一通知中心 EMAIL 渠道：SMTP 发信 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>

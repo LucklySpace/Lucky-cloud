@@ -18,8 +18,10 @@ public class LocationHistoryPo {
     @Schema(description = "主键ID")
     private Long id;
 
+    // 与 DDL 对齐：im_lbs_location_history.user_id 是 bigint。此前误用 String 导致 insert 报
+    // "bigint vs character varying"，位置历史写入长期静默失败（异常被 catch 吞掉）。
     @Schema(description = "用户ID")
-    private String userId;
+    private Long userId;
 
     @Schema(description = "经度")
     private Double longitude;

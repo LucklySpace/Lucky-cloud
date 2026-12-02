@@ -1,18 +1,24 @@
 package com.xy.lucky.connect.utils;
 
 import com.xy.lucky.connect.channel.UserChannelMap;
+import com.xy.lucky.connect.config.LogConstant;
 import com.xy.lucky.connect.message.EncodedDownlink;
 import com.xy.lucky.core.enums.IMDeviceType;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
 import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 
 public class MessageUtils {
+
+    private static final Logger LOG = LoggerFactory.getLogger(LogConstant.Message);
+    private static final AtomicLong DROPPED_UNWRITABLE = new AtomicLong();
 
     /**
      * 下行扇出：对 {@code wrap.getIds()} 的每个用户用 {@code resolver} 解析目标通道，并逐通道背压推送。
@@ -90,13 +96,31 @@ public class MessageUtils {
         return send(ctx, IMessageWrap.builder().code(code).data(errorInfo).build());
     }
 
+    /**
+     * 控制面回包（PONG/登录响应/错误码）：与 {@link #pushIfWritable} 同一背压口径——通道不可写（出站缓冲已到
+     * 高水位）时丢弃并记数，不再往缓冲里堆。PONG 丢一次无碍（下个心跳再回），登录响应/错误码由客户端超时兜底。
+     *
+     * @return true 已提交写；false 因未打开/不可写而丢弃
+     */
     public static boolean send(ChannelHandlerContext ctx, IMessageWrap msg) {
         if (ctx == null || msg == null || !ctx.channel().isOpen()) {
             return false;
         }
+        Channel channel = ctx.channel();
+        if (!channel.isWritable()) {
+            long total = DROPPED_UNWRITABLE.incrementAndGet();
+            LOG.debug("控制面回包因通道不可写丢弃: event=connect.downlink action=send status=dropped reason=channel_not_writable code={} channelId={} dropped={}",
+                    msg.getCode(), channelId(channel), total);
+            return false;
+        }
         // fire-and-forget：调用方从不消费写结果，voidPromise 省去每次写的 promise 分配
-        ctx.channel().writeAndFlush(msg, ctx.channel().voidPromise());
+        channel.writeAndFlush(msg, channel.voidPromise());
         return true;
+    }
+
+    /** {@link #send} 因通道不可写而丢弃的次数（监控/诊断）。 */
+    public static long getDroppedUnwritable() {
+        return DROPPED_UNWRITABLE.get();
     }
 
 }

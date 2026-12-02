@@ -1,6 +1,7 @@
 package com.xy.lucky.rpc.api.quartz.vo;
 
 import com.xy.lucky.rpc.api.quartz.enums.ConcurrencyStrategy;
+import com.xy.lucky.rpc.api.quartz.enums.MisfireStrategy;
 import com.xy.lucky.rpc.api.quartz.enums.RouteStrategy;
 import com.xy.lucky.rpc.api.quartz.enums.ScheduleType;
 import com.xy.lucky.rpc.api.quartz.enums.TaskStatus;
@@ -55,6 +56,12 @@ public class TaskInfoVo implements Serializable {
 
     @Schema(description = "触发类型")
     private TriggerType triggerType;
+
+    @Schema(description = "调度过期策略")
+    private MisfireStrategy misfireStrategy;
+
+    @Schema(description = "子任务ID列表(逗号分隔)")
+    private String childTaskIds;
 
     @Schema(description = "目标应用名称(Remote模式)")
     private String appName;

@@ -3031,6 +3031,35 @@ CREATE INDEX "idx_im_sms_send_log_channel" ON "public"."im_sms_send_log" ("chann
 CREATE INDEX "idx_im_sms_send_log_time" ON "public"."im_sms_send_log" ("create_time" DESC);
 
 -- ----------------------------
+-- Table structure for im_email_send_log（邮件发送记录；权威 DDL 见 deploy/sql/24-core-email-log.sql）
+-- 审计表不设外键(fail-open)；随分片引导脚本同步。
+-- ----------------------------
+DROP TABLE IF EXISTS "public"."im_email_send_log";
+CREATE TABLE "public"."im_email_send_log" (
+    "id"            bigserial    NOT NULL,
+    "task_id"       varchar(64)  COLLATE "pg_catalog"."default" NOT NULL,
+    "email_hash"    varchar(64)  COLLATE "pg_catalog"."default" NOT NULL,
+    "email_masked"  varchar(128) COLLATE "pg_catalog"."default" NOT NULL,
+    "template_code" varchar(64)  COLLATE "pg_catalog"."default",
+    "scene"         varchar(32)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'NOTIFY',
+    "subject"       varchar(255) COLLATE "pg_catalog"."default",
+    "status"        varchar(16)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT 'SENT',
+    "error_msg"     varchar(256) COLLATE "pg_catalog"."default",
+    "sent_at"       timestamp(3),
+    "shard_key"     int8         NOT NULL DEFAULT 0,
+    "creator"       varchar(64)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "create_time"   timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "updater"       varchar(64)  COLLATE "pg_catalog"."default" NOT NULL DEFAULT ''::character varying,
+    "update_time"   timestamp(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    "deleted"       bool         NOT NULL DEFAULT false,
+    CONSTRAINT "pk_im_email_send_log" PRIMARY KEY ("id")
+);
+CREATE UNIQUE INDEX "uk_im_email_send_log_task" ON "public"."im_email_send_log" ("task_id");
+CREATE INDEX "idx_im_email_send_log_email" ON "public"."im_email_send_log" ("email_hash", "create_time" DESC);
+CREATE INDEX "idx_im_email_send_log_status" ON "public"."im_email_send_log" ("status", "create_time" DESC);
+CREATE INDEX "idx_im_email_send_log_time" ON "public"."im_email_send_log" ("create_time" DESC);
+
+-- ----------------------------
 -- Table structure for im_login_audit（登录审计；权威 DDL 见 deploy/sql/23-core-login-audit.sql）
 -- 审计表无外键(fail-open)；随分片引导脚本同步。
 -- ----------------------------

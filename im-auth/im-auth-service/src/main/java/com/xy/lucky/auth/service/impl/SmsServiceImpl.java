@@ -4,9 +4,8 @@ import com.xy.lucky.auth.config.SmsCodeProperties;
 import com.xy.lucky.auth.risk.AuthRiskGuard;
 import com.xy.lucky.auth.service.RateLimitService;
 import com.xy.lucky.auth.service.SmsService;
-import com.xy.lucky.auth.sms.SmsSendLogRecorder;
-import com.xy.lucky.auth.sms.SmsSendOutbox;
-import com.xy.lucky.auth.sms.SmsSendWorker;
+import com.xy.lucky.auth.sms.SmsDeliveryException;
+import com.xy.lucky.auth.sms.SmsDeliveryGateway;
 import com.xy.lucky.core.constants.IMConstant;
 import com.xy.lucky.crypto.CryptoProperties;
 import com.xy.lucky.general.response.domain.ResultCode;
@@ -34,14 +33,14 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * 短信验证码：受理/投递分离（{@link SmsSendOutbox} + {@link SmsSendWorker}）
- * + Redis 验证码（HMAC 存储、Lua 原子消费）。
+ * 短信验证码：码生成 / HMAC 存储 / Lua 原子消费 / 五维限流 / 风控闸门留在 im-auth（安全关注点）,
+ * <b>短信投递委托 im-push 统一通知中心</b>（{@link SmsDeliveryGateway}）——im-auth 不再持有短信服务商凭证。
  *
- * <p>{@code sendMessage} 是<b>受理</b>语义：限流通过后任务入 outbox 即返回,
- * 渠道调用与重试由后台投递完成,供应商 RT 抖动不进登录入口。入队失败会向上抛出——
- * 绝不把「没准备好发送」伪装成「已受理」。
+ * <p>{@code sendMessage} 是<b>受理</b>语义：限流/风控通过 → 先存 HMAC 码 → 通知中心持久化受理（入 outbox）即返回,
+ * 服务商调用与重试由 im-push 后台完成,供应商 RT 抖动不进登录入口。「先存码后受理」保证用户收到短信时码一定可校验；
+ * 通知中心未受理则删码并向上抛出——绝不把「没准备好发送」伪装成「已受理」,用户重发窗口一到即可重新受理。
  *
- * <p>{@link RefreshScope}：短信配置可由 Nacos 热更新；渠道凭证与路由另支持 im-system 后台（DB）热管理。
+ * <p>{@link RefreshScope}：短信配置可由 Nacos 热更新。
  */
 @Slf4j
 @Service
@@ -103,8 +102,7 @@ public class SmsServiceImpl implements SmsService {
     private final StringRedisTemplate stringRedisTemplate;
     private final CryptoProperties cryptoProperties;
     private final SmsCodeProperties smsCodeProperties;
-    private final SmsSendOutbox smsSendOutbox;
-    private final SmsSendLogRecorder smsSendLogRecorder;
+    private final SmsDeliveryGateway smsDeliveryGateway;
 
     @Autowired(required = false)
     private MeterRegistry meterRegistry;
@@ -189,19 +187,35 @@ public class SmsServiceImpl implements SmsService {
     }
 
     /**
-     * 受理发送请求：限流 → 入 outbox → 返回。验证码由投递侧生成（明文码从不落存储）。
+     * 受理发送请求：限流 → 风控 → 生成并存码 → 通知中心受理。
      *
-     * @return true 表示已受理（短信将异步送达）；入队失败抛异常,上游转「发送失败」
+     * @return true 表示已受理（短信将由 im-push 异步送达）；未受理抛异常,上游转「发送失败」
      */
     @Override
     public Boolean sendMessage(String phone, String clientIp, String deviceId) {
         rateLimitService.allowSmsSend(phone, clientIp, deviceId);
         authRiskGuard.checkSms(phone, deviceId, clientIp);
-        String taskId = smsSendOutbox.enqueue(phone, deviceId, clientIp);
-        smsSendLogRecorder.accept(taskId, phone, "LOGIN", deviceId, clientIp);
-        log.info("短信发送已受理: event=auth.sms action=accept status=queued taskId={} phone={}",
-                taskId, SmsSendWorker.maskPhone(phone));
-        return true;
+        String code = generateAndStore(phone, clientIp, deviceId);
+        try {
+            String requestId = smsDeliveryGateway.deliverCode(phone, code, smsCodeProperties.getTtl(), deviceId, clientIp);
+            log.info("短信发送已受理: event=auth.sms action=accept status=queued requestId={} phone={}",
+                    requestId, maskPhone(phone));
+            return true;
+        } catch (SmsDeliveryException e) {
+            // 删码防「码存在但永远不会到达」,用户重发窗口一到即可重新受理
+            deleteCode(phone);
+            log.warn("短信发送未受理: event=auth.sms action=accept status=failed phone={} reason={}",
+                    maskPhone(phone), e.getMessage());
+            throw new AuthenticationFailException(ResultCode.AUTH_SMS_ERROR);
+        }
+    }
+
+    /** 手机号脱敏（日志用）：前 3 后 4 保留。 */
+    static String maskPhone(String phone) {
+        if (!StringUtils.hasText(phone) || phone.length() < 7) {
+            return "***";
+        }
+        return phone.substring(0, 3) + "****" + phone.substring(phone.length() - 4);
     }
 
     private String buildKey(String phone) {

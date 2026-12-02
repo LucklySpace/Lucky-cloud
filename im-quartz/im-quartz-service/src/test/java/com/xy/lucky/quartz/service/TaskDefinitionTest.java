@@ -142,4 +142,35 @@ class TaskDefinitionTest {
         assertThat(TaskScheduleManager.jobClassOf(task(ScheduleType.CRON, ConcurrencyStrategy.PARALLEL)))
                 .isEqualTo(DispatchJob.class);
     }
+
+    @Test
+    void shardingBroadcastOnlyForRemote() {
+        TaskInfoDto local = dto(ScheduleType.CRON, TriggerType.LOCAL);
+        local.setJobClass("demoJob");
+        local.setCronExpression("0 0 3 * * ?");
+        local.setRouteStrategy(com.xy.lucky.rpc.api.quartz.enums.RouteStrategy.SHARDING_BROADCAST);
+        assertThatThrownBy(() -> TaskDubboServiceImpl.validate(local))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("分片广播");
+
+        TaskInfoDto remote = dto(ScheduleType.CRON, TriggerType.REMOTE);
+        remote.setCronExpression("0 0 3 * * ?");
+        remote.setAppName("im-database");
+        remote.setJobHandler("h");
+        remote.setRouteStrategy(com.xy.lucky.rpc.api.quartz.enums.RouteStrategy.SHARDING_BROADCAST);
+        TaskDubboServiceImpl.validate(remote); // ok
+    }
+
+    @Test
+    void childTaskIdsMustBeNumericAndNotSelf() {
+        TaskInfoDto dto = dto(ScheduleType.CRON, TriggerType.LOCAL);
+        dto.setJobClass("demoJob");
+        dto.setCronExpression("0 0 3 * * ?");
+        dto.setChildTaskIds("3, 5");
+        TaskDubboServiceImpl.validate(dto); // ok
+        dto.setChildTaskIds("3,abc");
+        assertThatThrownBy(() -> TaskDubboServiceImpl.validate(dto)).hasMessageContaining("子任务 ID");
+        dto.setId(3L);
+        dto.setChildTaskIds("3");
+        assertThatThrownBy(() -> TaskDubboServiceImpl.validate(dto)).hasMessageContaining("自身");
+    }
 }

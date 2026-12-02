@@ -103,10 +103,13 @@ CREATE INDEX IF NOT EXISTS idx_push_attempt_channel_status ON im_push_attempt (c
 CREATE TABLE IF NOT EXISTS im_push_template (
     id BIGSERIAL PRIMARY KEY,
     template_code VARCHAR(64) NOT NULL,
+    channel VARCHAR(16) NOT NULL DEFAULT 'PUSH',
     category VARCHAR(32) NOT NULL,
     locale VARCHAR(32) NOT NULL,
-    title_template VARCHAR(128) NOT NULL,
-    body_template VARCHAR(512) NOT NULL,
+    title_template VARCHAR(255) NOT NULL DEFAULT '',
+    body_template VARCHAR(4000) NOT NULL,
+    content_type VARCHAR(16) NOT NULL DEFAULT 'TEXT',
+    variables VARCHAR(1024),
     preview_sensitive BOOLEAN NOT NULL DEFAULT FALSE,
     status SMALLINT NOT NULL DEFAULT 1,
     create_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -114,10 +117,14 @@ CREATE TABLE IF NOT EXISTS im_push_template (
     deleted BOOLEAN NOT NULL DEFAULT FALSE
 );
 
-COMMENT ON TABLE im_push_template IS '推送文案模板';
+COMMENT ON TABLE im_push_template IS '通知文案模板（多渠道：PUSH/SMS/EMAIL/INBOX）';
+COMMENT ON COLUMN im_push_template.channel IS '渠道：PUSH/SMS/EMAIL/INBOX';
+COMMENT ON COLUMN im_push_template.title_template IS '标题/主题模板（EMAIL=主题、PUSH/INBOX=标题、SMS 忽略）';
+COMMENT ON COLUMN im_push_template.content_type IS '正文类型：TEXT/HTML（EMAIL 用）';
+COMMENT ON COLUMN im_push_template.variables IS '声明的占位符清单（JSON 数组，供后台校验/提示）';
 
-CREATE UNIQUE INDEX IF NOT EXISTS uk_push_template_code_locale
-    ON im_push_template (template_code, locale)
+CREATE UNIQUE INDEX IF NOT EXISTS uk_push_template_code_channel_locale
+    ON im_push_template (template_code, channel, locale)
     WHERE deleted = FALSE;
 CREATE INDEX IF NOT EXISTS idx_push_template_category_status ON im_push_template (category, status) WHERE deleted = FALSE;
 

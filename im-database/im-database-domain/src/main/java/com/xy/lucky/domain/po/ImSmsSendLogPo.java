@@ -15,7 +15,7 @@ import lombok.experimental.Accessors;
 import java.time.LocalDateTime;
 
 /**
- * 短信发送记录（im-auth 落库，im-system 后台查询/统计/运维）。
+ * 短信发送记录（im-push 通知中心 SMS 渠道落库，im-system 后台查询/统计/运维）。
  *
  * <p>手机号只存 {@code phoneHash}（SHA-256，精确查询）+ {@code phoneMasked}（脱敏展示），
  * 永不落明文；验证码永不入表。审计表顺序写、主键只增，故用 {@link IdType#AUTO} bigserial 自增

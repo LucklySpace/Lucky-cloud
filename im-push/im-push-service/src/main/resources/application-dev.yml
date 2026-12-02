@@ -1,3 +1,51 @@
 # im-push dev profile. Runtime business settings are loaded from Nacos im-push-dev.yml.
 logging:
   config: classpath:logback-plus.xml
+
+# 通知中心 SMS(dev/local 便利):默认开启 + console 服务商兜底 + dev-only outbox 密钥,无真实凭证也能跑通登录发码;
+# 生产以 application.yml/nacos 为准(默认关闭、密钥必须注入)。
+lucky:
+  im:
+    # 统一通知中心 SMS 渠道 —— 全仓短信凭证唯一配置处(im-auth 登录验证码经 NotificationRpcService 委托到此)。
+    # 国内链 aliyun→tencent,国际链 twilio→vonage,按序故障转移;凭证经 env 注入,亦可由 im-system 后台
+    # (im_config 键 sms.channels)热管理覆盖。厂商模板按通知模板 code 映射(yml 键含点须写成 "[verify.code]")。
+    # 受理/投递分离:任务入 Redis Stream outbox(载荷 AES-GCM 加密,启用即须配密钥),后台投递有界重试+死信。
+    notify:
+      sms:
+        enabled: ${IM_NOTIFY_SMS_ENABLED:true}
+        default-country-code: "86"
+        console:
+          enabled: ${IM_SMS_CONSOLE_ENABLED:true}
+        aliyun:
+          access-key-id: ${IM_SMS_ALIYUN_AK:}
+          access-key-secret: ${IM_SMS_ALIYUN_SK:}
+          sign-name: ${IM_SMS_ALIYUN_SIGN:}
+          templates:
+            "[verify.code]": ${IM_SMS_ALIYUN_TEMPLATE:}
+        tencent:
+          secret-id: ${IM_SMS_TENCENT_SECRET_ID:}
+          secret-key: ${IM_SMS_TENCENT_SECRET_KEY:}
+          sdk-app-id: ${IM_SMS_TENCENT_SDK_APP_ID:}
+          sign-name: ${IM_SMS_TENCENT_SIGN:}
+          templates:
+            "[verify.code]":
+              id: ${IM_SMS_TENCENT_TEMPLATE:}
+              params: [code, minutes]
+        twilio:
+          account-sid: ${IM_SMS_TWILIO_SID:}
+          auth-token: ${IM_SMS_TWILIO_TOKEN:}
+          from: ${IM_SMS_TWILIO_FROM:}
+        vonage:
+          api-key: ${IM_SMS_VONAGE_KEY:}
+          api-secret: ${IM_SMS_VONAGE_SECRET:}
+        generic-http:
+          endpoint: ${IM_SMS_HTTP_ENDPOINT:}
+          api-key: ${IM_SMS_HTTP_API_KEY:}
+        outbox:
+          crypto-enabled: ${IM_NOTIFY_SMS_OUTBOX_CRYPTO_ENABLED:true}
+          # 缺省回落推送 token 密钥(一把密钥管 im-push 全部静态密文);两者皆空则渠道启用时启动失败
+          crypto-key: ${IM_NOTIFY_SMS_OUTBOX_CRYPTO_KEY:${IM_PUSH_TOKEN_CRYPTO_KEY:dev-only-notify-sms-outbox-key-32b!!}}
+          max-attempts: ${IM_NOTIFY_SMS_MAX_ATTEMPTS:3}
+          retry-backoff: ${IM_NOTIFY_SMS_RETRY_BACKOFF:5s}
+          concurrency: ${IM_NOTIFY_SMS_CONCURRENCY:32}
+          default-max-age: ${IM_NOTIFY_SMS_DEFAULT_MAX_AGE:10m}

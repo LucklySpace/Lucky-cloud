@@ -17,6 +17,10 @@ import com.xy.lucky.system.function.push.mapper.ImPushDeviceMapper;
 import com.xy.lucky.system.function.push.mapper.ImPushPreferenceMapper;
 import com.xy.lucky.system.function.push.mapper.ImPushTaskMapper;
 import com.xy.lucky.system.function.push.mapper.ImPushTemplateMapper;
+import com.xy.lucky.rpc.api.push.dto.NotificationRecipient;
+import com.xy.lucky.rpc.api.push.dto.NotificationSendCommand;
+import com.xy.lucky.rpc.api.push.enums.NotificationChannel;
+import com.xy.lucky.rpc.api.push.enums.PushCategory;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -32,6 +36,7 @@ public class PushAdminService {
     private static final String STATUS_FAILED = "FAILED";
     private static final String STATUS_CANCELED = "CANCELED";
     private static final String ATTEMPT_SENT = "SENT";
+    private static final int MAX_IMPORT_TEMPLATES = 2000;
 
     private final ImPushDeviceMapper deviceMapper;
     private final ImPushTaskMapper taskMapper;
@@ -117,10 +122,12 @@ public class PushAdminService {
     public Page<ImPushTemplatePo> pageTemplates(PushQuery query) {
         QueryWrapper<ImPushTemplatePo> wrapper = new QueryWrapper<ImPushTemplatePo>()
                 .eq("deleted", false)
+                .eq(hasText(query.channel()), "channel", trim(query.channel()))
+                .eq(hasText(query.templateCode()), "template_code", trim(query.templateCode()))
                 .eq(hasText(query.category()), "category", trim(query.category()))
                 .eq(hasText(query.locale()), "locale", trim(query.locale()))
                 .eq(query.status() != null, "status", query.status())
-                .orderByAsc("category", "locale", "template_code");
+                .orderByAsc("channel", "category", "locale", "template_code");
         AdminPageSupport.likeKeyword(wrapper, query.keyword(), "template_code", "title_template", "body_template");
         return AdminPageSupport.page(templateMapper, wrapper, query);
     }
@@ -239,21 +246,11 @@ public class PushAdminService {
 
     @Transactional(transactionManager = "imTransactionManager")
     public boolean saveTemplate(ImPushTemplatePo request) {
+        normalizeTemplate(request);
         LocalDateTime now = LocalDateTime.now();
-        request.setTemplateCode(required(trim(request.getTemplateCode()), "模板编码不能为空"));
-        request.setCategory(required(trim(request.getCategory()), "模板分类不能为空"));
-        request.setLocale(required(trim(request.getLocale()), "语言区域不能为空"));
-        request.setTitleTemplate(required(trim(request.getTitleTemplate()), "标题模板不能为空"));
-        request.setBodyTemplate(required(trim(request.getBodyTemplate()), "正文模板不能为空"));
-        if (request.getPreviewSensitive() == null) request.setPreviewSensitive(false);
-        if (request.getStatus() == null) request.setStatus((short) 1);
         request.setUpdateTime(now);
         if (request.getId() == null) {
-            ImPushTemplatePo existing = templateMapper.selectOne(new QueryWrapper<ImPushTemplatePo>()
-                    .eq("deleted", false)
-                    .eq("template_code", request.getTemplateCode())
-                    .eq("locale", request.getLocale())
-                    .last("LIMIT 1"));
+            ImPushTemplatePo existing = findTemplate(request.getTemplateCode(), request.getChannel(), request.getLocale());
             if (existing != null) request.setId(existing.getId());
         }
         if (request.getId() == null) {
@@ -262,6 +259,165 @@ public class PushAdminService {
             return templateMapper.insert(request) > 0;
         }
         return templateMapper.updateById(request) > 0;
+    }
+
+    /**
+     * 批量导入通知模板：按唯一键 (templateCode, channel, locale) upsert，非法行跳过并计入 failed。
+     */
+    @Transactional(transactionManager = "imTransactionManager")
+    public PushAdminVo.TemplateImportResult importTemplates(List<ImPushTemplatePo> items) {
+        if (items == null || items.isEmpty()) {
+            return new PushAdminVo.TemplateImportResult(0, 0, 0, 0);
+        }
+        if (items.size() > MAX_IMPORT_TEMPLATES) {
+            throw new IllegalArgumentException("单次最多导入 " + MAX_IMPORT_TEMPLATES + " 个模板");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        int inserted = 0;
+        int updated = 0;
+        int failed = 0;
+        for (ImPushTemplatePo item : items) {
+            try {
+                normalizeTemplate(item);
+            } catch (RuntimeException ex) {
+                failed++;
+                continue;
+            }
+            ImPushTemplatePo existing = findTemplate(item.getTemplateCode(), item.getChannel(), item.getLocale());
+            item.setUpdateTime(now);
+            if (existing == null) {
+                item.setId(null);
+                item.setCreateTime(now);
+                item.setDeleted(false);
+                templateMapper.insert(item);
+                inserted++;
+            } else {
+                item.setId(existing.getId());
+                templateMapper.updateById(item);
+                updated++;
+            }
+        }
+        return new PushAdminVo.TemplateImportResult(items.size(), inserted, updated, failed);
+    }
+
+    /**
+     * 渲染预览：优先用请求内联的 title/body，否则按 code+channel+locale 从库取，做占位符替换。
+     */
+    public PushAdminVo.TemplateRender previewTemplate(PushAdminRequest.TemplatePreview request) {
+        String title = trim(request.titleTemplate());
+        String body = trim(request.bodyTemplate());
+        String contentType = normalizeContentType(request.contentType());
+        if (!hasText(body) && hasText(request.templateCode())) {
+            ImPushTemplatePo po = findTemplate(trim(request.templateCode()),
+                    normalizeChannel(request.channel()), normalizeLocale(request.locale()));
+            if (po == null) throw new IllegalArgumentException("模板不存在");
+            if (!hasText(title)) title = po.getTitleTemplate();
+            body = po.getBodyTemplate();
+            if (!hasText(request.contentType())) contentType = normalizeContentType(po.getContentType());
+        }
+        return new PushAdminVo.TemplateRender(render(title, request.variables()), render(body, request.variables()), contentType);
+    }
+
+    /**
+     * 构造测试发送命令（渲染交给 im-push；此处仅拼装 code/channel/收件人/变量）。
+     */
+    public NotificationSendCommand buildTestSendCommand(PushAdminRequest.TemplateTestSend request) {
+        String channel = normalizeChannel(request.channel());
+        NotificationChannel notificationChannel = NotificationChannel.of(channel);
+        if (notificationChannel == null) throw new IllegalArgumentException("非法渠道: " + request.channel());
+        NotificationRecipient recipient = new NotificationRecipient(trim(request.userId()), trim(request.phone()), trim(request.email()));
+        if (!hasText(recipient.getUserId()) && !hasText(recipient.getPhone()) && !hasText(recipient.getEmail())) {
+            throw new IllegalArgumentException("测试发送需至少一个收件地址（userId/phone/email）");
+        }
+        NotificationSendCommand command = new NotificationSendCommand();
+        command.setTemplateCode(required(trim(request.templateCode()), "模板编码不能为空"));
+        command.setChannels(List.of(notificationChannel));
+        command.setRecipients(List.of(recipient));
+        command.setVariables(request.variables());
+        command.setLocale(normalizeLocale(request.locale()));
+        command.setIdempotencyKey("admin-test:" + java.util.UUID.randomUUID());
+        ImPushTemplatePo po = findTemplate(command.getTemplateCode(), channel, command.getLocale());
+        if (po != null && hasText(po.getCategory())) {
+            command.setCategory(toCategory(po.getCategory()));
+        }
+        return command;
+    }
+
+    private void normalizeTemplate(ImPushTemplatePo po) {
+        po.setTemplateCode(required(trim(po.getTemplateCode()), "模板编码不能为空"));
+        po.setChannel(requireChannel(po.getChannel()));
+        po.setCategory(required(trim(po.getCategory()), "模板分类不能为空"));
+        po.setLocale(required(normalizeLocale(po.getLocale()), "语言区域不能为空"));
+        po.setContentType(normalizeContentType(po.getContentType()));
+        po.setBodyTemplate(required(trim(po.getBodyTemplate()), "正文模板不能为空"));
+        String title = trim(po.getTitleTemplate());
+        if ("EMAIL".equals(po.getChannel()) && !hasText(title)) {
+            throw new IllegalArgumentException("邮件模板必须填写标题(主题)");
+        }
+        po.setTitleTemplate(title == null ? "" : title);
+        po.setVariables(trim(po.getVariables()));
+        if (po.getPreviewSensitive() == null) po.setPreviewSensitive(false);
+        if (po.getStatus() == null) po.setStatus((short) 1);
+    }
+
+    private ImPushTemplatePo findTemplate(String code, String channel, String locale) {
+        return templateMapper.selectOne(new QueryWrapper<ImPushTemplatePo>()
+                .eq("deleted", false)
+                .eq("template_code", code)
+                .eq("channel", channel)
+                .eq("locale", locale)
+                .last("LIMIT 1"));
+    }
+
+    private static String requireChannel(String value) {
+        String channel = normalizeChannel(value);
+        if (NotificationChannel.of(channel) == null) {
+            throw new IllegalArgumentException("非法渠道，仅支持 PUSH/SMS/EMAIL/INBOX: " + value);
+        }
+        return channel;
+    }
+
+    private static String normalizeChannel(String value) {
+        return hasText(value) ? value.trim().toUpperCase() : "PUSH";
+    }
+
+    private static String normalizeContentType(String value) {
+        if (!hasText(value)) return "TEXT";
+        String upper = value.trim().toUpperCase();
+        if (!"TEXT".equals(upper) && !"HTML".equals(upper)) {
+            throw new IllegalArgumentException("正文类型仅支持 TEXT/HTML: " + value);
+        }
+        return upper;
+    }
+
+    private static String normalizeLocale(String value) {
+        return hasText(value) ? value.trim() : value;
+    }
+
+    private static PushCategory toCategory(String value) {
+        try {
+            return PushCategory.valueOf(value.trim().toUpperCase());
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * 占位符替换：支持 {key} / ${key} / {{key}} 三种写法；未提供的变量原样保留。
+     */
+    static String render(String template, java.util.Map<String, String> variables) {
+        if (!hasText(template) || variables == null || variables.isEmpty()) {
+            return template;
+        }
+        String result = template;
+        for (java.util.Map.Entry<String, String> entry : variables.entrySet()) {
+            if (entry.getKey() == null) continue;
+            String value = entry.getValue() == null ? "" : entry.getValue();
+            result = result.replace("{{" + entry.getKey() + "}}", value)
+                    .replace("${" + entry.getKey() + "}", value)
+                    .replace("{" + entry.getKey() + "}", value);
+        }
+        return result;
     }
 
     @Transactional(transactionManager = "imTransactionManager")

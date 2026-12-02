@@ -16,6 +16,7 @@ import com.xy.lucky.rpc.api.oss.media.MediaDubboService;
 import com.xy.lucky.rpc.api.oss.vo.FileVo;
 import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.stereotype.Repository;
+import org.springframework.util.CollectionUtils;
 
 import java.util.List;
 
@@ -134,6 +135,12 @@ public class GroupDomainRepositoryImpl implements GroupDomainRepository {
     }
 
     @Override
+    public int modifyPendingInviteRequestsByGroup(Long groupId, Short toStatus, Long operatorId) {
+        Integer affected = groupInviteRequestDubboService.modifyPendingStatusByGroup(groupId, toStatus, operatorId);
+        return affected == null ? 0 : affected;
+    }
+
+    @Override
     public Boolean createGroupExt(ImGroupExtPo po) {
         return groupExtDubboService.create(po);
     }
@@ -154,6 +161,15 @@ public class GroupDomainRepositoryImpl implements GroupDomainRepository {
     }
 
     @Override
+    public List<ImGroupExtPo> listGroupExtByIds(List<Long> groupIds) {
+        if (CollectionUtils.isEmpty(groupIds)) {
+            return List.of();
+        }
+        List<ImGroupExtPo> list = groupExtDubboService.queryByGroupIds(groupIds);
+        return list == null ? List.of() : list;
+    }
+
+    @Override
     public List<ImGroupNoticePo> listGroupNotices(Long groupId) {
         return groupNoticeDubboService.queryList(groupId);
     }
@@ -166,6 +182,15 @@ public class GroupDomainRepositoryImpl implements GroupDomainRepository {
     @Override
     public ImGroupNoticePo queryTopGroupNotice(Long groupId) {
         return groupNoticeDubboService.queryTopOne(groupId);
+    }
+
+    @Override
+    public List<ImGroupNoticePo> listTopGroupNoticesByIds(List<Long> groupIds) {
+        if (CollectionUtils.isEmpty(groupIds)) {
+            return List.of();
+        }
+        List<ImGroupNoticePo> list = groupNoticeDubboService.queryTopByGroupIds(groupIds);
+        return list == null ? List.of() : list;
     }
 
     @Override

@@ -41,4 +41,14 @@ public interface ImGroupInviteRequestDubboService {
      * 删除群申请
      */
     Boolean removeOne(Long id);
+
+    /**
+     * 批量把某群「待处理」申请置为目标状态（群解散时一次性拒绝所有 pending 申请）。
+     *
+     * @param groupId    群ID
+     * @param toStatus   目标状态（如 2 已拒绝）
+     * @param operatorId 处理人
+     * @return 受影响行数
+     */
+    Integer modifyPendingStatusByGroup(Long groupId, Short toStatus, Long operatorId);
 }

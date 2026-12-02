@@ -272,13 +272,20 @@
             </el-tab-pane>
             <el-tab-pane :label="t('im.push.templates')" name="templates">
               <AdminCrudPanel
+                ref="templatePanel"
                 :title="t('im.push.templates')"
                 :columns="templateColumns"
                 :loader="imAdminApi.push.templates"
                 :form="templateForm"
+                :row-actions="templateRowActions"
                 :remove-handler="(row) => imAdminApi.push.templateRemove(String(row.id))"
                 :batch-remove-handler="(rows) => imAdminApi.push.templateBatchRemove(rows.map((row) => String(row.id)))"
-              />
+              >
+                <template #toolbar>
+                  <el-button size="small" @click="templateImport.visible = true">{{ t('im.push.importTemplates') }}</el-button>
+                  <el-button size="small" @click="openTemplateTestSend()">{{ t('im.push.testSend') }}</el-button>
+                </template>
+              </AdminCrudPanel>
             </el-tab-pane>
             <el-tab-pane :label="t('im.push.preferences')" name="preferences">
               <AdminCrudPanel
@@ -297,6 +304,22 @@
     </AdminMasterDetail>
 
     <UserProfileDialog v-model="userProfile.visible" :user-id="userProfile.userId" />
+
+    <NotifyTestSendDialog
+      v-model="templateTestSend.visible"
+      :lock-channel="templateTestSend.channel"
+      :template-code="templateTestSend.templateCode"
+      :locale="templateTestSend.locale"
+    />
+
+    <el-dialog v-model="templateImport.visible" :title="t('im.push.importTemplates')" width="680px" destroy-on-close>
+      <p class="import-hint">{{ t('im.push.importTemplatesHint') }}</p>
+      <el-input v-model="templateImport.json" type="textarea" :rows="14" :placeholder="templateImportPlaceholder" />
+      <template #footer>
+        <el-button @click="templateImport.visible = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :loading="templateImport.loading" @click="submitTemplateImport">{{ t('common.confirm') }}</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -312,6 +335,8 @@ import AdminTablePagination from '@/components/common/AdminTablePagination.vue'
 import AdminCrudPanel from '@/components/common/AdminCrudPanel.vue'
 import type { CrudColumn, CrudForm, CrudRowAction } from '@/features/admin-crud/types'
 import UserProfileDialog from '@/components/common/UserProfileDialog.vue'
+import NotifyTestSendDialog from './components/notify/NotifyTestSendDialog.vue'
+import type { NotifyChannel } from './components/notify/notify-templates'
 import { imAdminApi, type AdminRecord } from '@/api'
 import { useUserNames } from '@/composables/useUserNames'
 import { formatDateTime } from '@/utils/format'
@@ -407,13 +432,19 @@ const attemptColumns: CrudColumn[] = [
   { prop: 'createTime', label: t('common.createTime'), type: 'datetime', width: 170 }
 ]
 
+const notificationChannelOptions = ['PUSH', 'SMS', 'EMAIL', 'INBOX'].map((value) => ({ label: value, value }))
+const contentTypeOptions = ['TEXT', 'HTML'].map((value) => ({ label: value, value }))
+
 const templateColumns: CrudColumn[] = [
   { prop: 'templateCode', label: t('im.push.templateCode'), width: 170 },
-  { prop: 'category', label: t('im.push.category'), width: 120 },
-  { prop: 'locale', label: t('im.push.locale'), width: 100 },
-  { prop: 'titleTemplate', label: t('im.push.titleTemplate'), width: 180 },
-  { prop: 'bodyTemplate', label: t('im.push.bodyTemplate'), width: 260 },
-  { prop: 'previewSensitive', label: t('im.push.previewSensitive'), type: 'enum', map: ENABLED_FLAG, width: 110 },
+  { prop: 'channel', label: t('im.push.channel'), width: 90 },
+  { prop: 'category', label: t('im.push.category'), width: 110 },
+  { prop: 'locale', label: t('im.push.locale'), width: 90 },
+  { prop: 'titleTemplate', label: t('im.push.titleTemplate'), width: 160 },
+  { prop: 'bodyTemplate', label: t('im.push.bodyTemplate'), width: 220 },
+  { prop: 'contentType', label: t('im.push.contentType'), width: 90 },
+  { prop: 'variables', label: t('im.push.variables'), width: 140 },
+  { prop: 'previewSensitive', label: t('im.push.previewSensitive'), type: 'enum', map: ENABLED_FLAG, width: 100 },
   {
     prop: 'status',
     label: t('common.status'),
@@ -441,14 +472,56 @@ const templateForm: CrudForm = {
   createLabel: t('im.push.addTemplate'),
   fields: [
     { prop: 'templateCode', label: t('im.push.templateCode'), required: true, placeholder: 'message.default' },
+    { prop: 'channel', label: t('im.push.channel'), type: 'select', required: true, default: 'PUSH', options: notificationChannelOptions },
     { prop: 'category', label: t('im.push.category'), type: 'select', required: true, options: categoryOptions },
     { prop: 'locale', label: t('im.push.locale'), required: true, placeholder: 'zh-CN' },
-    { prop: 'titleTemplate', label: t('im.push.titleTemplate'), required: true },
+    { prop: 'titleTemplate', label: t('im.push.titleTemplate'), placeholder: t('im.push.titleTemplateHint') },
     { prop: 'bodyTemplate', label: t('im.push.bodyTemplate'), type: 'textarea', required: true },
+    { prop: 'contentType', label: t('im.push.contentType'), type: 'select', default: 'TEXT', options: contentTypeOptions },
+    { prop: 'variables', label: t('im.push.variables'), placeholder: '["code","name"]' },
     { prop: 'previewSensitive', label: t('im.push.previewSensitive'), type: 'switch', default: false },
     { prop: 'status', label: t('common.status'), type: 'select', default: 1, options: deviceStatusOptions.filter((item) => item.value >= 0) }
   ],
   save: imAdminApi.push.templateSave
+}
+
+/** 模板行操作：预览 / 测试发送 → 通用弹层（渠道随行锁定）；导入：JSON 数组 upsert（键 templateCode+channel+locale）。 */
+const templatePanel = ref<InstanceType<typeof AdminCrudPanel> | null>(null)
+const templateTestSend = reactive({ visible: false, channel: undefined as NotifyChannel | undefined, templateCode: '', locale: 'zh-CN' })
+function openTemplateTestSend(row?: AdminRecord) {
+  templateTestSend.channel = row?.channel ? (String(row.channel) as NotifyChannel) : undefined
+  templateTestSend.templateCode = row ? String(row.templateCode) : ''
+  templateTestSend.locale = row?.locale ? String(row.locale) : 'zh-CN'
+  templateTestSend.visible = true
+}
+const templateRowActions: CrudRowAction[] = [
+  { key: 'preview', label: t('im.push.preview'), reload: false, handler: async (row) => openTemplateTestSend(row) },
+  { key: 'testSend', label: t('im.push.testSend'), reload: false, handler: async (row) => openTemplateTestSend(row) }
+]
+const templateImport = reactive({ visible: false, loading: false, json: '' })
+const templateImportPlaceholder = `[
+  {"templateCode":"verify.code","channel":"SMS","category":"SECURITY","locale":"zh-CN","titleTemplate":"","bodyTemplate":"您的验证码是 {code}，{minutes} 分钟内有效。","contentType":"TEXT","variables":"[\"code\",\"minutes\"]"}
+]`
+async function submitTemplateImport() {
+  let items: AdminRecord[]
+  try {
+    const parsed = JSON.parse(templateImport.json)
+    if (!Array.isArray(parsed) || !parsed.length) throw new Error('empty')
+    items = parsed as AdminRecord[]
+  } catch {
+    ElMessage.error(t('im.push.importTemplatesInvalid'))
+    return
+  }
+  templateImport.loading = true
+  try {
+    const result = (await imAdminApi.push.templateImport(items)) as AdminRecord
+    ElMessage.success(t('im.push.importTemplatesDone', { inserted: String(result?.inserted ?? 0), updated: String(result?.updated ?? 0), failed: String(result?.failed ?? 0) }))
+    templateImport.visible = false
+    templateImport.json = ''
+    templatePanel.value?.reload?.()
+  } finally {
+    templateImport.loading = false
+  }
 }
 
 const preferenceForm: CrudForm = {
@@ -603,6 +676,7 @@ watch(
 </script>
 
 <style scoped>
+.import-hint { margin: 0 0 8px; font-size: 12px; color: var(--el-text-color-secondary); }
 .push-page {
   display: flex;
   flex-direction: column;

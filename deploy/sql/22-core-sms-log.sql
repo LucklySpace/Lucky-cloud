@@ -1,5 +1,5 @@
 -- ============================================================
--- Lucky Cloud · 业务 · 短信发送记录（im-auth 落库，im-system 后台查询/统计/运维）
+-- Lucky Cloud · 业务 · 短信发送记录（im-push 通知中心 SMS 渠道落库，im-system 后台查询/统计/运维）
 -- 目标库：im-core（docker initdb 默认库 POSTGRES_DB，无需切库）
 -- 列注释：业务含义[：码值][（单位…）]；默认值/必填见 DDL。
 --
@@ -63,4 +63,4 @@ COMMENT ON COLUMN "public"."im_sms_send_log"."device_id" IS '请求设备 ID';
 COMMENT ON COLUMN "public"."im_sms_send_log"."accepted_at" IS '受理时间（单位：毫秒）';
 COMMENT ON COLUMN "public"."im_sms_send_log"."sent_at" IS '发出时间（单位：毫秒）';
 COMMENT ON COLUMN "public"."im_sms_send_log"."shard_key" IS '分片键预留';
-COMMENT ON TABLE "public"."im_sms_send_log" IS '短信发送记录（im-auth 落库，后台查询/统计/运维）';
+COMMENT ON TABLE "public"."im_sms_send_log" IS '短信发送记录（im-push 通知中心落库，后台查询/统计/运维）';

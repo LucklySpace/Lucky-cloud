@@ -8,25 +8,15 @@ import org.springframework.util.StringUtils;
 
 import jakarta.annotation.PostConstruct;
 
-import javax.crypto.Cipher;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
-import java.util.Base64;
-
+/**
+ * 推送 token 静态加密编解码（AES-GCM，原语见 {@link AesGcmCipher}）：密文带前缀标识，明文存量原样可用。
+ */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class PushTokenCodec {
 
-    private static final String CIPHER = "AES/GCM/NoPadding";
-    private static final int IV_BYTES = 12;
-    private static final int GCM_TAG_BITS = 128;
-
     private final PushProperties properties;
-    private final SecureRandom secureRandom = new SecureRandom();
 
     /**
      * 启动即校验密钥——**不再有硬编码兜底密钥**。
@@ -60,12 +50,7 @@ public class PushTokenCodec {
             return token;
         }
         try {
-            byte[] iv = new byte[IV_BYTES];
-            secureRandom.nextBytes(iv);
-            Cipher cipher = Cipher.getInstance(CIPHER);
-            cipher.init(Cipher.ENCRYPT_MODE, key(), new GCMParameterSpec(GCM_TAG_BITS, iv));
-            byte[] encrypted = cipher.doFinal(token.getBytes(StandardCharsets.UTF_8));
-            return prefix + base64(iv) + "." + base64(encrypted);
+            return prefix + AesGcmCipher.encrypt(key(), token);
         } catch (Exception e) {
             throw new IllegalStateException("encrypt push token failed", e);
         }
@@ -91,36 +76,24 @@ public class PushTokenCodec {
             // 明文：开启加密之前入库的存量 token，原样可用
             return token;
         }
-        String raw = token.substring(prefix.length());
-        String[] parts = raw.split("\\.", 2);
-        if (parts.length != 2) {
-            log.warn("推送 token 密文格式非法（缺 IV 分隔符），已按不可用 token 处理");
-            return null;
-        }
         try {
-            Cipher cipher = Cipher.getInstance(CIPHER);
-            cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(GCM_TAG_BITS, Base64.getUrlDecoder().decode(parts[0])));
-            byte[] decrypted = cipher.doFinal(Base64.getUrlDecoder().decode(parts[1]));
-            return new String(decrypted, StandardCharsets.UTF_8);
+            return AesGcmCipher.decrypt(key(), token.substring(prefix.length()));
+        } catch (IllegalArgumentException e) {
+            log.warn("推送 token 密文格式非法（{}），已按不可用 token 处理", e.getMessage());
+            return null;
         } catch (Exception e) {
             log.warn("推送 token 解密失败，已按不可用 token 处理: err={}", e.getMessage());
             return null;
         }
     }
 
-    private SecretKeySpec key() throws Exception {
+    private String key() {
         String configured = properties.getTokenCryptoKey();
         if (!StringUtils.hasText(configured)) {
             // 正常情况下 validateKey() 已在启动期挡住；这里兜住「push 未启用却仍调用编解码」的路径，
             // 明确失败而不是退回某个兜底密钥——用错密钥加密出来的密文，将来谁也解不开。
             throw new IllegalStateException("未配置 lucky.im.push.token-crypto-key，无法加解密推送 token");
         }
-        byte[] digest = MessageDigest.getInstance("SHA-256")
-                .digest(configured.getBytes(StandardCharsets.UTF_8));
-        return new SecretKeySpec(digest, "AES");
-    }
-
-    private String base64(byte[] data) {
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(data);
+        return configured;
     }
 }

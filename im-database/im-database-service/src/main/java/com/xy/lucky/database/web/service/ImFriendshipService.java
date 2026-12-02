@@ -73,11 +73,15 @@ public class ImFriendshipService extends ServiceImpl<ImFriendshipMapper, ImFrien
 
     @Override
     public Boolean removeOne(Long userId, Long friendId) {
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        // 软删同时 bump update_time（同 updateRemark：update(Wrapper) 不触发 updateFill），
+        // 让删除动作在增量游标(update_time)上留下水位，客户端游标不会因删除而「倒退/漏项」。
         Wrapper<ImFriendshipPo> updateWrapper = Wrappers.<ImFriendshipPo>lambdaUpdate()
                 .eq(ImFriendshipPo::getUserId, userId)
                 .eq(ImFriendshipPo::getFriendId, friendId)
                 .set(BasePo::getDeleted, true)
-                .set(BasePo::getDeletedTime, LocalDateTime.now(ZoneOffset.UTC));
+                .set(BasePo::getDeletedTime, now)
+                .set(BasePo::getUpdateTime, now);
         return super.update(updateWrapper);
     }
 }

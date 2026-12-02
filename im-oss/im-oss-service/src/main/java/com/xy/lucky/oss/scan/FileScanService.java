@@ -42,6 +42,8 @@ public class FileScanService {
     private static final int RECOVERY_LOCK_SECONDS = 55;
     private static final String RECOVERY_NODE = "recovery";
     private static final String NODE_ID = computeNodeId();
+    /** 未终态任务状态集合（建档去重 / 恢复扫描共用）。 */
+    private static final List<String> ACTIVE_STATES = List.of(ScanStatus.PENDING.name(), ScanStatus.SCANNING.name());
 
     @Resource
     private VirusScanProperties properties;
@@ -85,10 +87,11 @@ public class FileScanService {
             return;
         }
         String identifier = ossFilePo.getIdentifier();
-        if (scanTaskRepository.existsByIdentifierAndScanStatusIn(
-                identifier, List.of(ScanStatus.PENDING.name(), ScanStatus.SCANNING.name()))) {
-            log.debug("扫描任务建档跳过: event=oss.virus_scan action=submit status=skipped identifier={} reason=task_exists",
-                    identifier);
+        // 去重键为全局唯一的物理对象键（identifier 在多属主下可重复，同 md5 的另一副本必须各自建档）
+        if (scanTaskRepository.existsByBucketNameAndObjectKeyAndScanStatusIn(
+                ossFilePo.getBucketName(), ossFilePo.getObjectKey(), ACTIVE_STATES)) {
+            log.debug("扫描任务建档跳过: event=oss.virus_scan action=submit status=skipped identifier={} object={} reason=task_exists",
+                    identifier, ossFilePo.getObjectKey());
             return;
         }
         OssScanTaskPo task = OssScanTaskPo.builder()
@@ -139,7 +142,12 @@ public class FileScanService {
     }
 
     /**
-     * 定时恢复：重认领疑似宕机（SCANNING 长时间无更新）的任务并重跑积压的 PENDING 任务。多实例下 Redis 锁选主。
+     * 定时恢复（多实例下 Redis 锁选主）：
+     * <ol>
+     *   <li>任务维度：重认领疑似宕机（SCANNING 长时间无更新）的任务并重跑积压的 PENDING 任务；</li>
+     *   <li>文件维度：已合并且长期停留 PENDING/SCANNING 却没有任何未终态任务的文件（如落库后建档前崩溃、
+     *       任务行被清理），补建任务，避免文件永久卡在不可消费态。</li>
+     * </ol>
      */
     @Scheduled(fixedDelay = 60000, initialDelay = 120000)
     public void recoverStuckScans() {
@@ -152,7 +160,7 @@ public class FileScanService {
         try {
             LocalDateTime deadline = LocalDateTime.now().minusSeconds(Math.max(60, properties.getRecoveryStuckSeconds()));
             List<OssScanTaskPo> stuck = scanTaskRepository.findTop100ByScanStatusInAndUpdateTimeBeforeOrderByUpdateTimeAsc(
-                    List.of(ScanStatus.PENDING.name(), ScanStatus.SCANNING.name()), deadline);
+                    ACTIVE_STATES, deadline);
             for (OssScanTaskPo task : stuck) {
                 // 疑似执行节点宕机：把 SCANNING 重认领回 PENDING，交由后续领取重跑
                 if (ScanStatus.SCANNING.name().equals(task.getScanStatus())) {
@@ -160,6 +168,12 @@ public class FileScanService {
                             ScanStatus.PENDING.name(), RECOVERY_NODE, LocalDateTime.now());
                 }
                 runTask(task.getEventId());
+            }
+            // 文件维度回填：submit 内部按 (bucket, object) 去重，已有未终态任务的文件自然跳过
+            List<OssFilePo> orphaned = ossFileRepository.findTop100ByIsFinishAndScanStatusInAndCreateTimeBefore(
+                    BoolEnum.YES, ACTIVE_STATES, deadline);
+            for (OssFilePo file : orphaned) {
+                submit(file);
             }
         } catch (Exception e) {
             log.warn("恢复卡住扫描任务失败: event=oss.virus_scan action=recover status=failed reason={}",

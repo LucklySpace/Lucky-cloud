@@ -12,10 +12,16 @@ public class ImPushTemplatePo {
     @TableId(value = "id", type = IdType.AUTO)
     private Long id;
     private String templateCode;
+    /** 渠道：PUSH/SMS/EMAIL/INBOX。 */
+    private String channel;
     private String category;
     private String locale;
     private String titleTemplate;
     private String bodyTemplate;
+    /** 正文类型：TEXT/HTML（EMAIL 用）。 */
+    private String contentType;
+    /** 声明的占位符清单（JSON 数组文本，供后台校验/提示）。 */
+    private String variables;
     private Boolean previewSensitive;
     private Short status;
     private LocalDateTime createTime;

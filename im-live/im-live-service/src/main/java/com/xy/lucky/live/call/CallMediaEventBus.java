@@ -67,7 +67,13 @@ public interface CallMediaEventBus {
                         "data", reason == null
                                 ? Map.of("roomId", roomId, "userId", userId)
                                 : Map.of("roomId", roomId, "userId", userId, "reason", reason)));
-                kafkaTemplate.send(topic, roomId, body);
+                // 异步发送结果不吞：broker 侧失败(超时/不可达)只在回调里可见,不阻塞媒体面
+                kafkaTemplate.send(topic, roomId, body).whenComplete((result, ex) -> {
+                    if (ex != null) {
+                        log.warn("媒体事件回环发布失败: event=call.media action=publish transport=kafka status=failed roomId={} userId={} code={} reason={}",
+                                roomId, userId, code, ex.getMessage());
+                    }
+                });
             } catch (Exception e) {
                 // 事件丢失的后果与原单实例宕机相当(超时兜底会收敛),记错误不阻断媒体面
                 log.error("媒体事件回环发布失败: roomId={}, userId={}, code={}", roomId, userId, code, e);

@@ -1,0 +1,39 @@
+/* 统计面板通用样式(SmsStatsPanel 同源;供 EmailStatsPanel/SchedulerDashboardPanel 复用) */
+.sms-stats { margin-bottom: 16px; }
+.stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.stat-card {
+  background: var(--el-bg-color-overlay); border: 1px solid var(--el-border-color-lighter);
+  border-radius: 10px; padding: 14px 16px;
+}
+.stat-label { font-size: 12px; color: var(--el-text-color-secondary); margin-bottom: 6px; }
+.stat-value { font-size: 24px; font-weight: 700; color: var(--el-text-color-primary); line-height: 1.1; }
+.stat-value small { font-size: 13px; font-weight: 600; margin-left: 2px; }
+.stat-card.ok .stat-value { color: var(--el-color-success); }
+.stat-card.warn .stat-value { color: var(--el-color-warning); }
+.stat-card.danger .stat-value { color: var(--el-color-danger); }
+.stat-card.primary .stat-value { color: var(--el-color-primary); }
+
+.stat-panels { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+.stat-panels.two { grid-template-columns: 1fr 1fr; }
+@media (max-width: 1100px) { .stat-panels, .stat-panels.two { grid-template-columns: 1fr; } }
+.panel {
+  background: var(--el-bg-color-overlay); border: 1px solid var(--el-border-color-lighter);
+  border-radius: 10px; padding: 14px 16px;
+}
+.panel h4 { margin: 0 0 12px; font-size: 13px; color: var(--el-text-color-primary); }
+.empty { color: var(--el-text-color-secondary); font-size: 13px; text-align: center; padding: 16px 0; }
+
+.bar-list { display: flex; flex-direction: column; gap: 10px; }
+.bar-item { display: grid; grid-template-columns: 84px 1fr auto; align-items: center; gap: 10px; }
+.bar-name { font-size: 12px; color: var(--el-text-color-regular); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { height: 8px; background: var(--el-fill-color-light); border-radius: 4px; overflow: hidden; }
+.bar-fill { height: 100%; background: var(--el-color-primary); border-radius: 4px; }
+.bar-fill.danger { background: var(--el-color-danger); }
+.bar-meta { font-size: 12px; color: var(--el-text-color-secondary); white-space: nowrap; }
+
+.trend-chart { display: flex; align-items: flex-end; gap: 6px; height: 120px; }
+.trend-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; }
+.trend-bar { position: relative; width: 100%; max-width: 26px; height: 100%; display: flex; align-items: flex-end; }
+.trend-total { position: absolute; bottom: 0; width: 100%; background: var(--el-fill-color-dark); border-radius: 3px 3px 0 0; }
+.trend-sent { position: relative; width: 100%; background: var(--el-color-success); border-radius: 3px 3px 0 0; }
+.trend-date { font-size: 11px; color: var(--el-text-color-secondary); }

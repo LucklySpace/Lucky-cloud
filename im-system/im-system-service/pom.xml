@@ -31,6 +31,12 @@
             <artifactId>im-risk-rpc-api</artifactId>
             <version>${revision}</version>
         </dependency>
+        <!-- 统一通知中心：经 Dubbo 调 im-push(NotificationRpcService) 做模板测试发送 -->
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-push-rpc-api</artifactId>
+            <version>${revision}</version>
+        </dependency>
         <!-- 日志/链路追踪管理:经 Dubbo 调 im-logging(LogQueryDubboService) -->
         <dependency>
             <groupId>com.xy.lucky</groupId>

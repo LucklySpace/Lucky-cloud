@@ -7,6 +7,9 @@ import com.xy.lucky.system.function.push.dto.PushAdminRequest;
 import com.xy.lucky.system.function.push.dto.PushAdminVo;
 import com.xy.lucky.system.function.push.dto.PushQuery;
 import com.xy.lucky.system.function.push.service.PushAdminService;
+import com.xy.lucky.rpc.api.push.NotificationRpcService;
+import com.xy.lucky.rpc.api.push.dto.NotificationSendCommand;
+import com.xy.lucky.rpc.api.push.dto.NotificationSendResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -14,6 +17,7 @@ import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.dubbo.config.annotation.DubboReference;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,6 +38,9 @@ import org.springframework.web.bind.annotation.RestController;
 public class PushAdminController {
     private final PushAdminService pushAdminService;
     private final PushAdminConvert pushAdminConvert;
+
+    @DubboReference(check = false, timeout = 3000, retries = 0)
+    private NotificationRpcService notificationRpcService;
 
     @GetMapping("/overview")
     @Operation(summary = "推送概览")
@@ -166,6 +173,39 @@ public class PushAdminController {
     public Boolean batchDeleteTemplates(@Valid @RequestBody PushAdminRequest.BatchDelete request) {
         log.info("批量删除推送模板: event=system.push action=delete-template status=received count={}", request.ids() == null ? 0 : request.ids().size());
         return pushAdminService.deleteTemplates(request.ids());
+    }
+
+    @PostMapping("/templates/import")
+    @Operation(summary = "批量导入通知模板", description = "按唯一键(templateCode,channel,locale) upsert，非法行跳过并计入 failed")
+    public PushAdminVo.TemplateImportResult importTemplates(@Valid @RequestBody PushAdminRequest.TemplateImport request) {
+        log.info("批量导入通知模板: event=system.push action=import-template status=received count={}", request.items() == null ? 0 : request.items().size());
+        return pushAdminService.importTemplates(request.items() == null ? List.of()
+                : request.items().stream().map(pushAdminConvert::toPo).toList());
+    }
+
+    @PostMapping("/templates/preview")
+    @Operation(summary = "模板渲染预览", description = "后台自行做 {key}/${key}/{{key}} 占位符替换，不经 im-push")
+    public PushAdminVo.TemplateRender previewTemplate(@Valid @RequestBody PushAdminRequest.TemplatePreview request) {
+        log.debug("模板渲染预览: event=system.push action=preview-template status=received templateCode={} channel={}", request.templateCode(), request.channel());
+        return pushAdminService.previewTemplate(request);
+    }
+
+    @PostMapping("/templates/test-send")
+    @Operation(summary = "测试发送", description = "经 Dubbo 调 im-push NotificationRpcService，im-push 不在时返回受理失败不抛异常")
+    public PushAdminVo.TestSendResult testSendTemplate(@Valid @RequestBody PushAdminRequest.TemplateTestSend request) {
+        log.info("模板测试发送: event=system.push action=test-send-template status=received templateCode={} channel={}", request.templateCode(), request.channel());
+        NotificationSendCommand command = pushAdminService.buildTestSendCommand(request);
+        try {
+            NotificationSendResult result = notificationRpcService.send(command);
+            if (result == null) {
+                return new PushAdminVo.TestSendResult(false, false, "通知服务无响应");
+            }
+            return new PushAdminVo.TestSendResult(result.isAccepted(), result.isDuplicated(),
+                    result.isAccepted() ? "已受理" : "未受理");
+        } catch (Exception ex) {
+            log.warn("模板测试发送失败: event=system.push action=test-send-template status=failed templateCode={} reason={}", request.templateCode(), ex.getMessage());
+            return new PushAdminVo.TestSendResult(false, false, "通知服务不可用: " + ex.getMessage());
+        }
     }
 
     @PostMapping("/preferences/page")

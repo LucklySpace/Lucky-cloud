@@ -1,6 +1,7 @@
 package com.xy.lucky.quartz.domain;
 
 import com.xy.lucky.rpc.api.quartz.enums.ConcurrencyStrategy;
+import com.xy.lucky.rpc.api.quartz.enums.MisfireStrategy;
 import com.xy.lucky.rpc.api.quartz.enums.RouteStrategy;
 import com.xy.lucky.rpc.api.quartz.enums.ScheduleType;
 import com.xy.lucky.rpc.api.quartz.enums.TaskStatus;
@@ -65,6 +66,14 @@ public class TaskInfoEntity {
     /** REMOTE:同 appName 多执行器间的选点策略,映射 Dubbo loadbalance;LOCAL 无意义。 */
     @Column(name = "route_strategy", nullable = false)
     private RouteStrategy routeStrategy = RouteStrategy.ROUND_ROBIN;
+
+    /** 调度过期策略(默认立即执行一次=旧行为)。 */
+    @Column(name = "misfire_strategy", nullable = false)
+    private MisfireStrategy misfireStrategy = MisfireStrategy.FIRE_ONCE_NOW;
+
+    /** 子任务 ID 逗号串:成功后依次触发。 */
+    @Column(name = "child_task_ids", length = 256)
+    private String childTaskIds;
 
     @Column(name = "trigger_type", nullable = false)
     private TriggerType triggerType;

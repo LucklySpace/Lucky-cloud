@@ -90,8 +90,10 @@ public class RelationshipController {
 
     @PostMapping("/search/getFriendInfoList")
     @Operation(summary = "搜索用户", description = "根据关键词搜索用户列表")
-    public Mono<FriendSearchListVo> getFriendInfoList(@RequestBody @Valid FriendSearchDto request) {
-        log.debug("搜索用户: event=business.friend action=search status=received");
+    public Mono<FriendSearchListVo> getFriendInfoList(@CurrentUserId Long currentUserId,
+                                                      @RequestBody @Valid FriendSearchDto request) {
+        // 与其它接口一致：搜索必须带可信身份（仅登录用户可找人），身份本身不参与检索条件
+        log.debug("搜索用户: event=business.friend action=search status=received userId={}", currentUserId);
         return Mono.fromCallable(() -> relationshipService.getFriendInfoList(request))
                 .subscribeOn(getScheduler());
     }

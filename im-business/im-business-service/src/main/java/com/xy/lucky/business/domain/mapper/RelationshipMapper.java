@@ -36,7 +36,8 @@ public interface RelationshipMapper {
             @Mapping(target = "selfSignature", source = "user.selfSignature"),
             @Mapping(target = "birthday", source = "user.birthday", qualifiedByName = "localDateToString"),
             @Mapping(target = "isBlacklisted", ignore = true),
-            @Mapping(target = "sequence", ignore = true)
+            // 增量游标：关系行 update_time 的 epoch 毫秒，与 contacts(userId, sequence) 的过滤口径一致
+            @Mapping(target = "sequence", source = "relation.updateTime", qualifiedByName = "localDateTimeToEpochMilli")
     })
     FriendProfileVo toFriendProfile(ImFriendshipPo relation, Long ownerId, String remark, ImUserDataPo user);
 

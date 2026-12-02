@@ -20,6 +20,11 @@
             <groupId>com.xy.lucky</groupId>
             <artifactId>im-quartz-rpc-api</artifactId>
         </dependency>
+        <!-- 告警邮件走 im-push 统一通知中心(NotificationRpcService,模板 job.alarm EMAIL);check=false,im-push 不在时告警降级 -->
+        <dependency>
+            <groupId>com.xy.lucky</groupId>
+            <artifactId>im-push-rpc-api</artifactId>
+        </dependency>
 
         <!-- Unified logging -->
         <dependency>

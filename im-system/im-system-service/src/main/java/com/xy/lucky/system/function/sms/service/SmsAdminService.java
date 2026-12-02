@@ -131,8 +131,9 @@ public class SmsAdminService {
 
     // ==================== helpers ====================
 
-    private static String hash(String phone) {
-        return DigestUtils.sha256Hex(phone.trim());
+    /** null 安全：QueryWrapper.eq 的条件参数是<b>先求值</b>的，无过滤时也会走到这里。 */
+    static String hash(String phone) {
+        return StringUtils.hasText(phone) ? DigestUtils.sha256Hex(phone.trim()) : null;
     }
 
     private static String trim(String s) {

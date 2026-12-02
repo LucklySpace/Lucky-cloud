@@ -26,6 +26,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.codec.multipart.FilePart;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.io.InputStream;
@@ -34,6 +36,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -53,6 +57,10 @@ public class StickerService {
     private final OssTemplate ossTemplate;
     private final OssProperties ossProperties;
     private final StickerCacheEvictor cacheEvictor;
+    private final StickerObjectUrlBuilder urlBuilder;
+
+    /** 已确认公开可读的桶（进程内记忆，避免每次上传都下发桶策略）。 */
+    private final Set<String> publicBuckets = ConcurrentHashMap.newKeySet();
 
     /**
      * 创建或更新表情包
@@ -71,7 +79,7 @@ public class StickerService {
         po.setDescription(request.getDescription());
         po.setEnabled(Optional.ofNullable(request.getEnabled()).orElse(Boolean.TRUE));
         StickerPackPo saved = packRepository.save(po);
-        cacheEvictor.evictPacks(); // 包列表变更
+        afterCommit(cacheEvictor::evictPacks); // 包列表变更
         return stickerVoMapper.toVo(saved);
     }
 
@@ -131,6 +139,7 @@ public class StickerService {
 
         // 上传文件 并删除临时文件
         try {
+            ensureBucketPublic(bucket);
             try (InputStream in = Files.newInputStream(temp)) {
                 ossTemplate.putObject(bucket, objectKey, in, contentType);
             }
@@ -145,7 +154,7 @@ public class StickerService {
         }
 
 
-        String url = ossTemplate.getPresignedUrl(bucket, objectKey, 24 * 60 * 60);
+        String url = urlBuilder.stableUrl(bucket, objectKey);
 
         int sort = Optional.ofNullable(meta.getSort()).orElseGet(() -> stickerRepository.findMaxSortByPackId(packId) + 1);
 
@@ -162,7 +171,7 @@ public class StickerService {
                 .build();
 
         StickerPo saved = stickerRepository.save(emo);
-        cacheEvictor.evictSticker(saved.getId(), pack.getId()); // 新增表情 → 失效条目 + 包内列表
+        afterCommit(() -> cacheEvictor.evictSticker(saved.getId(), pack.getId())); // 新增表情 → 失效条目 + 包内列表
         return stickerVoMapper.toVo(saved);
     }
 
@@ -220,6 +229,7 @@ public class StickerService {
                 long size = Files.size(temp);
                 String ct = file.headers().getContentType() != null
                         ? String.valueOf(file.headers().getContentType()) : null;
+                ensureBucketPublic(bucket);
                 try (InputStream in = Files.newInputStream(temp)) {
                     ossTemplate.putObject(bucket, objectKey, in, ct);
                 }
@@ -229,7 +239,7 @@ public class StickerService {
                     log.warn("删除临时文件失败: {}", temp);
                 }
 
-                String url = ossTemplate.getPresignedUrl(bucket, objectKey, 24 * 60 * 60);
+                String url = urlBuilder.stableUrl(bucket, objectKey);
 
                 baseSort += 1;
 
@@ -250,7 +260,7 @@ public class StickerService {
                 log.error("上传失败 name={} err={}", objectName, e.getMessage());
             }
         }
-        cacheEvictor.evictPackItems(pack.getId()); // 批量新增 → 失效包内列表
+        afterCommit(() -> cacheEvictor.evictPackItems(pack.getId())); // 批量新增 → 失效包内列表
         return result;
     }
 
@@ -306,6 +316,7 @@ public class StickerService {
             file.transferTo(temp.toFile()).block();
             String ct = file.headers() != null && file.headers().getContentType() != null
                     ? file.headers().getContentType().toString() : null;
+            ensureBucketPublic(bucket);
             try (InputStream in = Files.newInputStream(temp)) {
                 ossTemplate.putObject(bucket, objectKey, in, ct);
             }
@@ -317,13 +328,13 @@ public class StickerService {
             throw new StickerException(ResultCode.STICKER_OPERATION_FAILED, "封面上传失败: " + e.getMessage());
         }
 
-        String url = ossTemplate.getPresignedUrl(bucket, objectKey, 24 * 60 * 60);
+        String url = urlBuilder.stableUrl(bucket, objectKey);
         pack.setBucket(bucket);
         pack.setObjectKey(objectKey);
         pack.setUrl(url);
 
         StickerPackPo saved = packRepository.save(pack);
-        cacheEvictor.evictPacks(); // 封面变更 → 包列表
+        afterCommit(cacheEvictor::evictPacks); // 封面变更 → 包列表
         return stickerVoMapper.toVo(saved);
     }
 
@@ -336,8 +347,10 @@ public class StickerService {
                 .orElseThrow(() -> new StickerException(ResultCode.STICKER_NOT_FOUND, "表情包不存在"));
         pack.setEnabled(enabled);
         StickerPackPo saved = packRepository.save(pack);
-        cacheEvictor.evictPacks();              // 启用/禁用影响可见性
-        cacheEvictor.evictPackItems(packId);
+        afterCommit(() -> {                     // 启用/禁用影响可见性
+            cacheEvictor.evictPacks();
+            cacheEvictor.evictPackItems(packId);
+        });
         return stickerVoMapper.toVo(saved);
     }
 
@@ -376,7 +389,7 @@ public class StickerService {
             }
         }
         stickerRepository.deleteById(emojiId);
-        cacheEvictor.evictSticker(emojiId, packId); // 删除 → 失效条目 + 包内列表
+        afterCommit(() -> cacheEvictor.evictSticker(emojiId, packId)); // 删除 → 失效条目 + 包内列表
     }
 
     /**
@@ -394,6 +407,43 @@ public class StickerService {
             return getPackCode(i);
         }
         return s;
+    }
+
+    /**
+     * 缓存失效须在事务提交后执行：事务内先删 Redis、使用端立刻回源仍读到旧行并重新写回快照，等于白删；
+     * 事务回滚时更不该失效。非事务上下文（无同步）则立即执行。
+     */
+    static void afterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
+    }
+
+    /**
+     * 落库的是不带签名的稳定 URL，前提是贴纸桶匿名可读：首次向某桶上传前下发一次公开读策略（进程内记忆）。
+     * 失败只告警不阻断上传（桶可能已由运维设为公开）。
+     */
+    private void ensureBucketPublic(String bucket) {
+        if (publicBuckets.contains(bucket)) {
+            return;
+        }
+        try {
+            if (ossTemplate.setBucketPublic(bucket)) {
+                publicBuckets.add(bucket);
+            } else {
+                log.warn("设置贴纸桶公开读失败，稳定 URL 可能不可匿名访问: event=platform.sticker action=set-bucket-public status=degraded bucket={}", bucket);
+            }
+        } catch (Exception e) {
+            log.warn("设置贴纸桶公开读异常: event=platform.sticker action=set-bucket-public status=degraded bucket={} reason={}",
+                    bucket, e.getMessage());
+        }
     }
 
     private String getObjectName(String fileName) {

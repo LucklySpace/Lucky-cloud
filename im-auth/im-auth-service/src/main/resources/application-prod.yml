@@ -87,39 +87,26 @@ lucky:
         secret: ${IM_AUTH_JWT_SECRET:}
         ignore:
           - '/api/v1/auth/login'
+          # 登录二次验证两步(发码/校验)发生在签发令牌之前,请求方尚无 token;Ant 模式 /login 不覆盖 /login/verify,须单列
+          - '/api/v1/auth/login/verify/sms'
+          - '/api/v1/auth/login/verify'
           - '/api/v1/auth/encrypt'
           - '/api/v1/auth/publickey'
           - '/api/v1/auth/qrcode'
           - '/api/v1/auth/qrcode/status'
+          # 刷新令牌凭 X-Refresh-Token 头自证,access token 此时多已过期,不能被 access 校验拦在门外
+          - '/api/v1/auth/refresh/token'
           - '/api/v1/auth/slider/challenge'
           - '/api/v1/auth/sms'
           - '/api/*/oauth2/token'
 
-    # 短信多渠道:国内链 aliyun→tencent,国际链 twilio→vonage,按序故障转移;
-    # 凭证经 env 注入,渠道与路由亦可由 im-system 后台(系统参数 sms.channels)热管理覆盖。
-    # dev 无凭证时开 console 渠道:验证码打日志,跑通链路不真发短信。
-    sms:
-      default-country-code: "86"
-      console:
-        enabled: ${IM_SMS_CONSOLE_ENABLED:false}
-      aliyun:
-        access-key-id: ${IM_SMS_ALIYUN_AK:}
-        access-key-secret: ${IM_SMS_ALIYUN_SK:}
-        sign-name: ${IM_SMS_ALIYUN_SIGN:}
-        template-code: ${IM_SMS_ALIYUN_TEMPLATE:}
-      tencent:
-        secret-id: ${IM_SMS_TENCENT_SECRET_ID:}
-        secret-key: ${IM_SMS_TENCENT_SECRET_KEY:}
-        sdk-app-id: ${IM_SMS_TENCENT_SDK_APP_ID:}
-        sign-name: ${IM_SMS_TENCENT_SIGN:}
-        template-id: ${IM_SMS_TENCENT_TEMPLATE:}
-      twilio:
-        account-sid: ${IM_SMS_TWILIO_SID:}
-        auth-token: ${IM_SMS_TWILIO_TOKEN:}
-        from: ${IM_SMS_TWILIO_FROM:}
-      vonage:
-        api-key: ${IM_SMS_VONAGE_KEY:}
-        api-secret: ${IM_SMS_VONAGE_SECRET:}
+    # 可信反向代理(IP/CIDR 逗号列表):仅当 remoteAddr 命中时才采信 X-Real-IP / X-Forwarded-For(自右向左首个非可信跳),
+    # 否则客户端 IP 恒取 TCP 对端。prod 默认空=不信任任何转发头,上线前必须显式配置网关/负载均衡所在网段
+    # (例:IM_AUTH_TRUSTED_PROXIES=10.10.0.0/16,10.20.0.5),否则限流/风控/异地判定看到的全是网关 IP;切勿放开为 0.0.0.0/0。
+    auth:
+      trusted-proxies: ${IM_AUTH_TRUSTED_PROXIES:}
+
+    # 短信投递已收口到 im-push 统一通知中心(lucky.im.notify.sms),im-auth 不再配置任何短信凭证;验证码策略见 lucky.im.sms.code。
 
 auth:
   connect-routing:

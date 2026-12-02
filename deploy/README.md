@@ -31,7 +31,7 @@ PostgreSQL 首次创建数据卷时，会自动执行：
 | 序 | 文件 | 内容 |
 | --- | --- | --- |
 | 00 | `00-common-functions.sql` | 公共函数（update_time 自动维护），必须先于建表/触发器；im-system 侧由 `30-system-rbac.sql` 切库后自建同名函数 |
-| 10–22 | `1x` / `2x-core-*.sql` | 运行时业务域：user / friend / group / session / message / notice / sticker / file / call / config / push / translation / sms-log（短信发送记录，im-auth 落库） |
+| 10–24 | `1x` / `2x-core-*.sql` | 运行时业务域：user / friend / group / session / message / notice / sticker / file / call / config / push / translation / sms-log / email-log（短信/邮件发送记录，im-push 通知中心落库） |
 | 31–39 | `3x-core-admin-*.sql` | 后台管理的**业务侧数据表**（仍在 im-core）：dict（枚举字典）/ sensitive-word / risk（风控）/ app-release（应用发布）/ content-review（内容审核）/ i18n（国际化）/ meta（leaf 号段 + schema 版本） |
 | 50 | `50-core-foreign-keys.sql` | 外键约束（所有表建完后统一施加，消除跨域文件的建表顺序依赖） |
 
@@ -50,7 +50,7 @@ PostgreSQL 首次创建数据卷时，会自动执行：
 | 91 | `91-seed-core-demo.sql` | im-core | 演示账号/好友/会话（dev 演示数据，生产可跳过） |
 | 92 | `92-seed-system-admin-menus.sql` | im-system | 后台引导管理员（admin / admin123456，登录后改密）+ 角色 + 完整菜单（**必需**） |
 | 93 | `93-seed-core-push-template.sql` | im-core | 离线推送默认文案模板（参考数据） |
-| 94–96 | `9x-seed-system-menu-*.sql` | im-system | 增量后台菜单：im-config（94）/ quartz（95）/ logging（96） |
+| 94–96, 98–99 | `9x-seed-system-menu-*.sql` | im-system | 增量后台菜单：im-config（94）/ quartz（95）/ logging（96）/ sms 短信管理（98）/ email 邮件管理（99） |
 | 97 | `97-seed-core-release-apps.sql` | im-core | Release API 标准客户端标识（desktop / mobile） |
 
 > **双库**：im-system 服务用两个数据源 —— 业务数据在 `im-core`，后台 RBAC 在 `im-system`。可选独立库不在本目录：im-ai 见 `im-ai/src/main/resources/sql/ddl.sql`（pgvector），im-lbs 见 `im-lbs/im-lbs-service/src/main/resources/sql/im_lbs_schema.sql`（默认落 im-core）；ClickHouse 日志表见 `clickhouse/im_logs.sql`（仅 `lucky.im.logging.store=clickhouse` 时使用）。

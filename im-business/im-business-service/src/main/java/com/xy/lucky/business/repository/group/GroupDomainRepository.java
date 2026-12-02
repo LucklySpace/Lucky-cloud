@@ -69,6 +69,9 @@ public interface GroupDomainRepository {
 
     List<ImGroupInviteRequestPo> listInviteRequests(Long groupId, Short status);
 
+    /** 批量把某群「待处理」申请置为目标状态（解散群时一次性拒绝），返回受影响行数。 */
+    int modifyPendingInviteRequestsByGroup(Long groupId, Short toStatus, Long operatorId);
+
     // --- 群扩展 ---
 
     Boolean createGroupExt(ImGroupExtPo po);
@@ -79,6 +82,9 @@ public interface GroupDomainRepository {
 
     ImGroupExtPo queryGroupExt(Long groupId);
 
+    /** 批量取群扩展（群列表用，消灭逐群 N+1）。 */
+    List<ImGroupExtPo> listGroupExtByIds(List<Long> groupIds);
+
     // --- 公告 ---
 
     List<ImGroupNoticePo> listGroupNotices(Long groupId);
@@ -86,6 +92,9 @@ public interface GroupDomainRepository {
     Boolean removeGroupNotice(Long id);
 
     ImGroupNoticePo queryTopGroupNotice(Long groupId);
+
+    /** 批量取各群置顶公告（群列表用，消灭逐群 N+1）。 */
+    List<ImGroupNoticePo> listTopGroupNoticesByIds(List<Long> groupIds);
 
     Boolean createGroupNotice(ImGroupNoticePo po);
 

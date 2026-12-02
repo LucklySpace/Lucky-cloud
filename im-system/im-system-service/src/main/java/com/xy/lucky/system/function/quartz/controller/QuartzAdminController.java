@@ -6,6 +6,8 @@ import com.xy.lucky.rpc.api.quartz.dto.TaskQueryDto;
 import com.xy.lucky.rpc.api.quartz.task.TaskDubboService;
 import com.xy.lucky.rpc.api.quartz.vo.TaskInfoVo;
 import com.xy.lucky.rpc.api.quartz.vo.TaskLogVo;
+import com.xy.lucky.rpc.api.quartz.vo.SchedulerDashboardVo;
+import com.xy.lucky.rpc.api.quartz.vo.ExecutorVo;
 import com.xy.lucky.system.framework.auth.RequirePermission;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -21,9 +23,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.LinkedHashMap;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -111,10 +115,32 @@ public class QuartzAdminController {
     }
 
     @PostMapping("/tasks/{id}/trigger")
-    @Operation(summary = "执行一次", description = "仅运行中任务;手动触发同样落执行日志")
-    public Boolean triggerTask(@PathVariable Long id) {
-        log.info("手动触发任务: event=system.quartz action=trigger-task status=received id={}", id);
-        return taskDubboService.triggerTask(id);
+    @Operation(summary = "执行一次", description = "仅运行中任务;可带 params 覆盖本次任务参数(不改定义);手动触发同样落执行日志(来源=手动)")
+    public Boolean triggerTask(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
+        String params = body == null ? null : body.get("params");
+        log.info("手动触发任务: event=system.quartz action=trigger-task status=received id={} withParams={}", id, params != null);
+        return taskDubboService.triggerTask(id, params);
+    }
+
+    @PostMapping("/tasks/preview-triggers")
+    @Operation(summary = "触发时间预览", description = "按提交的调度定义(cron/间隔)计算接下来 count 次触发时刻,不落库")
+    public List<LocalDateTime> previewTriggers(@RequestBody TaskInfoDto dto,
+                                               @RequestParam(required = false, defaultValue = "5") Integer count) {
+        return taskDubboService.previewTriggerTimes(dto, count);
+    }
+
+    @GetMapping("/executors")
+    @Operation(summary = "执行器列表", description = "按任务 appName 聚合;在线实例地址来自 Dubbo 注册中心目录(对标 xxl-job 执行器管理)")
+    public List<ExecutorVo> executors() {
+        log.debug("执行器列表: event=system.quartz action=list-executors status=received");
+        return taskDubboService.listExecutors();
+    }
+
+    @GetMapping("/dashboard")
+    @Operation(summary = "调度看板", description = "任务/执行器/在线节点计数 + 今日调度成功率 + 近 N 日趋势 + 失败 Top(对标 xxl-job 运行报表)")
+    public SchedulerDashboardVo dashboard(@RequestParam(required = false, defaultValue = "7") Integer days) {
+        log.debug("调度看板: event=system.quartz action=dashboard status=received days={}", days);
+        return taskDubboService.dashboard(days);
     }
 
     @PostMapping("/tasks/batch-start")

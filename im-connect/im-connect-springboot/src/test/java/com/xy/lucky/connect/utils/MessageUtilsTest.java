@@ -6,6 +6,7 @@ import com.xy.lucky.core.enums.IMDeviceType;
 import com.xy.lucky.core.enums.IMessageType;
 import com.xy.lucky.core.model.IMessageWrap;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.WriteBufferWaterMark;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * {@link MessageUtils#pushIfWritable} 背压推送测试：
@@ -60,6 +62,43 @@ class MessageUtilsTest {
         EmbeddedChannel closed = new EmbeddedChannel();
         closed.close();
         assertThat(MessageUtils.pushIfWritable(closed, wrap())).isFalse();
+    }
+
+    // ==================== 控制面回包 send 的背压门控 ====================
+
+    private static ChannelHandlerContext ctxOf(EmbeddedChannel ch) {
+        ChannelHandlerContext ctx = mock(ChannelHandlerContext.class);
+        when(ctx.channel()).thenReturn(ch);
+        return ctx;
+    }
+
+    @Test
+    void sendWritesWhenWritable() {
+        EmbeddedChannel ch = new EmbeddedChannel();
+        IMessageWrap<Object> msg = wrap();
+
+        assertThat(MessageUtils.send(ctxOf(ch), msg)).isTrue();
+        assertThat((Object) ch.readOutbound()).isSameAs(msg);
+        ch.finishAndReleaseAll();
+    }
+
+    @Test
+    void sendDropsWhenNotWritable() {
+        EmbeddedChannel ch = new EmbeddedChannel();
+        ch.config().setWriteBufferWaterMark(new WriteBufferWaterMark(1, 2));
+        ch.write(Unpooled.wrappedBuffer(new byte[64])); // 未 flush，出站缓冲超高水位 → isWritable=false
+        assertThat(ch.isWritable()).isFalse();
+        long before = MessageUtils.getDroppedUnwritable();
+
+        assertThat(MessageUtils.send(ctxOf(ch), wrap())).isFalse();
+
+        assertThat(MessageUtils.getDroppedUnwritable()).isEqualTo(before + 1);
+        ch.flush();
+        Object first = ch.readOutbound();
+        assertThat(first).as("出站只有那份 64 字节，回包没被堆进缓冲").isInstanceOf(io.netty.buffer.ByteBuf.class);
+        ((io.netty.buffer.ByteBuf) first).release();
+        assertThat((Object) ch.readOutbound()).isNull();
+        ch.finishAndReleaseAll();
     }
 
     // ==================== 扇出共享编码载体 ====================

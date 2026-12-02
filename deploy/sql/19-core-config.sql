@@ -48,24 +48,42 @@ COMMENT ON COLUMN "public"."im_config"."deleted" IS '逻辑删除';
 COMMENT ON TABLE "public"."im_config" IS 'IM 运行时配置表（im-system 后台管理，经 Redis 快照 im:config:all 下发）';
 
 -- ----------------------------
--- Seed: 短信多渠道配置（im-auth 消费）
--- config_value 完整示例：
+-- Seed: 短信多渠道配置（im-push 通知中心 SMS 渠道消费；im-auth 登录验证码经 NotificationRpcService 委托到 im-push）
+-- config_value 完整示例（字段与 im-push lucky.im.notify.sms 同形；厂商模板按通知模板 code 映射）：
 -- {
 --   "defaultCountryCode": "86",
 --   "routes": {"domestic": ["aliyun", "tencent"], "international": ["twilio", "vonage"]},
---   "aliyun":  {"accessKeyId": "LTAI...", "accessKeySecret": "...", "signName": "Lucky", "templateCode": "SMS_123"},
---   "tencent": {"secretId": "AKID...", "secretKey": "...", "sdkAppId": "1400...", "signName": "Lucky", "templateId": "123456", "region": "ap-guangzhou"},
+--   "aliyun":  {"accessKeyId": "LTAI...", "accessKeySecret": "...", "signName": "Lucky",
+--               "templates": {"verify.code": "SMS_123"}},
+--   "tencent": {"secretId": "AKID...", "secretKey": "...", "sdkAppId": "1400...", "signName": "Lucky", "region": "ap-guangzhou",
+--               "templates": {"verify.code": {"id": "123456", "params": ["code", "minutes"]}}},
 --   "twilio":  {"accountSid": "AC...", "authToken": "...", "from": "+15005550006"},
 --   "vonage":  {"apiKey": "...", "apiSecret": "...", "from": "Lucky"},
+--   "genericHttp": {"endpoint": "https://sms-gw.example.com/send", "apiKey": "...", "phoneField": "phone", "textField": "text"},
 --   "console": {"enabled": false}
 -- }
--- 空对象 {} = 全走 im-auth yml 兜底；出现的段整段覆盖 yml 同名段。
+-- 国际渠道/通用网关直接发通知模板渲染后的正文（正文在 im_push_template，不在此配置）。
+-- 空对象 {} = 全走 im-push yml 兜底；出现的段整段覆盖 yml 同名段。
 -- ----------------------------
 INSERT INTO "public"."im_config" (config_key, config_name, config_value, value_type, enabled, description)
 SELECT 'sms.channels', '短信渠道配置', '{}', 'json', true,
-       '短信多渠道(国内 aliyun/tencent、国际 twilio/vonage)凭证与路由。JSON 段整段覆盖 im-auth yml 兜底；空对象 {} 表示全走 yml。结构见 deploy/sql/19-core-config.sql 注释。'
+       '短信多渠道(国内 aliyun/tencent、国际 twilio/vonage、通用 genericHttp)凭证/路由/厂商模板映射，im-push 通知中心 SMS 渠道消费(登录验证码亦经此)。JSON 段整段覆盖 im-push yml 兜底；空对象 {} 表示全走 yml。结构见 deploy/sql/19-core-config.sql 注释。'
 WHERE NOT EXISTS (
     SELECT 1 FROM "public"."im_config" WHERE config_key = 'sms.channels' AND deleted = false
+);
+
+-- ----------------------------
+-- Seed: 邮件渠道配置（im-push 通知中心 EMAIL 渠道消费，覆盖 im-push yml lucky.im.notify.email）
+-- config_value 示例：
+-- {"enabled": true, "host": "smtp.example.com", "port": 587, "ssl": false,
+--  "username": "noreply@example.com", "password": "...", "from": "Lucky <noreply@example.com>"}
+-- 空对象 {} = 全走 im-push yml 兜底；出现的字段覆盖 yml 同名字段（后台保存时密码留空 = 沿用已存值）。
+-- ----------------------------
+INSERT INTO "public"."im_config" (config_key, config_name, config_value, value_type, enabled, description)
+SELECT 'notify.email', '邮件渠道配置', '{}', 'json', true,
+       '通知中心 EMAIL 渠道 SMTP 配置(host/port/ssl/username/password/from/enabled)，im-push 消费。字段覆盖 im-push yml 兜底；空对象 {} 表示全走 yml。'
+WHERE NOT EXISTS (
+    SELECT 1 FROM "public"."im_config" WHERE config_key = 'notify.email' AND deleted = false
 );
 
 -- ----------------------------
